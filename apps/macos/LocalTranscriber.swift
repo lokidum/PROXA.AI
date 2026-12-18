@@ -94,6 +94,13 @@ final class LocalTranscriber {
         self.analyzer = analyzer
         task = Task { [weak self] in
             let reader = Task { @MainActor [weak self] () throws -> String in
+                // A reader failure must also end the producer, even if the
+                // microphone continues to supply valid audio.
+                defer {
+                    if self?.released == false && self?.cancelled == false {
+                        writer.finish(throwing: Failure.incomplete)
+                    }
+                }
                 var confirmed = [String]()
                 var unsettled = false
                 for try await result in module.results {

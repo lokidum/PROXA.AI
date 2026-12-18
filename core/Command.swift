@@ -24,6 +24,7 @@ enum Command: Equatable {
                   payload.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
             return prefix == "draft " ? .draft(payload) : .write(payload)
         }
+        if s == "open the text editor" || s == "open text editor" { return .launch("TextEdit") }
         let key = s.replacingOccurrences(of:"text edit",with:"textedit")
         for prefix in ["open ","switch to ","show ","launch ","go to "] where key.hasPrefix(prefix) {
             if let app = apps[String(key.dropFirst(prefix.count))] { return .launch(app) }

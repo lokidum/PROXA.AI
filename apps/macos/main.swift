@@ -40,6 +40,14 @@ final class Strip: NSPanel {
         model.plan = ""
         report(model.practice ? "Practice on. Commands stay here." : "Ready")
     }
+    func useEngine(_ locale: Locale?) {
+        voice.installed = locale
+        model.usesAnalyzer = locale != nil
+        model.engineName = locale.map { "Offline · " + $0.identifier.replacingOccurrences(of:"_",with:"-") } ?? "Classic speech"
+        model.probing = false
+        model.refresh()
+    }
+    func enableMic() { voice.enable(micOnly:true) }
     func enableClassic() { voice.enable(speechOnly:true) }
     func checkSpeech() {
         guard diagnostic == nil, !voice.active else { return }
@@ -55,12 +63,12 @@ final class Strip: NSPanel {
         report("Checking a sample phrase on this Mac…")
         model.checking = true
         diagnostic = Task {
-            let code = await runSpeechFixture(url)
+            let code = await runSpeechFixture(url,locale:voice.installed)
             guard !Task.isCancelled else { return }
             model.checking = false
             diagnostic = nil
             switch code {
-            case 0: report("Speech check passed. Try Talk to test the mic.")
+            case 0: report("Speech check passed. Microphone not tested.")
             case 1: report("Speech heard, but the words differed.")
             case 2: report("Choose Allow Speech Recognition in Settings.")
             case 8: report("Speech denied. Open speech settings.")
@@ -86,20 +94,19 @@ final class Strip: NSPanel {
     func applicationDidFinishLaunching(_ note: Notification) {
         if let i = CommandLine.arguments.firstIndex(of:"--speech-fixture"), CommandLine.arguments.indices.contains(i+1) {
             let url = URL(fileURLWithPath:CommandLine.arguments[i+1])
-            Task { exit(await runSpeechFixture(url)) }
+            Task {
+                let locale = await Voice.preferredLocale()
+                let expected: Command = CommandLine.arguments.contains("--expect-stop") ? .stop :
+                    CommandLine.arguments.contains("--expect-editor") ? .launch("TextEdit") : .time
+                exit(await runSpeechFixture(url,locale:locale,expected:expected))
+            }
             return
         }
         model.refresh()
-        Task {
-            #if compiler(>=6.2)
-            if #available(macOS 26, *) {
-                voice.installed = await LocalTranscriber.installedLocale()
-            }
-            #endif
-            model.usesAnalyzer = voice.installed != nil
-            model.engineName = voice.installed.map { "Offline · " + $0.identifier.replacingOccurrences(of:"_",with:"-") } ?? "Classic speech"
-            model.probing = false
-            model.refresh()
+        Task { useEngine(await Voice.preferredLocale()) }
+        voice.localFailure = { [weak self] in
+            guard let self, self.model.classicSpeech == .authorized else { return }
+            self.useEngine(nil)
         }
         item.button?.image = NSImage(systemSymbolName:"waveform.circle.fill",accessibilityDescription:"Proxa")
         item.button?.toolTip = "Proxa"
@@ -133,7 +140,14 @@ final class Strip: NSPanel {
         voice.review = { [weak self] text in
             guard let self else { return }
             self.desktop.cancel()
+            if self.model.practice {
+                self.model.heard = text
+                self.model.plan = "Practice only"
+                self.report("Incomplete speech. Nothing ran.")
+                return
+            }
             self.model.input = text
+            self.report("Review the transcript, then press Run")
             self.model.plan = "Check text before running"
             self.show()
         }
@@ -227,7 +241,12 @@ final class Strip: NSPanel {
             precondition(draft.text.isEmpty && model.status.contains("practice"))
             voice.execute("stop")
             precondition(model.status == "Stopped")
+            voice.review("open Notes")
+            precondition(model.input.isEmpty && model.heard == "open Notes")
             model.practice = false
+            practiceChanged()
+            submit()
+            precondition(model.input.isEmpty && model.status == "Ready")
             run("time",pid:front)
             precondition(panel.isVisible && model.plan == "Read the local time")
             run("draft Hello Nunik",pid:front)
@@ -268,7 +287,7 @@ final class Strip: NSPanel {
     @objc func redoPhrase() { run("redo draft",pid:front) }
     @objc func readPhrase() { run("read draft",pid:front) }
     @objc func copyDraft() {
-        guard !draft.text.isEmpty else { return }
+        guard !model.practice, !draft.text.isEmpty else { return }
         NSPasteboard.general.prepareForNewContents(with:.currentHostOnly)
         report(NSPasteboard.general.setString(draft.text,forType:.string) ? "Copied to system clipboard" : "Copy failed")
     }

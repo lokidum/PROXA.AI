@@ -102,7 +102,7 @@ struct Console: View {
         if model.active { return model.recording ? "Finish" : "Run command" }
         if model.probing { return "Checking…" }
         if model.mic == .denied { return "Mic settings" }
-        if !model.usesAnalyzer && model.classicSpeech == .denied { return "Speech settings" }
+        if model.mic == .authorized && !model.usesAnalyzer && model.classicSpeech == .denied { return "Speech settings" }
         return model.ready ? (model.practice ? "Practise" : "Talk") : "Enable voice"
     }
     var body: some View {
@@ -221,7 +221,7 @@ struct Console: View {
                     Button("Redo",action:owner.redoPhrase).disabled(!model.draft.canRedo)
                     Button("Read aloud",action:owner.readPhrase).disabled(!model.draft.canUndo)
                     Button("Copy",action:owner.copyDraft).disabled(!model.draft.canUndo)
-                }.buttonStyle(Surface())
+                }.buttonStyle(Surface()).disabled(model.practice)
             }
         case .guide:
             ScrollView {
@@ -229,7 +229,7 @@ struct Console: View {
                     section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
                     section("Draft", "Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")
                     section("Mac", "Time · current app · clear captions · open or switch to " + Command.apps.values.sorted().joined(separator:", "))
-                    section("TextEdit", "Type Hello · undo · select all · go to start or end · scroll up or down · scroll to top or bottom · press zoom or minimise")
+                    section("TextEdit", "Open the text editor · type Hello · undo · select all · go to start or end · scroll up or down · scroll to top or bottom · press zoom or minimise")
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
         case .settings:
@@ -238,7 +238,7 @@ struct Console: View {
                     HStack {
                         Label(model.engineName,systemImage:"waveform").font(.headline)
                         Spacer()
-                        Button(model.micLabel,action:owner.enable)
+                        Button(model.micLabel,action:owner.enableMic)
                             .buttonStyle(Surface()).frame(width:138)
                             .disabled(model.mic == .authorized || model.probing || model.active)
                     }

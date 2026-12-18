@@ -31,7 +31,6 @@ private final class AudioSink: @unchecked Sendable {
         lock.lock()
         consume = nil
         lock.unlock()
-
     }
 
     func install(on input: AVAudioInputNode) throws {
@@ -53,6 +52,23 @@ private final class AudioSink: @unchecked Sendable {
 final class Voice {
     private var engine: AVAudioEngine?
     var installed: Locale?
+    var localFailure: () -> Void = {}
+
+    static func preferredLocale() async -> Locale? {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            let (stream, writer) = AsyncStream<Locale?>.makeStream(bufferingPolicy:.bufferingOldest(1))
+            let probe = Task { writer.yield(await LocalTranscriber.installedLocale()) }
+            let timeout = Task {
+                do { try await Task.sleep(for:.seconds(3)) } catch { return }
+                writer.yield(nil)
+            }
+            defer { timeout.cancel(); probe.cancel(); writer.finish() }
+            for await locale in stream { return locale }
+        }
+        #endif
+        return nil
+    }
     private var completeInput: (() -> Void)?
     private var cancelLocal: (() -> Void)?
     private var task: SFSpeechRecognitionTask?
@@ -71,11 +87,11 @@ final class Voice {
     var review: (String) -> Void = { _ in }
     var level: (Double) -> Void = { _ in }
 
-    func enable(speechOnly: Bool = false) {
+    func enable(speechOnly: Bool = false, micOnly: Bool = false) {
         guard !active else { return }
         permission?.cancel()
         permission = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             if !speechOnly {
                 switch AVCaptureDevice.authorizationStatus(for:.audio) {
                 case .denied: settings("Microphone"); return
@@ -85,7 +101,7 @@ final class Voice {
                 let allowed = await AVCaptureDevice.requestAccess(for:.audio)
                 guard !Task.isCancelled else { return }
                 guard allowed else { report("Microphone blocked. Choose Enable voice again for Settings."); return }
-                if installed != nil { report("Microphone ready. Choose Talk."); return }
+                if installed != nil || micOnly { report("Microphone allowed"); return }
             }
             switch SFSpeechRecognizer.authorizationStatus() {
             case .denied: settings("SpeechRecognition"); return
@@ -128,6 +144,7 @@ final class Voice {
             guard let self, self.session.id == id else { return }
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)
             if !text.isEmpty && effect != .stop { self.caption(text) }
+            if failed && self.installed != nil { self.localFailure() }
             self.apply(effect)
         }
         let consume: @Sendable (AVAudioPCMBuffer) -> Void
@@ -221,7 +238,7 @@ final class Voice {
         case .review(let text):
             cancel()
             review(text)
-            report("Review the transcript, then press Run")
+
         case .failed(let reason):
             cancel()
             report(reason)

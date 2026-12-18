@@ -7,7 +7,7 @@ import Speech
 /// 4 invalid fixture, 5 recognition failed, 6 no final, 7 cancelled,
 /// 8 denied, 9 restricted.
 @MainActor
-func runSpeechFixture(_ url: URL) async -> Int32 {
+func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time) async -> Int32 {
     guard url.isFileURL, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
           let audio = try? AVAudioFile(forReading: url), audio.length > 0,
           audio.processingFormat.channelCount <= 2, audio.processingFormat.sampleRate <= 96000,
@@ -18,19 +18,27 @@ func runSpeechFixture(_ url: URL) async -> Int32 {
     guard buffer.frameLength > 0 else { return 4 }
 
     #if compiler(>=6.2)
-    if #available(macOS 26, *), let locale = await LocalTranscriber.installedLocale() {
+    if #available(macOS 26, *), let locale {
         guard !Task.isCancelled else { return 7 }
         let (results, completion) = AsyncStream<Int32>.makeStream(bufferingPolicy:.bufferingOldest(1))
         let pipeline = LocalTranscriber(locale:locale) { text, final, failed in
             if failed { completion.yield(5) }
-            else if final { completion.yield(Command.parse(text) == .time ? 0 : 1) }
+            else if final { completion.yield(sampleMatches(text,expected) ? 0 : 1) }
         }
         let timeout = Task {
             do { try await Task.sleep(for:.seconds(VoiceSession.finalLimit)) } catch { return }
             completion.yield(6)
         }
         defer { timeout.cancel(); completion.finish(); pipeline.cancel() }
-        pipeline.append(buffer)
+        audio.framePosition = 0
+        guard let chunk = AVAudioPCMBuffer(pcmFormat:audio.processingFormat,frameCapacity:1024) else { return 4 }
+        while audio.framePosition < audio.length {
+            guard !Task.isCancelled else { return 7 }
+            do { try audio.read(into:chunk,frameCount:1024) } catch { return 4 }
+            guard chunk.frameLength > 0 else { return 4 }
+            pipeline.append(chunk)
+            await Task.yield()
+        }
         pipeline.finish()
         for await result in results { return result }
         return 7
@@ -53,8 +61,7 @@ func runSpeechFixture(_ url: URL) async -> Int32 {
     let recognition = speech.recognitionTask(with: request) { result, error in
         if error != nil { completion.yield(5) }
         else if let result, result.isFinal {
-            let command = Command.parse(result.bestTranscription.formattedString)
-            completion.yield(command == .time ? 0 : 1)
+            completion.yield(sampleMatches(result.bestTranscription.formattedString,expected) ? 0 : 1)
         }
     }
     let timeout = Task {
@@ -72,4 +79,16 @@ func runSpeechFixture(_ url: URL) async -> Int32 {
     recognition.finish()
     for await result in results { return result }
     return 7
+}
+
+
+// Pass synthetic phrases through the same Stop filter as a live session.
+private func sampleMatches(_ text: String, _ expected: Command) -> Bool {
+    var session = VoiceSession()
+    let id = session.start(handsFree:true,now:0)
+    switch session.receive(text,final:true,failed:false,id:id,now:1) {
+    case .stop: return expected == .stop
+    case .run(let result): return Command.parse(result) == expected
+    default: return false
+    }
 }
