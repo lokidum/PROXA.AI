@@ -22,6 +22,10 @@ final class Desktop {
     }
     private var target: Target?
     private let gate = CancellationGate()
+    func cancellationProbe() -> () -> Bool {
+        let token = gate.renew()
+        return { [gate] in gate.accepts(token) }
+    }
     func cancel(clearUndo: Bool = false) {
         gate.renew()
         queue.async {

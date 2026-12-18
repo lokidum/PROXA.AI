@@ -42,8 +42,16 @@ struct VoiceSession {
 
     mutating func receive(_ text: String, final: Bool, failed: Bool, id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase == .capturing || phase == .finishing else { return .none }
-        let tail = text.lowercased().split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }).suffix(2)
-        if tail.elementsEqual(["proxa","stop"]) || Command.parse(text) == .stop { return complete(.stop) }
+        // Speech callbacks can contain the entire utterance, including
+        // words after the interruption. Reserve this pair only for speech.
+        let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+        // The Australian English sample can transcribe Proxa as Proxy.
+        let interrupted = zip(words, words.dropFirst()).contains { name, action in
+            (name == "proxa" || name == "proxy") && action == "stop"
+        }
+        if interrupted || Command.parse(text) == .stop {
+            return complete(.stop)
+        }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !clean.isEmpty, clean != transcript { transcript = clean; lastChange = now }
         if failed || now >= deadline || (final && clean.isEmpty) {

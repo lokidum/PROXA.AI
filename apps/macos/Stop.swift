@@ -25,6 +25,10 @@ func stopHeldShortcut() {
     MainActor.assumeIsolated { Shortcuts.state.interrupt() }
 }
 
+@MainActor func resetShortcutState() {
+    Shortcuts.state.reset()
+}
+
 @MainActor func installKeys(_ action: @escaping (UInt32,Bool)->Void) -> [UInt32] {
     Shortcuts.action = action
     // A local Escape works in the field editor even if a different app owns

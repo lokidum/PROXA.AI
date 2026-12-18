@@ -66,6 +66,7 @@ final class Strip: NSPanel {
         diagnostic = nil
         model.checking = false
     }
+    var lastRevocation: UInt64?
     var ticket = UUID()
     var capturedAt: TimeInterval = 0
     var startedByKey = false
@@ -125,6 +126,10 @@ final class Strip: NSPanel {
             else if down { self.start() } else if self.startedByKey { self.voice.release() }
         }
         model.failed = failed
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
+                     NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(sessionBoundary),name:name,object:nil)
+        }
         if !failed.isEmpty {
             NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(retryKeys),
                 name:NSWorkspace.didTerminateApplicationNotification,object:nil)
@@ -143,6 +148,9 @@ final class Strip: NSPanel {
         mainMenu.addItem(edit)
         NSApp.mainMenu = mainMenu
         show()
+        if CommandLine.arguments.contains("--stop-benchmark") {
+            exit(measureStop() ? 0 : 1)
+        }
         #if DEBUG
         if CommandLine.arguments.contains("--preview") {
             model.failed = []
@@ -207,9 +215,20 @@ final class Strip: NSPanel {
             RunLoop.current.run(until: Date().addingTimeInterval(0.6))
             precondition(model.status == "Stopped" && !voice.active)
             precondition(model.drawer == nil && draft.text == "Hello Nunik\npress send")
+            model.input = "draft not yet sent"
+            sessionBoundary(Notification(name:NSWorkspace.willSleepNotification))
+            precondition(!panel.isVisible && !voice.active && model.input == "draft not yet sent")
             print("Strip, draft, undo, redo and stop passed")
             quit()
         }
+    }
+    @objc private func sessionBoundary(_ notification: Notification) {
+        let unsent = model.input
+        stop()
+        resetShortcutState()
+        startedByKey = false
+        model.input = unsent
+        panel.orderOut(nil)
     }
     @objc private func retryKeys(_ notification: Notification) {
         guard !model.failed.isEmpty else { return }
@@ -244,6 +263,7 @@ final class Strip: NSPanel {
     private func interrupt(_ message: String) {
         ticket = UUID()
         desktop.cancel(clearUndo:true)
+        lastRevocation = DispatchTime.now().uptimeNanoseconds
         stopHeldShortcut()
         cancelCheck()
         speech.stopSpeaking(at:.immediate)

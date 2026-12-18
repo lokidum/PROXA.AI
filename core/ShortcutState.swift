@@ -10,10 +10,17 @@ struct ShortcutState {
         if talk == .held { talk = .blockedUntilRelease }
     }
 
+    /// Sleep and session changes can swallow either key-up. The caller
+    /// revokes active work before resetting, so a late release is harmless.
+    mutating func reset() {
+        self = ShortcutState()
+    }
+
     mutating func event(id: UInt32, down: Bool) -> Action? {
         switch id {
         case 2:
-            guard stopping != down else { return nil }
+            // A missed release must never make the next Stop ineffective.
+            // Repeated Stop is safe, repeated push-to-talk is not.
             stopping = down
             if down {
                 interrupt()

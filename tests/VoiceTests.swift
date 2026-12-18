@@ -8,6 +8,22 @@ func runVoiceTests() {
         id = start()
         check(session.receive("type Hello. Proxa, stop!", final:final, failed:false, id:id, now:1) == .stop,"stop cumulative speech")
     }
+    for phrase in ["type hello Proxa stop now", "draft a PROXA, STOP! please", "Proxa... stop. Open Notes", "Proxy stop.", "type hello proxy, stop please"] {
+        for final in [false, true] {
+            id = start(true)
+            check(session.receive(phrase, final:final, failed:false, id:id, now:1) == .stop,"interrupt cumulative transcript")
+            check(session.receive("open Notes", final:true, failed:false, id:id, now:2) == .none,"speech after interruption ignored")
+        }
+    }
+    for literal in ["draft stop now", "type Proxa stopped", "draft Proxa bus stop", "draft aproxa stop"] {
+        id = start(true)
+        check(session.receive(literal, final:true, failed:false, id:id, now:1) == .run(literal),"preserve ordinary words")
+    }
+    check(Command.parse("draft Proxy stop.") == .draft("Proxy stop."),"typed alternate stays literal")
+    check(Command.parse("type hello Proxa stop please") == .write("hello Proxa stop please"),"typed phrase stays literal")
+    id = start()
+    _ = session.release(now:1)
+    check(session.receive("type hello Proxa stop now",final:true,failed:false,id:id,now:2) == .stop,"stop while finishing")
     id = start()
     _ = session.audio(0.02,duration:0.2,id:id,now:1)
     _ = session.receive("draft hello",final:false,failed:false,id:id,now:2)
