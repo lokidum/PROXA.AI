@@ -12,8 +12,8 @@ mkdir "$work/Proxa.iconset"
 swift -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" tools/Icon.swift "$work/Proxa.iconset"
 iconutil -c icns "$work/Proxa.iconset" -o "$app/Contents/Resources/Proxa.icns"
 # A locally synthesised phrase for the offline recogniser check. No user audio.
-say -v Karen -o "$app/Contents/Resources/VoiceCheck.aiff" "Open Text Edit" ||
-    say -v Samantha -o "$app/Contents/Resources/VoiceCheck.aiff" "Open Text Edit"
+say -v Karen -o "$app/Contents/Resources/VoiceCheck.aiff" "What time is it" ||
+    say -v Samantha -o "$app/Contents/Resources/VoiceCheck.aiff" "What time is it"
 cp apps/macos/Info.plist "$app/Contents/"
 codesign --force --sign - --identifier co.nunik.proxa.local "$app"
 codesign --verify --strict "$app"

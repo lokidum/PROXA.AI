@@ -13,7 +13,21 @@ import AVFoundation
     var active = false
     var recording = false
     var finishing = false
+    var engineName = "Checking offline speech…"
+    var usesAnalyzer = false
+    var probing = true
+    var mic: AVAuthorizationStatus = .notDetermined
+    var classicSpeech = SFSpeechRecognizerAuthorizationStatus.notDetermined
     var ready = false
+    var practice = false
+    var micLabel: String {
+        switch mic {
+        case .authorized: return "Mic allowed"
+        case .denied: return "Mic settings"
+        case .restricted: return "Mic restricted"
+        default: return "Enable mic"
+        }
+    }
     var checking = false
     var accessibility = false
     var draft = Draft()
@@ -22,8 +36,9 @@ import AVFoundation
     var focus = 0
     var size = 22.0
     func refresh() {
-        ready = AVCaptureDevice.authorizationStatus(for:.audio) == .authorized &&
-            SFSpeechRecognizer.authorizationStatus() == .authorized
+        mic = AVCaptureDevice.authorizationStatus(for:.audio)
+        classicSpeech = SFSpeechRecognizer.authorizationStatus()
+        ready = !probing && mic == .authorized && (usesAnalyzer || classicSpeech == .authorized)
         accessibility = AXIsProcessTrusted()
     }
 }
@@ -85,7 +100,10 @@ struct Console: View {
     private var primary: String {
         if model.finishing { return "Finishing…" }
         if model.active { return model.recording ? "Finish" : "Run command" }
-        return model.ready ? "Talk" : "Enable voice"
+        if model.probing { return "Checking…" }
+        if model.mic == .denied { return "Mic settings" }
+        if !model.usesAnalyzer && model.classicSpeech == .denied { return "Speech settings" }
+        return model.ready ? (model.practice ? "Practise" : "Talk") : "Enable voice"
     }
     var body: some View {
         VStack(spacing:12) {
@@ -95,7 +113,7 @@ struct Console: View {
                     .background(LinearGradient(colors:[Ink.teal,Ink.blue],startPoint:.topLeading,endPoint:.bottomTrailing),in:.rect(cornerRadius:10))
                 Text("Proxa").font(.system(size:19,weight:.bold))
                 Spacer()
-                Label(model.recording ? "Mic on" : "On device", systemImage:model.recording ? "mic.fill" : "lock.fill")
+                Label(model.recording ? (model.practice ? "Practice · mic on" : "Mic on") : (model.practice ? "Practice" : "On device"), systemImage:model.recording ? "mic.fill" : "lock.fill")
                     .font(.system(size:12,weight:.medium)).foregroundStyle(model.recording ? Ink.teal : Ink.soft)
                 Button { owner.hide() } label: {
                     Image(systemName:"xmark").frame(width:44,height:44).contentShape(.rect)
@@ -109,7 +127,7 @@ struct Console: View {
                         .font(.system(size:model.size,weight:.semibold)).multilineTextAlignment(.center)
                         .lineLimit(3).minimumScaleFactor(0.68)
                     if model.status == "Ready" {
-                        Text("Try “Draft my first idea”").font(.system(size:14)).foregroundStyle(Ink.soft)
+                        Text(model.practice ? "Practice mode · actions off" : "Try “Draft my first idea”").font(.system(size:14)).foregroundStyle(Ink.soft)
                     }
                 } else {
                     if model.recording { Signal(state:model).frame(height:25).scaleEffect(0.65) }
@@ -134,7 +152,7 @@ struct Console: View {
                             Text("⌥ Space").font(.system(size:12,weight:.medium)).opacity(0.78)
                         }
                     }
-                }.buttonStyle(Surface(fill:Ink.teal,ink:Ink.base)).disabled(model.finishing || model.checking)
+                }.buttonStyle(Surface(fill:Ink.teal,ink:Ink.base)).disabled(model.finishing || model.checking || model.probing)
                 Button { owner.stop() } label: {
                     HStack(spacing:7) {
                         Image(systemName:"stop.fill")
@@ -215,22 +233,41 @@ struct Console: View {
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
         case .settings:
-            VStack(spacing:8) {
-                HStack {
-                    Text("Caption size").font(.headline)
-                    Spacer()
-                    Stepper("\(Int(model.size)) pt",value:$model.size,in:20...48,step:2)
-                }
-                HStack {
-                    Button(model.ready ? "Voice access granted" : "Enable voice",action:owner.enable).disabled(model.ready)
-                    Button(model.accessibility ? "Desktop access granted" : "Allow TextEdit control",action:owner.access).disabled(model.accessibility)
-                }.buttonStyle(Surface())
-                Button(model.checking ? "Checking…" : "Check speech with a sample · mic off",action:owner.checkSpeech)
-                    .buttonStyle(Surface()).disabled(model.checking || model.active)
-                HStack {
-                    Button("Clear captions",action:owner.clear)
-                    Button("Quit Proxa",action:owner.quit)
-                }.buttonStyle(Surface())
+            ScrollView {
+                VStack(spacing:10) {
+                    HStack {
+                        Label(model.engineName,systemImage:"waveform").font(.headline)
+                        Spacer()
+                        Button(model.micLabel,action:owner.enable)
+                            .buttonStyle(Surface()).frame(width:138)
+                            .disabled(model.mic == .authorized || model.probing || model.active)
+                    }
+                    if !model.usesAnalyzer && !model.probing {
+                        Button(model.classicSpeech == .authorized ? "Speech allowed" :
+                                model.classicSpeech == .denied ? "Open Speech Recognition settings" :
+                                model.classicSpeech == .restricted ? "Speech restricted" : "Allow Speech Recognition",
+                               action:owner.enableClassic)
+                            .buttonStyle(Surface()).disabled(model.classicSpeech == .authorized || model.active)
+                    }
+                    Button(model.checking ? "Checking…" : "Check a sample · microphone off",action:owner.checkSpeech)
+                        .buttonStyle(Surface()).disabled(model.checking || model.active || model.probing)
+                    Toggle("Practice mode · no command actions",isOn:$model.practice)
+                        .toggleStyle(.switch).disabled(model.active || model.checking)
+                        .onChange(of:model.practice) { owner.practiceChanged() }
+                    Divider()
+                    HStack {
+                        Text("Caption size").font(.headline)
+                        Spacer()
+                        Stepper("\(Int(model.size)) pt",value:$model.size,in:20...48,step:2)
+                            .accessibilityLabel("Caption size").accessibilityValue("\(Int(model.size)) points")
+                    }
+                    Button(model.accessibility ? "Desktop access granted" : "Allow TextEdit control",action:owner.access)
+                        .buttonStyle(Surface()).disabled(model.accessibility || model.practice)
+                    HStack {
+                        Button("Clear captions",action:owner.clear)
+                        Button("Quit Proxa",action:owner.quit)
+                    }.buttonStyle(Surface())
+                }.padding(2)
             }
         }
     }

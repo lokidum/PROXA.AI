@@ -32,6 +32,15 @@ final class Strip: NSPanel {
     }
     func hide() { stop(); panel.orderOut(nil) }
     private var diagnostic: Task<Void,Never>?
+    func practiceChanged() {
+        ticket = UUID()
+        desktop.cancel()
+        speech.stopSpeaking(at:.immediate)
+        model.heard = ""
+        model.plan = ""
+        report(model.practice ? "Practice on. Commands stay here." : "Ready")
+    }
+    func enableClassic() { voice.enable(speechOnly:true) }
     func checkSpeech() {
         guard diagnostic == nil, !voice.active else { return }
         guard let url = Bundle.main.url(forResource:"VoiceCheck",withExtension:"aiff") else {
@@ -53,7 +62,9 @@ final class Strip: NSPanel {
             switch code {
             case 0: report("Speech check passed. Try Talk to test the mic.")
             case 1: report("Speech heard, but the words differed.")
-            case 2: report("Allow Speech Recognition in Privacy & Security.")
+            case 2: report("Choose Allow Speech Recognition in Settings.")
+            case 8: report("Speech denied. Open speech settings.")
+            case 9: report("Speech access is restricted.")
             case 3: report("Offline English unavailable. Check Dictation.")
             case 4: report("Voice sample unavailable. Reinstall Proxa.")
             case 6: report("No final result for the sample. Check Dictation.")
@@ -79,6 +90,17 @@ final class Strip: NSPanel {
             return
         }
         model.refresh()
+        Task {
+            #if compiler(>=6.2)
+            if #available(macOS 26, *) {
+                voice.installed = await LocalTranscriber.installedLocale()
+            }
+            #endif
+            model.usesAnalyzer = voice.installed != nil
+            model.engineName = voice.installed.map { "Offline · " + $0.identifier.replacingOccurrences(of:"_",with:"-") } ?? "Classic speech"
+            model.probing = false
+            model.refresh()
+        }
         item.button?.image = NSImage(systemSymbolName:"waveform.circle.fill",accessibilityDescription:"Proxa")
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
@@ -200,6 +222,12 @@ final class Strip: NSPanel {
             voice.execute("type late")
             precondition(model.input == "type late")
             stop()
+            model.practice = true
+            voice.execute("draft should not appear")
+            precondition(draft.text.isEmpty && model.status.contains("practice"))
+            voice.execute("stop")
+            precondition(model.status == "Stopped")
+            model.practice = false
             run("time",pid:front)
             precondition(panel.isVisible && model.plan == "Read the local time")
             run("draft Hello Nunik",pid:front)
@@ -283,12 +311,13 @@ final class Strip: NSPanel {
             report("Run or clear your typed command first")
             return
         }
+        guard !model.probing else { report("Checking local speech. Try again shortly."); return }
         ticket = UUID()
         speech.stopSpeaking(at:.immediate)
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         voiceTarget = front
-        desktop.capture(voiceTarget)
+        if !model.practice { desktop.capture(voiceTarget) } else { desktop.cancel() }
         panel.orderFrontRegardless()
         model.heard = ""
         model.plan = handsFree ? "Pause or choose Finish" : "Release to run"
@@ -318,6 +347,11 @@ final class Strip: NSPanel {
             return
         }
         model.plan = command.plan
+        if model.practice {
+            desktop.cancel()
+            report("Recognised in practice. Nothing ran.")
+            return
+        }
         switch command {
         case .draft(let phrase):
             guard draft.append(phrase) else { report("Draft full · copy before quitting"); return }
