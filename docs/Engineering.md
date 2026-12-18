@@ -7,6 +7,10 @@ Evidence is the supplied brief and this source tree, especially core/Command.swi
 
 Use Swift and AppKit for a floating nonactivating panel, Carbon hot keys, Apple Speech with on-device recognition required and AX for document access. This avoids bundling model weights or requiring a server. A bundled recogniser may improve locale coverage but needs size, licence and latency tests. Cross-platform UI would still require native permission and focus handling. Keep command parsing independent of AppKit. Split the stop listener and executor into separate processes before expanding privileges. No background memory database is needed for the current session.
 
+## ADR-003 | Installed speech models | Implemented
+
+Prefer SpeechAnalyzer with an existing Australian or US English model on supported Macs. Wait up to three seconds for selection. Keep the classic recogniser local-only and separately authorised. No automatic asset downloads. Live and diagnostic processing share the selected engine in the app. The audio queue holds up to 96 chunks in RAM. Queue overflow or failed conversion must not produce an executable final. The sample test uses file buffers with the microphone off. Practice skips desktop capture and leaves incomplete speech out of the Run field.
+
 ## ADR-002 | Routing | Proposed, first two paths implemented
 
 First handle Stop, then exact local intents. Only recognised app names map to fixed system paths. Text payloads are data. Unknown commands fail closed. For future complex tasks prefer the platform's native AI or official API with scoped permission, then structured accessibility controls, then verified visual targets. Cloud requests require a redacted preview and explicit per-task consent. Never promote a failed local action into a more privileged route automatically.
