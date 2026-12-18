@@ -3,6 +3,7 @@
 <key>CFBundleName</key><string>Proxa</string>
 <key>CFBundleExecutable</key><string>Proxa</string>
 <key>CFBundleIdentifier</key><string>co.nunik.proxa.local</string>
+<key>CFBundleIconFile</key><string>Proxa.icns</string>
 <key>CFBundleVersion</key><string>3</string>
 <key>CFBundleShortVersionString</key><string>0.3.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>

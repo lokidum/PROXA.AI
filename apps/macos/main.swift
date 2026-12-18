@@ -125,6 +125,10 @@ final class Strip: NSPanel {
             else if down { self.start() } else if self.startedByKey { self.voice.release() }
         }
         model.failed = failed
+        if !failed.isEmpty {
+            NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(retryKeys),
+                name:NSWorkspace.didTerminateApplicationNotification,object:nil)
+        }
         position()
         panel.center()
         let editMenu = NSMenu()
@@ -206,6 +210,11 @@ final class Strip: NSPanel {
             print("Strip, draft, undo, redo and stop passed")
             quit()
         }
+    }
+    @objc private func retryKeys(_ notification: Notification) {
+        guard !model.failed.isEmpty else { return }
+        model.failed = registerShortcuts(model.failed)
+        position()
     }
     @objc func showDraft() { drawer(.draft); panel.orderFrontRegardless() }
     @objc func undoPhrase() { run("undo draft",pid:front) }

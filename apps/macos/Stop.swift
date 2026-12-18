@@ -8,6 +8,7 @@ import Carbon
     static var state = ShortcutState()
     static var action: ((UInt32, Bool) -> Void)?
     static var monitor: Any?
+    static var installed = false
     static var registrations: [EventHotKeyRef] = []
 
     static func handle(_ id: UInt32, _ down: Bool) {
@@ -56,8 +57,15 @@ func stopHeldShortcut() {
         return noErr
     },2,&events,nil,nil)
     guard result == noErr else { return [1,2] }
+    Shortcuts.installed = true
+    return registerShortcuts([1,2])
+}
+
+@MainActor func registerShortcuts(_ requested: [UInt32]) -> [UInt32] {
+    guard Shortcuts.installed else { return requested }
     var failed = [UInt32]()
     for (id,key) in [(1,kVK_Space),(2,kVK_Escape)] {
+        guard requested.contains(UInt32(id)) else { continue }
         var ref: EventHotKeyRef?
         let code = RegisterEventHotKey(UInt32(key),UInt32(optionKey),
                                        EventHotKeyID(signature:Shortcuts.signature,id:UInt32(id)),
