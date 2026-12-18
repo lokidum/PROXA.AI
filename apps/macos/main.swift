@@ -75,7 +75,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         voice.caption = { [weak self] in self?.heard.stringValue = $0 }
         voice.execute = { [weak self] text in
             guard let self else { return }
-            self.run(text,pid:self.voiceTarget)
+            self.run(text,pid:self.voiceTarget,fromVoice:true)
         }
         let failed = installKeys { [weak self] id,down in
             guard let self else { return }
@@ -103,7 +103,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() { panel.makeKeyAndOrderFront(nil); panel.makeFirstResponder(input) }
-    @objc func quit() { voice.cancel(); NSApp.terminate(nil) }
+    @objc func quit() { desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
         let ok = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
@@ -112,7 +112,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func clear() {
         ticket = UUID()
         voice.cancel()
-        desktop.undo = nil
+        desktop.cancel(clearUndo:true)
         input.stringValue = ""
         heard.stringValue = ""
         plan.stringValue = ""
@@ -123,6 +123,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !voice.active else { return }
         ticket = UUID()
         voiceTarget = front
+        desktop.capture(voiceTarget)
         panel.orderFrontRegardless()
         heard.stringValue = ""
         plan.stringValue = "Release or choose Finish to run"
@@ -147,7 +148,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         """
         alert.beginSheetModal(for:panel)
     }
-    func run(_ text:String,pid:pid_t) {
+    func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
+        if !fromVoice { desktop.cancel() }
         voice.cancel()
         let id = UUID()
         ticket = id
@@ -165,6 +167,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .time: report(DateFormatter.localizedString(from:Date(),dateStyle:.none,timeStyle:.short))
         case .front: report(NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown app")
         default:
+            if !fromVoice {
+                if case .launch = command { /* No AX access needed. */ }
+                else { desktop.capture(pid) }
+            }
             report("Pending · ⌥ Esc to cancel")
             DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
                 guard self.ticket == id else { return }
@@ -176,7 +182,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             self.report(app?.processIdentifier == self.front ? "\(name) is in front" : "Could not verify \(name)")
                         }
                     }
-                } else { self.report(self.desktop.perform(command,pid:pid)) }
+                } else {
+                    self.desktop.execute(command,pid:pid) { message in
+                        if id == self.ticket { self.report(message) }
+                    }
+                }
             }
         }
     }

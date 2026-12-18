@@ -10,29 +10,77 @@ func setAttribute(_ element: AXUIElement, _ key: String, _ value: CFTypeRef) -> 
 }
 
 final class Desktop {
-    var undo: (AXUIElement,Insertion)?
-    func perform(_ command: Command, pid: pid_t) -> String {
-        guard AXIsProcessTrusted() else { return "Allow Accessibility first" }
-        func current() -> Bool {
-            let app = NSWorkspace.shared.frontmostApplication
-            return app?.processIdentifier == pid && app?.bundleURL?.path == "/System/Applications/TextEdit.app"
+    // All AX calls and undo data are confined to this serial queue.
+    private let queue = DispatchQueue(label:"co.nunik.proxa.desktop",qos:.userInitiated)
+    private var undo: (AXUIElement,Insertion)?
+    private struct Target {
+        let pid: pid_t
+        let app, window, field: AXUIElement
+        let state: DocumentState
+        let started: TimeInterval
+        let token: UUID
+    }
+    private var target: Target?
+    private let gate = CancellationGate()
+    func cancel(clearUndo: Bool = false) {
+        gate.renew()
+        queue.async {
+            self.target = nil
+            if clearUndo { self.undo = nil }
         }
-        guard current() else { return "Focus a TextEdit document first" }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app,0.08)
-        guard let window: AXUIElement = attribute(app,"AXFocusedWindow"),
-              attribute(window,"AXSubrole") as String? == "AXStandardWindow",
-              (attribute(window,"AXSheets") as [AXUIElement]? ?? []).isEmpty else { return "Use a normal document window" }
+    }
+    private func state(_ field: AXUIElement) -> DocumentState? {
+        var cf = CFRange()
+        guard let count: Int = attribute(field,"AXNumberOfCharacters"),
+              let selection: AXValue = attribute(field,"AXSelectedTextRange"),
+              AXValueGetValue(selection,.cfRange,&cf) else { return nil }
+        return DocumentState(count, NSRange(location:cf.location,length:cf.length))
+    }
+    private func current(_ pid: pid_t) -> Bool {
+        let app = NSWorkspace.shared.frontmostApplication
+        return app?.processIdentifier == pid && app?.bundleURL?.path == "/System/Applications/TextEdit.app"
+    }
+    func capture(_ pid: pid_t) {
+        let token = gate.renew()
+        let started = ProcessInfo.processInfo.systemUptime
+        queue.async {
+            self.target = nil
+            guard self.gate.accepts(token), self.current(pid), AXIsProcessTrusted() else { return }
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app,0.08)
+            guard let window: AXUIElement = attribute(app,"AXFocusedWindow"),
+                  attribute(window,"AXSubrole") as String? == "AXStandardWindow",
+                  let field: AXUIElement = attribute(app,"AXFocusedUIElement"),
+                  attribute(field,"AXRole") as String? == "AXTextArea",
+                  let state = self.state(field), self.gate.accepts(token),
+                  ProcessInfo.processInfo.systemUptime - started < 0.4 else { return }
+            self.target = Target(pid:pid,app:app,window:window,field:field,state:state,started:started,token:token)
+        }
+    }
+    func execute(_ command: Command, pid: pid_t, completion: @escaping (String)->Void) {
+        queue.async {
+            let message = self.perform(command,pid:pid)
+            DispatchQueue.main.async { completion(message) }
+        }
+    }
+    private func perform(_ command: Command, pid: pid_t) -> String {
+        guard AXIsProcessTrusted() else { return "Allow Accessibility first" }
+        guard let saved = target, saved.pid == pid else { return "Focus a TextEdit document first" }
+        target = nil
+        let app = saved.app, window = saved.window, field = saved.field
+        func focused(_ expected: DocumentState? = nil) -> Bool {
+            guard let active: AXUIElement = attribute(app,"AXFocusedWindow"), CFEqual(window,active),
+                  let now: AXUIElement = attribute(app,"AXFocusedUIElement"), CFEqual(field,now),
+                  (attribute(window,"AXSheets") as [AXUIElement]? ?? []).isEmpty,
+                  state(field) == (expected ?? saved.state), current(pid),
+                  ProcessInfo.processInfo.systemUptime - saved.started < 25 else { return false }
+            return gate.accepts(saved.token)
+        }
+        guard focused() else { return "Document or selection changed" }
         if case .button(let key) = command {
             guard let button: AXUIElement = attribute(window,key),
-                  attribute(button,"AXSubrole") as String? == key, current() else { return "Button unavailable" }
+                  attribute(button,"AXSubrole") as String? == key, focused() else { return "Button unavailable" }
             return AXUIElementPerformAction(button,"AXPress" as CFString) == .success ? "Press sent · check window" : "Press failed"
-        }
-        guard let field: AXUIElement = attribute(app,"AXFocusedUIElement"),
-              attribute(field,"AXRole") as String? == "AXTextArea" else { return "Place the cursor in TextEdit" }
-        func focused() -> Bool {
-            guard let now: AXUIElement = attribute(app,"AXFocusedUIElement") else { return false }
-            return CFEqual(field,now) && current()
         }
         func select(_ range: NSRange) -> Bool {
             var cf = CFRange(location:range.location,length:range.length)
@@ -68,7 +116,9 @@ final class Desktop {
             guard let (old,edit) = undo, CFEqual(old,field),
                   let value: String = attribute(field,"AXValue"), edit.matches(value),
                   select(edit.range), let selected: String = attribute(field,"AXSelectedText"),
-                  selected.utf16.elementsEqual(edit.inserted.utf16), focused(),
+                  selected.utf16.elementsEqual(edit.inserted.utf16),
+                  let verified: String = attribute(field,"AXValue"), edit.matches(verified),
+                  let expected = DocumentState(saved.state.count,edit.range), focused(expected),
                   setAttribute(field,"AXSelectedText","" as CFString) else { return "Cannot safely undo" }
             undo = nil
             guard let restored: String = attribute(field,"AXValue"), restored.utf16.elementsEqual(edit.before.utf16) else { return "Check undo in TextEdit" }
