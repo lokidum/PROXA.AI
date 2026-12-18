@@ -1,0 +1,29 @@
+# Engineering record 0.1
+
+19 December 2026 · Codex implementation · Founder decisions and independent review pending  
+Evidence is the supplied brief and this source tree, especially core/Command.swift, apps/macos and tests/main.swift.
+
+## ADR-001 | Native Mac first | Proposed, prototype implemented
+
+Use Swift and AppKit for a floating nonactivating panel, Carbon hot keys, Apple Speech with on-device recognition required and AX for document access. This avoids bundling model weights or requiring a server. A bundled recogniser may improve locale coverage but needs size, licence and latency tests. Cross-platform UI would still require native permission and focus handling. Keep command parsing independent of AppKit. Split the stop listener and executor into separate processes before expanding privileges. No background memory database is needed for the current session.
+
+## ADR-002 | Routing | Proposed, first two paths implemented
+
+First handle Stop, then exact local intents. Only recognised app names map to fixed system paths. Text payloads are data. Unknown commands fail closed. For future complex tasks prefer the platform's native AI or official API with scoped permission, then structured accessibility controls, then verified visual targets. Cloud requests require a redacted preview and explicit per-task consent. Never promote a failed local action into a more privileged route automatically.
+
+## Threat model and review queue
+
+| Boundary | Current control | Remaining test or design |
+|---|---|---|
+| Ambient voice or replay | User opens a bounded 20 second session. Only final results after release can act. Stop also uses partial results. | Background speech can still trigger commands. Test speaker overlap. Add independent local keyword listener. |
+| Malicious instructions | Exact grammar, no shell, no web input or general button pressing | Test near matches, recognition errors and audio injection. |
+| Wrong document | Check process, TextEdit path, AX role and focus, refuse replacement and verify resulting text | Same-process document changes before dispatch and changes between AX calls remain possible. Bind a window and field at capture time. Scratch files only. |
+| Sensitive data | No app transcript files, audio logs, clipboard or cloud calls. One undo record retains document contents in RAM. | Clear captions, Stop or quit to clear that record. Review OS retention and crash reports before private use. |
+| Cancellation | Session tokens discard stale callbacks. Pending work has a 450 ms cancellation window. | Shared main loop and synchronous AX calls can delay Stop. No guaranteed latency or rollback after dispatch. |
+| Consequential actions | No command for sending, deleting files, buying, publishing or unrestricted clicks | Keep disabled until an isolated approval surface and independent review exist. |
+
+Proposed desktop lease binds one user action to process, window, field, expected selection, content fingerprint and a short expiry. Revoke on focus change, physical intervention, sleep or Stop. The executor must check the lease before each write. For high-impact operations an isolated native window must show target, exact payload and consequence and accept a fresh accessible user gesture. Bind consent to a single-use action digest. Reject simulated events, stale grants and changed targets. No model or screen text can mint consent.
+
+## Research and release gates
+
+Treat inherited competitor claims as unverified. Record primary URL, publisher, publication and access dates, version, geography, test evidence and reviewer for each capability. Distinguish vendor claims from independently reproduced behaviour. Start with offline speech, stop access and platform permissions. LAWYER review required for public naming, distribution terms, recording consent and future model and integration licences. No legal or competitor findings are asserted here.

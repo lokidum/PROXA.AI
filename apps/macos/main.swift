@@ -1,0 +1,188 @@
+import Cocoa
+
+final class Strip: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) { stop() }
+    let voice = Voice(), desktop = Desktop()
+    let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+    let panel = Strip(contentRect:NSRect(x:0,y:0,width:564,height:335),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false)
+    let heard = NSTextField(labelWithString:"Try “open TextEdit”")
+    let plan = NSTextField(labelWithString:"One command at a time")
+    let state = NSTextField(labelWithString:"Ready")
+    let input = NSTextField()
+    let talk = NSButton()
+    var ticket = UUID()
+    var voiceTarget: pid_t = 0
+    var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
+    func applicationDidFinishLaunching(_ note: Notification) {
+        item.button?.title = "◯ Proxa"
+        let menu = NSMenu()
+        for (title,action) in [("Show captions",#selector(show)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+            menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
+        }
+        item.menu = menu
+        panel.title = "Proxa    /    Local commands"
+        panel.delegate = self
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
+        panel.isMovableByWindowBackground = true
+        panel.setAccessibilityLabel("Proxa captions")
+        let view = panel.contentView!
+        func place(_ control: NSControl,_ x:Int,_ y:Int,_ width:Int,_ height:Int) {
+            control.frame = NSRect(x:x,y:y,width:width,height:height)
+            view.addSubview(control)
+        }
+        for (i,pair) in [("Heard",heard),("Plan",plan),("Status",state)].enumerated() {
+            let label = NSTextField(labelWithString:pair.0)
+            label.font = .systemFont(ofSize:15,weight:.medium)
+            label.textColor = .secondaryLabelColor
+            place(label,20,293-i*36,74,23)
+            let line = pair.1
+            line.font = .systemFont(ofSize:20,weight:i == 2 ? .semibold : .regular)
+            line.lineBreakMode = .byTruncatingTail
+            line.setAccessibilityLabel(pair.0)
+            place(line,98,290-i*36,447,29)
+        }
+        input.placeholderString = "Type a command"
+        input.font = .systemFont(ofSize:20)
+        input.setAccessibilityLabel("Command")
+        input.target = self
+        input.action = #selector(submit)
+        place(input,20,158,426,44)
+        func button(_ text:String,_ action:Selector,_ x:Int,_ y:Int,_ width:Int,_ b:NSButton = NSButton()) {
+            b.title = text
+            b.target = self
+            b.action = action
+            b.bezelStyle = .regularSquare
+            b.font = .systemFont(ofSize:16,weight:.medium)
+            place(b,x,y,width,44)
+        }
+        button("Run",#selector(submit),454,158,90)
+        button("Listen",#selector(toggle),20,104,151,talk)
+        button("Stop   ⌥ Esc",#selector(stop),179,104,190)
+        button("Commands",#selector(help),377,104,167)
+        button("Enable voice",#selector(enable),20,50,151)
+        button("Accessibility",#selector(access),179,50,190)
+        button("Clear captions",#selector(clear),377,50,167)
+        let hint = NSTextField(labelWithString:"Hold ⌥ Space to talk, or choose Listen then Finish.")
+        hint.font = .systemFont(ofSize:15)
+        place(hint,20,13,524,24)
+        voice.report = { [weak self] in self?.report($0) }
+        voice.caption = { [weak self] in self?.heard.stringValue = $0 }
+        voice.execute = { [weak self] text in
+            guard let self else { return }
+            self.run(text,pid:self.voiceTarget)
+        }
+        let failed = installKeys { [weak self] id,down in
+            guard let self else { return }
+            if id == 2 { if down { self.stop() } }
+            else if down { self.start() } else { self.voice.release() }
+        }
+        if !failed.isEmpty { hint.stringValue = "Unavailable: " + failed.map { $0 == 1 ? "⌥ Space" : "⌥ Esc" }.joined(separator:", ") + ". Use the buttons." }
+        panel.center()
+        show()
+        if CommandLine.arguments.contains("--smoke") {
+            run("time",pid:front)
+            precondition(panel.isVisible && plan.stringValue == "Read the local time")
+            run("open TextEdit",pid:front)
+            stop()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+            precondition(state.stringValue == "Stopped" && !voice.active)
+            print("Strip, command and stop passed")
+            quit()
+        }
+    }
+    func report(_ message:String) {
+        state.stringValue = message
+        talk.title = voice.active ? "Finish" : "Listen"
+        item.button?.title = voice.active ? "● Proxa" : message == "Stopped" ? "■ Proxa" : "◯ Proxa"
+        NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
+    }
+    @objc func show() { panel.makeKeyAndOrderFront(nil); panel.makeFirstResponder(input) }
+    @objc func quit() { voice.cancel(); NSApp.terminate(nil) }
+    @objc func enable() { voice.enable() }
+    @objc func access() {
+        let ok = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
+        report(ok ? "Accessibility enabled" : "Allow Proxa in System Settings")
+    }
+    @objc func clear() {
+        ticket = UUID()
+        voice.cancel()
+        desktop.undo = nil
+        input.stringValue = ""
+        heard.stringValue = ""
+        plan.stringValue = ""
+        report("Ready")
+    }
+    @objc func stop() { clear(); report("Stopped") }
+    func start() {
+        guard !voice.active else { return }
+        ticket = UUID()
+        voiceTarget = front
+        panel.orderFrontRegardless()
+        heard.stringValue = ""
+        plan.stringValue = "Release or choose Finish to run"
+        voice.begin()
+    }
+    @objc func toggle() { if voice.active { voice.release() } else { start() } }
+    @objc func submit() {
+        let text = input.stringValue
+        input.stringValue = ""
+        run(text,pid:front)
+    }
+    @objc func help() {
+        stop()
+        let alert = NSAlert()
+        alert.messageText = "Local commands"
+        alert.informativeText = """
+        Open or switch to \(Command.apps.values.sorted().joined(separator:", ")).
+
+        In a TextEdit document, try “type Hello”, “undo”, “select all”, “go to start”, “go to end”, “scroll up”, “scroll down”, “scroll to top”, “scroll to bottom”, “press zoom” or “press minimise”.
+
+        Also try “current app”, “time” or “clear captions”. Say “stop”, “wait” or “cancel” while listening. Option Escape cancels pending work. Completed actions remain.
+        """
+        alert.beginSheetModal(for:panel)
+    }
+    func run(_ text:String,pid:pid_t) {
+        voice.cancel()
+        let id = UUID()
+        ticket = id
+        heard.stringValue = text
+        guard let command = Command.parse(text) else {
+            plan.stringValue = "No action"
+            report("Unknown command · try Commands")
+            return
+        }
+        plan.stringValue = command.plan
+        switch command {
+        case .stop: stop()
+        case .clear: clear()
+        case .help: help()
+        case .time: report(DateFormatter.localizedString(from:Date(),dateStyle:.none,timeStyle:.short))
+        case .front: report(NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown app")
+        default:
+            report("Pending · ⌥ Esc to cancel")
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+                guard self.ticket == id else { return }
+                if case .launch(let name) = command {
+                    let path = name == "Finder" ? "/System/Library/CoreServices/Finder.app" : name == "Safari" ? "/Applications/Safari.app" : "/System/Applications/\(name).app"
+                    NSWorkspace.shared.openApplication(at:URL(fileURLWithPath:path),configuration:.init()) { app,_ in
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
+                            guard id == self.ticket else { return }
+                            self.report(app?.processIdentifier == self.front ? "\(name) is in front" : "Could not verify \(name)")
+                        }
+                    }
+                } else { self.report(self.desktop.perform(command,pid:pid)) }
+            }
+        }
+    }
+}
+let app = NSApplication.shared
+let delegate = App()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

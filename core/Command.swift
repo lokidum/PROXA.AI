@@ -1,0 +1,74 @@
+import Foundation
+
+enum Command: Equatable {
+    case stop, help, front, time, undo, clear
+    case launch(String), scroll(String), button(String), write(String), select(String)
+    static let apps = ["textedit":"TextEdit", "finder":"Finder", "safari":"Safari",
+                       "notes":"Notes", "preview":"Preview", "calculator":"Calculator",
+                       "calendar":"Calendar", "reminders":"Reminders", "music":"Music",
+                       "photos":"Photos", "maps":"Maps", "contacts":"Contacts"]
+    static let stops = ["stop","cancel","wait","stop now","please stop","proxa stop"]
+    static func normal(_ raw: String) -> String {
+        raw.lowercased().split(whereSeparator: \.isWhitespace).joined(separator:" ")
+            .trimmingCharacters(in: CharacterSet(charactersIn:".!?"))
+    }
+    static func parse(_ raw: String) -> Command? {
+        let input = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        let s = normal(input)
+        if stops.contains(s) { return .stop }
+        for prefix in ["type ", "dictate "] where input.lowercased().hasPrefix(prefix) {
+            let payload = String(input.dropFirst(prefix.count))
+            guard !payload.isEmpty, payload.utf16.count <= 1000,
+                  payload.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
+            return .write(payload)
+        }
+        let key = s.replacingOccurrences(of:"text edit",with:"textedit")
+        for prefix in ["open ","switch to ","show ","launch ","go to "] where key.hasPrefix(prefix) {
+            if let app = apps[String(key.dropFirst(prefix.count))] { return .launch(app) }
+        }
+        switch s {
+        case "help","commands","show commands": return .help
+        case "current app","where am i","what app": return .front
+        case "time","what time is it": return .time
+        case "undo","undo that": return .undo
+        case "clear captions": return .clear
+        case "scroll up","scroll down","scroll to top","scroll to bottom": return .scroll(String(s.split(separator:" ").last!))
+        case "select all","go to start","go to end": return .select(String(s.split(separator:" ").last!))
+        case "press zoom","click zoom": return .button("AXZoomButton")
+        case "press minimise","click minimise","press minimize","click minimize": return .button("AXMinimizeButton")
+        default: return nil
+        }
+    }
+    var plan: String {
+        switch self {
+        case .launch(let app): return "Bring \(app) forward"
+        case .write(let t): return "Insert \(t.count) characters in TextEdit"
+        case .button(let role): return role == "AXZoomButton" ? "Zoom TextEdit" : "Minimise TextEdit"
+        case .scroll(let d): return "Scroll TextEdit · \(d)"
+        case .select(let d): return "TextEdit selection · \(d)"
+        case .undo: return "Reverse my last insertion"
+        case .front: return "Identify the front app"
+        case .time: return "Read the local time"
+        case .help: return "Show commands"
+        case .clear: return "Clear captions"
+        case .stop: return "Cancel"
+        }
+    }
+}
+
+// Only allow rollback while the exact edited text is still present.
+struct Insertion {
+    let range: NSRange
+    let before: String
+    let after: String
+    let inserted: String
+    init?(_ text: String, _ position: NSRange, _ addition: String) {
+        guard position.length == 0, position.location >= 0, position.location <= text.utf16.count,
+              text.indices.contains(String.Index(utf16Offset:position.location,in:text)) || position.location == text.utf16.count else { return nil }
+        before = text
+        after = (text as NSString).replacingCharacters(in:position,with:addition)
+        range = NSRange(location:position.location,length:addition.utf16.count)
+        inserted = addition
+    }
+    func matches(_ value: String) -> Bool { value.utf16.elementsEqual(after.utf16) }
+}
