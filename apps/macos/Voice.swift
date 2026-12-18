@@ -163,7 +163,7 @@ final class Voice {
             report("Finishing transcript on this Mac")
         case .hold:
             closeAudio()
-            report("Mic off. Release to run or Esc to cancel.")
+            report("Mic off. Release to run or choose Stop.")
         case .run(let text):
             cancel()
             execute(text)

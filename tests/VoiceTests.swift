@@ -4,6 +4,15 @@ func runVoiceTests() {
     var session = VoiceSession()
     func start(_ tap: Bool = false) -> UUID { session.start(handsFree: tap, now: 0) }
     var id = start()
+    for final in [false,true] {
+        id = start()
+        check(session.receive("type Hello. Proxa, stop!", final:final, failed:false, id:id, now:1) == .stop,"stop cumulative speech")
+    }
+    id = start()
+    _ = session.audio(0.02,duration:0.2,id:id,now:1)
+    _ = session.receive("draft hello",final:false,failed:false,id:id,now:2)
+    check(session.tick(id:id,now:6.1) == .review("draft hello"),"unplugged mic keeps partial")
+    check(Command.parse("draft Proxa stop") == .draft("Proxa stop"),"typed stop suffix stays literal")
     id = start(true)
     _ = session.receive("draft quiet", final: false, failed: false, id: id, now: 1)
     for n in 1...7 { _ = session.audio(0.003, duration: 0.2, id: id, now: 1 + Double(n) * 0.2) }
@@ -53,7 +62,9 @@ func runVoiceTests() {
     check(session.tick(id: id, now: 6) == .failed("No audio. Check the input device."), "diagnose missing audio")
     id = start()
     _ = session.audio(0, duration: 0.1, id: id, now: 1)
+    _ = session.audio(0,duration:0.1,id:id,now:5)
     check(session.tick(id: id, now: 6) == .none, "silence differs from missing audio")
+    _ = session.audio(0,duration:0.1,id:id,now:11)
     check(session.tick(id: id, now: 12) == .failed("No speech heard. Check the mic level."), "diagnose silence")
 
     for tap in [true, false] {

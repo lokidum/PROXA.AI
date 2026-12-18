@@ -10,7 +10,7 @@ struct VoiceSession {
     private(set) var id = UUID()
     private(set) var transcript = ""
     private var handsFree = false
-    private var heardInput = false
+    private var lastBuffer: TimeInterval?
     private var heardSound = false
     private var quietDuration: TimeInterval = 0
     private var lastChange: TimeInterval = 0
@@ -42,7 +42,8 @@ struct VoiceSession {
 
     mutating func receive(_ text: String, final: Bool, failed: Bool, id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase == .capturing || phase == .finishing else { return .none }
-        if Command.parse(text) == .stop { return complete(.stop) }
+        let tail = text.lowercased().split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }).suffix(2)
+        if tail.elementsEqual(["proxa","stop"]) || Command.parse(text) == .stop { return complete(.stop) }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !clean.isEmpty, clean != transcript { transcript = clean; lastChange = now }
         if failed || now >= deadline || (final && clean.isEmpty) {
@@ -57,7 +58,7 @@ struct VoiceSession {
 
     mutating func audio(_ amplitude: Double, duration: TimeInterval, id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase == .capturing else { return .none }
-        heardInput = true
+        lastBuffer = now
         if amplitude > 0.004 {
             heardSound = true
             quietDuration = 0
@@ -83,8 +84,10 @@ struct VoiceSession {
 
     mutating func tick(id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase != .idle else { return .none }
+        if phase == .capturing && now - (lastBuffer ?? started) >= 5 {
+            return recover("No audio. Check the input device.")
+        }
         if phase == .capturing && transcript.isEmpty {
-            if !heardInput && now - started >= 5 { return recover("No audio. Check the input device.") }
             if !heardSound && now - started >= 12 { return recover("No speech heard. Check the mic level.") }
         }
         guard now >= deadline else { return .none }
