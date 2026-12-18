@@ -1,91 +1,206 @@
-import Cocoa
-import Speech
 import AVFoundation
-import Carbon
+import Speech
+import Accelerate
 
-final class Voice {
-    private let engine = AVAudioEngine()
-    private var task: SFSpeechRecognitionTask?
+// Serialise endAudio with the tap's final append. Never keep a copy of the recording.
+private final class AudioSink: @unchecked Sendable {
+    private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var token = UUID()
-    private var recogniser: SFSpeechRecognizer?
-    private var tapped = false
-    private var released = false
-    var active: Bool { request != nil }
-    var report: (String)->Void = {_ in}
-    var caption: (String)->Void = {_ in}
-    var execute: (String)->Void = {_ in}
-    func enable() {
-        AVCaptureDevice.requestAccess(for:.audio) { allowed in
-            DispatchQueue.main.async {
-                guard allowed else { self.report("Microphone access required"); return }
-                SFSpeechRecognizer.requestAuthorization { status in
-                    DispatchQueue.main.async { self.report(status == .authorized ? "Try holding ⌥ Space" : "Speech access required") }
-                }
-            }
-        }
+    private let meter: @Sendable (Double, TimeInterval) -> Void
+
+    init(_ request: SFSpeechAudioBufferRecognitionRequest, meter: @escaping @Sendable (Double, TimeInterval) -> Void) {
+        self.request = request
+        self.meter = meter
     }
-    func begin() {
-        guard !active else { return }
-        guard AVCaptureDevice.authorizationStatus(for:.audio) == .authorized,
-              SFSpeechRecognizer.authorizationStatus() == .authorized else { report("Choose Enable voice first"); return }
-        guard let speech = ["en-AU","en-US"].compactMap({ SFSpeechRecognizer(locale:Locale(identifier:$0)) }).first(where: { $0.supportsOnDeviceRecognition && $0.isAvailable }) else { report("Offline English unavailable · type instead"); return }
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus:0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { report("No microphone"); return }
-        let id = UUID()
-        token = id
-        released = false
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.requiresOnDeviceRecognition = true
-        req.shouldReportPartialResults = true
-        req.contextualStrings = ["TextEdit", "Proxa stop", "scroll down"]
-        request = req
-        recogniser = speech
-        task = speech.recognitionTask(with:req) { result,error in
-            DispatchQueue.main.async {
-                guard id == self.token else { return }
-                if let result {
-                    let text = result.bestTranscription.formattedString
-                    self.caption(text)
-                    if Command.parse(text) == .stop { self.execute("stop"); return }
-                    if result.isFinal {
-                        let ready = self.released
-                        self.cancel()
-                        if ready { self.execute(text) } else { self.report("Ended early · try again") }
-                        return
-                    }
-                }
-                if error != nil { self.cancel(); self.report("No local result · try typing") }
-            }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        guard buffer.frameLength > 0, buffer.format.sampleRate > 0 else { return }
+        lock.lock()
+        guard let request else { lock.unlock(); return }
+        request.append(buffer)
+        lock.unlock()
+        var rms: Float = 0
+        if let channel = buffer.floatChannelData?[0] {
+            vDSP_rmsqv(channel, vDSP_Stride(buffer.stride), &rms, vDSP_Length(buffer.frameLength))
         }
-        input.installTap(onBus:0,bufferSize:1024,format:format) { buffer,_ in req.append(buffer) }
-        tapped = true
-        do { try engine.start(); report("Listening · \(speech.locale.identifier)") }
-        catch { cancel(); report("Microphone unavailable"); return }
-        DispatchQueue.main.asyncAfter(deadline:.now()+20) {
-            if id == self.token { self.cancel(); self.report("Timed out · cancelled") }
-        }
+        meter(Double(rms), Double(buffer.frameLength) / buffer.format.sampleRate)
     }
-    func release() {
-        guard active, !released else { return }
-        released = true
-        closeAudio()
-        report("Waiting for local transcript")
-        DispatchQueue.main.asyncAfter(deadline:.now()+3) { [token] in
-            if token == self.token { self.cancel(); self.report("No final transcript · cancelled") }
-        }
-    }
-    private func closeAudio() {
-        if tapped { engine.stop(); engine.inputNode.removeTap(onBus:0); tapped = false; request?.endAudio() }
-    }
-    func cancel() {
-        token = UUID()
-        closeAudio()
-        task?.cancel()
-        task = nil
+
+    func end() {
+        lock.lock()
+        let current = request
         request = nil
-        recogniser = nil
+        lock.unlock()
+        current?.endAudio()
+    }
+
+    func install(on input: AVAudioInputNode) throws {
+        #if compiler(>=6.4)
+        if #available(macOS 27.0, *) {
+            try input.installAudioTap(onBus: 0, bufferSize: 1024, format: nil) { [self] audio, _ in
+                append(AVAudioPCMBuffer(copying: audio))
+            }
+        } else {
+            input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [self] audio, _ in append(audio) }
+        }
+        #else
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [self] audio, _ in append(audio) }
+        #endif
     }
 }
 
+@MainActor
+final class Voice {
+    private var engine: AVAudioEngine?
+    private var task: SFSpeechRecognitionTask?
+    private var sink: AudioSink?
+    private var recogniser: SFSpeechRecognizer?
+    private var timer: Task<Void, Never>?
+    private var permission: Task<Void, Never>?
+    private var session = VoiceSession()
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    var active: Bool { session.phase != .idle }
+    var finishing: Bool { session.phase == .finishing }
+    var recording: Bool { session.phase == .capturing }
+    var report: (String) -> Void = { _ in }
+    var caption: (String) -> Void = { _ in }
+    var execute: (String) -> Void = { _ in }
+    var review: (String) -> Void = { _ in }
+    var level: (Double) -> Void = { _ in }
+
+    func enable() {
+        guard !active else { return }
+        permission?.cancel()
+        permission = Task { [weak self] in
+            let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+            guard !Task.isCancelled else { return }
+            guard allowed else { self?.report("Allow Microphone in Privacy & Security"); return }
+            let status = await withCheckedContinuation { continuation in
+                SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+            }
+            guard !Task.isCancelled else { return }
+            self?.report(status == .authorized ? "Voice ready. Hold ⌥ Space." : "Allow Speech Recognition in Privacy & Security")
+        }
+    }
+
+    func begin(handsFree: Bool = false) {
+        guard !active else { return }
+        permission?.cancel()
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+              SFSpeechRecognizer.authorizationStatus() == .authorized else {
+            report("Enable voice to allow microphone and speech access")
+            return
+        }
+        guard let speech = ["en-AU", "en-US"].compactMap({ SFSpeechRecognizer(locale: Locale(identifier: $0)) })
+                .first(where: { $0.supportsOnDeviceRecognition && $0.isAvailable }) else {
+            report("Offline English unavailable. Check Dictation settings.")
+            return
+        }
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { report("Check your input device"); return }
+
+        let id = session.start(handsFree: handsFree, now: now)
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = true
+        request.taskHint = .dictation
+        request.contextualStrings = ["TextEdit", "Proxa stop", "scroll down", "Nunik"]
+        recogniser = speech
+        task = speech.recognitionTask(with: request) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString ?? ""
+            let final = result?.isFinal ?? false
+            let failed = error != nil
+            DispatchQueue.main.async {
+                guard let self, self.session.id == id else { return }
+                let effect = self.session.receive(text, final: final, failed: failed, id: id, now: self.now)
+                if !text.isEmpty && effect != .stop { self.caption(text) }
+                self.apply(effect)
+            }
+        }
+        let sink = AudioSink(request) { [weak self] rms, duration in
+            DispatchQueue.main.async {
+                guard let self, self.session.id == id, self.recording else { return }
+                self.level(min(1, sqrt(max(0, rms) * 8)))
+                let effect = self.session.audio(rms, duration: duration, id: id, now: self.now)
+                self.apply(effect)
+            }
+        }
+        self.sink = sink
+        do {
+            try sink.install(on: input)
+            self.engine = engine
+            engine.prepare()
+            try engine.start()
+        } catch {
+            cancel()
+            report("Could not start the microphone. Check Sound input.")
+            return
+        }
+        report(handsFree ? "Listening. Pause to finish." : "Listening. Release to finish.")
+        timer = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                guard let self, self.session.id == id else { return }
+                let effect = self.session.tick(id: id, now: self.now)
+                self.apply(effect)
+            }
+        }
+    }
+
+    func release() {
+        let effect = session.release(now: now)
+        apply(effect)
+    }
+
+    private func apply(_ effect: VoiceSession.Effect) {
+        switch effect {
+        case .none: break
+        case .finishInput:
+            closeAudio()
+            task?.finish()
+            report("Finishing transcript on this Mac")
+        case .hold:
+            closeAudio()
+            report("Mic off. Release to run or Esc to cancel.")
+        case .run(let text):
+            cancel()
+            execute(text)
+        case .review(let text):
+            cancel()
+            review(text)
+            report("Review the transcript, then press Run")
+        case .failed(let reason):
+            cancel()
+            report(reason)
+        case .stop:
+            // The controller revokes desktop work before tearing down audio.
+            execute("stop")
+            if engine != nil { cancel() }
+        }
+    }
+
+    private func closeAudio() {
+        if let engine {
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            self.engine = nil
+        }
+        sink?.end()
+        sink = nil
+        level(0)
+    }
+
+    func cancel() {
+        session.cancel()
+        timer?.cancel()
+        timer = nil
+        permission?.cancel()
+        permission = nil
+        closeAudio()
+        task?.cancel()
+        task = nil
+        recogniser = nil
+    }
+}

@@ -16,7 +16,8 @@ enum Command: Equatable {
     static func parse(_ raw: String) -> Command? {
         let input = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         let s = normal(input)
-        if stops.contains(s) { return .stop }
+        let stopWords = s.split(whereSeparator: { $0.isPunctuation || $0.isWhitespace }).joined(separator: " ")
+        if stops.contains(stopWords) || stopWords == "stop please" { return .stop }
         for prefix in ["type ", "dictate ", "draft "] where input.lowercased().hasPrefix(prefix) {
             let payload = String(input.dropFirst(prefix.count))
             guard !payload.isEmpty, payload.utf16.count <= 1000,

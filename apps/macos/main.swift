@@ -4,7 +4,7 @@ import AVFoundation
 final class Strip: NSPanel {
     override var canBecomeKey: Bool { true }
 }
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
+@MainActor final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { stop() }
     let voice = Voice(), desktop = Desktop()
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
@@ -20,6 +20,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let preview = NSTextView()
     let undoButton = NSButton(), redoButton = NSButton(), copyButton = NSButton()
     var ticket = UUID()
+    var capturedAt: TimeInterval = 0
+    var startedByKey = false
     var voiceTarget: pid_t = 0
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -79,20 +81,36 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         place(hint,20,13,524,24)
         voice.report = { [weak self] in self?.report($0) }
         voice.caption = { [weak self] in self?.heard.stringValue = $0 }
+        voice.review = { [weak self] text in
+            guard let self else { return }
+            self.desktop.cancel()
+            self.input.stringValue = text
+            self.plan.stringValue = "Check text before running"
+            self.show()
+        }
         voice.execute = { [weak self] text in
             guard let self else { return }
+            if Command.parse(text) == .stop { self.stop(); return }
             self.run(text,pid:self.voiceTarget,fromVoice:true)
         }
         let failed = installKeys { [weak self] id,down in
             guard let self else { return }
             if id == 2 { if down { self.stop() } }
-            else if down { self.start() } else { self.voice.release() }
+            else if down { self.start() } else if self.startedByKey { self.voice.release() }
         }
         if !failed.isEmpty { hint.stringValue = "Unavailable: " + failed.map { $0 == 1 ? "⌥ Space" : "⌥ Esc" }.joined(separator:", ") + ". Use the buttons." }
         configureDraft()
         panel.center()
         show()
         if CommandLine.arguments.contains("--smoke") {
+            voice.review("open TextEdit")
+            precondition(input.stringValue == "open TextEdit" && plan.stringValue == "Check text before running")
+            voice.execute("stop")
+            precondition(input.stringValue.isEmpty && state.stringValue == "Stopped")
+            capturedAt = ProcessInfo.processInfo.systemUptime - 26
+            voice.execute("type late")
+            precondition(input.stringValue == "type late")
+            stop()
             run("time",pid:front)
             precondition(panel.isVisible && plan.stringValue == "Read the local time")
             run("draft Hello Nunik",pid:front)
@@ -202,18 +220,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
-    func start() {
+    func start(handsFree: Bool = false) {
         guard !voice.active else { return }
         ticket = UUID()
         speech.stopSpeaking(at:.immediate)
+        startedByKey = !handsFree
+        capturedAt = ProcessInfo.processInfo.systemUptime
         voiceTarget = front
         desktop.capture(voiceTarget)
         panel.orderFrontRegardless()
         heard.stringValue = ""
         plan.stringValue = "Release or choose Finish to run"
-        voice.begin()
+        voice.begin(handsFree:handsFree)
     }
-    @objc func toggle() { if voice.active { voice.release() } else { start() } }
+    @objc func toggle() { if voice.active { voice.release() } else { start(handsFree:true) } }
     @objc func submit() {
         let text = input.stringValue
         input.stringValue = ""
@@ -235,6 +255,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.beginSheetModal(for:panel)
     }
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
+        if Command.parse(text) == .stop { stop(); return }
         speech.stopSpeaking(at:.immediate)
         if !fromVoice { desktop.cancel() }
         voice.cancel()
@@ -268,6 +289,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .time: report(DateFormatter.localizedString(from:Date(),dateStyle:.none,timeStyle:.short))
         case .front: report(NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown app")
         default:
+            if fromVoice && ProcessInfo.processInfo.systemUptime - capturedAt >= 24 {
+                if case .launch = command { /* Explicit app names have no document lease. */ }
+                else {
+                    voice.review(text)
+                    report("Focus the document again, then press Run")
+                    return
+                }
+            }
             if !fromVoice {
                 if case .launch = command { /* No AX access needed. */ }
                 else { desktop.capture(pid) }
@@ -293,7 +322,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 let app = NSApplication.shared
-let delegate = App()
+let delegate = MainActor.assumeIsolated { App() }
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()

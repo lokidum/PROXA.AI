@@ -1,0 +1,70 @@
+import Foundation
+
+func runVoiceTests() {
+    var session = VoiceSession()
+    func start(_ tap: Bool = false) -> UUID { session.start(handsFree: tap, now: 0) }
+    var id = start()
+    id = start(true)
+    _ = session.receive("draft quiet", final: false, failed: false, id: id, now: 1)
+    for n in 1...7 { _ = session.audio(0.003, duration: 0.2, id: id, now: 1 + Double(n) * 0.2) }
+    check(session.phase == .finishing || session.audio(0, duration: 0.2, id: id, now: 2.6) == .finishInput, "quiet partial can finish")
+    id = start()
+    check(session.receive("open Notes", final: true, failed: false, id: id, now: 1) == .hold, "hold early final")
+    check(session.phase == .heldFinal, "mic closed while awaiting release")
+    check(session.release(now: 2) == .run("open Notes"), "release held final")
+    check(session.release(now: 2) == .none, "ignore repeated release")
+    check(session.receive("open Notes", final: true, failed: false, id: id, now: 3) == .none, "no duplicate command")
+
+    id = start()
+    check(session.receive("draft early", final: true, failed: false, id: id, now: 1) == .hold, "early draft held")
+    check(session.tick(id: id, now: 10) == .review("draft early"), "unreleased final becomes review only")
+    check(session.release(now: 11) == .none, "late release ignored")
+
+    id = start()
+    check(session.receive("draft late", final: false, failed: false, id: id, now: 34) == .none, "keep partial")
+    check(session.release(now: 34.9) == .finishInput, "finish near recording limit")
+    check(session.tick(id: id, now: 35.1) == .none, "capture timer no longer applies")
+    check(session.tick(id: id, now: 40.5) == .none, "allow a delayed final")
+    check(session.receive("draft late arrival", final: true, failed: false, id: id, now: 41) == .run("draft late arrival"), "accept delayed final")
+
+    id = start()
+    _ = session.receive("open Finder", final: false, failed: false, id: id, now: 1)
+    _ = session.release(now: 2)
+    check(session.tick(id: id, now: 11) == .review("open Finder"), "no action on timing out")
+    check(session.receive("open Finder", final: true, failed: false, id: id, now: 12) == .none, "ignore stale final")
+    let old = id
+    id = start()
+    check(session.tick(id: old, now: 50) == .none, "old timer cannot kill new session")
+    check(session.receive("stop", final: false, failed: false, id: old, now: 2) == .none, "old callbacks ignored")
+    check(session.receive("cancel!", final: false, failed: false, id: id, now: 2) == .stop, "spoken stop before final")
+    check(session.phase == .idle, "stopped session revoked")
+    id = start()
+    _ = session.release(now: 1)
+    session.cancel()
+    check(session.receive("type bad", final: true, failed: false, id: id, now: 2) == .none, "ignore final after stop")
+    id = start()
+    check(session.receive("draft cancel", final: true, failed: false, id: id, now: 1) == .hold, "stop word inside a draft")
+    check(session.release(now: 1.1) == .run("draft cancel"), "preserve literal text")
+    id = start()
+    check(session.receive("type Hi", final: true, failed: true, id: id, now: 1) == .review("type Hi"), "error overrides final")
+    id = start()
+    check(session.receive("type Hi", final: true, failed: false, id: id, now: 37) == .review("type Hi"), "late callback before timer")
+    id = start()
+    check(session.tick(id: id, now: 6) == .failed("No audio. Check the input device."), "diagnose missing audio")
+    id = start()
+    _ = session.audio(0, duration: 0.1, id: id, now: 1)
+    check(session.tick(id: id, now: 6) == .none, "silence differs from missing audio")
+    check(session.tick(id: id, now: 12) == .failed("No speech heard. Check the mic level."), "diagnose silence")
+
+    for tap in [true, false] {
+        id = start(tap)
+        _ = session.audio(0.05, duration: 0.1, id: id, now: 0.5)
+        _ = session.receive("draft quiet", final: false, failed: false, id: id, now: 1)
+        for n in 1...6 {
+            check(session.audio(0, duration: 0.2, id: id, now: 1 + Double(n) * 0.2) == .none, "brief pause does not cut off speech")
+        }
+        let effect = session.audio(0, duration: 0.25, id: id, now: 2.5)
+        check(effect == (tap ? .finishInput : .none), "only tap mode can endpoint")
+        check(session.receive("draft quiet", final: true, failed: false, id: id, now: 3) == (tap ? .run("draft quiet") : .hold), "mode-specific final")
+    }
+}
