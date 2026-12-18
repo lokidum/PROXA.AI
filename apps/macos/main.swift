@@ -188,18 +188,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let ok = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
         report(ok ? "Accessibility enabled" : "Allow Proxa in System Settings")
     }
-    @objc func clear() {
-        speech.stopSpeaking(at:.immediate)
-        draftPanel.orderOut(nil)
+    private func interrupt(_ message: String) {
         ticket = UUID()
-        voice.cancel()
         desktop.cancel(clearUndo:true)
+        stopHeldShortcut()
+        speech.stopSpeaking(at:.immediate)
+        voice.cancel()
+        draftPanel.orderOut(nil)
         input.stringValue = ""
         heard.stringValue = ""
         plan.stringValue = ""
-        report("Ready")
+        report(message)
     }
-    @objc func stop() { clear(); report("Stopped") }
+    @objc func clear() { interrupt("Ready") }
+    @objc func stop() { interrupt("Stopped") }
     func start() {
         guard !voice.active else { return }
         ticket = UUID()

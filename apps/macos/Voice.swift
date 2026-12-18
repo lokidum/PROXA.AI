@@ -89,20 +89,3 @@ final class Voice {
     }
 }
 
-private var hotKeyAction: ((UInt32,Bool)->Void)?
-func installKeys(_ action: @escaping (UInt32,Bool)->Void) -> [UInt32] {
-    hotKeyAction = action
-    var events = [kEventHotKeyPressed,kEventHotKeyReleased].map { EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32($0)) }
-    guard InstallEventHandler(GetApplicationEventTarget(), { _,event,_ in
-        var key = EventHotKeyID()
-        guard GetEventParameter(event,EventParamName(kEventParamDirectObject),EventParamType(typeEventHotKeyID),nil,MemoryLayout<EventHotKeyID>.size,nil,&key) == noErr else { return OSStatus(eventNotHandledErr) }
-        hotKeyAction?(key.id,GetEventKind(event) == kEventHotKeyPressed)
-        return noErr
-    },2,&events,nil,nil) == noErr else { return [1,2] }
-    var failed = [UInt32]()
-    for (id,key) in [(1,kVK_Space),(2,kVK_Escape)] {
-        var ref: EventHotKeyRef?
-        if RegisterEventHotKey(UInt32(key),UInt32(optionKey),EventHotKeyID(signature:0x50525841,id:UInt32(id)),GetApplicationEventTarget(),0,&ref) != noErr { failed.append(UInt32(id)) }
-    }
-    return failed
-}
