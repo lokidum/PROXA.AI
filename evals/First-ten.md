@@ -1,6 +1,6 @@
 # First ten acceptance tasks
 
-Version 0.1 · 19 December 2026 · QA owner pending · All live cases pending  
+Version 0.3 · 19 December 2026 · QA owner pending · All live cases pending
 Use a disposable Mac session, a blank TextEdit document and synthetic text. Record OS, hardware, recognition locale, network, input method, elapsed time, observed result and failures. Repeat with keyboard, voice, switch and dwell as available. Fail any unintended write.
 
 | Task | Pass condition |
