@@ -17,3 +17,10 @@ Use a disposable Mac session, a blank TextEdit document and synthetic text. Reco
 | 10. Stop during capture and during pending work | No later action, microphone closes, no stale result |
 
 Repeat case 10 at least 100 times per mode under idle and CPU load. Measure from physical input or acoustic stop onset to the last observable input and capture shutdown. Report failures and p95 separately. Gate is below 200 ms. The 450 ms grace period before dispatch is not a stop measurement.
+
+## 0.2 regression cases
+
+- Open two TextEdit windows. Switch between them during the pending interval. Verify neither document changes. Repeat with a moved caret and a newly selected word.
+- In Proxa without Accessibility, enter “draft press send”. Confirm literal text. Undo and redo it. Verify Stop hides the draft and Show draft restores it.
+- Read a synthetic draft aloud, interrupt with Option Escape and check playback stops. Confirm no clipboard update until the Copy button is activated.
+- Relaunch and verify the draft is gone. Never run these relaunch tests with an unsaved real draft.

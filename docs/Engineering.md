@@ -1,4 +1,4 @@
-# Engineering record 0.1
+# Engineering record 0.2.0
 
 19 December 2026 · Codex implementation · Founder decisions and independent review pending  
 Evidence is the supplied brief and this source tree, especially core/Command.swift, apps/macos and tests/main.swift.
@@ -17,9 +17,9 @@ First handle Stop, then exact local intents. Only recognised app names map to fi
 |---|---|---|
 | Ambient voice or replay | User opens a bounded 20 second session. Only final results after release can act. Stop also uses partial results. | Background speech can still trigger commands. Test speaker overlap. Add independent local keyword listener. |
 | Malicious instructions | Exact grammar, no shell, no web input or general button pressing | Test near matches, recognition errors and audio injection. |
-| Wrong document | Check process, TextEdit path, AX role and focus, refuse replacement and verify resulting text | Same-process document changes before dispatch and changes between AX calls remain possible. Bind a window and field at capture time. Scratch files only. |
-| Sensitive data | No app transcript files, audio logs, clipboard or cloud calls. One undo record retains document contents in RAM. | Clear captions, Stop or quit to clear that record. Review OS retention and crash reports before private use. |
-| Cancellation | Session tokens discard stale callbacks. Pending work has a 450 ms cancellation window. | Shared main loop and synchronous AX calls can delay Stop. No guaranteed latency or rollback after dispatch. |
+| Wrong document | Capture process, window, field, length and selection. Recheck before mutation and verify inserted text | Equal-length content changes, a change before the asynchronous capture returns, and changes between AX calls remain possible. Scratch files only. |
+| Sensitive data | No app transcript files, audio logs, clipboard or cloud calls. One undo record retains document contents in RAM. The separate draft and its redo history live until quit. | Clear captions, Stop or quit to clear that record. Review OS retention and crash reports before private use. |
+| Cancellation | Session tokens discard stale callbacks. Pending work has a 450 ms cancellation window. | AX runs on a serial worker. The main loop still handles the hotkey and speech callbacks. A dispatched AX call cannot be recalled. No guaranteed latency or rollback after dispatch. |
 | Consequential actions | No command for sending, deleting files, buying, publishing or unrestricted clicks | Keep disabled until an isolated approval surface and independent review exist. |
 
 Proposed desktop lease binds one user action to process, window, field, expected selection, content fingerprint and a short expiry. Revoke on focus change, physical intervention, sleep or Stop. The executor must check the lease before each write. For high-impact operations an isolated native window must show target, exact payload and consequence and accept a fresh accessible user gesture. Bind consent to a single-use action digest. Reject simulated events, stale grants and changed targets. No model or screen text can mint consent.
