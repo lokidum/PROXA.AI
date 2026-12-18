@@ -1,4 +1,5 @@
 import Cocoa
+import AVFoundation
 
 final class Strip: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -8,18 +9,23 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let voice = Voice(), desktop = Desktop()
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     let panel = Strip(contentRect:NSRect(x:0,y:0,width:564,height:335),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false)
-    let heard = NSTextField(labelWithString:"Try “open TextEdit”")
+    let heard = NSTextField(labelWithString:"Try “draft Hello Nunik”")
     let plan = NSTextField(labelWithString:"One command at a time")
     let state = NSTextField(labelWithString:"Ready")
     let input = NSTextField()
     let talk = NSButton()
+    var draft = Draft()
+    let speech = AVSpeechSynthesizer()
+    let draftPanel = Strip(contentRect:NSRect(x:0,y:0,width:564,height:275),styleMask:[.titled,.closable,.nonactivatingPanel],backing:.buffered,defer:false)
+    let preview = NSTextView()
+    let undoButton = NSButton(), redoButton = NSButton(), copyButton = NSButton()
     var ticket = UUID()
     var voiceTarget: pid_t = 0
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
     func applicationDidFinishLaunching(_ note: Notification) {
         item.button?.title = "◯ Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Show captions",#selector(show)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Show captions",#selector(show)),("Show draft",#selector(showDraft)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
@@ -83,18 +89,91 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             else if down { self.start() } else { self.voice.release() }
         }
         if !failed.isEmpty { hint.stringValue = "Unavailable: " + failed.map { $0 == 1 ? "⌥ Space" : "⌥ Esc" }.joined(separator:", ") + ". Use the buttons." }
+        configureDraft()
         panel.center()
         show()
         if CommandLine.arguments.contains("--smoke") {
             run("time",pid:front)
             precondition(panel.isVisible && plan.stringValue == "Read the local time")
+            run("draft Hello Nunik",pid:front)
+            run("new line",pid:front)
+            run("draft press send",pid:front)
+            precondition(preview.string == "Hello Nunik\npress send" && draftPanel.isVisible)
+            run("undo draft",pid:front)
+            precondition(preview.string == "Hello Nunik\n")
+            run("redo draft",pid:front)
+            precondition(preview.string == "Hello Nunik\npress send")
             run("open TextEdit",pid:front)
             stop()
             RunLoop.current.run(until: Date().addingTimeInterval(0.6))
             precondition(state.stringValue == "Stopped" && !voice.active)
-            print("Strip, command and stop passed")
+            precondition(!draftPanel.isVisible && draft.text == "Hello Nunik\npress send")
+            print("Strip, draft, undo, redo and stop passed")
             quit()
         }
+    }
+    func configureDraft() {
+        draftPanel.title = "Local draft  ·  Discarded on quit"
+        draftPanel.isReleasedWhenClosed = false
+        draftPanel.level = .floating
+        draftPanel.hidesOnDeactivate = false
+        draftPanel.delegate = self
+        draftPanel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
+        let scroll = NSScrollView(frame:NSRect(x:14,y:70,width:536,height:190))
+        scroll.hasVerticalScroller = true
+        preview.isEditable = false
+        preview.isSelectable = true
+        preview.isRichText = false
+        preview.isVerticallyResizable = true
+        preview.autoresizingMask = [.width]
+        preview.frame = NSRect(origin:.zero,size:scroll.contentSize)
+        preview.textContainer?.widthTracksTextView = true
+        preview.textContainerInset = NSSize(width:10,height:10)
+        preview.font = .systemFont(ofSize:20)
+        preview.setAccessibilityLabel("Draft text")
+        scroll.documentView = preview
+        draftPanel.contentView?.addSubview(scroll)
+        let actions = [(undoButton,"Undo",#selector(undoPhrase)),(redoButton,"Redo",#selector(redoPhrase)),
+                       (NSButton(),"Read aloud",#selector(readPhrase)),(copyButton,"Copy",#selector(copyDraft))]
+        for (index,entry) in actions.enumerated() {
+            let (button,title,action) = entry
+            button.title = title
+            button.action = action
+            button.target = self
+            button.bezelStyle = .regularSquare
+            button.font = .systemFont(ofSize:16,weight:.medium)
+            button.frame = NSRect(x:14+index*136,y:14,width:128,height:44)
+            draftPanel.contentView?.addSubview(button)
+        }
+    }
+    @objc func showDraft() {
+        preview.string = draft.text
+        preview.scrollToEndOfDocument(nil)
+        undoButton.isEnabled = draft.canUndo
+        redoButton.isEnabled = draft.canRedo
+        copyButton.isEnabled = draft.canUndo
+        if !draftPanel.isVisible {
+            let area = panel.screen?.visibleFrame ?? panel.frame
+            let width = draftPanel.frame.width, height = draftPanel.frame.height
+            let right = panel.frame.maxX + 8
+            let x = right + width <= area.maxX ? right : panel.frame.minX - width - 8
+            if x >= area.minX {
+                draftPanel.setFrameOrigin(NSPoint(x:x,y:panel.frame.maxY-height))
+            } else {
+                let y = max(area.minY,min(panel.frame.minY-height-8,area.maxY-panel.frame.height-height-8))
+                panel.setFrameOrigin(NSPoint(x:panel.frame.minX,y:y+height+8))
+                draftPanel.setFrameOrigin(NSPoint(x:panel.frame.minX,y:y))
+            }
+            draftPanel.orderFrontRegardless()
+        }
+    }
+    @objc func undoPhrase() { run("undo draft",pid:front) }
+    @objc func redoPhrase() { run("redo draft",pid:front) }
+    @objc func readPhrase() { run("read draft",pid:front) }
+    @objc func copyDraft() {
+        guard !draft.text.isEmpty else { return }
+        NSPasteboard.general.prepareForNewContents(with:.currentHostOnly)
+        report(NSPasteboard.general.setString(draft.text,forType:.string) ? "Copied to system clipboard" : "Copy failed")
     }
     func report(_ message:String) {
         state.stringValue = message
@@ -110,6 +189,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         report(ok ? "Accessibility enabled" : "Allow Proxa in System Settings")
     }
     @objc func clear() {
+        speech.stopSpeaking(at:.immediate)
+        draftPanel.orderOut(nil)
         ticket = UUID()
         voice.cancel()
         desktop.cancel(clearUndo:true)
@@ -122,6 +203,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func start() {
         guard !voice.active else { return }
         ticket = UUID()
+        speech.stopSpeaking(at:.immediate)
         voiceTarget = front
         desktop.capture(voiceTarget)
         panel.orderFrontRegardless()
@@ -140,6 +222,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let alert = NSAlert()
         alert.messageText = "Local commands"
         alert.informativeText = """
+        “Draft Hello Nunik” adds a phrase to a temporary draft. Try “new line”, “undo draft”, “redo draft”, “read draft”, “hide draft” or “show draft”. Copy uses the system clipboard. Quit discards the draft.
+
         Open or switch to \(Command.apps.values.sorted().joined(separator:", ")).
 
         In a TextEdit document, try “type Hello”, “undo”, “select all”, “go to start”, “go to end”, “scroll up”, “scroll down”, “scroll to top”, “scroll to bottom”, “press zoom” or “press minimise”.
@@ -149,6 +233,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.beginSheetModal(for:panel)
     }
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
+        speech.stopSpeaking(at:.immediate)
         if !fromVoice { desktop.cancel() }
         voice.cancel()
         let id = UUID()
@@ -161,6 +246,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         plan.stringValue = command.plan
         switch command {
+        case .draft(let phrase):
+            guard draft.append(phrase) else { report("Draft full · copy before quitting"); return }
+            showDraft()
+            report("Draft · \(draft.text.count) characters")
+        case .showDraft: showDraft(); report("Draft open · temporary")
+        case .hideDraft: draftPanel.orderOut(nil); report("Draft hidden")
+        case .undoDraft, .redoDraft:
+            if command == .undoDraft { draft.undo() } else { draft.redo() }
+            showDraft()
+            report("Draft · \(draft.text.count) characters")
+        case .readDraft:
+            guard !draft.text.isEmpty else { report("Draft empty"); return }
+            speech.speak(AVSpeechUtterance(string:draft.text))
+            report("Read requested · ⌥ Esc to stop")
         case .stop: stop()
         case .clear: clear()
         case .help: help()

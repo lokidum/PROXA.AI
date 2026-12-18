@@ -1,6 +1,7 @@
 import Foundation
 
 enum Command: Equatable {
+    case draft(String), showDraft, hideDraft, undoDraft, redoDraft, readDraft
     case stop, help, front, time, undo, clear
     case launch(String), scroll(String), button(String), write(String), select(String)
     static let apps = ["textedit":"TextEdit", "finder":"Finder", "safari":"Safari",
@@ -16,17 +17,23 @@ enum Command: Equatable {
         let input = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         let s = normal(input)
         if stops.contains(s) { return .stop }
-        for prefix in ["type ", "dictate "] where input.lowercased().hasPrefix(prefix) {
+        for prefix in ["type ", "dictate ", "draft "] where input.lowercased().hasPrefix(prefix) {
             let payload = String(input.dropFirst(prefix.count))
             guard !payload.isEmpty, payload.utf16.count <= 1000,
                   payload.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
-            return .write(payload)
+            return prefix == "draft " ? .draft(payload) : .write(payload)
         }
         let key = s.replacingOccurrences(of:"text edit",with:"textedit")
         for prefix in ["open ","switch to ","show ","launch ","go to "] where key.hasPrefix(prefix) {
             if let app = apps[String(key.dropFirst(prefix.count))] { return .launch(app) }
         }
         switch s {
+        case "show draft", "open draft": return .showDraft
+        case "hide draft": return .hideDraft
+        case "undo draft", "scratch that": return .undoDraft
+        case "redo draft": return .redoDraft
+        case "read draft", "read my draft": return .readDraft
+        case "new line": return .draft("\n")
         case "help","commands","show commands": return .help
         case "current app","where am i","what app": return .front
         case "time","what time is it": return .time
@@ -41,6 +48,12 @@ enum Command: Equatable {
     }
     var plan: String {
         switch self {
+        case .draft: return "Add to local draft"
+        case .showDraft: return "Show local draft"
+        case .hideDraft: return "Hide local draft"
+        case .undoDraft: return "Undo last draft phrase"
+        case .redoDraft: return "Restore last draft phrase"
+        case .readDraft: return "Read draft aloud"
         case .launch(let app): return "Bring \(app) forward"
         case .write(let t): return "Insert \(t.count) characters in TextEdit"
         case .button(let role): return role == "AXZoomButton" ? "Zoom TextEdit" : "Minimise TextEdit"
