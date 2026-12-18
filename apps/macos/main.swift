@@ -31,6 +31,41 @@ final class Strip: NSPanel {
         DispatchQueue.main.async { self.position() }
     }
     func hide() { stop(); panel.orderOut(nil) }
+    private var diagnostic: Task<Void,Never>?
+    func checkSpeech() {
+        guard diagnostic == nil, !voice.active else { return }
+        guard let url = Bundle.main.url(forResource:"VoiceCheck",withExtension:"aiff") else {
+            report("Voice check missing. Reinstall Proxa.")
+            return
+        }
+        ticket = UUID()
+        desktop.cancel()
+        speech.stopSpeaking(at:.immediate)
+        model.heard = ""
+        model.plan = ""
+        report("Checking a sample phrase on this Mac…")
+        model.checking = true
+        diagnostic = Task {
+            let code = await runSpeechFixture(url)
+            guard !Task.isCancelled else { return }
+            model.checking = false
+            diagnostic = nil
+            switch code {
+            case 0: report("Speech check passed. Try Talk to test the mic.")
+            case 1: report("Speech heard, but the words differed.")
+            case 2: report("Allow Speech Recognition in Privacy & Security.")
+            case 3: report("Offline English unavailable. Check Dictation.")
+            case 4: report("Voice sample unavailable. Reinstall Proxa.")
+            case 6: report("No final result for the sample. Check Dictation.")
+            default: report("Speech check failed. Check offline English.")
+            }
+        }
+    }
+    private func cancelCheck() {
+        diagnostic?.cancel()
+        diagnostic = nil
+        model.checking = false
+    }
     var ticket = UUID()
     var capturedAt: TimeInterval = 0
     var startedByKey = false
@@ -141,6 +176,10 @@ final class Strip: NSPanel {
             start(handsFree:true)
             precondition(!voice.active && model.input == "draft unsubmitted")
             stop()
+            checkSpeech()
+            precondition(model.checking)
+            stop()
+            precondition(!model.checking && model.status == "Stopped")
             voice.review("open TextEdit")
             precondition(model.input == "open TextEdit" && model.plan == "Check text before running")
             voice.execute("stop")
@@ -197,6 +236,7 @@ final class Strip: NSPanel {
         ticket = UUID()
         desktop.cancel(clearUndo:true)
         stopHeldShortcut()
+        cancelCheck()
         speech.stopSpeaking(at:.immediate)
         voice.cancel()
         drawer(nil)
@@ -208,7 +248,7 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func start(handsFree: Bool = false) {
-        guard !voice.active else { return }
+        guard !voice.active, !model.checking else { return }
         guard model.input.isEmpty else {
             show()
             report("Run or clear your typed command first")
@@ -237,6 +277,7 @@ final class Strip: NSPanel {
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         speech.stopSpeaking(at:.immediate)
+        cancelCheck()
         if !fromVoice { desktop.cancel() }
         voice.cancel()
         let id = UUID()

@@ -14,6 +14,7 @@ import AVFoundation
     var recording = false
     var finishing = false
     var ready = false
+    var checking = false
     var accessibility = false
     var draft = Draft()
     var failed = [UInt32]()
@@ -133,7 +134,7 @@ struct Console: View {
                             Text("⌥ Space").font(.system(size:12,weight:.medium)).opacity(0.78)
                         }
                     }
-                }.buttonStyle(Surface(fill:Ink.teal,ink:Ink.base)).disabled(model.finishing)
+                }.buttonStyle(Surface(fill:Ink.teal,ink:Ink.base)).disabled(model.finishing || model.checking)
                 Button { owner.stop() } label: {
                     HStack(spacing:7) {
                         Image(systemName:"stop.fill")
@@ -224,7 +225,8 @@ struct Console: View {
                     Button(model.ready ? "Voice access granted" : "Enable voice",action:owner.enable).disabled(model.ready)
                     Button(model.accessibility ? "Desktop access granted" : "Allow TextEdit control",action:owner.access).disabled(model.accessibility)
                 }.buttonStyle(Surface())
-                Text("Speech stays on this Mac. Check Sound › Input if the meter stays flat.").foregroundStyle(Ink.soft).frame(maxWidth:.infinity,alignment:.leading)
+                Button(model.checking ? "Checking…" : "Check speech with a sample · mic off",action:owner.checkSpeech)
+                    .buttonStyle(Surface()).disabled(model.checking || model.active)
                 HStack {
                     Button("Clear captions",action:owner.clear)
                     Button("Quit Proxa",action:owner.quit)
