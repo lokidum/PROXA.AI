@@ -31,6 +31,7 @@ final class Strip: NSPanel {
     let windowBadges = WindowBadges()
     let rail = Strip(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     var wordStore: VocabularyStore?
+    var historyStore: ActivityHistory?
     var draft: Draft {
         get { model.draft }
         set { model.draft = newValue; model.revision = UUID() }
@@ -181,6 +182,15 @@ final class Strip: NSPanel {
                 alert.addButton(withTitle:"Try again")
                 alert.addButton(withTitle:"Close this copy")
                 guard alert.runModal() == .alertFirstButtonReturn else { exit(0) }
+            }
+        }
+        if !diagnosticLaunch {
+            let store = ActivityHistory(.standard)
+            historyStore = store
+            model.historyEnabled = store.enabled
+            model.activity = store.load()
+            Timer.scheduledTimer(withTimeInterval:3600,repeats:true) { [weak self] _ in
+                Task { @MainActor in self?.persistActivity() }
             }
         }
         if !diagnosticLaunch, let support = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first {
@@ -447,6 +457,7 @@ final class Strip: NSPanel {
             island.deadline = ProcessInfo.processInfo.systemUptime - 1
             approve(late.id)
             precondition(island.request == nil && model.status.contains("expired"))
+            checkHistory()
             checkWordFlow()
             checkNumbers()
             checkScan()

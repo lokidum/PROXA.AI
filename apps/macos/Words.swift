@@ -6,7 +6,7 @@ enum WordProposal {
 }
 
 struct ActivityItem: Identifiable {
-    enum Event:String {
+    enum Event:String, Codable {
         case added = "Text added to draft", edited = "Draft phrase corrected"
         case undone = "Draft change undone", restored = "Draft change restored"
         case taught = "Spelling updated", removed = "Spelling removed", cleared = "Vocabulary cleared"
@@ -14,21 +14,24 @@ struct ActivityItem: Identifiable {
         case stopped = "Stopped", opened = "App opened", read = "Draft read aloud"
     }
     let id = UUID()
-    let date = Date()
+    var date = Date()
     let event:Event
     let revision:UUID?
 }
 
 @MainActor extension App {
     func note(_ event:ActivityItem.Event, reversible:Bool = false) {
+        guard historyStore?.enabled != false else { return }
         model.activity.insert(ActivityItem(event:event,revision:reversible ? model.revision : nil),at:0)
-        if model.activity.count > 40 { model.activity.removeLast() }
+        if historyStore != nil { persistActivity() }
+        else if model.activity.count > 40 { model.activity.removeLast() }
     }
 
     func openWords(history:Bool = false) {
         guard !model.active, !model.checking, !model.guided, island.phase != .approval else { return }
         if island.phase == .working { stop() }
         resetIsland()
+        if history { persistActivity() }
         present(.idle,page:history ? .history : .words)
         panel.makeKeyAndOrderFront(nil)
     }
@@ -151,7 +154,7 @@ struct ActivityItem: Identifiable {
         }
         return model.keepWord ? "Stored locally as plain text. Avoid private details." : "Temporary spellings disappear when you quit."
     }
-    private var label:String { history ? "Activity" : "Vocabulary" }
+    private var label:String { history ? "History" : "Dictionary" }
     private let ink = Color(red:0.025,green:0.12,blue:0.25)
     private let accent = Color(red:0,green:0.32,blue:0.72)
     var body:some View {
@@ -241,14 +244,19 @@ struct ActivityItem: Identifiable {
         }
     }
     @ViewBuilder var activity:some View {
-        Text("Last 40 actions this session. No transcripts or draft text.").foregroundStyle(ink.opacity(0.78))
+        Toggle("Keep seven days of activity",isOn:Binding(get:{ model.historyEnabled },set:{ value in
+            model.historyEnabled = value
+            owner.historyStore?.enabled = value
+            owner.persistActivity()
+        })).toggleStyle(.switch)
+        Text("Action names only. Turning this off clears history.").font(.caption).foregroundStyle(Ink.soft)
         Divider()
         ScrollView {
             if model.activity.isEmpty { Text("No activity yet").padding(.top,50) }
             LazyVStack(spacing:6) {
                 ForEach(model.activity) { item in
                     HStack {
-                        Text(item.date,style:.time).font(.caption.monospacedDigit())
+                        Text(item.date.formatted(.dateTime.weekday(.abbreviated).hour().minute())).font(.caption.monospacedDigit())
                         Text(item.event.rawValue).font(.body.weight(.medium))
                         Spacer()
                         if item.revision == model.revision && model.draft.canUndo && !model.practice {
@@ -256,11 +264,16 @@ struct ActivityItem: Identifiable {
                                 if item.revision == model.revision { owner.undoPhrase() }
                             } label: { Text("Undo").frame(minWidth:50,minHeight:44).contentShape(.rect) }.foregroundStyle(accent)
                         }
+                        Button {
+                            model.activity.removeAll { $0.id == item.id }
+                            owner.persistActivity()
+                        } label: { Image(systemName:"trash").frame(width:44,height:44) }
+                        .accessibilityLabel("Remove " + item.event.rawValue + " from history")
                     }.padding(.horizontal,12).frame(minHeight:46)
                         .background(.white.opacity(0.55),in:.rect(cornerRadius:12))
                 }
             }
         }
-        Button("Clear activity") { model.activity.removeAll() }.frame(minHeight:44).disabled(model.activity.isEmpty)
+        Button("Clear history") { model.activity.removeAll(); owner.persistActivity() }.frame(minHeight:44).disabled(model.activity.isEmpty)
     }
 }
