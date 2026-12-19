@@ -15,5 +15,5 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps
 build.nosync/tutor-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift apps/macos/LessonFile.swift tools/LessonFileCheck.swift -o build.nosync/lesson-file-check
 build.nosync/lesson-file-check
-swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/ReferenceTutorCheck.swift -o build.nosync/reference-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift apps/macos/LessonFile.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/ReferenceTutorCheck.swift -o build.nosync/reference-check
 build.nosync/reference-check

@@ -1,4 +1,4 @@
-# Proxa 0.34.0 | Build record
+# Proxa 0.34.1 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -261,3 +261,9 @@ The teacher check now decodes nine examples in AVAudioPlayer without playing the
 Run `./test.sh` to create temporary local fixtures and verify file limits, exact excerpts and page numbering. The native smoke suite exercises removal, Stop, command isolation and source browsing. On a supported Mac run `build.nosync/reference-check --local` for the optional model test. It supplies a fictional instruction, a practice time and an unsupported question about price. It never reads a personal document.
 
 The file loader checks cancellation between PDFKit calls. Stop invalidates the result immediately. A synchronous PDFKit call already running can finish on the worker before its memory is released. An independent ten second deadline clears the loading state.
+
+## Evidence review for 0.34.1
+
+A separate set of questions exposed an incorrect response about a booking address and two missing facts presented with irrelevant evidence. An independent prompt now checks whether the proposed answer addresses the question using the exact quote and surrounding candidate passages. It uses the same local model and can still make mistakes. A second probe with conflicting start times exposed a missed contradiction. The local checks now reject identical sentence patterns with conflicting numbers, partial sentence quotations and missing field labels on direct definition questions.
+
+The optional `build.nosync/reference-check --local` checks four supported questions, four missing facts and a pair of contradictory times. The deterministic test also rejects a quote that leaves out a negation. This covers selected examples, not all possible contradictions.
