@@ -1,6 +1,14 @@
-# Proxa 0.66.0 | Build record
+# Proxa 0.67.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Draft correction by voice and alternate wording
+
+Build 71 adds revision-bound edits to the last one, two or three words in Self Drive. The generated sequence checks the recognised command, resulting local text, continuous listening and Stop. No desktop action is available in the draft sequence.
+
+General commands on macOS 26 request alternatives from the same on-device SpeechTranscriber. The most likely transcript still determines command routing. Only an accepted local Draft can offer choices, drawn from at most eight final segments and five candidates per segment. Each choice changes one segment. Deduplication ignores case and trailing sentence punctuation. Choosing a wording directly replaces the latest local phrase, with no command interpretation. A minute limit, current session, draft revision and spelling checks protect selection. Both spelling approval buttons also check the draft revision.
+
+The 48 kHz generated speech check passed 40 of 42 first transcriptions. Cases 39 and 41 returned the exact “bus stop” text as a separate choice. The tests still count both primary results as failures. All 20 noisy Stop cases cancelled, with 18 exact phrases. The accelerated wake sample cancelled safely with code 10. Both generated Drive sequences, 700 Escape checks and 37 component tests passed. The standalone debug executable lacked the voice sample bundle for smoke testing. The packaged app passed that check. No live microphone or desktop action was used.
 
 ## Audio gaps and interrupted commands
 

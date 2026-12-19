@@ -11,6 +11,12 @@ The list lasts 30 seconds. A choice requires a fresh match for Chrome, its windo
 
 The reader supports www.google.com and www.google.com.au search pages and www.youtube.com results. Private windows, unsupported pages, some redirects and links outside the visible area are excluded. Proxa keeps this list in memory and sends the selected HTTPS address to Chrome. Websites may redirect or download files and Chrome may keep its own history.
 
+## Review other wordings
+
+On macOS 26 or later, use Talk once or hold Option Space and say “Draft” followed by your words. When the local recogniser returns another suitable interpretation, select **Wording** beside **Undo**. You can also open Show draft from the menu bar within a minute. Compare the phrase already added with up to three suggestions. Select one to replace that phrase, or keep the current wording. Undo reverses a replacement.
+
+Only the first transcript enters the command system. A wording such as “Open Chrome” stays in the draft. Suggestions are temporary and expire after a minute. Starting another capture, changing the draft, closing the review or using Stop clears them. Suggestions that conflict with saved spellings are excluded. The feature does not apply to meetings, typed commands, direct typing into other apps or continuous Drive.
+
 ## Make and correct a local note
 
 Choose Self Drive and select Start Drive. Wait for Listening between phrases. Always start these edits with “Proxa”, even when other commands do not need a wake word.
@@ -21,6 +27,8 @@ Choose Self Drive and select Start Drive. Wait for Listening between phrases. Al
 | “Proxa, change Tuesday to Thursday” | Changes one matching word or group of words in the latest phrase. |
 | “Proxa, undo draft” | Reverses the most recent Drive edit once. |
 | “Proxa, restore draft” | Restores that edit. “Proxa, redo draft” also works. |
+| “Proxa, replace last word with Friday” | Replaces the final word while keeping sentence punctuation. |
+| “Proxa, replace last two words with next week” | Replaces two words at the end. You can also say “last three words”. |
 | “Proxa, replace last phrase with bus stop” | Replaces the entire last single-line phrase. |
 
 “Make a note” and “add to draft” both append text. If a word occurs twice, replace the whole phrase. A correction does not change your dictionary. Commands inside a note stay as text. “Proxa stop” is always reserved for stopping. No text is sent or typed into another app.

@@ -1,6 +1,8 @@
-# Proxa 0.66.0 | Voice control for Mac
+# Proxa 0.67.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+Correct the end of a note in Self Drive with “Proxa, replace last word with Friday”. In Talk once, a spoken draft can offer [other wordings](docs/Drive.md#review-other-wordings) beside Undo.
 
 The side bubble shows what Proxa is doing. Hold the pointer over it for a description. The Hurricane P narrows between two waves and a ring responds to live sound, a writing wave indicates transcription and a question mark means Proxa needs an answer. A tick appears only for verified outcomes. The privacy bars indicate a pause or Stop. A slashed P means the network is unavailable. Local controls still work. Reduce Motion keeps the shapes still.
 

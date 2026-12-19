@@ -115,3 +115,5 @@ Version 0.64.0 retains 44 out of 100. Drive can now edit a local note by voice. 
 Version 0.65.0 holds at 44%. Visible Chrome result choices need live Google and YouTube checks, including a tab switch, VoiceOver, expiry and Stop during verification.
 
 Version 0.66.0 holds at 44%. Resumed audio can no longer hide a hands-free input gap after speech. Generated silence recovery and noisy Stop checks do not establish recognition in real rooms or physical microphone release.
+
+Version 0.67.0 holds at 44%. End-of-phrase correction and optional alternatives provide recovery from a transcription error. They do not count as a correct first recognition or a successful live accessibility trial.
