@@ -1,38 +1,56 @@
-/// Switch navigation is confined to Proxa. Desktop controls and approvals
-/// are deliberately absent from the scan order.
+import Foundation
+
+/// Window choices open a review. Approval is never a scan target.
 enum SwitchTarget: Equatable {
     case panel(NumberChoice)
+    case window(WindowChoice)
     case speed, pause, exit
 }
 
 struct SwitchScan: Equatable {
-    private static let order: [SwitchTarget] = [
+    private static let panelOrder: [SwitchTarget] = [
         .panel(.draft), .panel(.words), .panel(.activity), .panel(.commands),
         .panel(.settings), .speed, .pause, .exit
     ]
     private static let speeds = [1, 2, 3, 5]
+    let windowID: UUID?
+    let windowChoices: [WindowChoice]
+    private let order: [SwitchTarget]
     private var index = 0
     private var speedIndex: Int
     private(set) var paused = false
 
-    var target: SwitchTarget { Self.order[index] }
+    var target: SwitchTarget { order[index] }
     var speed: Int { Self.speeds[speedIndex] }
 
     init(speed: Int = 2) {
+        windowID = nil
+        windowChoices = []
+        order = Self.panelOrder
+        speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
+    }
+
+    init?(window: WindowNumbers, speed: Int = 2) {
+        guard window.hasValidGeometry, window.pid > 0, window.deadline.isFinite, window.deadline > 0 else { return nil }
+        windowID = window.id
+        windowChoices = WindowChoice.allCases.filter { window.frames[$0] != nil }
+        order = windowChoices.map(SwitchTarget.window) + [.exit]
         speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
     }
 
     mutating func advance() {
         guard !paused else { return }
-        index = (index + 1) % Self.order.count
+        index = (index + 1) % order.count
     }
 
     mutating func changeSpeed() {
+        guard windowID == nil else { return }
         speedIndex = (speedIndex + 1) % Self.speeds.count
         index = 0
     }
 
     mutating func togglePause() {
+        guard windowID == nil else { return }
         paused.toggle()
         if !paused { index = 0 }
     }

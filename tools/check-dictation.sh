@@ -24,5 +24,8 @@ sample image 'Read an image. [[slnc 5000]]'
 sample plan 'Create a plan draft good morning then new line then draft welcome back. [[slnc 5000]]'
 sample paused 'Plan. [[slnc 200]] Draft hello then new line then draft world. [[slnc 5000]]'
 sample transfer 'Insert draft. [[slnc 5000]]'
+sample scan-window 'Scan window controls. [[slnc 5000]]'
+sample choose-zoom 'Choose the zoom button. [[slnc 5000]]'
+sample choose-minimise 'Choose minimise. [[slnc 5000]]'
 "$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav" "$work/one.wav" "$work/two.wav" "$work/three.wav" "$work/four.wav" "$work/five.wav" \
-    "$work/window-controls.wav" "$work/window-one.wav" "$work/window-two.wav" "$work/scan-panels.wav" "$work/image.wav" "$work/plan.wav" "$work/paused.wav" "$work/transfer.wav"
+    "$work/window-controls.wav" "$work/window-one.wav" "$work/window-two.wav" "$work/scan-panels.wav" "$work/image.wav" "$work/plan.wav" "$work/paused.wav" "$work/transfer.wav" "$work/scan-window.wav" "$work/choose-zoom.wav" "$work/choose-minimise.wav"

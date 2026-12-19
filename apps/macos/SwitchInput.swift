@@ -31,8 +31,12 @@ import Carbon
     }
 
     private func canScan(_ id:UUID) -> Bool {
-        validNumbers(id) && island.scan != nil && island.windowNumbers == nil &&
-            island.request == nil && numberVoice == nil && !model.active
+        guard validNumbers(id), let scan = island.scan, island.request == nil,
+              numberVoice == nil, !model.active else { return false }
+        guard let snapshot = island.windowNumbers else { return scan.windowID == nil }
+        return scan.windowID == id && snapshot.id == id && snapshot.pid == front &&
+            snapshot.hasValidGeometry && Set(scan.windowChoices) == Set(snapshot.frames.keys) &&
+            ProcessInfo.processInfo.systemUptime < snapshot.deadline - 1.6
     }
 
     func windowDidResignKey(_ notification:Notification) {
@@ -58,6 +62,7 @@ import Carbon
         highlightedSince = ProcessInfo.processInfo.systemUptime
         let label:String
         switch scan.paused ? .pause : scan.target {
+        case .window(let choice): label = "Review \(choice.title) in TextEdit"
         case .panel(let panel): label = panel.title
         case .speed: label = "Change speed, \(scan.speed) seconds"
         case .pause: label = scan.paused ? "Resume scanning" : "Pause scanning"
@@ -81,7 +86,15 @@ import Carbon
 
     func pickSwitch(_ target:SwitchTarget,id:UUID) {
         guard canScan(id), var scan = island.scan else { return }
+        if scan.windowID != nil {
+            guard panel.isKeyWindow, panel.isVisible else { dismissScan(); return }
+            guard target == scan.target || target == .exit else { return }
+        }
         switch target {
+        case .window(let choice):
+            guard scan.windowID == id else { return }
+            chooseWindow(choice,id:id)
+            return
         case .panel(let choice): choose(choice,id:id); return
         case .exit: dismissScan(); return
         case .speed: scan.changeSpeed(); scanSpeed = scan.speed

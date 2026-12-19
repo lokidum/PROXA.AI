@@ -40,7 +40,7 @@ import AppKit
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
         case .numbers:
-            if scan != nil { return .init(width:340,height:462) }
+            if scan != nil { return .init(width:340,height:windowNumbers == nil ? 462 : 300) }
             return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
         case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))

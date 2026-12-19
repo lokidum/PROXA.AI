@@ -115,10 +115,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+18) {
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+21) {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+18)]))
+                    try await checkDictation(Array(arguments[(index+1)...(index+21)]))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -163,7 +163,7 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Show captions",#selector(show)),("Scan panels",#selector(openScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Show captions",#selector(show)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
@@ -603,6 +603,7 @@ final class Strip: NSPanel {
             case .button(let key):
                 guard let choice = WindowChoice.allCases.first(where:{ $0.key == key }) else { return }
                 discoverWindow(pid:pid,ticket:id,requested:choice)
+            case .scanWindow: discoverWindow(pid:pid,ticket:id,scanning:true)
             case .windowNumbers: discoverWindow(pid:pid,ticket:id)
             case .insertDraft:
                 guard let transfer = DraftTransfer(text:draft.text,revision:model.revision) else {

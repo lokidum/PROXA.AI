@@ -61,6 +61,7 @@ import SwiftUI
     private var guidance: String {
         if scan.paused { return "Press Space to resume scanning." }
         switch scan.target {
+        case .window(let choice): return "Press Space to review \(choice.title)."
         case .panel(let choice): return "Press Space to open \(choice.title)."
         case .speed: return "Press Space to change speed."
         case .pause: return "Press Space to pause scanning."

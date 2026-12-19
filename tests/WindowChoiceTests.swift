@@ -18,11 +18,11 @@ func runWindowChoiceTests() {
             }
         }
     }
-    for (phrase, choice) in [("Choose Zoom.", WindowChoice.zoom), ("choose minimise", .minimise), ("Choose minimize!", .minimise)] {
+    for (phrase, choice) in [("Choose Zoom.", WindowChoice.zoom), ("Choose the Zoom button.", .zoom), ("Choose the minimise button", .minimise), ("Choose the minimize button", .minimise), ("choose minimise", .minimise), ("Choose minimize!", .minimise)] {
         check(WindowChoice.parse(phrase) == choice, "explicit named window choice")
         check(Command.parse(phrase) == nil, "named choices are confined to the window menu")
     }
-    for invalid in ["zoom", "choose zoom then minimise", "choose zoom and send", "choose zoom\u{200b}", "choose close", "choose number zoom", "1", "two", "number 1", "choose 0", "choose three", "choose 01",
+    for invalid in ["zoom", "She's Zoom.", "choose the zoom button then minimise", "choose zoom then minimise", "choose zoom and send", "choose zoom\u{200b}", "choose close", "choose number zoom", "1", "two", "number 1", "choose 0", "choose three", "choose 01",
                     "choose won", "choose to", "choose too", "choose for", "choose number to",
                     "choose 1.0", "choose number 2 and 1", "please choose 1", "choose 1 then stop",
                     "draft choose one", "choose\ntwo", "choose  one", "choose 2\u{200B}", "choose 1!!"] {

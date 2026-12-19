@@ -56,7 +56,13 @@ import SwiftUI
 }
 
 @MainActor extension App {
-    func discoverWindow(pid:pid_t,ticket id:UUID, requested:WindowChoice? = nil) {
+    @objc func openWindowScan() {
+        guard !model.recovered, !model.active, !model.checking, !model.guided, !model.practice,
+              island.phase == .idle, island.numbersID == nil, island.imageImport == nil else { return }
+        run("scan window controls",pid:front)
+    }
+
+    func discoverWindow(pid:pid_t,ticket id:UUID, requested:WindowChoice? = nil, scanning:Bool = false) {
         guard AXIsProcessTrusted() else {
             dismissWindow("In Proxa Settings, choose Allow TextEdit control. No action ran.")
             return
@@ -69,7 +75,8 @@ import SwiftUI
                 self.dismissWindow("Place the caret in a TextEdit document and try again.")
                 return
             }
-            self.displayWindow(snapshot)
+            self.displayWindow(snapshot,scanning:scanning)
+            guard self.island.numbersID == snapshot.id else { return }
             if let requested {
                 guard snapshot.frames[requested] != nil else {
                     self.dismissWindow("Control unavailable in this TextEdit window.")
@@ -86,13 +93,22 @@ import SwiftUI
         }
     }
 
-    func displayWindow(_ snapshot:WindowNumbers) {
+    func displayWindow(_ snapshot:WindowNumbers, scanning:Bool = false) {
+        if scanning {
+            guard let scan = SwitchScan(window:snapshot,speed:scanSpeed),
+                  snapshot.pid == front, snapshot.deadline > ProcessInfo.processInfo.systemUptime + 1.6 else {
+                dismissWindow("Window controls unavailable. Try again.")
+                return
+            }
+            island.scan = scan
+        }
         island.windowNumbers = snapshot
         island.numbersID = snapshot.id
         island.numbersDeadline = snapshot.deadline - 1.6
         report("Choose a window control")
         present(.idle,page:.numbers)
         panel.makeKeyAndOrderFront(nil)
+        if scanning { scheduleScan(snapshot.id) }
         // Never wait on an Accessibility response to close a live microphone.
         let remaining = max(0,island.numbersDeadline - ProcessInfo.processInfo.systemUptime)
         DispatchQueue.main.asyncAfter(deadline:.now()+remaining) { [weak self] in
@@ -176,17 +192,28 @@ private struct WindowBadge:View {
 @MainActor struct WindowNumbersView:View {
     let owner:App
     let window:WindowNumbers
+    private var target: SwitchTarget? { owner.island.scan?.target }
+
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
                 WaveMark().frame(width:34,height:22)
                 Text("TextEdit").font(.system(size:20,weight:.semibold))
                 Spacer()
-                Button(action:owner.stop) { Image(systemName:"xmark").frame(width:44,height:44).contentShape(.rect) }
-                    .accessibilityLabel("Close window controls and stop")
+                Button(action:owner.stop) {
+                    HStack(spacing:6) {
+                        Image(systemName:"xmark")
+                        if target != nil { Text("Exit").font(.headline) }
+                    }
+                    .frame(width:target == nil ? 44 : 74,height:44)
+                    .modifier(WindowHighlight(selected:target == .exit, filled:target != nil))
+                }
+                .accessibilityLabel(target == nil ? "Close window controls and stop" : "Exit window scan")
+                .accessibilityAddTraits(target == .exit ? .isSelected : [])
             }
             ForEach(WindowChoice.allCases,id:\.rawValue) { choice in
                 if window.frames[choice] != nil {
+                    let selected = target == .window(choice)
                     Button { owner.chooseWindow(choice,id:window.id) } label: {
                         HStack(spacing:12) {
                             WindowBadge(choice:choice,size:29)
@@ -194,14 +221,57 @@ private struct WindowBadge:View {
                             Spacer()
                             Image(systemName:choice == .zoom ? "arrow.up.left.and.arrow.down.right" : "minus")
                         }.padding(.horizontal,13).frame(height:47)
-                            .background(.white.opacity(0.65),in:.rect(cornerRadius:14)).contentShape(.rect)
+                            .modifier(WindowHighlight(selected:selected, filled:true))
                     }.keyboardShortcut(KeyEquivalent(Character(String(choice.rawValue))),modifiers:[])
                     .accessibilityLabel("Review control \(choice.rawValue), \(choice.title) TextEdit")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            Text(owner.model.status == "Choose a window control" ?
-                 (owner.model.ready ? "Select a row or use Talk and say “choose number \(window.frames[.zoom] == nil ? "two" : "one")”." : "Click a number or select a row to review the action.") : owner.model.status)
-                .font(.callout).frame(maxWidth:.infinity,minHeight:42).multilineTextAlignment(.center)
+            VStack(spacing:5) {
+                if let target {
+                    if case .window(let choice) = target {
+                        Text("Press Space to review \(choice.title).").font(.headline)
+                    } else {
+                        Text("Press Space to exit scanning.").font(.headline)
+                    }
+                    Text(owner.model.status == "Choose a window control" ?
+                         "Up to 15 seconds including approval." : owner.model.status)
+                } else {
+                    Text(guidance)
+                }
+            }.font(.callout).frame(maxWidth:.infinity,minHeight:42).multilineTextAlignment(.center)
         }.padding(.horizontal,19).frame(maxWidth:.infinity,maxHeight:.infinity).buttonStyle(.plain).glass(26)
+    }
+
+    private var guidance:String {
+        guard owner.model.status == "Choose a window control" else { return owner.model.status }
+        guard owner.model.ready else { return "Click a number or select a row to review the action." }
+        let name = window.frames[.zoom] == nil ? "minimise" : "the zoom button"
+        return "Select a row or use Talk and say “choose \(name)”."
+    }
+}
+
+private struct WindowHighlight: ViewModifier {
+    let selected: Bool
+    let filled: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius:14)
+        let blue = Color(red:0, green:0.32, blue:0.73)
+        content
+            .background(.white.opacity(selected || contrast == .increased ? 1 : filled ? 0.65 : 0),in:shape)
+            .overlay {
+                if selected { shape.strokeBorder(blue,lineWidth:3) }
+                else if contrast == .increased { shape.strokeBorder(.primary,lineWidth:1) }
+            }
+            .overlay(alignment:.leading) {
+                if selected {
+                    Image(systemName:"arrowtriangle.right.fill")
+                        .font(.caption.bold()).foregroundStyle(blue)
+                        .offset(x:-12).accessibilityHidden(true)
+                }
+            }
+            .contentShape(.rect)
     }
 }
