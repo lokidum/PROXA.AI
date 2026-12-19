@@ -36,4 +36,6 @@ Version 0.20.0 adds one point for reaching a specific Canva collection from the 
 
 Version 0.21.0 adds four points. The user verified voice grid and Stop beyond the old silence limit. The persistent pointer moved to a grid cell. The YouTube guide advanced and a Chrome search opened. Consented captions have a local review path with simulated speech and command isolation. Live meeting use, physical pointer clicks and drags remain unverified. The longer Stop sample closed the mic but missed strict recognition.
 
+Version 0.22.0 improves recent questions, possible actions and decisions, corrections and cancellation. The score remains 32 pending live acceptance with consent and review of accuracy.
+
 Update this record when a capability or its acceptance evidence changes. Include the current percentage and remaining estimate in every build report, even when the score stays unchanged.

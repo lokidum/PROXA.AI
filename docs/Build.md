@@ -1,4 +1,4 @@
-# Proxa 0.21.0 | Build record
+# Proxa 0.22.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,12 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Meeting cues in 0.22.0
+
+The signed build passed 1,774 core and 136 integration checks, native smoke checks and four offline speech fixtures. All 100 simulated Escape trials passed with software p95 of 0.035 ms. Native checks used synthetic cumulative captions, rapid revisions, retained end, discard and standalone Stop after prior speech. No live meeting was recorded. The generated speech fixtures test cancellation separately from the stricter live practice match.
+
+See the [reference study](ReferenceStudy.md) for source boundaries and planned experiments.
 
 ## Proxa Drive in 0.21.0
 

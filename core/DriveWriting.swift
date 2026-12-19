@@ -75,24 +75,69 @@ enum DriveWriting: String, CaseIterable {
             }
         }
         if sentences.isEmpty { sentences = [text] }
-        let cues = Set(["agreed","decided","approved","blocked","deferred","pending","will","must","need","due","deadline"])
-        let relevant = sentences.indices.filter { index in
-            sentences[index].lowercased().split(whereSeparator:{ !$0.isLetter }).contains { cues.contains(String($0)) }
+        let interrogatives: Set<Substring> = [
+            "who","what","when","where","why","which","how","whose","can","could","would","should",
+            "will","do","does","did","has","have","had","is","are","was","were","may","must"
+        ]
+        let uncertain: Set<Substring> = [
+            "no","not","never","neither","nor","without","if","unless","whether","maybe","perhaps",
+            "might","could","would","should","possibly","pending","unconfirmed","proposed","tentative"
+        ]
+        var seen = Set<String>()
+        var question: String?
+        var inferredQuestion: String?
+        var correction: String?
+        var decisions = [String]()
+        var actions = [String]()
+        for sentence in sentences.reversed() {
+            let key = sentence.lowercased().replacingOccurrences(of:"’",with:"'")
+            guard seen.insert(key).inserted else { continue }
+            let words = key.split { !$0.isLetter }
+            guard let first = words.first else { continue }
+            if key.contains("?") {
+                if question == nil { question = sentence }
+                continue
+            }
+            let nameWithVerb = ["may","will"].contains(first) && words.count > 1 &&
+                ["will","must","needs","agreed","approved","decided"].contains(words[1])
+            if interrogatives.contains(first) && !nameWithVerb {
+                if inferredQuestion == nil { inferredQuestion = sentence }
+                continue
+            }
+            let negative = key.contains("n't") || !uncertain.isDisjoint(with:words)
+            let revisesCommitment = negative && words.contains {
+                ["agreed","decided","approved","deferred","will","due","deadline"].contains($0)
+            }
+            if first == "correction" || first == "actually" || revisesCommitment {
+                if correction == nil { correction = sentence }
+                continue
+            }
+            // Earlier commitments may be obsolete. Keep the full transcript for review.
+            guard correction == nil, !negative else { continue }
+            if words.contains(where:{ ["agreed","decided","approved","deferred"].contains($0) }) {
+                if decisions.count < 2 { decisions.append(sentence) }
+            } else if actions.count < 2 && (key.contains("'ll ") ||
+                words.contains(where:{ ["will","must","need","needs","due","deadline"].contains($0) })) {
+                actions.append(sentence)
+            }
         }
-        var selected = [0]
-        for index in relevant + Array(sentences.indices) {
-            if selected.count == 3 { break }
-            if !selected.contains(index) { selected.append(index) }
+        var sections = [String]()
+        func add(_ heading:String, _ lines:[String]) {
+            guard !lines.isEmpty else { return }
+            sections.append(heading + "\n" + lines.map { "• " + $0 }.joined(separator:"\n"))
         }
-        let overview = selected.sorted().map { "• " + sentences[$0] }.joined(separator:"\n")
-        let openQuestions = sentences.filter { $0.hasSuffix("?") }
-        var questions = Array(openQuestions.prefix(2))
-        if questions.isEmpty {
-            let topic = sentences[relevant.first ?? 0]
-            let excerpt = topic.count > 100 ? String(topic.prefix(97)) + "…" : topic
-            questions.append("What still needs confirming about “" + excerpt + "”?")
+        question = question ?? inferredQuestion
+        if let question { add("Latest question",[question]) }
+        if let correction { add("Check this wording",[correction]) }
+        add("Possible actions",actions)
+        add("Possible decisions",decisions)
+        let opening = sentences[0]
+        if correction == nil && opening != question && !actions.contains(opening) && !decisions.contains(opening) {
+            add("Opening context",[opening])
         }
-        if questions.count == 1 { questions.append("Who will follow up, and by when?") }
-        return "Overview\n" + overview + "\n\nQuestions to follow up\n" + questions.map { "• " + $0 }.joined(separator:"\n")
+        let topic = question ?? correction ?? actions.first ?? decisions.first ?? sentences.last ?? text
+        let excerpt = topic.count > 100 ? String(topic.prefix(97)) + "…" : topic
+        add("Suggested follow-up",["What still needs confirming about “" + excerpt + "”?"])
+        return sections.joined(separator:"\n\n")
     }
 }

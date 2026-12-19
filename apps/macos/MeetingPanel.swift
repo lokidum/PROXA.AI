@@ -84,7 +84,7 @@ import SwiftUI
             }
             .padding(12).frame(maxHeight: .infinity)
             .background(.white.opacity(0.76), in: .rect(cornerRadius: 14))
-            Label("Overview and suggested questions", systemImage: "text.bubble")
+            Label("Meeting cues to check", systemImage: "text.bubble")
                 .accessibilityAddTraits(.isHeader)
             ScrollView {
                 Text(model.meetingOverview.isEmpty ? "Notes will appear as the conversation develops." : model.meetingOverview)

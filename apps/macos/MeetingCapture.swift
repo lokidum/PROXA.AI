@@ -100,8 +100,11 @@ import AppKit
     func updateMeeting(_ text:String) {
         guard island.page == .meeting, model.meetingLive else { return }
         let ending = text.lowercased().split { $0.isPunctuation || $0.isWhitespace }.suffix(2)
+        let lastSentence = text.split { ".!?".contains($0) || $0.isNewline }
+            .last(where: { $0.contains(where: \.isLetter) })
+        let standalone = lastSentence?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "stop"
         if ending.last == "stop", let first = ending.first,
-           ending.count == 1 || ["proxa","proxy","proxes","peroxa"].contains(first) {
+           standalone || ending.count == 1 || ["proxa","proxy","proxes","peroxa"].contains(first) {
             stop()
             return
         }
@@ -111,20 +114,33 @@ import AppKit
             return
         }
         model.meetingText = text
-        let now = ProcessInfo.processInfo.systemUptime
-        if now - meetingUpdated >= 1.2 {
-            meetingUpdated = now
-            model.meetingOverview = DriveWriting.meeting.format(text,signature:"")
+        guard meetingRefresh == nil else { return }
+        let delay = 1.2 - (ProcessInfo.processInfo.systemUptime - meetingUpdated)
+        guard delay > 0 else { refreshMeetingNotes(); return }
+        // Coalesce partial revisions. Read the newest caption only when the timer fires.
+        meetingRefresh = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard !Task.isCancelled, let self, self.model.meetingLive, self.island.page == .meeting else { return }
+            self.meetingRefresh = nil
+            self.refreshMeetingNotes()
         }
     }
 
+    private func refreshMeetingNotes() {
+        meetingUpdated = ProcessInfo.processInfo.systemUptime
+        model.meetingOverview = DriveWriting.meeting.format(model.meetingText,signature:"")
+    }
+
     func stopMeeting(discard:Bool = false) {
+        meetingRefresh?.cancel()
+        meetingRefresh = nil
         let capture = meeting
         meeting = nil
         capture?.stop()
         model.meetingLive = false
         model.meetingConsent = false
         if capture != nil { item.button?.image = WaveMark.menuImage() }
+        if !discard { refreshMeetingNotes() }
         if discard {
             model.meetingText = ""
             model.meetingOverview = ""
@@ -159,12 +175,26 @@ import AppKit
         precondition(meeting == nil && !model.meetingLive)
         model.meetingLive = true
         updateMeeting("Open Mail.")
+        meetingUpdated = ProcessInfo.processInfo.systemUptime
+        updateMeeting("Open Mail. Please do not stop.")
+        precondition(model.meetingLive && meetingRefresh != nil)
         updateMeeting("Open Mail. We agreed to review this tomorrow.")
+        stopMeeting()
+        precondition(meetingRefresh == nil && model.meetingOverview.contains("review this tomorrow"))
+        precondition(!model.meetingOverview.contains("do not stop"))
         precondition(model.meetingText == "Open Mail. We agreed to review this tomorrow.")
         precondition(island.request == nil && island.launchPlan == nil && !voice.active)
         reviewMeeting()
         precondition(island.page == .writing && model.writing.contains("Open Mail") && !model.meetingLive)
         stop()
+        openDrive()
+        openMeeting()
+        model.meetingLive = true
+        meetingUpdated = ProcessInfo.processInfo.systemUptime
+        updateMeeting("Earlier words.")
+        precondition(meetingRefresh != nil)
+        updateMeeting("Earlier words. Stop.")
+        precondition(!model.meetingLive && meetingRefresh == nil && model.meetingOverview.isEmpty)
         updateMeeting("stale")
         precondition(model.meetingText.isEmpty && model.writingSource.isEmpty && !model.meetingConsent)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")

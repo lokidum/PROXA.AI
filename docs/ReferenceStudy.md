@@ -1,0 +1,17 @@
+# Reference study for Proxa Drive
+
+19 December 2026. Read the five supplied source archives without running their scripts or importing their code, assets or dependencies. Treat the supplied HeyClicky notes as design ideas. The five video links could not be independently viewed. Claims about providers, performance and implementation remain unverified.
+
+## Changes in 0.22.0
+
+* **Meetily** separates transcript and editable summary in `frontend/src/components/MeetingDetails/SummaryPanel.tsx`. Keep captions readable separately from extracted notes. Group possible actions and decisions for review. Never turn a meeting sentence into a desktop action.
+* **Open-Cluely** selects recent context in `src/windows/assistant/renderer/features/ai-context/context-bundle.js`. Give the newest question priority, limit each group to two distinct recent excerpts and distinguish suggestions from speech. No background screen reading or remote model.
+* **Glide** separates streaming updates from completion in `apps/macos/Glide/AppleSpeechTranscriptionProvider.swift`. Coalesce partial revisions, refresh once on a retained end and cancel pending work when discarding. Verify both rapid corrections and Stop.
+
+## Next experiments
+
+* **Clicky** uses a nonactivating floating panel near the cursor in `leanring-buddy/CompanionResponseOverlay.swift`. Offer a single optional coaching hint beside Proxa’s pointer. Check all display edges, avoid covering targets, support a fixed position and respect Reduce Motion. Measure whether people can resume after losing their place.
+* **OpenWhispr** bounds vocabulary prompts and checks for echoed phrases in `src/helpers/localWhisperDictionary.js`. Evaluate user-chosen words against Australian English samples, silence and near matches. Keep vocabulary corrections out of the emergency and approval paths. Reject any change that increases unintended actions.
+* **Supplied HeyClicky notes** suggest contextual visual coaching and writing. Start with a named target the user can verify. Explain why the target was chosen, allow repeat and dismiss, and invalidate guidance when the target changes. Avoid automatic screenshots and silent access to messages.
+
+Clicky, Glide, Meetily and OpenWhispr include MIT licence material. Open-Cluely declares MIT in its package metadata but no root licence file was found. Recheck the relevant files, assets and dependencies before any future reuse.
