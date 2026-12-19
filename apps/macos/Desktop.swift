@@ -7,20 +7,30 @@ struct WriteIdentity {
     static let maximumLength = 50_000
     private let document: SHA256.Digest
     private let payload: SHA256.Digest
+    private let isDraft: Bool
 
-    init?(original: String, text: String, state: DocumentState) {
+    init?(original: String, text: String, state: DocumentState, isDraft: Bool = false) {
         guard state.count <= Self.maximumLength, original.utf16.count == state.count,
-              state.selection.length == 0, !text.isEmpty, text.utf16.count <= 1_000,
-              text.rangeOfCharacter(from: .controlCharacters) == nil,
+              state.selection.length == 0,
+              isDraft ? DraftTransfer.accepts(text) : (!text.isEmpty && text.utf16.count <= 1_000 &&
+                  text.rangeOfCharacter(from: .controlCharacters) == nil),
               state.selection.location == state.count ||
               original.indices.contains(String.Index(utf16Offset:state.selection.location, in:original))
         else { return nil }
+        // A combining mark or join at either edge can make the inserted range
+        // impossible to select independently for undo.
+        guard let edit = Insertion(original, state.selection, text),
+              let range = Range(edit.range, in: edit.after),
+              edit.after.indices.contains(range.lowerBound),
+              range.upperBound == edit.after.endIndex || edit.after.indices.contains(range.upperBound)
+        else { return nil }
+        self.isDraft = isDraft
         document = SHA256.hash(data: Data(original.utf8))
         payload = SHA256.hash(data: Data(text.utf8))
     }
 
     func matches(original: String, text: String) -> Bool {
-        original.utf16.count <= Self.maximumLength && text.utf16.count <= 1_000 &&
+        original.utf16.count <= Self.maximumLength && text.utf16.count <= (isDraft ? DraftTransfer.maximumLength : 1_000) &&
         document == SHA256.hash(data: Data(original.utf8)) &&
         payload == SHA256.hash(data: Data(text.utf8))
     }
@@ -103,7 +113,8 @@ final class Desktop {
         guard gate.accepts(saved.token),
               let active: AXUIElement = attribute(saved.app,"AXFocusedWindow"), CFEqual(saved.window,active),
               let now: AXUIElement = attribute(saved.app,"AXFocusedUIElement"), CFEqual(saved.field,now),
-              (attribute(saved.window,"AXSheets") as [AXUIElement]? ?? []).isEmpty,
+              let owner: AXUIElement = attribute(saved.field,"AXWindow"), CFEqual(owner,saved.window),
+              noSheet(saved.window),
               state(saved.field) == (expected ?? saved.state), current(saved.pid),
               ProcessInfo.processInfo.systemUptime - saved.started < 25 else { return false }
         return gate.accepts(saved.token)
@@ -111,7 +122,7 @@ final class Desktop {
 
     /// Use only after capture. Execution consumes the original target without
     /// extending its lease or silently switching to another document.
-    func prepareWrite(_ text: String, pid: pid_t, completion: @escaping (Bool) -> Void) {
+    func prepareWrite(_ text: String, pid: pid_t, isDraft: Bool = false, completion: @escaping (Bool) -> Void) {
         queue.async {
             defer {
                 let token = self.target?.token
@@ -125,7 +136,7 @@ final class Desktop {
                   saved.state.count <= WriteIdentity.maximumLength,
                   saved.state.selection.length == 0, self.isFocused(saved),
                   let value: String = attribute(saved.field,"AXValue"),
-                  let identity = WriteIdentity(original:value, text:text, state:saved.state),
+                  let identity = WriteIdentity(original:value, text:text, state:saved.state, isDraft:isDraft),
                   self.isFocused(saved) else { return }
             saved.write = identity
             self.target = saved
@@ -256,10 +267,9 @@ extension Desktop {
     private func available(_ saved:Target, frame expected:CGRect, deadline:TimeInterval) -> Bool {
         guard gate.accepts(saved.token), ProcessInfo.processInfo.systemUptime < deadline,
               AXIsProcessTrusted(), isFocused(saved),
-              let owner:AXUIElement = attribute(saved.field,"AXWindow"), CFEqual(owner,saved.window),
               attribute(saved.window,"AXSubrole") as String? == "AXStandardWindow",
               attribute(saved.window,"AXMinimized") as Bool? == false,
-              noSheet(saved.window), frame(of:saved.window) == expected,
+              frame(of:saved.window) == expected,
               current(saved.pid), ProcessInfo.processInfo.systemUptime < deadline else { return false }
         return gate.accepts(saved.token)
     }
