@@ -122,7 +122,7 @@ struct Console: View {
         if model.probing { return "Checking…" }
         if model.mic == .denied { return "Mic settings" }
         if model.mic == .authorized && !model.usesAnalyzer && model.classicSpeech == .denied { return "Speech settings" }
-        return model.ready ? (model.practice ? "Practise" : "Talk") : "Enable voice"
+        return model.ready ? (model.practice ? "Practise" : "Talk once") : "Enable voice"
     }
     var body: some View {
         VStack(spacing:12) {

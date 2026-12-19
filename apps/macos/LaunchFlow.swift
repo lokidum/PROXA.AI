@@ -28,9 +28,13 @@ struct LaunchPlan: Equatable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.ticket == session, self.island.phase == (review ? .thinking : .working),
                       !self.model.practice, !self.model.guided else { return }
-                guard ProcessInfo.processInfo.systemUptime < deadline else { self.expireRequest(); return }
+                guard ProcessInfo.processInfo.systemUptime < deadline else {
+                    if self.model.continuous { self.returnToDrive("Request expired. Nothing opened.") }
+                    else { self.expireRequest() }
+                    return
+                }
                 guard let target else {
-                    self.launchError("Can’t verify " + name + ". Check the app name and installation.")
+                    self.unresolvedLaunch(name)
                     return
                 }
                 let plan = LaunchPlan(target:target,browser:browser,deadline:deadline,previousChrome:nil)
@@ -57,8 +61,25 @@ struct LaunchPlan: Equatable {
         let id = plan.id
         DispatchQueue.main.asyncAfter(deadline:.now()+max(0,plan.deadline-ProcessInfo.processInfo.systemUptime)) { [weak self] in
             guard let self, self.island.launchPlan?.id == id else { return }
-            self.expireRequest()
+            if self.model.continuous, self.island.phase == .working, !self.island.paused {
+                // A launch may already be with macOS. Never claim it was cancelled or resend it.
+                self.returnToDrive("Request expired. Check the app.")
+            } else { self.expireRequest() }
         }
+    }
+
+    private func unresolvedLaunch(_ name:String) {
+        if model.continuous { returnToDrive("Can’t verify app. Try again.") }
+        else { launchError("Can’t verify " + name + ". Check the app name and installation.") }
+    }
+
+    private func returnToDrive(_ message:String) {
+        ticket = UUID()
+        guideAfterLaunch = false
+        canvaFollowUp = nil
+        resetIsland()
+        report(message)
+        finish(message)
     }
 
     func queueLaunch(_ plan:LaunchPlan) {
@@ -82,12 +103,21 @@ struct LaunchPlan: Equatable {
     }
 
     private func launchCurrent(_ plan:LaunchPlan,session:UUID) -> Bool {
-        ticket == session && island.launchPlan?.id == plan.id && island.phase == .working &&
-            !island.paused && !model.active && !model.guided && !model.practice &&
-            ProcessInfo.processInfo.systemUptime < plan.deadline
+        guard ticket == session, island.launchPlan?.id == plan.id, island.phase == .working,
+              !island.paused, !model.active, !model.guided, !model.practice else { return false }
+        guard ProcessInfo.processInfo.systemUptime < plan.deadline else {
+            if model.continuous { returnToDrive("Request expired. Check the app.") }
+            else { expireRequest() }
+            return false
+        }
+        return true
     }
 
     private func launchError(_ message:String) {
+        if model.continuous {
+            returnToDrive(message)
+            return
+        }
         endDrive()
         guideAfterLaunch = false
         island.launchPlan = nil
@@ -141,6 +171,10 @@ struct LaunchPlan: Equatable {
             }
             return
         }
+        completeVerifiedLaunch(plan,app:app)
+    }
+
+    private func completeVerifiedLaunch(_ plan:LaunchPlan,app:NSRunningApplication) {
         island.launchPlan = nil
         note(.opened)
         if case .searchCanva(let page,let follow) = plan.browser {
@@ -191,6 +225,41 @@ struct LaunchPlan: Equatable {
         reviewLaunch(LaunchPlan(target:target,browser:nil,deadline:now-1,previousChrome:nil))
         precondition(island.launchPlan == nil && island.request == nil)
         stop()
+        model.continuous = true
+        // Exercise the actual post-launch transition without opening an app.
+        let chrome = LaunchTarget.resolve("Chrome") ?? target
+        let opening = LaunchPlan(target:chrome,browser:nil,deadline:now+30,previousChrome:nil)
+        island.launchPlan = opening
+        island.phase = .working
+        applicationDidChangeScreenParameters(Notification(name:NSApplication.didChangeScreenParametersNotification))
+        precondition(model.continuous && island.launchPlan == opening)
+        completeVerifiedLaunch(opening,app:.current)
+        precondition(model.continuous && driveTask != nil && island.phase == .completed)
+        precondition(island.launchPlan == nil && island.request == nil)
+        stop()
+        precondition(!model.continuous && driveTask == nil)
+        model.continuous = true
+        launchError("Test verification timeout")
+        precondition(model.continuous && driveTask != nil && island.launchPlan == nil)
+        stop()
+        model.continuous = true
+        let priorTicket = ticket
+        unresolvedLaunch("Missing application")
+        precondition(ticket != priorTicket && model.continuous && driveTask != nil)
+        precondition(island.phase == .completed && island.queued == nil && island.request == nil)
+        stop()
+        // Simulate an approved launch expiring while queued. Nothing may reach macOS.
+        let expired = LaunchPlan(target:target,browser:nil,deadline:now-1,previousChrome:nil)
+        model.continuous = true
+        island.launchPlan = expired
+        queueLaunch(expired)
+        let delayed = island.queued!
+        delayed()
+        precondition(model.continuous && driveTask != nil && island.phase == .completed)
+        precondition(island.launchPlan == nil && island.queued == nil && island.request == nil)
+        stop()
+        delayed()
+        precondition(!model.continuous && driveTask == nil)
         if let origin = appWorkspace.active {
             let link = LaunchPlan(target:target,browser:.canva(.posters),deadline:now+30,previousChrome:origin)
             canvaFollowUp = link

@@ -21,6 +21,7 @@ final class Strip: NSPanel {
     var meetingUpdated:TimeInterval = 0
     var approvalVoice:Voice?
     var approvalRetry:Task<Void,Never>?
+    var approvalOrigin:AppIdentity?
     var writingRevision:UUID?
     var driveTask:Task<Void,Never>?
     var driveRecovery = DriveRecovery()
@@ -221,12 +222,11 @@ final class Strip: NSPanel {
         voice.caption = { [weak self] text in guard let self, !self.model.continuous else { return }; self.model.heard = text }
         voice.review = { [weak self] raw in
             guard let self else { return }
-            let text:String
             if self.model.continuous {
-                guard let addressed = Drive.addressed(raw) else { self.waitForDrive(); return }
-                self.endDrive()
-                text = addressed
-            } else { text = raw }
+                self.retryDriveSpeech(raw, incomplete:true)
+                return
+            }
+            let text = raw
             self.desktop.cancel()
             self.resetIsland()
             self.present(.idle,page:.console)
@@ -452,7 +452,12 @@ final class Strip: NSPanel {
         }
     }
     @objc private func windowAppChanged(_ notification: Notification) {
-        if approvalVoice != nil || approvalRetry != nil || pointerDriver.active { stop(); return }
+        if approvalVoice != nil || approvalRetry != nil {
+            let active = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            approvalOriginChanged(active.flatMap(MacWorkspace.identity))
+            return
+        }
+        if pointerDriver.active { stop(); return }
         if case .pointer = island.request?.action { stop(); return }
         if let previous = canvaFollowUp?.previousChrome,
            (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication).flatMap(MacWorkspace.identity) != previous {

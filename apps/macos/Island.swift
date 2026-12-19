@@ -122,7 +122,8 @@ import AppKit
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
-        if island.windowNumbers != nil || pointerDriver.active || model.continuous { stop() }
+        // A screen change invalidates coordinates, not a voice session or an app launch.
+        if island.windowNumbers != nil || pointerDriver.active { stop() }
         if case .pointer = island.request?.action { stop() }
         pointer.hideGrid()
         if model.pointerVisible { showPointerAtLaunch() }

@@ -119,13 +119,22 @@ import SwiftUI
                 utility("Show grid", "square.grid.3x3") { run("Show grid") }
                 utility("Type", "keyboard") { owner.show() }
             }
-            Button {
-                if model.ready { owner.beginDrive() } else { owner.enable() }
-            } label: {
-                Label(model.ready ? "Start Drive" : "Enable voice", systemImage: "mic.fill")
-                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(Ink.primary, in: .rect(cornerRadius: 15))
+            HStack(spacing: 8) {
+                if model.ready {
+                    Button { owner.start(handsFree:true) } label: {
+                        Text("Talk once").font(.system(size:15,weight:.medium))
+                            .frame(width:108,height:48).background(.white.opacity(0.6),in:.rect(cornerRadius:15))
+                    }.accessibilityHint("The microphone closes after one command.")
+                }
+                Button {
+                    if model.ready { owner.beginDrive() } else { owner.enable() }
+                } label: {
+                    Label(model.ready ? "Start Drive" : "Enable voice", systemImage: "mic.fill")
+                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Ink.primary, in: .rect(cornerRadius: 15))
+                }
+                .accessibilityHint("Drive listens again after each command. Say Stop to end Drive.")
             }
             .disabled(model.practice || model.recovered || !model.input.isEmpty || model.probing)
             Text(footer).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.soft)
@@ -139,7 +148,7 @@ import SwiftUI
         if !model.ready && model.status != "Ready" { return model.status }
         if model.practice { return "Exit practice in the command panel to use Drive." }
         if model.recovered || !model.input.isEmpty { return "Choose Type to review your pending command." }
-        return "Say Proxa before each command · ⌥ Esc to stop"
+        return "Drive keeps listening · Say Stop or press ⌥ Esc"
     }
 
     private var topics: some View {

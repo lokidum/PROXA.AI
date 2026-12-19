@@ -4,7 +4,7 @@
 
 Open **Proxa Drive** from the wave menu. Choose a guide or choose **Start Drive**. Drive is opt-in each time. The blue pointer stays on the screen without taking control of your Mac mouse. **Hide pointer** remembers your preference. For a quieter start choose **Type**, **Settings**, then **Start with just the wave**.
 
-Say “Proxa” before each Drive command. Wait for the listening indicator before speaking again. A healthy quiet session renews automatically. A command can temporarily close the microphone while Proxa works. A hardware error, an interrupted transcript requiring review or a request for missing access needs attention. Ordinary Talk records one command. The microphone does not start at login or after a restart.
+The blue microphone opens a choice. **Start Drive** listens again after each command. **Talk once** stops after one command. In Drive, “Open Chrome” and “New tab” can request a review directly. Say “Proxa” before other commands. Wait for the listening indicator before speaking again. A healthy quiet session renews automatically. A command can temporarily close the microphone while Proxa works. Unclear speech is discarded and Drive listens again without replaying it. Persistent hardware errors or missing access need attention. The microphone does not start at login or after a restart.
 
 | Say | What happens |
 | --- | --- |

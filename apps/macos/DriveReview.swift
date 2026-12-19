@@ -29,7 +29,16 @@ struct DrivePreference:View {
         appendPhrase(text)
     }
 
+    func approvalOriginChanged(_ identity:AppIdentity?) {
+        guard approvalVoice != nil || approvalRetry != nil else { return }
+        guard let origin = approvalOrigin, identity == origin, appWorkspace.active == origin else {
+            stop()
+            return
+        }
+    }
+
     func closeApprovalVoice() {
+        approvalOrigin = nil
         approvalRetry?.cancel()
         approvalRetry = nil
         let capture = approvalVoice
@@ -87,6 +96,7 @@ struct DrivePreference:View {
         }
         model.approvalStatus = message
         let delay = failures == 0 ? 160 : failures == 1 ? 500 : 1_500
+        approvalOrigin = scope.origin
         approvalRetry = Task { @MainActor [weak self] in
             do { try await Task.sleep(for:.milliseconds(delay)) } catch { return }
             guard let self, !Task.isCancelled else { return }
@@ -96,6 +106,7 @@ struct DrivePreference:View {
     }
 
     private func configureApproval(_ capture:Voice, scope:ApprovalScope, failures:Int) {
+        approvalOrigin = scope.origin
         approvalVoice = capture
         capture.installed = voice.installed
         capture.report = { [weak self, weak capture] _ in
@@ -161,6 +172,24 @@ struct DrivePreference:View {
             return capture
         }
         guard !NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let duplicate = stage()
+        approvalOriginChanged(fake.origin)
+        precondition(approvalVoice === duplicate && model.continuous)
+        duplicate.renewSilence?()
+        approvalOriginChanged(fake.origin)
+        precondition(approvalRetry != nil && model.continuous)
+        approvalOriginChanged(fake.candidates[0])
+        duplicate.execute("Proxa confirm open")
+        precondition(approvalRetry == nil && approvalOrigin == nil && !model.continuous && island.queued == nil)
+        let unknown = stage()
+        approvalOriginChanged(nil)
+        unknown.execute("Proxa confirm open")
+        precondition(!model.continuous && island.request == nil && island.queued == nil)
+        _ = stage()
+        fake.active = fake.candidates[0]
+        approvalOriginChanged(fake.origin)
+        precondition(!model.continuous && approvalVoice == nil)
+        fake.active = fake.origin
         let quiet = stage()
         let deadline = island.deadline
         quiet.renewSilence?()

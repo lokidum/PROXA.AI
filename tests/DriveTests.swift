@@ -2,6 +2,15 @@ import Foundation
 
 func checkDriveCore() {
     checkSpeechSafety()
+    for phrase in ["Open Chrome.", "Open Google Chrome"] {
+        check(Drive.navigationRequest(phrase).flatMap(Command.parse) == .launch("Chrome"),"Chrome review shortcut")
+    }
+    for phrase in ["New tab", "Open a new tab.", "Open new tab"] {
+        check(Drive.navigationRequest(phrase).flatMap(Command.parse) == .browser(.newTab),"new tab review shortcut")
+    }
+    for phrase in ["I said open Chrome", "open Chrome then click", "Open Mail", "confirm open now", "search for cats", "click", "new tab and send"] {
+        check(Drive.navigationRequest(phrase) == nil,"only exact reviewed shortcuts")
+    }
     for text in ["click", "open Mail", "I said Proxa move", "Proxa", "Proxamax click", ""] {
         check(Drive.addressed(text) == nil,"ignore unaddressed speech")
     }

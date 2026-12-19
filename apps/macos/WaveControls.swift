@@ -26,6 +26,11 @@ private struct RailStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
+    private var offerDrive: Bool {
+        !model.active && !model.continuous && !model.practice && !model.guided &&
+        state.numbersID == nil && (state.phase == .idle || state.phase == .completed) &&
+        model.input.isEmpty && !model.recovered
+    }
     private var canDim: Bool {
         !state.expanded && state.phase == .idle && !model.railHovered && !model.active &&
         !solid && contrast != .increased && finish != .contrast
@@ -41,15 +46,16 @@ private struct RailStyle: ButtonStyle {
                 VStack(spacing:8) {
                 Button {
                     if state.page == .meeting || state.page == .writing { return }
-                    if model.ready || model.active || state.numbersID != nil { owner.toggle() }
+                    if offerDrive { owner.openDrive() }
+                    else if model.ready || model.active || state.numbersID != nil { owner.toggle() }
                     else { owner.show(); owner.drawer(.settings); owner.enable() }
                 } label: {
                     Image(systemName:model.active ? "mic.fill" : "mic")
                         .font(.system(size:20,weight:.semibold)).foregroundStyle(.white)
                         .frame(width:44,height:44).background(sky,in:Circle())
                         .shadow(color:blue.opacity(0.23),radius:5,y:3)
-                }.accessibilityLabel(model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Talk to Proxa" : "Enable voice")
-                    .help(model.continuous ? "End Drive" : model.active ? "Finish" : !model.ready ? "Enable voice" : model.failed.contains(1) ? "Talk" : "Talk · ⌥ Space")
+                }.accessibilityLabel(model.continuous ? "End Drive" : model.active ? "Finish listening" : offerDrive ? "Choose continuous Drive or one command" : model.ready ? "Talk once" : "Enable voice")
+                    .help(model.continuous ? "End Drive" : model.active ? "Finish" : offerDrive ? "Continuous Drive or one command" : !model.ready ? "Enable voice" : "Talk once")
                     .disabled(state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.imageImport != nil)
                 Button(action:owner.inspect) {
                     Image(systemName:"waveform").font(.system(size:23,weight:.medium))
@@ -146,9 +152,9 @@ private struct RailStyle: ButtonStyle {
         HStack(spacing:15) {
             WaveMark().frame(width:46,height:29)
             VStack(alignment:.leading,spacing:5) {
-                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? (state.imageImport == nil ? "Thinking" : "Reading image") : model.continuous ? "Drive" : "Listening")
+                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? (state.imageImport == nil ? "Thinking" : "Reading image") : model.continuous ? "Drive on" : "Listening")
                     .font(.system(size:22,weight:.semibold)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.78)
-                Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.continuous && model.recording ? "Say “Proxa…”" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
+                Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.continuous && model.recording ? "Listening" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
                     .font(.system(size:14,weight:.medium)).foregroundStyle(navy.opacity(0.74))
             }
             Divider().frame(height:46)

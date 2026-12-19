@@ -67,6 +67,31 @@ import Cocoa
         rearmDrive()
     }
 
+    func retryDriveSpeech(_ raw:String, incomplete:Bool) {
+        guard model.continuous, !voice.active, !model.practice, !model.guided,
+              island.page != .meeting, island.page != .writing, island.request == nil else { return }
+        // A possible missed wake word can prompt a retry, never authorise an action.
+        func resemblesCommand(_ text:String) -> Bool {
+            Command.parse(text) != nil || PointerCommand.parse(text) != nil ||
+            InstalledAppRequest.name(text) != nil || DriveWriting.parse(text,bundle:nil) != nil ||
+            ["next","repeat","back","dismiss","proxa"].contains(Command.normal(text))
+        }
+        let addressed = Drive.addressed(raw) != nil
+        guard addressed || resemblesCommand(raw) ||
+                resemblesCommand(raw.split(maxSplits:1,whereSeparator: \.isWhitespace).dropFirst().joined()) else {
+            waitForDrive()
+            return
+        }
+        desktop.cancel()
+        model.heard = ""
+        model.plan = ""
+        let cue = incomplete && addressed ? "Unclear. Please repeat" : "Start with “Proxa”"
+        report(cue)
+        island.result = cue
+        present(.completed)
+        rearmDrive(after:900)
+    }
+
     func recoverDrive() -> Bool {
         guard model.continuous, !voice.active, !model.practice, !model.guided,
               !model.recovered, model.input.isEmpty, !model.checking,
@@ -96,7 +121,7 @@ import Cocoa
 
     func driveHeard(_ raw:String) {
         driveRecovery = DriveRecovery()
-        guard let command = Drive.addressed(raw) else { waitForDrive(); return }
+        guard let command = Drive.addressed(raw) ?? Drive.navigationRequest(raw) else { retryDriveSpeech(raw,incomplete:false); return }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         if navigateCoach(Command.normal(command)) {
@@ -230,7 +255,20 @@ import Cocoa
         precondition(!recoverDrive())
         model.continuous = true
         let before = draft.text
-        driveHeard("Proxa guide me through Chrome")
+        var noisy = VoiceSession()
+        let id = noisy.start(handsFree:true,now:0)
+        let query = "Proxa search for coastal walks"
+        _ = noisy.receive(query,final:false,failed:false,id:id,now:1)
+        for n in 1...70 {
+            _ = noisy.audio(n.isMultiple(of:2) ? 0.012 : 0.020,duration:0.1,id:id,now:1+Double(n)/10)
+        }
+        guard case .review(let incomplete) = noisy.receive(query,final:true,failed:false,id:id,now:8.1) else {
+            preconditionFailure("Noisy search must not run")
+        }
+        voice.review(incomplete)
+        precondition(model.continuous && driveTask != nil && model.input.isEmpty && !model.recovered)
+        precondition(model.heard.isEmpty && island.request == nil && island.launchPlan == nil && draft.text == before)
+        voice.execute("Proxa guide me through Chrome")
         precondition(model.driveTopic == "chrome" && model.driveStep == 0)
         driveHeard("Proxa next")
         precondition(model.driveStep == 1 && island.request == nil)
@@ -247,6 +285,10 @@ import Cocoa
         model.continuous = true
         driveHeard("Open Mail")
         precondition(island.launchPlan == nil && island.request == nil && driveTask != nil)
+        precondition(island.result == "Start with “Proxa”")
+        stop()
+        precondition(!model.continuous && driveTask == nil && !voice.active)
+        model.continuous = true
         driveHeard("Proxa open link")
         precondition(driveTask != nil && island.phase == .completed)
         driveHeard("Proxa draft never append this")

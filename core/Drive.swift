@@ -7,6 +7,16 @@ enum Drive {
         return words.dropFirst().joined(separator:" ")
     }
 
+    // Only these exact shortcuts can request a review without a wake word.
+    // They never dispatch an action or count as a confirmation.
+    static func navigationRequest(_ raw:String) -> String? {
+        switch Command.normal(raw) {
+        case "open chrome", "open google chrome", "new tab", "open new tab", "open a new tab":
+            return raw
+        default: return nil
+        }
+    }
+
     static func confirms(_ text:String,action:String) -> Bool {
         guard ["Open","Search"].contains(action) else { return false }
         let tokens = text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }
