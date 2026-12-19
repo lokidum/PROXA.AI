@@ -170,6 +170,7 @@ import AppKit
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        editorSession.cancel()
         clearResults()
         pointer.hideLessonRing()
         pointLesson.cancel()
@@ -214,6 +215,7 @@ import AppKit
         position()
     }
     func resetIsland(stopping:Bool = false, resumingDrive:Bool = false) {
+        if !resumingDrive || stopping { editorSession.cancel() }
         if !resumingDrive || !model.continuous || island.phase != .completed || stopping {
             bubble.clearConfirmation()
         }
@@ -410,6 +412,7 @@ import AppKit
     }
     func pauseWork() {
         guard island.canPause else { return }
+        editorSession.cancel()
         if island.reading {
             guard island.paused ? speech.resume() : speech.pause() else { return }
             island.paused.toggle()

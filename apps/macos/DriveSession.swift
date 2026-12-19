@@ -2,6 +2,7 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
+        editorSession.cancel()
         clearResults()
         draftCapture = nil
         driveDraftHistory = nil

@@ -395,6 +395,7 @@ struct Console: View {
                     section("Voice", "Click Talk once, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
                     section("Writing", "Write an email … · Write a message … · Canva prompt … · Meeting notes …")
                     section("Drive", "Choose Drive to keep listening. The wake word is optional in Settings. Say “Stop” to end the session.")
+                    section("Video playback", "Proxa, toggle playback · Proxa, play preview · Proxa, pause preview · Proxa, next frame · Proxa, previous frame")
                     section("Pointer", "Show grid · grid five · move right 60 · click · drag up 100 · pointer here · next screen · hide pointer")
                     section("Explore", "Open Mail · Open Photos · Browse news · Search YouTube for ocean waves")
                     section("Canva", "Open Canva templates · Open Canva poster templates · Open Canva presentation templates.")

@@ -1,0 +1,125 @@
+import Cocoa
+
+/// Speech rearming changes App.ticket. An editor press survives that change
+/// only until another utterance, interruption or focus change.
+@MainActor final class EditorSession {
+    var origin: AppIdentity?
+    var token: UUID?
+    var press: Task<Void,Never>?
+
+    func permits(_ id: UUID, origin: AppIdentity, active: AppIdentity?, window: CGWindowID,
+                 current: CGWindowID?, deadline: TimeInterval) -> Bool {
+        token == id && active == origin && current == window &&
+            !Task.isCancelled && ProcessInfo.processInfo.systemUptime < deadline
+    }
+
+    func cancel() {
+        origin = nil
+        token = nil
+        press?.cancel()
+        press = nil
+    }
+}
+
+@MainActor extension App {
+    private var canResumeAfterPlayback: Bool {
+        model.continuous && !model.practice && !model.guided &&
+        !model.recovered && !model.checking && !model.meetingLive && model.input.isEmpty &&
+        !island.paused && !island.reading && island.request == nil && island.numbersID == nil &&
+        island.imageImport == nil && !pointerDriver.active && !island.exclusive && island.undo == nil &&
+        [.listening,.thinking,.held,.idle,.completed].contains(island.phase)
+    }
+
+    private var editorEnabled: Bool {
+        canResumeAfterPlayback && model.mode == .selfDrive && island.page == .compact
+    }
+
+    func bindEditorOrigin() {
+        guard editorEnabled, speechWindowID != nil, let app = appWorkspace.active,
+              app.pid == voiceTarget, EditorTransport.editor(bundle:app.bundle) != nil else { return }
+        editorSession.origin = app
+    }
+
+    func runEditorTransport(_ action:EditorTransport) {
+        let origin = editorSession.origin
+        editorSession.cancel()
+        guard canResumeAfterPlayback else {
+            // Never cover an approval, resume a paused operation or reopen capture.
+            if model.continuous { endDrive() }
+            return
+        }
+        let enabled = editorEnabled
+        draftCapture = nil
+        driveRecovery = DriveRecovery()
+        clearResults()
+        pendingDriveLaunch = nil
+        canvaFollowUp = nil
+        pointLesson.cancel()
+        model.editorPrompt = ""
+        bubble.clearRetryCue()
+        let window = speechWindowID
+        waitForDrive()
+        guard enabled else {
+            bubble.showRetryCue("Use Self-drive for playback")
+            return
+        }
+        guard let origin, let window, origin.pid == voiceTarget, appWorkspace.active == origin,
+              LearningScreen.frontWindowID(origin.pid) == window else {
+            bubble.showRetryCue("Focus the editor and try again")
+            return
+        }
+        let token = UUID()
+        editorSession.token = token
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        let authorised: @MainActor () -> Bool = { [weak self] in
+            guard let self, !Task.isCancelled, self.editorSession.token == token, self.editorEnabled else { return false }
+            return self.editorSession.permits(token, origin:origin, active:self.appWorkspace.active, window:window,
+                                              current:LearningScreen.frontWindowID(origin.pid), deadline:deadline)
+        }
+        editorSession.press = Task { [weak self] in
+            defer {
+                if self?.editorSession.token == token { self?.editorSession.cancel() }
+            }
+            guard authorised() else { return }
+            let pressed = await EditorControls.press(action:action,origin:origin,windowID:window,authorised:authorised)
+            guard let self, editorSession.token == token, !Task.isCancelled, editorEnabled else { return }
+            if !pressed { bubble.showRetryCue("Check playback before repeating") }
+        }
+    }
+
+    func checkEditorSession() {
+        stop()
+        let saved = appWorkspace
+        appWorkspace = SampleWorkspace()
+        defer { stop(); appWorkspace = saved }
+        model.continuous = true
+        present(.listening)
+        island.results = Self.sampleResults()
+        resultSession.token = UUID()
+        routeVoiceFinal("Proxa next frame")
+        precondition(model.continuous && driveTask != nil && island.results == nil && resultSession.token == nil)
+        precondition(editorSession.press == nil && bubble.retryCue == "Focus the editor and try again")
+        model.mode = .assisted
+        routeVoiceFinal("Proxa toggle playback")
+        precondition(model.continuous && driveTask != nil && bubble.retryCue == "Use Self-drive for playback")
+        model.mode = .selfDrive
+        present(.listening,page:.inspector)
+        routeVoiceFinal("Proxa next frame")
+        precondition(model.continuous && driveTask != nil && editorSession.token == nil)
+        let session = editorSession
+        session.origin = AppIdentity(pid:123,path:"/test",bundle:"com.apple.FinalCut",launched:Date())
+        let id = UUID()
+        session.token = id
+        let origin = session.origin!
+        func canPress(_ window:CGWindowID = 33, _ deadline:TimeInterval = .infinity) -> Bool {
+            session.permits(id,origin:origin,active:origin,window:33,current:window,deadline:deadline)
+        }
+        precondition(canPress() && !canPress(32) && !canPress(33,0))
+        precondition(!session.permits(id,origin:origin,active:nil,window:33,current:33,deadline:.infinity))
+        let pending = Task { @MainActor in precondition(Task.isCancelled) }
+        session.press = pending
+        routeVoiceFinal("Proxa stop")
+        precondition(!canPress() && !model.continuous && driveTask == nil)
+        precondition(session.token == nil && session.origin == nil && session.press == nil && pending.isCancelled)
+    }
+}

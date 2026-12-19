@@ -63,6 +63,7 @@ final class Strip: NSPanel {
     var scanSpeed = 2
     var scanTick = UUID()
     var highlightedSince:TimeInterval = 0
+    let editorSession = EditorSession()
     let resultSession = ResultSession()
     var pendingDriveLaunch: DriveLaunch?
     var canvaFollowUp: LaunchPlan?
@@ -142,12 +143,14 @@ final class Strip: NSPanel {
     private var hasSpeechTarget = false
     private func bindSpeechTarget() {
         guard model.continuous, !hasSpeechTarget else { return }
+        editorSession.cancel()
         hasSpeechTarget = true
         resultSession.spokenList = island.results?.id
         speechPoint = NSEvent.mouseLocation
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
         speechWindowID = LearningScreen.frontWindowID(voiceTarget)
+        bindEditorOrigin()
     }
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -531,6 +534,7 @@ final class Strip: NSPanel {
             checkLaunchPlan()
             pointerDriver.checkSafety()
             checkDrive()
+            checkEditorSession()
             checkWordings()
             let sample = Self.sampleResults()
             let savedTarget = (voiceTarget,speechWindowID)
@@ -615,8 +619,9 @@ final class Strip: NSPanel {
             quit()
         }
     }
-    @objc private func pointSpaceChanged(_ notification:Notification) { pointLesson.cancel(); clearResults() }
+    @objc private func pointSpaceChanged(_ notification:Notification) { editorSession.cancel(); pointLesson.cancel(); clearResults() }
     @objc private func windowAppChanged(_ notification: Notification) {
+        editorSession.cancel()
         clearResults()
         pointLesson.cancel()
         if model.mode == .learn { tutor.changedApp(self) }
@@ -722,6 +727,7 @@ final class Strip: NSPanel {
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }
     private func interrupt(_ message: String) {
+        editorSession.cancel()
         // Invalidate queued work and release a held drag before any UI or history work.
         revokeWork()
         pointerDriver.cancel()
@@ -769,6 +775,11 @@ final class Strip: NSPanel {
     @objc func stop() { interrupt("Stopped") }
     func routeVoiceFinal(_ text:String) {
         if Command.parse(text) == .stop { stop(); return }
+        if model.continuous, let action = EditorTransport.parse(text) {
+            runEditorTransport(action)
+            return
+        }
+        editorSession.cancel()
         if model.continuous { driveHeard(text); return }
         run(text,pid:voiceTarget,fromVoice:true)
     }
@@ -806,6 +817,7 @@ final class Strip: NSPanel {
         #endif
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
+        editorSession.origin = nil
         hasSpeechTarget = false
         resultSession.spokenList = nil
         speechPoint = NSEvent.mouseLocation
