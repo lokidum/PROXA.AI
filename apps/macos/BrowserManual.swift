@@ -258,6 +258,7 @@ extension BrowserManual {
         let address: String
         let viewport: CGRect
         let rows: [ResultRow]
+        var isCanva: Bool { BrowserManual.galleries.contains(address) }
         fileprivate var identity: PageIdentity?
 
         init(address: String, viewport: CGRect, rows: [ResultRow]) {
@@ -271,6 +272,63 @@ extension BrowserManual {
         await readPage(pid: pid, chromeOnly: true) { tree in
             try collectResults(tree) { PageIdentity(window: $0, area: $1) }
         }
+    }
+
+    private static let galleries: Set<String> = [
+        "https://www.canva.com/templates/", "https://www.canva.com/posters/templates/",
+        "https://www.canva.com/presentations/templates/", "https://www.canva.com/instagram-posts/templates/"
+    ]
+
+    static func templateURL(_ raw: String) -> URL? {
+        let pattern = #"^https://www[.]canva[.]com/templates/E[A-Za-z0-9_-]{10}-[a-z0-9]+(-[a-z0-9]+)*/$"#
+        guard raw.utf8.count <= 350, raw.range(of: pattern, options: .regularExpression) == raw.startIndex..<raw.endIndex
+        else { return nil }
+        return URL(string: raw)
+    }
+
+    @MainActor static func templates(pid: pid_t) async -> ResultPage? {
+        await readPage(pid: pid, chromeOnly: true) { tree in
+            try collectTemplates(tree) { PageIdentity(window: $0, area: $1) }
+        }
+    }
+
+    static func collectTemplates<T: Tree>(_ tree: T) throws -> ResultPage? {
+        try collectTemplates(tree) { _, _ in nil }
+    }
+
+    // Gallery cards can be labelled links without headings. Never infer a
+    // destination from nearby text or read values from the design editor.
+    private static func collectTemplates<T: Tree>(
+        _ tree: T, identify: (T.Node, T.Node) -> PageIdentity?
+    ) throws -> ResultPage? {
+        try Task.checkCancellation()
+        let page = try snapshot(tree)
+        guard galleries.contains(page.address) else { return nil }
+        let budget = 1_280
+        var stack = try tree.children(page.area, limit: budget)
+        var count = stack.count
+        var rows = [ResultRow]()
+        while let node = stack.popLast() {
+            try Task.checkCancellation()
+            guard let role = try tree.text(node, "AXRole"), try !tree.flag(node, "AXHidden") else { continue }
+            let subrole = try tree.text(node, "AXSubrole")
+            let tag = try tree.text(node, "AXDOMTag")?.lowercased()
+            if role == "AXDialog" || subrole == "AXDialog" || subrole == "AXApplicationDialog" ||
+                tag == "dialog" { return nil }
+            guard contentRoles.contains(role), role != "AXStaticText", try safe(tree, node) else { continue }
+            if role == "AXLink" {
+                guard let frame = try tree.frame(node), !frame.isEmpty, page.viewport.contains(frame),
+                      let raw = try tree.text(node, "AXURL"), let url = templateURL(raw),
+                      let title = try resultTitle(tree.text(node, "AXTitle")) ?? resultTitle(tree.text(node, "AXDescription"))
+                else { continue }
+                rows.append(ResultRow(title: title, url: url, frame: frame))
+                continue
+            }
+            let children = try tree.children(node, limit: budget - count)
+            count += children.count
+            stack.append(contentsOf: children)
+        }
+        return try choices(rows, tree: tree, page: page, identify: identify)
     }
 
     private enum Engine { case google, youtube }
@@ -390,6 +448,12 @@ extension BrowserManual {
             count += children.count
             stack.append(contentsOf: children.reversed().map { ($0, link, heading) })
         }
+        return try choices(rows, tree: tree, page: page, identify: identify)
+    }
+
+    private static func choices<T: Tree>(_ collected: [ResultRow], tree: T, page: Snapshot<T.Node>,
+                                         identify: (T.Node, T.Node) -> PageIdentity?) throws -> ResultPage? {
+        var rows = collected
         guard !rows.isEmpty, try snapshot(tree) == page else { return nil }
         try Task.checkCancellation()
         rows.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }

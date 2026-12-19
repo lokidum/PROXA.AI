@@ -18,6 +18,7 @@ import Foundation
         var addresses = [Int:String]()
         var frames = [Int:CGRect]()
         var busy = false
+        var dialog = false
 
         func focused() -> (window: Int, focus: Int) {
             reads += 1
@@ -28,7 +29,7 @@ import Foundation
             case "AXRole": roles[node]
             case "AXTitle": node == 0 ? title : titles[node]
             case "AXSubrole": node == 0 ? "AXStandardWindow" : node == 11 ? "AXSecureTextField" : nil
-            case "AXDOMTag": node == 14 ? "form" : nil
+            case "AXDOMTag": node == 14 ? "form" : node == 3 && dialog ? "DIALOG" : nil
             case "AXURL": node == 2 ? (reads > 1 ? secondURL ?? url : url) : addresses[node]
             case "AXValue": value(node)
             default: nil
@@ -50,6 +51,55 @@ import Foundation
         }
         func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
         func writable(_ node: Int) -> Bool { node == 13 }
+    }
+
+    private static func checkTemplates() throws {
+        let base = "https://www.canva.com/"
+        let link = base + "templates/EAF20274ikI-art-show/"
+        let gallery = base + "posters/templates/"
+        func sample() -> Fixture {
+            let tree = Fixture()
+            tree.url = gallery
+            tree.links[2] = [3,5,6,7,14]
+            tree.links[3] = [20,21,22,23,24,10,11,12,13]
+            for id in tree.links[3]! + [8] {
+                tree.roles[id] = "AXLink"
+                tree.addresses[id] = link
+                tree.titles[id] = "Art show"
+            }
+            for id in 20...24 {
+                tree.frames[id] = CGRect(x:10,y:20+(24-id)*35,width:140,height:30)
+                tree.addresses[id] = link.dropLast().description + "-\(id)/"
+            }
+            tree.addresses[23] = tree.addresses[24]
+            return tree
+        }
+        for path in ["templates/","posters/templates/","presentations/templates/","instagram-posts/templates/"] {
+            let tree = sample()
+            tree.url = base + path
+            let page = try BrowserManual.collectTemplates(tree)
+            precondition(page?.isCanva == true && tree.values.isEmpty)
+            precondition(page?.rows.map { $0.url.absoluteString } == [24,22,21].map { tree.addresses[$0]! })
+            let general = try BrowserManual.collectResults(tree)
+            precondition(general == nil)
+        }
+        for bad in [link+"?next=a", link+"#a", link+"\\", link+"\n", link+"../", base+"design/123/",
+                    base+"templates/E1-art/", base+"templates/EAF20274ikI-%61rt/", base+"login/",
+                    link.replacingOccurrences(of:"canva.com",with:"canva.com.evil.com"),
+                    link.replacingOccurrences(of:"www.",with:"me@www.")] {
+            precondition(BrowserManual.templateURL(bad) == nil)
+        }
+        for change: (Fixture) -> Void in [
+            { $0.busy = true }, { $0.changedWindow = true }, { $0.secondURL = base+"templates/" },
+            { $0.url = gallery+"?edit" }, { $0.url = "https://www.google.com/search?q=art" },
+            { $0.dialog = true }, { $0.roles[3] = "AXDialog" }, { $0.links[3] = [10,11,12,13] }, { $0.titles = [:] },
+            { $0.links[3] = Array(repeating:20,count:1300) }
+        ] {
+            let tree = sample()
+            change(tree)
+            let page = try? BrowserManual.collectTemplates(tree)
+            precondition(page == nil && tree.values.isEmpty)
+        }
     }
 
     private static func checkResults() throws {
@@ -142,6 +192,7 @@ import Foundation
 
     static func main() async throws {
         try checkResults()
+        try checkTemplates()
         let example = Fixture()
         example.active = 4
         let result = try BrowserManual.collect(example)
