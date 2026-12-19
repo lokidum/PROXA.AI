@@ -10,7 +10,7 @@ import AppKit
         startedByKey = false
         cancelCheck()
         voice.cancel()
-        speech.stopSpeaking(at:.immediate)
+        resetIsland(); present(.idle,page:.console)
         if model.recovered { model.input = ""; model.recovered = false }
         model.practice = true
         model.guided = true

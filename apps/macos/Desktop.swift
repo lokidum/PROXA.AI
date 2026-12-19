@@ -1,4 +1,30 @@
 import Cocoa
+import CryptoKit
+
+/// Only an insertion request reads document text for preparation. Keep
+/// fingerprints in memory instead of holding another copy while awaiting consent.
+struct WriteIdentity {
+    static let maximumLength = 50_000
+    private let document: SHA256.Digest
+    private let payload: SHA256.Digest
+
+    init?(original: String, text: String, state: DocumentState) {
+        guard state.count <= Self.maximumLength, original.utf16.count == state.count,
+              state.selection.length == 0, !text.isEmpty, text.utf16.count <= 1_000,
+              text.rangeOfCharacter(from: .controlCharacters) == nil,
+              state.selection.location == state.count ||
+              original.indices.contains(String.Index(utf16Offset:state.selection.location, in:original))
+        else { return nil }
+        document = SHA256.hash(data: Data(original.utf8))
+        payload = SHA256.hash(data: Data(text.utf8))
+    }
+
+    func matches(original: String, text: String) -> Bool {
+        original.utf16.count <= Self.maximumLength && text.utf16.count <= 1_000 &&
+        document == SHA256.hash(data: Data(original.utf8)) &&
+        payload == SHA256.hash(data: Data(text.utf8))
+    }
+}
 
 func attribute<T>(_ element: AXUIElement, _ key: String) -> T? {
     var value: CFTypeRef?
@@ -19,6 +45,7 @@ final class Desktop {
         let state: DocumentState
         let started: TimeInterval
         let token: UUID
+        var write: WriteIdentity?
     }
     private var target: Target?
     private let gate = CancellationGate()
@@ -61,6 +88,39 @@ final class Desktop {
             self.target = Target(pid:pid,app:app,window:window,field:field,state:state,started:started,token:token)
         }
     }
+    private func isFocused(_ saved: Target, expected: DocumentState? = nil) -> Bool {
+        guard gate.accepts(saved.token),
+              let active: AXUIElement = attribute(saved.app,"AXFocusedWindow"), CFEqual(saved.window,active),
+              let now: AXUIElement = attribute(saved.app,"AXFocusedUIElement"), CFEqual(saved.field,now),
+              (attribute(saved.window,"AXSheets") as [AXUIElement]? ?? []).isEmpty,
+              state(saved.field) == (expected ?? saved.state), current(saved.pid),
+              ProcessInfo.processInfo.systemUptime - saved.started < 25 else { return false }
+        return gate.accepts(saved.token)
+    }
+
+    /// Use only after capture. Execution consumes the original target without
+    /// extending its lease or silently switching to another document.
+    func prepareWrite(_ text: String, pid: pid_t, completion: @escaping (Bool) -> Void) {
+        queue.async {
+            defer {
+                let token = self.target?.token
+                DispatchQueue.main.async { [gate = self.gate] in
+                    completion(token.map { gate.accepts($0) } ?? false)
+                }
+            }
+            guard var saved = self.target else { return }
+            self.target = nil
+            guard saved.pid == pid, saved.write == nil, AXIsProcessTrusted(),
+                  saved.state.count <= WriteIdentity.maximumLength,
+                  saved.state.selection.length == 0, self.isFocused(saved),
+                  let value: String = attribute(saved.field,"AXValue"),
+                  let identity = WriteIdentity(original:value, text:text, state:saved.state),
+                  self.isFocused(saved) else { return }
+            saved.write = identity
+            self.target = saved
+        }
+    }
+
     func execute(_ command: Command, pid: pid_t, completion: @escaping (String)->Void) {
         queue.async {
             let message = self.perform(command,pid:pid)
@@ -71,14 +131,9 @@ final class Desktop {
         guard AXIsProcessTrusted() else { return "Allow Accessibility first" }
         guard let saved = target, saved.pid == pid else { return "Focus a TextEdit document first" }
         target = nil
-        let app = saved.app, window = saved.window, field = saved.field
+        let window = saved.window, field = saved.field
         func focused(_ expected: DocumentState? = nil) -> Bool {
-            guard let active: AXUIElement = attribute(app,"AXFocusedWindow"), CFEqual(window,active),
-                  let now: AXUIElement = attribute(app,"AXFocusedUIElement"), CFEqual(field,now),
-                  (attribute(window,"AXSheets") as [AXUIElement]? ?? []).isEmpty,
-                  state(field) == (expected ?? saved.state), current(pid),
-                  ProcessInfo.processInfo.systemUptime - saved.started < 25 else { return false }
-            return gate.accepts(saved.token)
+            isFocused(saved, expected:expected)
         }
         guard focused() else { return "Document or selection changed" }
         if case .button(let key) = command {
@@ -105,14 +160,13 @@ final class Desktop {
                   select(NSRange(location:whereTo == "end" ? count : 0,length:whereTo == "all" ? count : 0)) else { return refused }
             return "Selection requested"
         case .write(let text):
-            var cf = CFRange()
-            guard let count: Int = attribute(field,"AXNumberOfCharacters"), count <= 50000,
+            guard let identity = saved.write,
                   let original: String = attribute(field,"AXValue"),
-                  let selection: AXValue = attribute(field,"AXSelectedTextRange"),
-                  AXValueGetValue(selection,.cfRange,&cf),
-                  let edit = Insertion(original,NSRange(location:cf.location,length:cf.length),text)
-            else { return "Use a caret in a short document" }
+                  identity.matches(original:original, text:text),
+                  let edit = Insertion(original,saved.state.selection,text)
+            else { return "Document or insertion changed. Try again." }
             guard focused(), setAttribute(field,"AXSelectedText",text as CFString) else { return refused }
+            undo = nil
             guard let result: String = attribute(field,"AXValue"), edit.matches(result) else { return "Check insertion · undo unavailable" }
             undo = (field,edit)
             return "Inserted · text verified"

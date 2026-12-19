@@ -48,24 +48,28 @@ import AVFoundation
 }
 
 private enum Ink {
-    static let teal = Color(red:0.47,green:0.95,blue:0.83)
-    static let rose = Color(red:1,green:0.63,blue:0.65)
-    static let soft = Color(red:0.76,green:0.79,blue:0.84)
-    static let blue = Color(red:0.5,green:0.68,blue:1)
-    static let base = Color(red:0.068,green:0.077,blue:0.105)
+    static let accent = Color(red: 0, green: 0.32, blue: 0.71)
+    static let blue = Color(red: 0, green: 0.61, blue: 1)
+    static let rose = Color(red: 0.65, green: 0.08, blue: 0.17)
+    static let soft = Color(red: 0.21, green: 0.31, blue: 0.43)
+    static let base = Color(red: 0.025, green: 0.105, blue: 0.23)
 }
 
 private struct Surface: ButtonStyle {
-    var fill = Color.white.opacity(0.065)
-    var ink = Color.white
+    var fill = Color.white.opacity(0.54)
+    var ink = Ink.base
     @Environment(\.isEnabled) var enabled
+    @Environment(\.colorSchemeContrast) var contrast
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size:14,weight:.semibold))
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(ink)
-            .frame(maxWidth:.infinity,minHeight:44)
-            .background(fill, in:.rect(cornerRadius:13))
-            .overlay(RoundedRectangle(cornerRadius:13).stroke(.white.opacity(0.09)))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(fill.gradient, in: .rect(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(
+                contrast == .increased ? Ink.base : Color.white.opacity(0.82)))
+            .shadow(color: Ink.accent.opacity(0.08), radius: 4, y: 2)
             .brightness(configuration.isPressed ? -0.12 : 0)
             .opacity(enabled ? 1 : 0.56)
             .contentShape(.rect)
@@ -80,14 +84,11 @@ private struct Signal: View {
             let values = state.samples
             let step = size.width / Double(values.count)
             for i in values.indices {
-                let x = Double(i) / Double(values.count - 1)
-                let wave = sin(x * .pi)
-                let idle = 0.08 + pow(wave,3) * (0.32 + 0.54 * abs(cos(x * 10.3 + 0.7))) * (0.5 + 0.5 * abs(cos(17 * x)))
-                let level = state.recording ? (reduceMotion ? ((values.max() ?? 0) > 0.18 ? 0.52 : 0.04) : values[i]) : idle
+                let level = reduceMotion ? ((values.max() ?? 0) > 0.18 ? 0.52 : 0.04) : values[i]
                 let h = max(3,level * size.height)
                 let rect = CGRect(x:Double(i)*step + 0.8,y:(size.height-h)*0.5,width:step-1.6,height:h)
                 context.fill(Path(roundedRect:rect,cornerRadius:2),with:.linearGradient(
-                    Gradient(colors:[Ink.teal,Ink.blue,Color(red:0.75,green:0.61,blue:1)]),
+                    Gradient(colors:[Ink.blue,Ink.accent,Ink.blue]),
                     startPoint:.zero,endPoint:CGPoint(x:size.width,y:0)))
             }
         }
@@ -112,13 +113,11 @@ struct Console: View {
     var body: some View {
         VStack(spacing:12) {
             HStack(spacing:10) {
-                Image(systemName:"waveform").font(.system(size:19,weight:.bold))
-                    .foregroundStyle(Ink.base).frame(width:32,height:32)
-                    .background(LinearGradient(colors:[Ink.teal,Ink.blue],startPoint:.topLeading,endPoint:.bottomTrailing),in:.rect(cornerRadius:10))
-                Text("Proxa").font(.system(size:19,weight:.bold))
+                WaveMark().frame(width: 36, height: 21)
+                Text("Proxa").font(.system(size: 21, weight: .semibold)).tracking(-0.6)
                 Spacer()
                 Label(model.recording ? (model.practice ? "Practice · mic on" : "Mic on") : (model.practice ? "Practice" : "On device"), systemImage:model.recording ? "mic.fill" : "lock.fill")
-                    .font(.system(size:12,weight:.medium)).foregroundStyle(model.recording ? Ink.teal : Ink.soft)
+                    .font(.system(size:12,weight:.medium)).foregroundStyle(model.recording ? Ink.accent : Ink.soft)
                 Button { owner.hide() } label: {
                     Image(systemName:"xmark").frame(width:44,height:44).contentShape(.rect)
                 }.accessibilityLabel("Hide Proxa and stop").buttonStyle(.plain).help("Hide Proxa and stop")
@@ -129,7 +128,7 @@ struct Console: View {
             } else {
             VStack(spacing:6) {
                 if model.heard.isEmpty {
-                    Signal(state:model)
+                    if model.recording { Signal(state:model) }
                     Text(model.status == "Ready" ? "Ready when you are" : model.status)
                         .font(.system(size:model.size,weight:.semibold)).multilineTextAlignment(.center)
                         .lineLimit(3).minimumScaleFactor(0.68)
@@ -146,7 +145,7 @@ struct Console: View {
                         }.onChange(of:model.heard) { proxy.scrollTo("end",anchor:.bottom) }
                     }
                     if !model.plan.isEmpty { Text(model.plan).font(.system(size:13)).foregroundStyle(Ink.soft) }
-                    Text(model.status).font(.system(size:14,weight:.medium)).foregroundStyle(Ink.teal).multilineTextAlignment(.center)
+                    Text(model.status).font(.system(size:14,weight:.medium)).foregroundStyle(Ink.accent).multilineTextAlignment(.center)
                 }
             }
             .frame(maxWidth:.infinity).frame(height:124)
@@ -159,14 +158,14 @@ struct Console: View {
                             Text("⌥ Space").font(.system(size:12,weight:.medium)).opacity(0.78)
                         }
                     }
-                }.buttonStyle(Surface(fill:Ink.teal,ink:Ink.base)).disabled(model.finishing || model.checking || model.probing)
+                }.buttonStyle(Surface(fill:Ink.accent,ink:.white)).disabled(model.finishing || model.checking || model.probing)
                 Button { owner.stop() } label: {
                     HStack(spacing:7) {
                         Image(systemName:"stop.fill")
                         Text("Stop")
                         Text(model.failed.contains(2) ? "" : "⌥ Esc").font(.system(size:12))
                     }
-                }.buttonStyle(Surface(fill:Ink.rose.opacity(0.13),ink:Ink.rose)).frame(width:154)
+                }.buttonStyle(Surface()).frame(width:154)
             }
             HStack(spacing:8) {
                 Image(systemName:"text.cursor").foregroundStyle(Ink.soft)
@@ -180,11 +179,11 @@ struct Console: View {
                 }
                 Button { owner.submit() } label: {
                     Label("Run",systemImage:"return").frame(minWidth:58,minHeight:44).contentShape(.rect)
-                }.buttonStyle(.plain).foregroundStyle(Ink.teal).disabled(model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }.buttonStyle(.plain).foregroundStyle(Ink.accent).disabled(model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal,13).frame(height:48)
-            .background(.black.opacity(0.22),in:.rect(cornerRadius:13))
-            .overlay(RoundedRectangle(cornerRadius:13).stroke(editing ? Ink.teal.opacity(0.72) : Color.white.opacity(0.16)))
+            .background(.white.opacity(0.65),in:.rect(cornerRadius:13))
+            .overlay(RoundedRectangle(cornerRadius:13).stroke(editing ? Ink.accent : Ink.soft.opacity(contrast == .increased ? 0.85 : 0.15)))
             }
             if !model.failed.isEmpty {
                 Text("Shortcut busy: " + model.failed.map { $0 == 1 ? "⌥ Space" : "⌥ Esc" }.joined(separator:", ") + ". Use the panel.")
@@ -207,10 +206,8 @@ struct Console: View {
         }
         .padding(.horizontal,20).padding(.top,10).padding(.bottom,12)
         .frame(width:460)
-        .background(LinearGradient(colors:[Color(red:0.12,green:0.15,blue:0.20),Ink.base],startPoint:.topLeading,endPoint:.bottomTrailing))
-        .clipShape(.rect(cornerRadius:24))
-        .overlay(RoundedRectangle(cornerRadius:24).strokeBorder(.white.opacity(contrast == .increased ? 0.8 : 0.19),lineWidth:1))
-        .foregroundStyle(.white).preferredColorScheme(.dark).environment(\.colorScheme,.dark)
+        .glass(24)
+        .foregroundStyle(Ink.base).tint(Ink.accent).environment(\.colorScheme, .light)
     }
 
     private var rehearsalView: some View {
@@ -221,10 +218,10 @@ struct Console: View {
         return VStack(spacing:12) {
             HStack(spacing:10) {
                 Label("1   Microphone",systemImage:first ? "mic.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(Ink.teal)
+                    .foregroundStyle(Ink.accent)
                 Rectangle().fill(Ink.soft.opacity(0.3)).frame(height:1)
                 Label("2   Spoken Stop",systemImage:passed ? "checkmark.circle.fill" : "stop.circle")
-                    .foregroundStyle(first ? Ink.soft : Ink.teal)
+                    .foregroundStyle(first ? Ink.soft : Ink.accent)
             }.font(.system(size:14,weight:.semibold)).frame(height:24)
             VStack(spacing:6) {
                 if model.recording {
@@ -242,13 +239,13 @@ struct Console: View {
                     else { owner.beginRehearsal() }
                 } label: {
                     Label(action,systemImage:passed || model.active ? "checkmark" : "mic.fill")
-                }.buttonStyle(Surface(fill:Ink.teal,ink:Ink.base)).disabled(model.finishing)
+                }.buttonStyle(Surface(fill:Ink.accent,ink:.white)).disabled(model.finishing)
                 Button(action:owner.stop) {
                     Label("Stop",systemImage:"stop.fill")
-                }.buttonStyle(Surface(fill:Ink.rose.opacity(0.13),ink:Ink.rose)).frame(width:140)
+                }.buttonStyle(Surface()).frame(width:140)
             }
             Text(model.recording ? "Mic on · up to 15 seconds" : "Mic off · no recording saved")
-                .font(.system(size:13,weight:.medium)).foregroundStyle(model.recording ? Ink.teal : Ink.soft)
+                .font(.system(size:13,weight:.medium)).foregroundStyle(model.recording ? Ink.accent : Ink.soft)
                 .frame(height:24)
         }.frame(height:240)
     }
@@ -257,8 +254,8 @@ struct Console: View {
         Button { owner.drawer(model.drawer == drawer ? nil : drawer) } label: {
             Label(drawer.rawValue,systemImage:icon).font(.system(size:13,weight:.medium))
                 .frame(maxWidth:.infinity,minHeight:44).contentShape(.rect)
-                .background(.white.opacity(model.drawer == drawer ? 0.09 : 0),in:.rect(cornerRadius:12))
-        }.buttonStyle(.plain).foregroundStyle(model.drawer == drawer ? Ink.teal : Ink.soft)
+                .background(Ink.blue.opacity(model.drawer == drawer ? 0.14 : 0),in:.rect(cornerRadius:12))
+        }.buttonStyle(.plain).foregroundStyle(model.drawer == drawer ? Ink.accent : Ink.soft)
             .accessibilityAddTraits(model.drawer == drawer ? .isSelected : [])
     }
 
@@ -308,7 +305,7 @@ struct Console: View {
                             .buttonStyle(Surface()).disabled(model.classicSpeech == .authorized || model.active)
                     }
                     Button("Check microphone and spoken Stop",systemImage:"mic.badge.plus",action:owner.openRehearsal)
-                        .buttonStyle(Surface(fill:Ink.teal.opacity(0.12),ink:Ink.teal))
+                        .buttonStyle(Surface(fill:Ink.accent.opacity(0.12),ink:Ink.accent))
                         .disabled(model.checking || model.active || model.probing)
                     Button(model.checking ? "Checking…" : "Check a sample · microphone off",action:owner.checkSpeech)
                         .buttonStyle(Surface()).disabled(model.checking || model.active || model.probing)
@@ -335,7 +332,7 @@ struct Console: View {
 
     private func section(_ title:String,_ words:String) -> some View {
         VStack(alignment:.leading,spacing:4) {
-            Text(title).font(.headline).foregroundStyle(Ink.teal)
+            Text(title).font(.headline).foregroundStyle(Ink.accent)
             Text(words).font(.system(size:15)).fixedSize(horizontal:false,vertical:true)
         }
     }

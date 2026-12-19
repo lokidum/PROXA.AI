@@ -9,14 +9,23 @@ for points in [16,32,128,256,512] {
         let context = NSGraphicsContext(bitmapImageRep:bitmap)!
         NSGraphicsContext.current = context
         context.cgContext.scaleBy(x:CGFloat(size)/512,y:CGFloat(size)/512)
-        let shape = NSBezierPath(roundedRect:NSRect(x:42,y:42,width:428,height:428),xRadius:103,yRadius:103)
-        let mint = NSColor(srgbRed:0.47,green:0.95,blue:0.83,alpha:1)
-        let blue = NSColor(srgbRed:0.44,green:0.64,blue:1,alpha:1)
-        NSGradient(starting:mint,ending:blue)!.draw(in:shape,angle:-50)
-        NSColor(srgbRed:0.065,green:0.085,blue:0.12,alpha:1).setFill()
-        for (i,h) in [77,165,270,129,204,85].enumerated() {
-            NSBezierPath(roundedRect:NSRect(x:120+i*48,y:256-h/2,width:32,height:h),xRadius:16,yRadius:16).fill()
-        }
+        let shape = NSBezierPath(roundedRect: NSRect(x: 42, y: 42, width: 428, height: 428),
+                                 xRadius: 110, yRadius: 110)
+        let ice = NSColor(srgbRed: 0.96, green: 0.99, blue: 1, alpha: 1)
+        let sky = NSColor(srgbRed: 0.80, green: 0.90, blue: 1, alpha: 1)
+        NSGradient(starting: ice, ending: sky)!.draw(in: shape, angle: -60)
+        NSColor.white.withAlphaComponent(0.95).setStroke()
+        shape.lineWidth = 4
+        shape.stroke()
+        // Convert the top-left origin of the mark to the bitmap's coordinates.
+        let graphics = context.cgContext
+        graphics.translateBy(x: 0, y: 512)
+        graphics.scaleBy(x: 1, y: -1)
+        graphics.addPath(WaveRibbons().path(in: CGRect(x: 98, y: 164, width: 316, height: 184)).cgPath)
+        graphics.clip()
+        let crest = NSColor(srgbRed: 0, green: 0.65, blue: 1, alpha: 1)
+        let deep = NSColor(srgbRed: 0, green: 0.4, blue: 0.95, alpha: 1)
+        NSGradient(starting: crest, ending: deep)!.draw(in: NSRect(x: 95, y: 160, width: 322, height: 192), angle: 45)
         NSGraphicsContext.restoreGraphicsState()
         let name = "icon_\(points)x\(points)" + (scale == 2 ? "@2x" : "") + ".png"
         try bitmap.representation(using:.png,properties:[:])!.write(to:folder.appendingPathComponent(name))

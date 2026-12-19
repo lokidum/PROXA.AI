@@ -11,33 +11,28 @@ final class Strip: NSPanel {
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     let panel = Strip(contentRect:NSRect(x:0,y:0,width:460,height:380),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     let model = ConsoleState()
-    let speech = AVSpeechSynthesizer()
+    let speech = ReadAloud()
+    let island = Island()
+    let rail = Strip(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     var draft: Draft {
         get { model.draft }
         set { model.draft = newValue }
     }
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
-    func position() {
-        guard let view = panel.contentView else { return }
-        view.layoutSubtreeIfNeeded()
-        let size = NSSize(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
-        let area = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? panel.frame
-        let y = max(area.minY, min(panel.frame.maxY-size.height,area.maxY-size.height))
-        panel.setFrame(NSRect(x:panel.frame.minX,y:y,width:size.width,height:size.height),display:true)
-    }
     func drawer(_ value: ConsoleState.Drawer?) {
         model.refresh()
         model.drawer = value
+        if value != nil { island.page = .console }
         DispatchQueue.main.async { self.position() }
     }
-    func hide() { stop(); panel.orderOut(nil) }
+    func hide() { stop(); present(.idle) }
     var rehearsal: Voice?
     private var diagnostic: Task<Void,Never>?
     func practiceChanged() {
         guard !model.guided else { return }
         ticket = UUID()
         desktop.cancel()
-        speech.stopSpeaking(at:.immediate)
+        resetIsland()
         model.heard = ""
         model.plan = ""
         report(model.practice ? "Practice on. Commands stay here." : "Ready")
@@ -59,7 +54,7 @@ final class Strip: NSPanel {
         }
         ticket = UUID()
         desktop.cancel()
-        speech.stopSpeaking(at:.immediate)
+        resetIsland()
         model.heard = ""
         model.plan = ""
         report("Checking a sample phrase on this Mac…")
@@ -136,38 +131,35 @@ final class Strip: NSPanel {
             guard let self, self.model.classicSpeech == .authorized else { return }
             self.useEngine(nil)
         }
-        item.button?.image = NSImage(systemSymbolName:"waveform.circle.fill",accessibilityDescription:"Proxa")
+        item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
         for (title,action) in [("Show captions",#selector(show)),("Show draft",#selector(showDraft)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
-        panel.title = "Proxa    /    Local commands"
-        panel.delegate = self
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
-        panel.isMovableByWindowBackground = true
-        panel.setAccessibilityLabel("Proxa captions")
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.appearance = NSAppearance(named:.darkAqua)
-        let host = NSHostingView(rootView:Console(model:model,owner:self))
-        host.sizingOptions = []
-        panel.contentView = host
+        setupPanels()
+        speech.cancelled = { [weak self] in self?.stop() }
         voice.level = { [weak self] value in
             guard let self else { return }
             self.model.samples.removeFirst()
             self.model.samples.append(value)
         }
-        voice.report = { [weak self] in self?.report($0) }
+        voice.report = { [weak self] message in
+            guard let self else { return }
+            self.report(message)
+            if self.voice.active {
+                self.present(self.voice.recording ? .listening : self.voice.finishing ? .thinking : .held)
+            } else if self.island.phase != .approval && self.island.phase != .working {
+                self.present(.idle,page:.console)
+            }
+        }
         voice.caption = { [weak self] in self?.model.heard = $0 }
         voice.review = { [weak self] text in
             guard let self else { return }
             self.desktop.cancel()
+            self.resetIsland()
+            self.present(.idle,page:.console)
             if self.model.practice {
                 self.model.heard = text
                 self.model.plan = "Practice only"
@@ -201,7 +193,7 @@ final class Strip: NSPanel {
                 name:NSWorkspace.didTerminateApplicationNotification,object:nil)
         }
         position()
-        panel.center()
+
         let editMenu = NSMenu()
         let edit = NSMenuItem()
         edit.submenu = editMenu
@@ -213,42 +205,21 @@ final class Strip: NSPanel {
         mainMenu.addItem(NSMenuItem())
         mainMenu.addItem(edit)
         NSApp.mainMenu = mainMenu
-        if !diagnosticLaunch { show() }
+        if !diagnosticLaunch { present(.idle,page:failed.isEmpty ? .compact : .console) }
         if CommandLine.arguments.contains("--stop-benchmark") {
             exit(measureStop() ? 0 : 1)
         }
         #if DEBUG
         if CommandLine.arguments.contains("--preview") {
-            show()
-            model.failed = []
-            func snapshot(_ name:String) {
-                RunLoop.current.run(until:Date().addingTimeInterval(0.24))
-                position()
-                RunLoop.current.run(until:Date().addingTimeInterval(0.15))
-                let rep = host.bitmapImageRepForCachingDisplay(in:host.bounds)!
-                host.cacheDisplay(in:host.bounds,to:rep)
-                try! rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"/tmp/proxa-\(name).png"))
-            }
-            snapshot("ready")
-            model.ready = true
-            model.recording = true
-            model.active = true
-            model.status = "Listening. Pause to finish."
-            model.samples = (0..<53).map { abs(sin(Double($0)*0.22)*cos(Double($0)*0.32)) }
-            model.heard = "Draft the first line of my next post"
-            snapshot("listening")
-            stop()
-            run("draft Today we’re sharing a first look at Proxa.",pid:front)
-            snapshot("draft")
-            drawer(.settings)
-            snapshot("settings")
-            openRehearsal()
-            snapshot("guide")
-            closeRehearsal()
+            renderStates()
             quit()
         }
         #endif
         if CommandLine.arguments.contains("--smoke") {
+            present(.idle)
+            precondition(rail.isVisible && rail.frame.height == 70 && !panel.isVisible)
+            logo()
+            precondition(rail.frame.height == 356)
             show()
             precondition(panel.frame.width == 460 && panel.frame.height >= 374)
             model.active = true
@@ -292,7 +263,18 @@ final class Strip: NSPanel {
             precondition(draft.text == "Hello Nunik\n")
             run("redo draft",pid:front)
             precondition(draft.text == "Hello Nunik\npress send")
+            copyDraft()
+            let proposal = island.request!
+            precondition(island.phase == .approval)
+            stop()
+            approve(proposal.id)
+            precondition(island.request == nil && island.phase == .idle)
             run("open TextEdit",pid:front)
+            precondition(island.phase == .working && island.canPause)
+            pauseWork()
+            precondition(island.paused)
+            pauseWork()
+            precondition(!island.paused)
             stop()
             RunLoop.current.run(until: Date().addingTimeInterval(0.6))
             precondition(model.status == "Stopped" && !voice.active)
@@ -335,20 +317,24 @@ final class Strip: NSPanel {
         resetShortcutState()
         startedByKey = false
         panel.orderOut(nil)
+        rail.orderOut(nil)
     }
     @objc private func retryKeys(_ notification: Notification) {
         guard !model.failed.isEmpty else { return }
         model.failed = registerShortcuts(model.failed)
         position()
     }
-    @objc func showDraft() { guard !model.guided else { return }; drawer(.draft); panel.orderFrontRegardless() }
+    @objc func showDraft() { guard !model.guided else { return }; show(); drawer(.draft); position() }
     @objc func undoPhrase() { run("undo draft",pid:front) }
     @objc func redoPhrase() { run("redo draft",pid:front) }
     @objc func readPhrase() { run("read draft",pid:front) }
     @objc func copyDraft() {
         guard !model.practice, !draft.text.isEmpty else { return }
-        NSPasteboard.general.prepareForNewContents(with:.currentHostOnly)
-        report(NSPasteboard.general.setString(draft.text,forType:.string) ? "Copied to system clipboard" : "Copy failed")
+        guard !model.guided, !model.active, !model.checking else { return }
+        ticket = UUID()
+        resetIsland()
+        desktop.cancel()
+        ask(.init(action:.copy(draft.text,NSPasteboard.general.changeCount),title:"Replace clipboard?",detail:draft.text,symbol:"doc.on.clipboard",confirm:"Copy"))
     }
     func report(_ message:String) {
         model.status = message
@@ -357,11 +343,16 @@ final class Strip: NSPanel {
         model.recording = current.recording
         model.finishing = current.finishing
         model.refresh()
-        item.button?.image = NSImage(systemSymbolName:current.recording ? "mic.fill" : message == "Stopped" ? "stop.circle" : "waveform.circle.fill",accessibilityDescription:"Proxa")
+        item.button?.image = current.recording ? NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"Listening") : WaveMark.menuImage()
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
-    @objc func show() { panel.makeKeyAndOrderFront(nil); model.focus += 1 }
-    @objc func quit() { cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
+    @objc func show() {
+        if island.phase == .approval { stop() }
+        present(island.phase,page:.console)
+        panel.makeKeyAndOrderFront(nil)
+        model.focus += 1
+    }
+    @objc func quit() { resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
         let ok = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
@@ -377,7 +368,7 @@ final class Strip: NSPanel {
         revokeWork()
         stopHeldShortcut()
         cancelCheck()
-        speech.stopSpeaking(at:.immediate)
+        resetIsland()
         voice.cancel()
         drawer(nil)
         if model.recovered || message == "Ready" { model.input = "" }
@@ -385,6 +376,7 @@ final class Strip: NSPanel {
         model.heard = ""
         model.plan = ""
         report(message)
+        present(.idle)
     }
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
@@ -396,14 +388,13 @@ final class Strip: NSPanel {
             report("Run or clear your typed command first")
             return
         }
-        guard !model.probing else { report("Checking local speech. Try again shortly."); return }
+        guard !model.probing else { show(); report("Checking local speech. Try again shortly."); return }
         ticket = UUID()
-        speech.stopSpeaking(at:.immediate)
+        resetIsland()
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         voiceTarget = front
         if !model.practice { desktop.capture(voiceTarget) } else { desktop.cancel() }
-        panel.orderFrontRegardless()
         model.heard = ""
         model.plan = handsFree ? "Pause or choose Finish" : "Release to run"
         model.samples = Array(repeating:0,count:53)
@@ -421,12 +412,13 @@ final class Strip: NSPanel {
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         guard !model.guided else { return }
-        speech.stopSpeaking(at:.immediate)
+        resetIsland()
         cancelCheck()
         if !fromVoice { desktop.cancel() }
         voice.cancel()
         let id = UUID()
         ticket = id
+        present(.idle,page:.inspector)
         model.heard = text
         guard let command = Command.parse(text) else {
             model.plan = "No action"
@@ -442,8 +434,9 @@ final class Strip: NSPanel {
         switch command {
         case .draft(let phrase):
             guard draft.append(phrase) else { report("Draft full · copy before quitting"); return }
-            showDraft()
+            model.drawer = .draft
             report("Draft · \(draft.text.count) characters")
+            finish("Text added",undo:.undoDraft)
         case .showDraft: showDraft(); report("Draft open · temporary")
         case .hideDraft: drawer(nil); report("Draft hidden")
         case .undoDraft, .redoDraft:
@@ -452,13 +445,22 @@ final class Strip: NSPanel {
             report("Draft · \(draft.text.count) characters")
         case .readDraft:
             guard !draft.text.isEmpty else { report("Draft empty"); return }
-            speech.speak(AVSpeechUtterance(string:draft.text))
-            report("Reading requested · choose Stop to cancel")
+            island.reading = true
+            report("Reading aloud")
+            present(.working)
+            speech.start(draft.text) { [weak self] value in
+                guard let self, self.ticket == id else { return }
+                self.island.progress = value
+            } finished: { [weak self] in
+                guard let self, self.ticket == id else { return }
+                self.report("Reading complete")
+                self.finish("Reading complete")
+            }
         case .stop: stop()
         case .clear: clear()
         case .help: help(); report("Commands open")
-        case .time: report(DateFormatter.localizedString(from:Date(),dateStyle:.none,timeStyle:.short))
-        case .front: report(NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown app")
+        case .time: report(DateFormatter.localizedString(from:Date(),dateStyle:.none,timeStyle:.short)); finish(model.status)
+        case .front: report(NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown app"); finish(model.status)
         default:
             if fromVoice && ProcessInfo.processInfo.systemUptime - capturedAt >= 24 {
                 if case .launch = command { /* Explicit app names have no document lease. */ }
@@ -472,22 +474,21 @@ final class Strip: NSPanel {
                 if case .launch = command { /* No AX access needed. */ }
                 else { desktop.capture(pid) }
             }
-            report("Pending · choose Stop to cancel")
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
-                guard self.ticket == id else { return }
-                if case .launch(let name) = command {
-                    let path = name == "Finder" ? "/System/Library/CoreServices/Finder.app" : name == "Safari" ? "/Applications/Safari.app" : "/System/Applications/\(name).app"
-                    NSWorkspace.shared.openApplication(at:URL(fileURLWithPath:path),configuration:.init()) { app,_ in
-                        DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
-                            guard id == self.ticket else { return }
-                            self.report(app?.processIdentifier == self.front ? "\(name) is in front" : "Could not verify \(name)")
-                        }
+            switch command {
+            case .write(let payload):
+                present(.thinking)
+                desktop.prepareWrite(payload,pid:pid) { [weak self] ready in
+                    guard let self, self.ticket == id else { return }
+                    guard ready else {
+                        self.report("Check Accessibility and place the caret in TextEdit. Try again.")
+                        self.present(.idle,page:.inspector)
+                        return
                     }
-                } else {
-                    self.desktop.execute(command,pid:pid) { message in
-                        if id == self.ticket { self.report(message) }
-                    }
+                    self.ask(.init(action:.desktop(command,pid),title:"Add to TextEdit?",detail:payload,symbol:"text.cursor",confirm:"Insert"))
                 }
+            case .undo:
+                ask(.init(action:.desktop(command,pid),title:"Undo in TextEdit?",detail:"Remove the last verified insertion",symbol:"arrow.uturn.backward",confirm:"Undo"))
+            default: queue(command,pid:pid)
             }
         }
     }

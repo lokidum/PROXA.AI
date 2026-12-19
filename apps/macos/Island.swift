@@ -1,0 +1,202 @@
+import SwiftUI
+import AppKit
+
+@Observable final class Island {
+    enum Phase { case idle, listening, thinking, held, working, approval, completed }
+    enum Page { case compact, inspector, console }
+    enum Action { case copy(String,Int), desktop(Command,pid_t) }
+    struct Request: Identifiable {
+        let id = UUID()
+        let action: Action
+        let title, detail, symbol, confirm: String
+    }
+    var phase = Phase.idle
+    var page = Page.compact
+    var expanded = false
+    var request: Request?
+    var result = ""
+    var undo: Command?
+    var paused = false
+    var reading = false
+    var progress = 0.0
+    var queued: (() -> Void)?
+    var timer = UUID()
+    var canPause: Bool { reading || queued != nil }
+    var hasCard: Bool { phase != .idle || page != .compact }
+    func size(_ model: ConsoleState) -> CGSize {
+        switch page {
+        case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
+        case .inspector: return .init(width:256,height:278)
+        case .compact:
+            switch phase {
+            case .approval: return .init(width:352,height:270)
+            case .working: return .init(width:264,height:118)
+            case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
+            default: return .init(width:348,height:88)
+            }
+        }
+    }
+}
+
+@MainActor extension App {
+    func setupPanels() {
+        for window in [rail,panel] {
+            window.delegate = self
+            window.hidesOnDeactivate = false
+            window.isReleasedWhenClosed = false
+            window.level = .floating
+            window.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = true
+            window.appearance = NSAppearance(named:.aqua)
+        }
+        rail.setAccessibilityLabel("Proxa controls")
+        panel.setAccessibilityLabel("Proxa activity")
+        let dock = NSHostingView(rootView:WaveDock(owner:self))
+        let card = NSHostingView(rootView:ActivityCard(owner:self))
+        dock.sizingOptions = []
+        card.sizingOptions = []
+        rail.contentView = dock
+        panel.contentView = card
+    }
+
+    func position() {
+        let area = NSScreen.main?.visibleFrame ?? rail.screen?.visibleFrame ?? rail.frame
+        let h: CGFloat = island.expanded ? 356 : 70
+        let rect = NSRect(x:area.maxX-84,y:area.midY-h/2,width:70,height:h).integral
+        if rail.frame != rect { rail.setFrame(rect,display:true) }
+        guard island.hasCard else { panel.orderOut(nil); return }
+        let size = island.size(model)
+        let frame = NSRect(x:max(area.minX,rect.minX-18-size.width),y:max(area.minY,area.midY-size.height/2),width:size.width,height:min(area.height,size.height)).integral
+        if panel.frame != frame { panel.setFrame(frame,display:true) }
+        if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
+    }
+    func applicationDidChangeScreenParameters(_ notification: Notification) { position() }
+    func present(_ phase:Island.Phase, page:Island.Page = .compact) {
+        island.phase = phase
+        island.page = page
+        island.expanded = phase != .idle || page != .compact
+        position()
+        if !rail.isVisible { rail.orderFrontRegardless() }
+        if island.hasCard && !panel.isVisible { panel.orderFrontRegardless() }
+    }
+    func logo() {
+        if !island.expanded { island.expanded = true; position() }
+        else if island.phase == .idle && !model.guided && !model.checking { present(.idle) }
+        else if island.phase == .completed { resetIsland(); present(.idle) }
+        else if island.phase != .approval && !model.guided { island.page = .compact; position() }
+    }
+    func inspect() {
+        guard island.phase != .approval, !model.guided else { return }
+        island.page = island.page == .inspector ? .compact : .inspector
+        position()
+    }
+    func resetIsland() {
+        island.timer = UUID()
+        island.request = nil
+        island.queued = nil
+        island.reading = false
+        island.paused = false
+        island.progress = 0
+        island.undo = nil
+        speech.stop()
+        island.phase = .idle
+    }
+    func finish(_ text:String, undo:Command? = nil) {
+        island.result = text
+        island.undo = undo
+        island.reading = false
+        island.paused = false
+        let timer = UUID()
+        island.timer = timer
+        present(.completed)
+        DispatchQueue.main.asyncAfter(deadline:.now() + (undo == nil ? 3 : 6)) {
+            guard self.island.timer == timer, self.island.phase == .completed else { return }
+            self.island.undo = nil
+            if self.island.page == .compact { self.present(.idle) }
+            else { self.island.phase = .idle }
+        }
+    }
+    func ask(_ request:Island.Request) {
+        island.request = request
+        report("Waiting for you")
+        present(.approval)
+        DispatchQueue.main.asyncAfter(deadline:.now()+24) {
+            guard self.island.request?.id == request.id else { return }
+            self.stop()
+            self.report("Approval expired. Nothing ran.")
+            self.present(.idle,page:.inspector)
+        }
+    }
+    func approve(_ id:UUID) {
+        guard let request = island.request, request.id == id, !model.guided, !model.practice else { return }
+        island.request = nil
+        switch request.action {
+        case let .copy(text,revision):
+            let board = NSPasteboard.general
+            guard board.changeCount == revision, draft.text.utf16.elementsEqual(text.utf16) else {
+                report("Draft or clipboard changed. Try again.")
+                present(.idle,page:.inspector)
+                return
+            }
+            board.prepareForNewContents(with:.currentHostOnly)
+            if board.setString(text,forType:.string) { report("Copied to system clipboard"); finish("Draft copied") }
+            else { report("Copy failed"); present(.idle,page:.inspector) }
+        case let .desktop(command,pid): queue(command,pid:pid)
+        }
+    }
+    func queue(_ command:Command,pid:pid_t) {
+        let id = ticket
+        island.queued = { [weak self] in
+            guard let self, self.ticket == id else { return }
+            self.island.progress = 0.67
+            self.report("Step 2 of 2")
+            if case .launch(let name) = command {
+                let path = name == "Finder" ? "/System/Library/CoreServices/Finder.app" : name == "Safari" ? "/Applications/Safari.app" : "/System/Applications/\(name).app"
+                NSWorkspace.shared.openApplication(at:URL(fileURLWithPath:path),configuration:.init()) { app,_ in
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
+                        guard id == self.ticket else { return }
+                        if app?.processIdentifier == self.front {
+                            self.report("\(name) is in front")
+                            self.finish("\(name) opened")
+                        } else { self.report("Could not verify \(name)"); self.present(.idle,page:.inspector) }
+                    }
+                }
+            } else {
+                self.desktop.execute(command,pid:pid) { message in
+                    guard id == self.ticket else { return }
+                    self.report(message)
+                    if message == "Inserted · text verified" { self.finish("Text added",undo:.undo) }
+                    else if message == "Restored · text verified" { self.finish("Text restored") }
+                    else { self.present(.idle,page:.inspector) }
+                }
+            }
+        }
+        island.progress = 0.33
+        present(.working)
+        schedule()
+    }
+    func schedule() {
+        let timer = UUID()
+        island.timer = timer
+        report("Step 1 of 2")
+        DispatchQueue.main.asyncAfter(deadline:.now()+1.5) {
+            guard timer == self.island.timer, !self.island.paused, let work = self.island.queued else { return }
+            self.island.queued = nil
+            work()
+        }
+    }
+    func pauseWork() {
+        guard island.canPause else { return }
+        if island.reading {
+            guard island.paused ? speech.resume() : speech.pause() else { return }
+            island.paused.toggle()
+            report(island.paused ? "Paused" : "Reading aloud")
+        } else {
+            island.timer = UUID()
+            island.paused.toggle()
+            if island.paused { report("Paused") } else { schedule() }
+        }
+    }
+}
