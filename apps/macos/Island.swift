@@ -101,7 +101,7 @@ import AppKit
             case .completed: return .init(width:model.wordings != nil && !model.continuous ? 414 : undo == nil ? 280 : 310,height:72)
             default:
                 if model.wordings?.shown == true { return .init(width:420,height:420) }
-                if results != nil && model.continuous { return .init(width:392,height:320) }
+                if results != nil && model.continuous { return .init(width:410,height:366) }
                 if !model.pointHint.isEmpty && model.continuous { return .init(width:380,height:206) }
                 if model.mode == .learn && model.continuous { return .init(width:400,height:350) }
                 if model.continuous && !model.editorPrompt.isEmpty { return .init(width:380,height:148) }
