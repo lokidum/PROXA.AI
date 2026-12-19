@@ -21,7 +21,7 @@ struct ProxaMarkView: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval:1.0/60,paused:still || settled)) { tick in
-            let seconds = motion.elapsed(tick.date)
+            let seconds = motion.frameTime(tick.date, state:state, settled:settled)
             MarkFrame(state:state,seconds:seconds,level:level,still:still,
                       high:contrast == .increased,origin:motion.origin,yaw:yaw,pitch:pitch)
         }
@@ -43,7 +43,12 @@ struct ProxaMarkView: View {
 
 /// Indices retain their identity through interruption. Depth sorting is draw-only.
 struct MarkTransition {
+    static let restingTime = 1.15
     var start = Date()
+    func frameTime(_ date: Date, state: ProxaState, settled: Bool) -> Double {
+        // A paused timeline can keep an old date when the motion preference changes.
+        settled && state.settles ? Self.restingTime : elapsed(date)
+    }
     var origin: [RibbonPoint] = []
     func elapsed(_ date:Date) -> Double { max(0,date.timeIntervalSince(start)) }
 
@@ -55,7 +60,7 @@ struct MarkTransition {
 
     static func sample(_ state:ProxaState,_ time:Double,_ level:Double,_ previous:[RibbonPoint]) -> [RibbonPoint] {
         let safe = level.isFinite ? min(1,max(0,level)) : 0
-        let t = state.settles ? min(time,1.15) : time
+        let t = state.settles ? min(time,Self.restingTime) : time
         var target = ProxaGeometry.points(for:state,t:t,audioLevel:safe)
         guard time < 0.45, previous.count == target.count else { return target }
         let remaining = pow(1-time/0.45,3)
@@ -85,8 +90,8 @@ struct MarkFrame: View {
             let side = min(size.width,size.height)
             ctx.translateBy(x:size.width/2,y:size.height/2)
             ctx.scaleBy(x:side/100,y:side/100)
-            let time = still ? (state.settles ? 1.15 : 0.0) : max(0,seconds)
-            let t = state.settles ? min(1.15,time) : time
+            let time = still ? (state.settles ? MarkTransition.restingTime : 0.0) : max(0,seconds)
+            let t = state.settles ? min(MarkTransition.restingTime,time) : time
             let points = MarkTransition.sample(state,t,still ? 0.72 : level,still ? [] : origin)
             draw(&ctx,points,t)
         }.aspectRatio(1,contentMode:.fit)

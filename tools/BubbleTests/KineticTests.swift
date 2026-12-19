@@ -64,3 +64,33 @@ extension KineticTests {
         }
     }
 }
+
+extension KineticTests {
+    @Test func pausedTimelineRetainsFinalFrameWhenMotionReturns() {
+        let motion = MarkTransition()
+        let stale = motion.start.addingTimeInterval(-3)
+        for state in ProxaState.allCases {
+            let time = motion.frameTime(stale,state:state,settled:true)
+            #expect(time == (state.settles ? MarkTransition.restingTime : 0))
+            #expect(motion.frameTime(stale,state:state,settled:false) == 0)
+            if state.settles {
+                let frame = MarkTransition.sample(state,time,0,[])
+                let final = ProxaGeometry.points(for:state,t:2,audioLevel:0)
+                #expect(frame.map(\.pos) == final.map(\.pos))
+                #expect(frame.map(\.alpha) == final.map(\.alpha))
+            }
+        }
+    }
+}
+
+extension KineticTests {
+    @Test func invalidLevelsUseExactSilentGeometry() {
+        for (raw, clamped) in [(Double.nan,0.0),(.infinity,0),(-1,0),(3,1)] {
+            let actual = MarkTransition.sample(.listening,0.25,raw,[])
+            let expected = MarkTransition.sample(.listening,0.25,clamped,[])
+            #expect(actual.map(\.pos) == expected.map(\.pos))
+            #expect(actual.map(\.alpha) == expected.map(\.alpha))
+            #expect(actual.map(\.radius) == expected.map(\.radius))
+        }
+    }
+}

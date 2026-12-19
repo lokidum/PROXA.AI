@@ -87,8 +87,15 @@ private func pixelRows(_ image:CGImage) throws -> Data {
     return result
 }
 
-// Identical gradient renders can differ by one 8-bit channel value after rasterisation.
-// Use the same threshold for detecting motion and rejecting it.
+// Repeated gradient compositing can round two 8-bit levels apart on isolated
+// channels. A larger change or a coherent shift (over 0.1%) fails the check.
 private func match(_ a:Data, _ b:Data) -> Bool {
-    a.count == b.count && zip(a,b).allSatisfy { abs(Int($0) - Int($1)) <= 1 }
+    guard a.count == b.count else { return false }
+    var outliers = 0
+    for (x,y) in zip(a,b) {
+        let delta = abs(Int(x)-Int(y))
+        if delta > 2 { return false }
+        if delta == 2 { outliers += 1 }
+    }
+    return outliers <= a.count/1000
 }
