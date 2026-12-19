@@ -4,8 +4,8 @@
 <key>CFBundleExecutable</key><string>Proxa</string>
 <key>CFBundleIdentifier</key><string>co.nunik.proxa.local</string>
 <key>CFBundleIconFile</key><string>Proxa.icns</string>
-<key>CFBundleVersion</key><string>14</string>
-<key>CFBundleShortVersionString</key><string>0.12.0</string>
+<key>CFBundleVersion</key><string>15</string>
+<key>CFBundleShortVersionString</key><string>0.13.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Listen during a Proxa command until you release, finish or stop.</string>

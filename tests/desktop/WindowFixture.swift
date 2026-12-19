@@ -7,6 +7,23 @@ final class AXUIElement: NSObject {
     var attributes: [String: AnyObject] = [:]
     var actions = [String]()
     var presses = 0
+    // Only the write tests opt in. Never consult the mutable global document
+    // from a delayed bounds probe after the Desktop completion has fired.
+    var allowsText = false
+    var writeStatus = AXError.success
+    var writes = 0
+    var alterWrite = false
+
+    func load(_ text: String, selection: NSRange) {
+        precondition(allowsText)
+        var range = CFRange(location: selection.location, length: selection.length)
+        attributes["AXValue"] = text as NSString
+        attributes["AXNumberOfCharacters"] = NSNumber(value: text.utf16.count)
+        attributes["AXSelectedTextRange"] = AXValueCreate(.cfRange, &range)
+        attributes["AXSelectedText"] = (text as NSString).substring(with: selection) as NSString
+    }
+
+    var contents: String { attributes["AXValue"] as! String }
 
     func move(_ rect: CGRect) {
         var point = rect.origin
@@ -73,7 +90,7 @@ let AXUIElementCreateApplication: (pid_t) -> AXUIElement = { pid in
 func AXUIElementSetMessagingTimeout(_ node: AXUIElement, _ timeout: Float) {}
 func AXUIElementCopyAttributeValue(_ node: AXUIElement, _ key: CFString, _ result: inout CFTypeRef?) -> AXError {
     if key as String == "AXValue" || key as String == "AXSelectedText" {
-        fatalError("Window actions must not request document text")
+        precondition(node.allowsText, "Window actions must not request document text")
     }
     if key as String == "AXEnabled", let invalidate = document.onEnabledRead {
         document.onEnabledRead = nil
@@ -94,11 +111,29 @@ func AXUIElementPerformAction(_ node: AXUIElement, _ action: CFString) -> AXErro
     return document.pressStatus
 }
 func AXUIElementSetAttributeValue(_ node: AXUIElement, _ key: CFString, _ value: CFTypeRef) -> AXError {
-    fatalError("Window actions must never write document attributes")
+    precondition(node.allowsText, "Window actions must never write document attributes")
+    var range = CFRange()
+    switch key as String {
+    case "AXSelectedTextRange":
+        precondition(AXValueGetValue(value as! AXValue, .cfRange, &range))
+        node.load(node.contents, selection: NSRange(location: range.location, length: range.length))
+    case "AXSelectedText":
+        node.writes += 1
+        guard node.writeStatus == .success else { return node.writeStatus }
+        let selection = node.attributes["AXSelectedTextRange"] as! AXValue
+        precondition(AXValueGetValue(selection, .cfRange, &range))
+        let replacement = node.alterWrite ? "Different" : value as! String
+        let span = NSRange(location: range.location, length: range.length)
+        let updated = (node.contents as NSString).replacingCharacters(in: span, with: replacement)
+        node.load(updated, selection: NSRange(location: range.location + replacement.utf16.count, length: 0))
+    default: fatalError("Unexpected document mutation")
+    }
+    return .success
 }
 func AXUIElementCopyParameterizedAttributeValue(_ node: AXUIElement, _ key: CFString,
                                                _ input: CFTypeRef, _ result: inout CFTypeRef?) -> AXError {
-    fatalError("Window actions must never read document content")
+    precondition(node.allowsText, "Window actions must never read document content")
+    return .attributeUnsupported
 }
 
 @main
@@ -181,5 +216,72 @@ struct WindowFixture {
         _ = await press(timeout.id)
         check(document.presses == 1, "do not retry a timed out press")
         print("\(checks) synthetic Desktop window integration checks passed")
+        checks = 0
+
+        let text = "Hi Mia,\n" + String(repeating: "🌊", count: 510) + "\nOpen Finder"
+        let caret = NSRange(location: 2, length: 0)
+        func stage(_ selection: NSRange = NSRange(location: 2, length: 0)) async -> Bool {
+            document = Document()
+            document.field.allowsText = true
+            document.field.load("A BC", selection: selection)
+            desktop.capture(42)
+            return await withCheckedContinuation { continuation in
+                desktop.prepareWrite(text, pid: 42, isDraft: true) { continuation.resume(returning: $0) }
+            }
+        }
+        func execute(_ command: Command) async -> String {
+            await withCheckedContinuation { continuation in
+                desktop.execute(command, pid: 42) { continuation.resume(returning: $0) }
+            }
+        }
+        check(await stage(), "prepare a long multiline draft at the caret")
+        check(await execute(.write(text)) == "Inserted · text verified", "read back the exact insertion")
+        check(document.field.contents == "A " + text + "BC", "preserve neighbouring text and literal commands")
+        _ = await execute(.write(text))
+        check(document.field.writes == 1, "consume the prepared target once")
+        desktop.capture(42)
+        check(await execute(.undo) == "Restored · text verified", "verify undo after fresh capture")
+        check(document.field.contents == "A BC" && document.field.writes == 2, "restore the exact original")
+        check(await stage(NSRange(location: 1, length: 1)) == false, "never overwrite selected text")
+
+        func refuse(_ name: String, _ change: () -> Void) async {
+            let ready = await stage()
+            precondition(ready, name)
+            change()
+            _ = await execute(.write(text))
+            check(document.field.writes == 0, name)
+        }
+        await refuse("same length document edit") { document.field.load("A XY", selection: caret) }
+        await refuse("replacement window") { document.app.attributes["AXFocusedWindow"] = AXUIElement() }
+        await refuse("different field owner") { document.field.attributes["AXWindow"] = AXUIElement() }
+        await refuse("modal sheet") { document.window.attributes["AXSheets"] = [AXUIElement()] as NSArray }
+        await refuse("Stop after preparation") { desktop.cancel() }
+        await refuse("revoked permission") { document.trusted = false }
+        document.trusted = true
+        _ = await execute(.write(text))
+        check(document.field.writes == 0, "restoring trust cannot revive a failed attempt")
+        await refuse("moved caret") { document.field.load("A BC",selection:NSRange(location:1,length:0)) }
+        await refuse("expired target") { ProcessInfo.processInfo.systemUptime += 25 }
+        check(await stage(), "prepare before testing substituted payload")
+        _ = await execute(.write(text + "x"))
+        check(document.field.writes == 0, "changed payload refused")
+        check(await stage(), "prepare before unsupported attribute")
+        document.field.writeStatus = .attributeUnsupported
+        check(await execute(.write(text)) != "Inserted · text verified", "unsupported writes never report success")
+        _ = await execute(.write(text))
+        check(document.field.writes == 1 && document.field.contents == "A BC", "do not retry a failed write")
+
+        check(await stage(), "prepare for unexpected readback")
+        document.field.alterWrite = true
+        check(await execute(.write(text)) == "Check insertion · undo unavailable", "do not claim success after altered write")
+        desktop.capture(42)
+        check(await execute(.undo) == "Cannot safely undo" && document.field.writes == 1, "no undo after altered write")
+        check(await stage(), "prepare for stale undo")
+        check(await execute(.write(text)) == "Inserted · text verified", "insert before external edit")
+        document.field.load("Z " + text + "BC", selection: caret)
+        desktop.capture(42)
+        check(await execute(.undo) == "Cannot safely undo", "refuse undo after same length edit")
+        check(document.field.writes == 1, "leave edited document untouched")
+        print("\(checks) synthetic Desktop draft transfer checks passed")
     }
 }

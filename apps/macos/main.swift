@@ -115,10 +115,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+17) {
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+18) {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+17)]))
+                    try await checkDictation(Array(arguments[(index+1)...(index+18)]))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -389,6 +389,7 @@ final class Strip: NSPanel {
             checkScan()
             checkImageFlow()
             checkPlanFlow()
+            checkTransferFlow()
             checkWindowNumbers()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
@@ -603,6 +604,17 @@ final class Strip: NSPanel {
                 guard let choice = WindowChoice.allCases.first(where:{ $0.key == key }) else { return }
                 discoverWindow(pid:pid,ticket:id,requested:choice)
             case .windowNumbers: discoverWindow(pid:pid,ticket:id)
+            case .insertDraft:
+                guard let transfer = DraftTransfer(text:draft.text,revision:model.revision) else {
+                    desktop.cancel()
+                    report(draft.text.isEmpty ? "Draft empty" : "Use plain text and line breaks in your draft.")
+                    showDraft()
+                    return
+                }
+                present(.thinking)
+                desktop.prepareWrite(transfer.text,pid:pid,isDraft:true) { [weak self] ready in
+                    self?.reviewTransfer(transfer,pid:pid,ticket:id,ready:ready)
+                }
             case .write(let payload):
                 present(.thinking)
                 desktop.prepareWrite(payload,pid:pid) { [weak self] ready in

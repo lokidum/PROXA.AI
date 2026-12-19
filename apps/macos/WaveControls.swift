@@ -124,7 +124,7 @@ private struct Levels: View {
             case .approval:
                 if let request = state.request {
                     if case .plan(let review) = request.action { PlanReview(owner:owner,request:request,review:review) }
-                    else if request.isImage { ImageReview(owner:owner,request:request).id(request.id) }
+                    else if request.isImage || request.isTransfer { TextReview(owner:owner,request:request).id(request.id) }
                     else { approval(request).id(request.id) }
                 }
             case .working: working

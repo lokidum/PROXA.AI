@@ -294,7 +294,12 @@ struct Console: View {
         case .draft:
             VStack(alignment:.leading,spacing:9) {
                 HStack {
-                    Text("Temporary draft · Cleared on quit").foregroundStyle(Ink.soft)
+                    Text("Cleared on quit").foregroundStyle(Ink.soft)
+                    Spacer()
+                    Button { owner.run("insert draft",pid:owner.front) } label: {
+                        Text("Insert in TextEdit").frame(minHeight:44).contentShape(.rect)
+                    }.buttonStyle(.plain).foregroundStyle(Ink.accent)
+                        .disabled(!model.draft.canUndo || model.practice || model.active || model.recovered || model.checking || owner.island.imageImport != nil)
                     Spacer()
                     Button(action:owner.chooseImage) {
                         Label("Read image",systemImage:"text.viewfinder").frame(minHeight:44).contentShape(.rect)
@@ -324,6 +329,7 @@ struct Console: View {
                     section("Navigation", "Scan panels · Space selects the highlighted row. Show numbers · choose two · hide numbers. For TextEdit, say “show window controls”, then “choose number one” and review the action.")
                     section("Words", "Teach new nick as Nunik · save spelling new nick as Nunik · change Tuesday to Thursday · forget new nick · show vocabulary · show activity")
                     section("Mac", "Time · current app · clear captions · open or switch to " + Command.apps.values.sorted().joined(separator:", "))
+                    section("Insert draft", "Place the caret in TextEdit without selecting text. Say “insert draft” and review the full text before choosing Insert. Your draft stays in Proxa.")
                     section("TextEdit", "Open the text editor · type Hello · undo · select all · go to start or end · scroll up or down · scroll to top or bottom · press zoom or minimise")
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }

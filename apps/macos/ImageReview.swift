@@ -1,6 +1,6 @@
 import SwiftUI
 
-@MainActor struct ImageReview: View {
+@MainActor struct TextReview: View {
     let owner: App
     let request: Island.Request
     @FocusState private var discardFocused: Bool
@@ -11,9 +11,9 @@ import SwiftUI
         VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 11) {
                 WaveMark().frame(width: 39, height: 24)
-                Text("Review image text").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(request.isTransfer ? "Insert draft in TextEdit?" : "Review image text").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             }
-            Text("Check the spelling and numbers. This review expires after 3 minutes.")
+            Text(request.isTransfer ? "Insert at the caret in the focused document. You have 23 seconds from the start of the command." : "Check the spelling and numbers. This review expires after 3 minutes.")
                 .font(.body).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 // Nothing recognised in an image can become a link or control.
@@ -32,19 +32,23 @@ import SwiftUI
                     .strokeBorder(contrast == .increased ? Color.primary : blue.opacity(0.3))
                     .allowsHitTesting(false)
             }
-            .accessibilityLabel("Recognised text")
-            Label("Your temporary draft is cleared when Proxa quits.", systemImage: "doc.text")
+            .accessibilityLabel(request.isTransfer ? "Draft to insert" : "Recognised text")
+            Label(request.isTransfer ? "Your draft stays in Proxa. The clipboard is unchanged." : "Your temporary draft is cleared when Proxa quits.", systemImage: "doc.text")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
-                Button { owner.discardImage(request.id) } label: {
-                    Text("Discard").frame(maxWidth: .infinity, minHeight: 44)
+                Button {
+                    guard owner.island.request?.id == request.id else { return }
+                    if request.isTransfer { owner.stop() }
+                    else { owner.discardImage(request.id) }
+                } label: {
+                    Text(request.isTransfer ? "Cancel" : "Discard").frame(maxWidth: .infinity, minHeight: 44)
                         .background(.white.opacity(0.65), in: .rect(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(blue))
                         .contentShape(.rect)
                 }
                 .focused($discardFocused)
                 Button { owner.approve(request.id) } label: {
-                    Text("Add to draft").foregroundStyle(.white)
+                    Text(request.isTransfer ? "Insert" : "Add to draft").foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(blue.gradient, in: .rect(cornerRadius: 12))
                         .contentShape(.rect)

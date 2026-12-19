@@ -184,9 +184,10 @@ final class Desktop {
     }
 
     private func perform(_ command: Command, pid: pid_t) -> String {
-        guard AXIsProcessTrusted() else { return "Allow Accessibility first" }
-        guard let saved = target, saved.pid == pid else { return "Focus a TextEdit document first" }
+        let captured = target
         target = nil
+        guard AXIsProcessTrusted() else { return "Allow Accessibility first" }
+        guard let saved = captured, saved.pid == pid else { return "Focus a TextEdit document first" }
         let field = saved.field
         func focused(_ expected: DocumentState? = nil) -> Bool {
             isFocused(saved, expected:expected)

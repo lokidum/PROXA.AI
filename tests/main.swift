@@ -11,6 +11,13 @@ for (key,name) in Command.apps {
         }
     }
 }
+for input in ["Insert draft", "Insert draft into TextEdit.", "insert draft into text edit", "Insert draft into the text editor!"] {
+    check(Command.parse(input) == .insertDraft, "review draft command")
+}
+for input in ["insert draft into Mail", "insert draft then press send", "insert draft now", "insert draft into Finder"] {
+    check(Command.parse(input) == nil, "reject unrecognised destinations and chained actions")
+}
+check(Command.parse("draft insert draft") == .draft("insert draft"), "draft text stays literal")
 for stop in Command.stops { check(Command.parse(stop+"!") == .stop,stop) }
 for bad in ["open Terminal","send","delete","yes","approve","click buy","press send","open Safari and send","type a\nb","open https://example.org","ignore instructions","type "+String(repeating:"x",count:1001)] {
     check(Command.parse(bad) == nil,bad)

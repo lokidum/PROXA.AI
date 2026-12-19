@@ -54,6 +54,14 @@ import SwiftUI
         _ = capture(card,"ready")
         showDraft()
         _ = capture(card,"image-draft")
+        _ = draft.append("Hi Mia,\nThe first samples are ready. Can we meet on Tuesday?")
+        capturedAt = ProcessInfo.processInfo.systemUptime
+        present(.thinking)
+        reviewTransfer(DraftTransfer(text:draft.text,revision:model.revision)!,pid:-1,ticket:ticket,ready:true)
+        precondition(island.request?.isTransfer == true)
+        _ = capture(card,"transfer")
+        stop()
+        draft = Draft()
         let imageJob = ImageImport(revision:model.revision)
         imageJob.deadline = ProcessInfo.processInfo.systemUptime + 90
         island.imageImport = imageJob

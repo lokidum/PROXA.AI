@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case compact, inspector, console, words, history, numbers }
-    enum Action { case plan(PlanReviewState), image(ImageText), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Action { case transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageText), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -13,6 +13,7 @@ import AppKit
             if case .word(.append) = action { return true }
             return false
         }
+        var isTransfer:Bool { if case .transfer = action { return true }; return false }
         var isImage:Bool { if case .image = action { return true }; return false }
         var isWord:Bool { if case .word = action { return true }; return false }
     }
@@ -48,7 +49,7 @@ import AppKit
             switch phase {
             case .approval:
                 if case .plan = request?.action { return .init(width:460,height:520) }
-                if request?.isImage == true { return .init(width:440,height:410) }
+                if request?.isImage == true || request?.isTransfer == true { return .init(width:440,height:410) }
                 return .init(width:request?.isWord == true ? 410 : 352,height:request?.isWord == true ? 356 : 270)
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
@@ -158,7 +159,7 @@ import AppKit
         let now = ProcessInfo.processInfo.systemUptime
         switch request.action {
         case .window(let snapshot,_): island.deadline = snapshot.deadline - 1.6
-        case .desktop: island.deadline = capturedAt + 23
+        case .desktop, .transfer: island.deadline = capturedAt + 23
         case .plan(let review): island.deadline = review.deadline
         case .image: island.deadline = now + 180
         case .word: island.deadline = now + 60
@@ -202,13 +203,17 @@ import AppKit
             if board.setString(text,forType:.string) { note(.copied); report("Copied to system clipboard"); finish("Draft copied") }
             else { report("Copy failed"); present(.idle,page:.inspector) }
         case let .window(snapshot,choice): queueWindow(snapshot,choice)
+        case let .transfer(transfer,pid):
+            guard validateTransfer(transfer) else { return }
+            queue(.write(transfer.text),pid:pid,transfer:transfer)
         case let .desktop(command,pid): queue(command,pid:pid)
         }
     }
-    func queue(_ command:Command,pid:pid_t) {
+    func queue(_ command:Command,pid:pid_t,transfer:DraftTransfer? = nil) {
         let id = ticket
         island.queued = { [weak self] in
             guard let self, self.ticket == id else { return }
+            if let transfer, !self.validateTransfer(transfer) { return }
             if case .launch = command { /* No document lease. */ }
             else if ProcessInfo.processInfo.systemUptime - self.capturedAt >= 24.8 {
                 self.expireRequest()
