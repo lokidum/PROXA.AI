@@ -5,14 +5,14 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 | Capability | Weight | Earned | Remaining evidence or work |
 | --- | ---: | ---: | --- |
 | Local voice, dictation, Stop and Mac controls | 12 | 9 | Reliable live transcription, physical Stop latency, ten real desktop tasks |
-| Numbered navigation, vocabulary, history and undo | 10 | 6 | Wider controls, command accuracy and real editing coverage |
+| Numbered navigation, vocabulary, history and undo | 10 | 7 | Wider controls, command accuracy and real editing coverage |
 | Screen understanding, switch and gaze access | 13 | 7 | Expand beyond TextEdit, test switches and gaze with hardware |
-| Multi-step planning, approvals and local routing | 15 | 7 | Mixed multi-app actions, trusted confirmation, offline benchmarks |
+| Multi-step planning, approvals and local routing | 15 | 8 | Mixed multi-app actions, trusted confirmation, offline benchmarks |
 | Canva workflow and connectors | 15 | 2 | End to end design and export trials |
 | Video editing workflow | 10 | 0 | Caption, edit and export trials |
-| Meeting workflow and memory controls | 10 | 1 | Reviewed decisions, tasks and memory management |
+| Meeting workflow and memory controls | 10 | 2 | Reviewed decisions, tasks and memory management |
 | Security, onboarding and field acceptance | 15 | 0 | Red team, independent setup and three external testers |
-| **Total** | **100** | **32** | **68 points remaining** |
+| **Total** | **100** | **35** | **65 points remaining** |
 
 Version 0.10.0 started at approximately 15 points. Version 0.11.0 adds one point for local recognition from explicitly selected images and a tested review path. A chosen image cannot identify a live button or authorise a click.
 
@@ -37,5 +37,7 @@ Version 0.20.0 adds one point for reaching a specific Canva collection from the 
 Version 0.21.0 adds four points. The user verified voice grid and Stop beyond the old silence limit. The persistent pointer moved to a grid cell. The YouTube guide advanced and a Chrome search opened. Consented captions have a local review path with simulated speech and command isolation. Live meeting use, physical pointer clicks and drags remain unverified. The longer Stop sample closed the mic but missed strict recognition.
 
 Version 0.22.0 improves recent questions, possible actions and decisions, corrections and cancellation. The score remains 32 pending live acceptance with consent and review of accuracy.
+
+Versions 0.23 to 0.25 add three points. Pointer coaching keeps keyboard focus and follows spoken guide steps in the test harness. Vocabulary echo review protects the original words across formatting changes. Meeting summary and email review now provide numbered excerpts and separate owners and deadlines. These are partial credits. Voice reliability stays at nine. Noisy Stop had reproducible failures even though the generated guided test and 200 cancellation trials passed. The full guided voice search, hardware testing and meeting field validation remain open.
 
 Update this record when a capability or its acceptance evidence changes. Include the current percentage and remaining estimate in every build report, even when the score stays unchanged.
