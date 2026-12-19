@@ -1,6 +1,16 @@
-# Proxa 0.68.0 | Build record
+# Proxa 0.69.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Separate spoken interruptions
+
+Build 73 checks the last spoken word and its distance from the preceding word before joining command segments. An Australian generated search followed by a separate Stop reproduced an unsafe result in the isolated harness. The segment boundaries touched even though the word times showed 900 ms of silence. The new check uses a 350 ms minimum gap when word timing is available and otherwise checks segment timing. A partial result cannot commit timing for a later revision.
+
+When a general command has a second local wake recogniser, its primary final now waits for the wake recogniser to finish. Either recogniser can cancel immediately. The existing deadline or an unsuccessful monitor sends available text to review. A failed helper model is excluded from subsequent captures for that locale during this app session. Drive, meeting audio and caption capture do not wait for this helper.
+
+All 26 generated interruptions cancelled with no actions. There were 24 exact matches, including clean wake and bare samples and both interrupted searches. Both literal bus stop searches ran in isolation. The two misses were general wake samples with simulated input loss and immediate release. The accelerated general speech fixture still returned code 10. A separate probe of the generated sample returned “Pro is stop” four times. This is a recognised cancellation variant, never proof of an exact wake phrase. No user audio was captured.
+
+All 19 Drive phrases, both continuous sequences, fictional meeting checks, 37 component checks and 700 Escape trials passed. General dictation passed 40 of 42 first attempts. Both “Draft bus stop” samples offered the correct wording as a separate choice.
 
 ## Editor playback
 

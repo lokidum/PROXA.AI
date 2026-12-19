@@ -119,3 +119,5 @@ Version 0.66.0 holds at 44%. Resumed audio can no longer hide a hands-free input
 Version 0.67.0 holds at 44%. End-of-phrase correction and optional alternatives provide recovery from a transcription error. They do not count as a correct first recognition or a successful live accessibility trial.
 
 Version 0.68.0 holds at 44%. Editor playback has synthetic coverage. Verify actual controls and uninterrupted listening with a test project, including changed focus, two monitors and Stop during lookup.
+
+Version 0.69.0 holds at 44%. Both generated interrupted searches now cancel while connected speech retains “bus stop”. Live checks with varied speech rates, natural pauses and room noise remain outstanding.

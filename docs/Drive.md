@@ -1,5 +1,11 @@
 # Proxa Drive
 
+## Interrupt a command
+
+Say “Proxa stop” to interrupt a longer request. Option Escape is the keyboard fallback. A stop cannot undo an action already sent to another app.
+
+When the Mac supplies word times, Drive can also recognise a separate “Stop” after a pause of at least 350 ms at the end of a command. Say phrases such as “bus stop” together. A long pause before the last word can cancel the request. The pause rule does not apply to meeting audio or video captions.
+
 ## Control a video preview
 
 Open a project in CapCut, Premiere Pro, Final Cut Pro or iMovie. Use Self Drive with Accessibility access. Keep one player visible, focus the editor and move out of text fields.
