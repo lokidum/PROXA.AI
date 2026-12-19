@@ -74,6 +74,9 @@ func checkTransportStrip() {
         check(try find([back,play,next]) == nil,"window-level siblings do not establish a transport group")
         let conflicting = Node("AXGroup",["Player","Cloud backup"],children:[play])
         check(try find([conflicting]) == nil,"conflicting group labels do not confer player scope")
+        conflicting.children = [back,play,next]
+        check(try find([conflicting]) == nil,"a complete strip cannot override conflicting group labels")
+        check(try find([group([back,play,next],"Cloud backup")]) == nil,"no fallback in a named unrelated toolbar")
         let repeated = Node("AXGroup",["Player","Player"],children:[play])
         check(try find([repeated])?.button == play,"agreeing title and description establish scope")
         for role in ["AXWebArea","AXTextArea","AXMenu","AXSheet","AXDialog","AXWindow","AXUnknown"] {
@@ -97,11 +100,17 @@ func checkTransportStrip() {
     } catch {
         check(false,"unexpected error during native transport matching")
     }
+    rejected(.ambiguous) {
+        try find([group([play],"Source Monitor"),group([button("Pause")],"Program Monitor")],.play,.premiere)
+    }
     rejected(.ambiguous) { try find([player,group([button("Play")])]) }
     rejected(.ambiguous) { try find([group([play,button("Play")])]) }
     rejected(.ambiguous) { try find([strip,group([button("Next frame")])],.nextFrame) }
     rejected(.unsafe) { try TransportStrip.find(TransportFixture(),window:player,editor:.capcut,action:.play) }
     rejected(.limit) { try find([player,group(Array(repeating:Node("AXStaticText"),count:900))]) }
+    var deepStrip = strip
+    for _ in 0..<19 { deepStrip = group([deepStrip],"") }
+    rejected(.limit) { try find([deepStrip],.toggle) }
     var nested = player
     for _ in 0..<21 { nested = group([nested],"") }
     rejected(.limit) { try find([nested]) }

@@ -15,8 +15,8 @@ enum EditorTransport: String, CaseIterable, Sendable {
         var phrase = command.lowercased()
         if let last = phrase.last, ".!?".contains(last) { phrase.removeLast() }
         switch phrase {
-        case "play preview", "play the preview", "play timeline", "play the timeline": return .play
-        case "pause preview", "pause the preview", "pause timeline", "pause the timeline": return .pause
+        case "play preview", "play the preview": return .play
+        case "pause preview", "pause the preview": return .pause
         case "toggle playback", "toggle preview playback": return .toggle
         case "next frame", "go to the next frame", "step forward one frame", "step forward 1 frame": return .nextFrame
         case "previous frame", "go to the previous frame", "step back one frame", "step back 1 frame": return .previousFrame

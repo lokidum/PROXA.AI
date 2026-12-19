@@ -4,7 +4,7 @@ func checkEditorTransport() {
     let commands: [(String,EditorTransport)] = [
         ("play preview",.play), ("pause preview",.pause), ("toggle playback",.toggle),
         ("next frame",.nextFrame), ("previous frame",.previousFrame),
-        ("play the timeline",.play), ("pause the preview",.pause),
+        ("play the preview",.play), ("pause the preview",.pause),
         ("step forward 1 frame",.nextFrame), ("step back one frame",.previousFrame)
     ]
     for (text,expected) in commands {
@@ -20,7 +20,7 @@ func checkEditorTransport() {
             check(EditorTransport.parse("Proxa " + text + suffix) == nil, "reject compound or malformed playback")
         }
     }
-    for raw in ["Stop", "Proxa stop", "Proxa pause", "Proxa play", "Proxa play/pause", "Proxa toggle",
+    for raw in ["Proxa play the timeline", "Proxa pause timeline", "Stop", "Proxa stop", "Proxa pause", "Proxa play", "Proxa play/pause", "Proxa toggle",
                 "Proxa next", "Proxa step forward 10 frames", "Proxa stop preview", "Proxa play preview now",
                 "Proxa click Play", "Proxa! next frame", "Proxa ..next frame", "Proxa " + String(repeating:" ",count:90) + "next frame"] {
         check(EditorTransport.parse(raw) == nil, "reserve Stop and reject unclear editor commands")

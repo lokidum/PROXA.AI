@@ -11,6 +11,11 @@ import Accelerate
         case combined = "Open Chrome and open a new tab and search for Canva then open the link"
         case posters = "Search for Canva poster templates"
         case left = "Move left", right = "Move right", down = "Scroll down"
+        case play = "Proxa play preview"
+        case pause = "Proxa pause preview"
+        case toggle = "Proxa toggle playback"
+        case nextFrame = "Proxa next frame"
+        case previousFrame = "Proxa previous frame"
         case wakeStop = "Proxa stop", stop = "Stop"
 
         func matches(_ text:String) -> Bool {
@@ -28,6 +33,11 @@ import Accelerate
             case .left: return PointerCommand.parse(command) == .move(-80,0)
             case .right: return PointerCommand.parse(command) == .move(80,0)
             case .down: return DirectControl.parse(command) == .scroll(down:true)
+            case .play: return EditorTransport.parse(text) == .play
+            case .pause: return EditorTransport.parse(text) == .pause
+            case .toggle: return EditorTransport.parse(text) == .toggle
+            case .nextFrame: return EditorTransport.parse(text) == .nextFrame
+            case .previousFrame: return EditorTransport.parse(text) == .previousFrame
             case .wakeStop:
                 return GuidedCheck.StopEvidence(text) == .wake
             case .stop: return GuidedCheck.StopEvidence(text) == .bare

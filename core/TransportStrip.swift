@@ -23,6 +23,7 @@ enum TransportStrip {
     static func find<T:Tree>(_ tree:T, window:T.Node, editor:EditorApp,
                              action:EditorTransport) throws -> Match<T.Node>? {
         var budget = 900
+        var scopes = 0
         var matches = [Match<T.Node>]()
         let players:Set<String>
         switch editor {
@@ -49,8 +50,9 @@ enum TransportStrip {
             guard depth == 0 || ["AXGroup","AXSplitGroup","AXToolbar","AXScrollArea","AXTabGroup","AXLayoutArea","AXLayoutItem"].contains(role) else { return }
             let names = depth == 0 ? [] : try tree.labels(node).map { $0.lowercased() }
             let player = inPlayer || (Set(names).count == 1 && names.contains(where:players.contains))
+            if player && !inPlayer { scopes += 1 }
             let nodes = try tree.children(node,limit:budget)
-            guard nodes.count <= budget else { throw Failure.limit }
+            guard nodes.count <= budget, depth < 20 || nodes.isEmpty else { throw Failure.limit }
             var row = [Match<T.Node>]()
             for child in nodes {
                 let childRole = try tree.role(child)
@@ -68,18 +70,19 @@ enum TransportStrip {
             }
             // Unlabelled toolbars must have both frame controls flanking one
             // playback button. A general Play button can start other tasks.
-            if depth > 0, row.count == 3, let back = row.first(where:{ $0.action == .previousFrame }),
+            if depth > 0, names.allSatisfy(\.isEmpty), row.count == 3, let back = row.first(where:{ $0.action == .previousFrame }),
                let next = row.first(where:{ $0.action == .nextFrame }),
                let middle = row.first(where:{ [.play,.pause,.toggle].contains($0.action) }),
                back.frame.maxX <= middle.frame.minX, middle.frame.maxX <= next.frame.minX,
                next.frame.maxX - back.frame.minX <= 420,
                back.frame.minY <= middle.frame.midY, back.frame.maxY >= middle.frame.midY,
                next.frame.minY <= middle.frame.midY, next.frame.maxY >= middle.frame.midY {
+                scopes += 1
                 matches += row.filter { $0.action == action }
             }
         }
         try visit(window,inPlayer:false,depth:0)
-        guard matches.count <= 1 else { throw Failure.ambiguous }
+        guard scopes <= 1, matches.count <= 1 else { throw Failure.ambiguous }
         return matches.first
     }
 }

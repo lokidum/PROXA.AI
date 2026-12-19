@@ -9,8 +9,11 @@ cd "$work"
 # File output only. No speaker playback, microphone, desktop events or external requests.
 for phrase in "Open Chrome" "New tab" "Show results" "Open result two" "Dismiss results" "Search for Canva" "Open the link" \
     "Open Chrome and open a new tab and search for Canva then open the link" \
-    "Search for Canva poster templates" "Move left" "Move right" "Scroll down" "Proxa stop" "Stop"; do
-    say -v Karen -o "$phrase.aiff" "$phrase [[slnc 5000]]"
+    "Search for Canva poster templates" "Move left" "Move right" "Scroll down" \
+    "Proxa play preview" "Proxa pause preview" "Proxa toggle playback" "Proxa next frame" "Proxa previous frame" "Proxa stop" "Stop"; do
+    spoken="$phrase"
+    if [[ "$phrase" == "Proxa "* && "$phrase" != "Proxa stop" ]]; then spoken="${phrase/#Proxa /Proxa, }"; fi
+    say -v Karen -o "$phrase.aiff" "$spoken [[slnc 5000]]"
     afconvert -f WAVE -d LEI16@48000 -c 1 "$phrase.aiff" "$phrase.wav"
 done
 python3 - <<'AUDIO'
