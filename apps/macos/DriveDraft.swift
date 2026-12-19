@@ -67,7 +67,12 @@ import Foundation
         draft = updated
         driveDraftHistory = (model.revision,edit == .undo)
         note(event,reversible:edit != .undo)
+        if case .add(let phrase) = edit, let options = voice.deliveredDraft,
+           options.original == phrase, draft.latest == phrase {
+            offerWordings(options)
+        }
         feedback(message,success:true)
+        if model.wordings != nil { bubble.showRetryCue("Say “Proxa, show wordings”") }
     }
 
     func checkDriveDraft() {

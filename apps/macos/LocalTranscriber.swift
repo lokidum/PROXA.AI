@@ -184,6 +184,7 @@ final class LocalTranscriber {
                     : [.volatileResults,.frequentFinalization],attributeOptions:drive ? [.audioTimeRange] : [])
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
                       commandSegments:mode == .command || drive,
+                      draftOptions:drive ? draftOptions : nil,
                       interruptSegment:microphoneInterrupt,receive:receive)
         } else {
             var preset = SpeechTranscriber.Preset.progressiveTranscription
@@ -195,7 +196,7 @@ final class LocalTranscriber {
                 : SpeechTranscriber(locale:locale,preset:preset)
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
                       commandSegments:mode == .command || drive,
-                      draftOptions:offerDrafts ? draftOptions : nil, speechModelFailed:speechModelFailed,
+                      draftOptions:offerDrafts || drive ? draftOptions : nil, speechModelFailed:speechModelFailed,
                       role:monitorWake && mode == .command && Self.supportsDictation(locale) && !Self.failedMonitors.contains(locale) ? .monitoredCommand : .standard,
                       interruptSegment:microphoneInterrupt,receive:receive)
         }
@@ -302,7 +303,7 @@ final class LocalTranscriber {
                     }
                     if result.isFinal && !phrase.isEmpty {
                         confirmed.append(phrase)
-                        if draftOptions != nil && confirmed.count <= 8 {
+                        if !drive && draftOptions != nil && confirmed.count <= 8 {
                             finalOptions.append(result.alternatives.prefix(5).map { String($0.characters) })
                         } else if drive {
                             finalOptions.append(result.alternatives.prefix(5).map {
@@ -315,7 +316,7 @@ final class LocalTranscriber {
                 }
                 if role == .wakeMonitor { return "" }
                 guard !unsettled, !confirmed.isEmpty else { throw Failure.incomplete }
-                if let draftOptions, let alternatives = DraftAlternatives(parts:confirmed,options:finalOptions) {
+                if let draftOptions, let alternatives = DraftAlternatives(parts:confirmed,options:finalOptions,drive:drive) {
                     draftOptions(alternatives)
                 }
                 return drive ? ActionPolicy.preferredFinal(confirmed,alternatives:finalOptions) : confirmed.joined(separator:" ")
@@ -328,7 +329,7 @@ final class LocalTranscriber {
                     let context = AnalysisContext()
                     context.contextualStrings[.general] = !drive
                         ? ["Proxa","Proxa stop"]
-                        : ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab"]
+                        : ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab","Proxa add to draft","add to draft","make a note"]
                     try? await analyzer.setContext(context)
                 }
                 let converter = Resampler(format)

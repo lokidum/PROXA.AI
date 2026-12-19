@@ -1,16 +1,20 @@
 import SwiftUI
 
 struct DraftWordings {
-    let id = UUID()
+    var id = UUID()
+    let expiryID = UUID()
     let revision:UUID
-    let ticket:UUID
+    var ticket:UUID
     let deadline:TimeInterval
     let original:String
     let choices:[String]
+    var drive = false
+    var shown = false
+    var mode = ProxaMode.selfDrive
 }
 
 @MainActor extension App {
-    private func unchangedByDictionary(_ phrase:String) -> Bool {
+    func unchangedByDictionary(_ phrase:String) -> Bool {
         model.vocabulary.applying(to:phrase) == phrase &&
         !DictationHints(model.vocabulary.entries.map(\.spelling)).likelyEcho(phrase)
     }
@@ -20,13 +24,11 @@ struct DraftWordings {
         let choices = options.choices.filter { unchangedByDictionary($0) }
         guard !choices.isEmpty else { return }
         let list = DraftWordings(revision:model.revision,ticket:ticket,
-                                 deadline:ProcessInfo.processInfo.systemUptime + 60,original:options.original,choices:choices)
+                                 deadline:ProcessInfo.processInfo.systemUptime + 60,original:options.original,choices:choices,drive:model.continuous,mode:model.mode)
         model.wordings = list
-        let id = list.id
+        let id = list.expiryID
         DispatchQueue.main.asyncAfter(deadline:.now()+60) { [weak self] in
-            guard let self, self.model.wordings?.id == id else { return }
-            self.model.wordings = nil
-            self.position()
+            self?.expireWording(id)
         }
     }
 
@@ -34,7 +36,7 @@ struct DraftWordings {
         guard let list = model.wordings, list.id == id else { return }
         model.wordings = nil
         defer { position() }
-        guard list.revision == model.revision, list.ticket == ticket,
+        guard !list.drive, list.mode == model.mode, list.revision == model.revision, list.ticket == ticket,
               ProcessInfo.processInfo.systemUptime < list.deadline,
               !model.practice, !model.guided, !model.recovered, !model.continuous,
               !voice.active, !model.active, !model.checking, !island.exclusive,

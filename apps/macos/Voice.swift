@@ -313,7 +313,12 @@ final class Voice {
             guard delivery.deliverFinalTranscriptIfNeeded() else { return }
             let options = pendingDraft
             cancel()
-            if case let .draft(body) = Command.parse(text), options?.original == body { deliveredDraft = options }
+            if directSpeech, let command = Drive.addressed(text),
+               case let .add(body) = DriveDraftEdit.parse(command), options?.original == body {
+                deliveredDraft = options
+            } else if !directSpeech, case let .draft(body) = Command.parse(text), options?.original == body {
+                deliveredDraft = options
+            }
             defer { deliveredDraft = nil }
             execute(text)
         case .review(let text):

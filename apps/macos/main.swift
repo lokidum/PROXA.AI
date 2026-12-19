@@ -136,6 +136,8 @@ final class Strip: NSPanel {
     private let rehearsalTest = CommandLine.arguments.contains("--rehearsal-test")
     #endif
     var ticket = UUID()
+    var wordingCapture: UUID?
+    var wordingOnly = false
     var capturedAt: TimeInterval = 0
     var startedByKey = false
     var voiceTarget: pid_t = 0
@@ -283,7 +285,10 @@ final class Strip: NSPanel {
                 self.video.notice = self.model.ready ? "Voice ready. Select the microphone to speak." : message
                 return
             }
-            if !self.voice.active { self.endDrive() }
+            if !self.voice.active {
+                if self.wordingCapture != nil { self.model.wordings = nil }
+                self.endDrive()
+            }
             self.report(message)
             if self.voice.active {
                 let keepDetails = self.island.page == .inspector && self.island.phase != .idle
@@ -305,6 +310,10 @@ final class Strip: NSPanel {
         }
         voice.review = { [weak self] raw in
             guard let self, self.island.page != .video else { return }
+            if self.wordingOnly {
+                self.finishWordingReview("Kept your wording")
+                return
+            }
             if self.model.continuous {
                 self.retryDriveSpeech(raw, incomplete:true)
                 return
@@ -536,6 +545,7 @@ final class Strip: NSPanel {
             checkDrive()
             checkEditorSession()
             checkWordings()
+            checkSpokenWordings()
             let sample = Self.sampleResults()
             let savedTarget = (voiceTarget,speechWindowID)
             voiceTarget = sample.chrome.pid
@@ -775,6 +785,14 @@ final class Strip: NSPanel {
     @objc func stop() { interrupt("Stopped") }
     func routeVoiceFinal(_ text:String) {
         if Command.parse(text) == .stop { stop(); return }
+        if wordingOnly || (WordingCommand.parse(text) != nil && !model.practice && !model.guided) {
+            let command = WordingCommand.parse(text) ?? .invalid
+            editorSession.cancel()
+            handleWording(command)
+            return
+        }
+        model.wordings = nil
+        wordingCapture = nil
         if model.continuous, let action = EditorTransport.parse(text) {
             runEditorTransport(action)
             return
@@ -809,8 +827,7 @@ final class Strip: NSPanel {
             return
         }
         guard !model.probing else { show(); report("Checking local speech. Try again shortly."); return }
-        ticket = UUID()
-        resetIsland(resumingDrive:model.continuous)
+        prepareWordingCapture()
         draftCapture = model.continuous && model.mode == .selfDrive ? (ticket,model.revision) : nil
         #if DEBUG
         if let driveSequence { driveSequence.feed(self); return }

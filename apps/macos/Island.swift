@@ -98,8 +98,9 @@ import AppKit
                 let long = (request?.detail.count ?? 0) > 100 || (request?.title.count ?? 0) > 36
                 return .init(width:word ? 410 : 352,height:long ? 368 : word ? 288 : 268)
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
-            case .completed: return .init(width:model.wordings != nil ? 414 : undo == nil ? 280 : 310,height:72)
+            case .completed: return .init(width:model.wordings != nil && !model.continuous ? 414 : undo == nil ? 280 : 310,height:72)
             default:
+                if model.wordings?.shown == true { return .init(width:420,height:420) }
                 if results != nil && model.continuous { return .init(width:392,height:320) }
                 if !model.pointHint.isEmpty && model.continuous { return .init(width:380,height:206) }
                 if model.mode == .learn && model.continuous { return .init(width:400,height:350) }
@@ -155,7 +156,7 @@ import AppKit
         if rail.frame != rect { rail.setFrame(rect,display:true) }
         // Keep the same hosting view and first responder when moving between pages.
         let liveLesson = island.page == .compact && model.continuous &&
-            (model.mode == .learn || !model.pointHint.isEmpty || island.results != nil) &&
+            (model.mode == .learn || !model.pointHint.isEmpty || island.results != nil || model.wordings?.shown == true) &&
             [.listening, .thinking, .held].contains(island.phase)
         let adaptiveReview = island.page == .compact && island.phase == .approval &&
             island.request?.adaptiveReview == true
@@ -219,6 +220,8 @@ import AppKit
         if !resumingDrive || !model.continuous || island.phase != .completed || stopping {
             bubble.clearConfirmation()
         }
+        wordingCapture = nil
+        wordingOnly = false
         model.wordings = nil
         bubble.partial = false
         bubble.stopped = false

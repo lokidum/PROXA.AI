@@ -402,6 +402,7 @@ struct Console: View {
                     section("Chrome", "Open Chrome · Chrome open new tab search Canva open link. Drive sends searches directly.")
                     section("Draft plans", "Create a plan draft good morning then new line then draft welcome back. Review the steps before running. One Undo removes the whole addition.")
                     section("Chrome results", "Show results · Open result one · Open result two · Hide results")
+                    section("Wording choices", "Proxa, show wordings · Proxa, use wording one · Proxa, keep wording")
                     section("Self Drive notes", "Proxa, make a note meeting on Tuesday · Proxa, change Tuesday to Thursday · Proxa, undo draft · Proxa, restore draft · Proxa, replace last word with Friday · Proxa, replace last two words with bus stop · Proxa, replace last phrase with bus stop")
                     section("Draft", "Read image · Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")
                     section("Switch in order", "Switch to Preview then Finder. Use two to four running apps. Review each switch separately.")

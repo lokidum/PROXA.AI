@@ -3,6 +3,9 @@ import Cocoa
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
         editorSession.cancel()
+        if model.continuous { model.wordings = nil }
+        wordingCapture = nil
+        wordingOnly = false
         clearResults()
         draftCapture = nil
         driveDraftHistory = nil
@@ -103,6 +106,7 @@ import Cocoa
     }
 
     func retryDriveSpeech(_ raw:String, incomplete:Bool) {
+        if incomplete { model.wordings = nil; wordingCapture = nil }
         guard model.continuous, !voice.active, !model.practice, !model.guided,
               !island.exclusive, island.request == nil else { return }
         // A possible missed wake word can prompt a retry, never authorise an action.
@@ -129,6 +133,8 @@ import Cocoa
     }
 
     func recoverDrive() -> Bool {
+        model.wordings = nil
+        wordingCapture = nil
         guard model.continuous, !voice.active, !model.practice, !model.guided,
               !model.recovered, model.input.isEmpty, !model.checking,
               island.phase == .idle || island.phase == .listening || island.phase == .thinking || island.phase == .completed,

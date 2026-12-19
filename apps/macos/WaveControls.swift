@@ -257,7 +257,9 @@ private struct StopCross:Shape {
             case .working: working.transition(entrance)
             case .completed: completed.transition(entrance)
             default:
-                if let list = state.results, model.continuous {
+                if let list = model.wordings, list.shown, list.ticket == owner.ticket {
+                    SpokenWordingCard(owner:owner,list:list,recording:model.recording).id(list.id)
+                } else if let list = state.results, model.continuous {
                     ResultCard(list:list, recording:model.recording && !owner.bubble.partial, requiresWake:model.requireWake || NSWorkspace.shared.isVoiceOverEnabled, hint:owner.listeningRetryCue, choose:owner.chooseResult)
                 } else if let cue = owner.listeningRetryCue {
                     HStack(spacing:12) {
@@ -345,7 +347,7 @@ private struct StopCross:Shape {
                 .frame(width:31,height:31).background(state.outcome == .failed ? Ink.honey : sky,in:Circle())
                 .accessibilityHidden(true)
             Text(state.result).font(.system(size:18,weight:.semibold)).lineLimit(2).minimumScaleFactor(0.8)
-            if let list = model.wordings {
+            if let list = model.wordings, !model.continuous {
                 Button {
                     guard model.wordings?.id == list.id, state.phase == .completed else { return }
                     owner.showDraft()
