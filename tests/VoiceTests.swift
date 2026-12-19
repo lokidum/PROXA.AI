@@ -24,6 +24,26 @@ func runVoiceTests() {
         check(session.receive(final,final:true,failed:false,id:id,now:2.4) == (stopped ? .stop : .review(final)),"only Stop survives a lost device")
         check(session.receive("open Chrome",final:true,failed:false,id:id,now:2.5) == .none,"ignore late audio after drain")
     }
+    // Audio can resume after a dropout but before the next watchdog tick.
+    for stopped in [false, true] {
+        id = start(true)
+        _ = session.audio(0.025,duration:0.1,id:id,now:1)
+        _ = session.receive("Proxa confirm",final:false,failed:false,id:id,now:1.1)
+        check(session.audio(0.025,duration:0.1,id:id,now:2.25) == .finishInput,"resumed audio must drain a stalled capture")
+        check(session.audio(0.025,duration:0.1,id:id,now:2.3) == .none,"resumed audio cannot request a second drain")
+        let final = stopped ? "Proxa stop" : "Proxa confirm search"
+        check(session.receive(final,final:true,failed:false,id:id,now:2.4) == (stopped ? .stop : .review(final)),"resumed audio allows Stop but cannot approve")
+        let stale = id
+        id = start(true)
+        _ = session.audio(0.025,duration:0.1,id:id,now:1)
+        check(session.audio(0.025,duration:0.1,id:stale,now:2.25) == .none,"stale audio cannot drain a new session")
+        check(session.receive(final,final:true,failed:false,id:stale,now:2.26) == .none,"stale final cannot affect a new session")
+        check(session.audio(0.025,duration:0.1,id:id,now:2.3) == .finishInput,"stale audio cannot conceal a new dropout")
+    }
+    id = start(true)
+    _ = session.audio(0.025,duration:0.1,id:id,now:1)
+    check(session.audio(0.025,duration:0.1,id:id,now:2.1) == .none,"a shorter gap permits continued capture")
+    check(session.receive("open Chrome",final:true,failed:false,id:id,now:2.3) == .run("open Chrome"),"short gaps do not force review")
     for phrase in ["Prox a stop", "Prox-ah, stop", "Pro xa stop!", "Draft hello Pro ksa stop now",
                    "Proximity stop", "Hey proxying stop.", "Proxa please stop", "do not stop",
                    "write Proxa stop", "Proxa write Proxa stop", "Canva stop", "meeting stop",
@@ -69,7 +89,9 @@ func runVoiceTests() {
     id = start(true)
     _ = session.receive("open Notes",final:false,failed:false,id:id,now:1)
     _ = session.receive("open Finder",final:false,failed:false,id:id,now:4)
-    check(session.audio(0.018,duration:0.1,id:id,now:5) == .none,"revision resets noisy fallback")
+    for tick in 5...7 {
+        check(session.audio(0.018,duration:0.1,id:id,now:Double(tick)) == .none,"revision resets noisy fallback")
+    }
     check(session.audio(0.018,duration:0.1,id:id,now:8) == .finishInput,"new stable phrase ends noisy capture")
     check(session.receive("Prox a stop",final:false,failed:true,id:id,now:8.1) == .stop,"Stop still wins during noisy finalisation")
     id = start(true)

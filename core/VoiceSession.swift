@@ -134,6 +134,9 @@ struct VoiceSession {
 
     mutating func audio(_ amplitude: Double, duration: TimeInterval, id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase == .capturing else { return .none }
+        // A resumed buffer can arrive before the watchdog. Drain for Stop
+        // before replacing the timestamp that proves an input gap.
+        if inputStalled(now) { return release(now:now) }
         lastBuffer = now
         let elapsed = min(0.25, max(0, duration))
         if handsFree { background.observe(amplitude, duration:elapsed) }
