@@ -8,6 +8,7 @@
 <key>CFBundleShortVersionString</key><string>0.28.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
+<key>NSAudioCaptureUsageDescription</key><string>Transcribe audio from the call app you choose, on this Mac, while meeting captions are active.</string>
 <key>NSMicrophoneUsageDescription</key><string>Listen for a single command or keep listening in Drive until you stop.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Transcribe commands on this Mac. Proxa requires offline recognition.</string>
 </dict></plist>

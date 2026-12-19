@@ -17,6 +17,7 @@ final class Strip: NSPanel {
     let pointerDriver = PointerDriver()
     var pointerPoint = CGPoint.zero
     var meeting:MeetingCapture?
+    let meetingAssistant = MeetingAssistant()
     var meetingRefresh:Task<Void,Never>?
     var meetingUpdated:TimeInterval = 0
     var approvalVoice:Voice?

@@ -1,28 +1,50 @@
 import AVFoundation
 import AppKit
 
-/// One local microphone stream. It has no command or desktop executor.
+/// Local microphone and optional app audio. Neither stream has a command executor.
 @MainActor final class MeetingCapture {
     private var engine:AVAudioEngine?
+    private var callStop:(() -> Void)?
+    private var callHealthy:(() -> Bool)?
+    private var channels = MeetingChannels()
     private var cancelSpeech:(() -> Void)?
     private var sink:AudioSink?
     private var timer:Task<Void,Never>?
     private var lastBuffer:TimeInterval = 0
     private var now:TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    func start(locale:Locale,caption:@escaping (String)->Void,ended:@escaping (String)->Void) {
+    func start(locale:Locale,source:NSRunningApplication?,firstSound:@escaping @MainActor ()->Void,
+               caption:@escaping (String)->Void,
+               hardStop:@escaping ()->Void,ended:@escaping (String)->Void) {
         #if compiler(>=6.2)
         if #available(macOS 26, *) {
             guard AVCaptureDevice.authorizationStatus(for:.audio) == .authorized else {
                 ended("Microphone permission required.")
                 return
             }
+            if let source {
+                let call = MeetingAudio()
+                callStop = { call.stop() }
+                callHealthy = { call.healthy }
+                do {
+                    try call.start(source,locale:locale,firstSound:firstSound,caption:{ [weak self] text in
+                        guard let self else { return }
+                        caption(self.channels.update(text,from:.call))
+                    },ended:ended)
+                } catch {
+                    stop()
+                    ended("Cannot hear that app. Check audio access and select an active call.")
+                    return
+                }
+            }
             let audio = AVAudioEngine()
             let input = audio.inputNode
             let format = input.outputFormat(forBus:0)
             guard format.sampleRate > 0, format.channelCount > 0 else { ended("Check your microphone."); return }
-            let transcriber = LocalTranscriber(locale:locale) { text,_,failed in
+            let transcriber = LocalTranscriber(locale:locale) { [weak self] text,_,failed in
                 if failed { ended("Transcription ended. Check the last caption.") }
+                else if Self.requestsStop(text) { hardStop() }
+                else if source != nil, let self { caption(self.channels.update(text,from:.mic)) }
                 else { caption(text) }
             }
             cancelSpeech = { transcriber.cancel() }
@@ -42,6 +64,7 @@ import AppKit
                 while !Task.isCancelled {
                     do { try await Task.sleep(for:.seconds(1)) } catch { return }
                     guard let self else { return }
+                    if self.callHealthy?() == false { ended("Call audio disconnected. Check your last captions."); return }
                     if self.now >= deadline { ended("15 minute limit reached."); return }
                     if self.now - self.lastBuffer >= 5 { ended("No microphone signal."); return }
                 }
@@ -52,7 +75,18 @@ import AppKit
         ended("Live captions need macOS 26 and installed English speech.")
     }
 
+    static func requestsStop(_ text:String) -> Bool {
+        let words = text.lowercased().split { $0.isPunctuation || $0.isWhitespace }
+        let last = text.split { ".!?".contains($0) || $0.isNewline }.last(where: { $0.contains(where: \.isLetter) })
+        let standalone = last?.trimmingCharacters(in:.whitespacesAndNewlines).lowercased() == "stop"
+        return VoiceSession.containsWakeStop(words) || standalone || words == ["stop"]
+    }
+
     func stop() {
+        callStop?()
+        callStop = nil
+        callHealthy = nil
+        channels = MeetingChannels()
         timer?.cancel()
         timer = nil
         engine?.stop()
@@ -67,11 +101,14 @@ import AppKit
 
 @MainActor extension App {
     func openMeeting() {
-        guard island.page == .drive, !voice.active, !model.continuous, !model.guided, !model.practice,
+        guard island.phase == .idle || island.phase == .completed,
+              island.page != .writing, island.page != .meeting, island.numbersID == nil,
+              island.imageImport == nil, !voice.active, !model.continuous, !model.guided, !model.practice,
               !model.recovered, model.input.isEmpty, !model.checking else { return }
         stop()
         model.refresh()
-        model.meetingNotice = voice.installed == nil ? "Requires the local English speech model on macOS 26." : "Microphone only · 15 minutes or 7,500 text units"
+        meetingAssistant.refreshApps()
+        model.meetingNotice = "On this Mac · 15 minutes or 7,500 text units"
         present(.idle,page:.meeting)
         panel.makeKeyAndOrderFront(nil)
     }
@@ -85,11 +122,19 @@ import AppKit
         let capture = MeetingCapture()
         meeting = capture
         model.meetingLive = true
-        model.meetingNotice = "Listening on this Mac"
+        meetingAssistant.callSoundDetected = false
+        model.meetingNotice = meetingAssistant.source.map { "Waiting for sound from " + ($0.localizedName ?? "call app") } ?? "Microphone only"
         item.button?.image = NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"Meeting microphone on")
-        capture.start(locale:locale,caption:{ [weak self,weak capture] text in
+        capture.start(locale:locale,source:meetingAssistant.source,firstSound:{ [weak self,weak capture] in
             guard let self, let capture, self.meeting === capture else { return }
-            self.updateMeeting(text)
+            self.meetingAssistant.callSoundDetected = true
+            self.model.meetingNotice = "Sound detected from " + (self.meetingAssistant.source?.localizedName ?? "call app")
+        },caption:{ [weak self,weak capture] text in
+            guard let self, let capture, self.meeting === capture else { return }
+            self.updateMeeting(text,checkStop:false)
+        },hardStop:{ [weak self,weak capture] in
+            guard let self, let capture, self.meeting === capture else { return }
+            self.stop()
         },ended:{ [weak self,weak capture] reason in
             guard let self, let capture, self.meeting === capture else { return }
             self.stopMeeting()
@@ -97,13 +142,9 @@ import AppKit
         })
     }
 
-    func updateMeeting(_ text:String) {
+    func updateMeeting(_ text:String,checkStop:Bool = true) {
         guard island.page == .meeting, model.meetingLive else { return }
-        let words = text.lowercased().split { $0.isPunctuation || $0.isWhitespace }
-        let lastSentence = text.split { ".!?".contains($0) || $0.isNewline }
-            .last(where: { $0.contains(where: \.isLetter) })
-        let standalone = lastSentence?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "stop"
-        if VoiceSession.containsWakeStop(words) || standalone || words == ["stop"] {
+        if checkStop && MeetingCapture.requestsStop(text) {
             stop()
             return
         }
@@ -127,10 +168,12 @@ import AppKit
 
     private func refreshMeetingNotes() {
         meetingUpdated = ProcessInfo.processInfo.systemUptime
+        meetingAssistant.update(model.meetingText,live:model.meetingLive)
         model.meetingOverview = DriveWriting.meeting.format(model.meetingText,signature:"")
     }
 
     func stopMeeting(discard:Bool = false) {
+        if discard { meetingAssistant.reset() } else { meetingAssistant.cancel() }
         meetingRefresh?.cancel()
         meetingRefresh = nil
         let capture = meeting
@@ -233,6 +276,31 @@ import AppKit
         precondition(!model.meetingLive && model.followCaptions && island.request == nil)
         updateMeeting("Late revision.")
         precondition(!model.meetingConsent && model.meetingText.isEmpty && model.meetingOverview.isEmpty)
+        precondition(!MeetingAssistant.hasSignal(0) && !MeetingAssistant.hasSignal(.nan))
+        precondition(MeetingAssistant.hasSignal(0.001))
+        meetingAssistant.context = "The proof is due on Tuesday."
+        meetingAssistant.update("When is the proof due?",live:false)
+        precondition(meetingAssistant.excerpt.contains("Tuesday"))
+        meetingAssistant.context = "The proof is due on Thursday."
+        meetingAssistant.update("When is the proof due?",live:false)
+        precondition(meetingAssistant.excerpt.contains("Thursday") && !meetingAssistant.excerpt.contains("Tuesday"))
+        meetingAssistant.reset()
+        var channels = MeetingChannels()
+        _ = channels.update("We agreed on Friday.",from:.mic)
+        _ = channels.update("What happens on Friday?",from:.call)
+        let revised = channels.update("We agreed on Monday.",from:.mic)
+        precondition(revised == "We agreed on Monday.\nWhat happens on Friday?")
+        let evidence = MeetingEvidence(captions:"When is the proof due?",context:"The proof is due on Friday.")
+        precondition(evidence?.candidates == ["The proof is due on Friday."])
+        precondition(MeetingEvidence(captions:"Who owns billing?",context:"The proof is due on Friday.")?.candidates.isEmpty == true)
+        openDrive()
+        openMeeting()
+        meetingAssistant.context = "The proof is due on Friday."
+        model.meetingLive = true
+        updateMeeting("Proxa stop. Open Mail.",checkStop:false)
+        precondition(model.meetingLive && island.launchPlan == nil && island.request == nil)
+        stop()
+        precondition(meetingAssistant.context.isEmpty && meetingAssistant.evidence == nil && meetingAssistant.source == nil)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")
     }
 }
