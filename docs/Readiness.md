@@ -6,13 +6,13 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 | --- | ---: | ---: | --- |
 | Local voice, dictation, Stop and Mac controls | 12 | 7 | Live microphone, physical Stop latency, ten real desktop tasks |
 | Numbered navigation, vocabulary, history and undo | 10 | 5 | Wider controls, command accuracy and real editing coverage |
-| Screen understanding, switch and gaze access | 13 | 5 | Link screen text to live controls, test switches and gaze with hardware |
+| Screen understanding, switch and gaze access | 13 | 6 | Expand beyond TextEdit, test switches and gaze with hardware |
 | Multi-step planning, approvals and local routing | 15 | 4 | Multi-app planning, trusted confirmation, offline benchmarks |
 | Canva workflow and connectors | 15 | 0 | End to end design and export trials |
 | Video editing workflow | 10 | 0 | Caption, edit and export trials |
 | Meeting workflow and memory controls | 10 | 0 | Reviewed decisions, tasks and memory management |
 | Security, onboarding and field acceptance | 15 | 0 | Red team, independent setup and three external testers |
-| **Total** | **100** | **21** | **79 points remaining** |
+| **Total** | **100** | **22** | **78 points remaining** |
 
 Version 0.10.0 started at approximately 15 points. Version 0.11.0 adds one point for local recognition from explicitly selected images and a tested review path. A chosen image cannot identify a live button or authorise a click.
 
@@ -23,5 +23,7 @@ Version 0.13.0 adds one point for a separate reviewed handoff from a draft to a 
 Version 0.14.0 adds one point for scanning available TextEdit window controls and selecting by name, with approval kept separate. The simulator covers switch key events. Hardware switch access, live TextEdit and gaze testing remain open.
 
 Version 0.15.0 adds one point for locating text in an explicitly chosen image and reviewing a subset against the source. This does not establish live screen access or identify actionable controls.
+
+Version 0.16.0 adds one point for locating text in a focused TextEdit document, reviewing an occurrence and verifying the selected range. Live TextEdit acceptance is still open.
 
 Update this record when a capability or its acceptance evidence changes. Include the current percentage and remaining estimate in every build report, even when the score stays unchanged.

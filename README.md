@@ -1,10 +1,18 @@
-# Proxa 0.15.0 | Voice control for Mac
+# Proxa 0.16.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
 Open Proxa in your personal Applications folder. The **wave logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 
 [MVP readiness and remaining work](docs/Readiness.md)
+
+## Find text in a TextEdit document
+
+With TextEdit control enabled, put the caret in a document and type or say **“Find the meeting in the text editor”**. Proxa reads the focused document locally for this search. It shows up to 20 matches in document order. Use **Previous** and **Next** to check the line number and highlighted phrase in the [review card](docs/previews/SearchReview.png).
+
+Choose **Select** to change the TextEdit selection. The text and clipboard stay unchanged. Choose **Cancel** to leave the selection alone. You have 23 seconds from the start of the command, including speech. Switching documents, moving the caret or editing the text can invalidate the search. If verification fails, check the selection before trying again.
+
+Search ignores case and treats punctuation and spaces literally. It supports phrases up to 160 UTF-16 units in documents up to 50,000 units. Some symbols use more than one unit. Proxa does not search other apps or insert a replacement.
 
 ## Insert a reviewed draft into TextEdit
 

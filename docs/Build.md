@@ -1,4 +1,4 @@
-# Proxa 0.15.0 | Build record
+# Proxa 0.16.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,16 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## TextEdit search in 0.16.0
+
+The explicit search command is limited to the focused system TextEdit application. The desktop queue checks the captured window, field, selection, permission and document length. It retains a document fingerprint and up to 20 non-overlapping ranges. Only the match and a short same-line excerpt on either side go to the review card. Changing the match rotates the approval ID without resetting the original deadline. The focus monitor checks the window and caret without rereading document text.
+
+Selection consumes a single search ID and ordinal. The executor verifies the original document fingerprint before setting AXSelectedTextRange. It then checks the selected range, exact selected text and unchanged document fingerprint. A failed readback never triggers a retry. An already delivered system request cannot be recalled by Stop. Search does not write text or use the clipboard.
+
+The release passed 1,280 core checks and 136 additional checks, including 24 simulated search and selection checks. The signed app passed native smoke tests and 100 simulated local Escape trials. The streamed audio rehearsal passed 100 Escape trials during capture and 100 during finalisation, with 95th percentile times of 18.79 ms and 23.61 ms respectively. These measure software response only.
+
+The speech recogniser misheard a generated “Find Tuesday” as “Fine Tuesday”. A regression test rejects that wording. The command guide uses “Find the meeting in the text editor”. All 22 generated audio cases passed at 48 kHz with this example, alongside four offline speech checks. In the installed app, entering this command without Accessibility access displayed the settings guidance and Escape returned to the idle wave. Microphone input, physical Stop latency and selection in a real TextEdit document remain unverified.
 
 ## Image regions in 0.15.0
 
