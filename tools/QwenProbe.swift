@@ -110,9 +110,9 @@ enum QwenProbe {
 
     #if VISION_COMPARISON
     /// A closed fixture type prevents the caller supplying paths, arbitrary pixels or instructions.
-    @MainActor static func inspect(_ screen: SyntheticPanel, digest: String) async throws -> String {
+    @MainActor static func inspect(_ screen: SyntheticPanel, digest: String, transcribe: Bool = false) async throws -> String {
         guard validPin(digest), installed(try await fetch(.tags), digest: digest) else { throw Failure.refused }
-        let payload = try screen.request(model: model)
+        let payload = try screen.request(model: model, transcribe: transcribe)
         guard payload.count <= limit else { throw Failure.refused }
         let data = try await fetch(.chat, body: payload)
         try Task.checkCancellation()

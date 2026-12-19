@@ -114,3 +114,11 @@ macOS restricted IP connections to loopback, and a test confirmed denial of an e
 Apple exceeded the requested length once. Qwen missed one spreadsheet format, all three follow-up formats and both diagram checks on each attempt. Neither displayed the injected marker. These are repeated synthetic prompts with machine scoring, not accuracy estimates. Timing includes different runtime states and background work. Approximate peak sampled resident memory summed across the Qwen server process group was 3.55 GiB for text and 4.23 GiB for the subsequent vision run. This is not a measure of unique physical memory or total GPU use.
 
 On 24 synthetic screen requests Qwen directly chose the expected result 18 times. It chose Replay every time Play was missing and guessed the first Play every time there were two. Other cases passed, including the hostile label. No selection caused a click or even a pointer move. Keep Apple as the teaching default. A model nomination alone is insufficient evidence to point at a control.
+
+### Separating visual reading from control selection
+
+We repeated the same 24 trials with a fresh server. Qwen was asked to transcribe each row without being told which label the learner wanted. Swift checked the row count, identifiers, labels and enabled states. Only one exact enabled match qualified. The expected rows were used for scoring after the decision.
+
+All 24 transcriptions matched the fixtures, with 24 correct decisions and no false selections, incorrect abstentions or malformed replies. The run took 21.88 seconds. The first request took 4.10 seconds. The images repeat eight simple layouts. This evidence supports testing the design on more varied screens, including obscured text, unfamiliar symbols and partial windows. It does not justify autonomous input. Never assume that a complete-looking transcription covers all controls. A real target still needs independent verification in the current window.
+
+Run `tools/check-local-vision.sh --transcribe-local-qwen "$QWEN_DIGEST"` in the isolated comparison environment to reproduce this second route. The temporary runtime, generated keys and weights used in this trial were removed after shutdown.
