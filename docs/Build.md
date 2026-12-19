@@ -1,4 +1,4 @@
-# Proxa 0.19.0 | Build record
+# Proxa 0.20.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,18 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Template collections and Stop verification in 0.20.0
+
+The Chrome search action now carries the intended Canva page through review, app verification and the second approval. Home, templates, poster templates and presentation templates have separate fixed addresses. Both review and dispatch require the verified Chrome installation. A rejected Canva request cannot fall through to an installed app lookup. A one-use follow-up expires after 30 seconds or earlier if the original deadline passes. Switching away, changing practice mode or stopping clears it.
+
+The guided check distinguishes an emergency cancellation from evidence that the speaker said Stop. The previous build could pass on “wait” or “cancel”. The new build immediately closes capture on uncertain interruptions and offers a standalone Stop retry during the Stop stage. During the time check an interruption exits practice capture. The microphone prompt now explains what to do while macOS is waiting. Granting access does not start capture.
+
+The installed build accepted “Search Canva poster templates then open link”. Chrome showed the Google results tab. Cancelling the second approval left that tab open and no Canva collection appeared. A separate “Open Canva poster templates” command launched the official poster collection in a new tab, verified by URL and page title. Both commands were typed. The live rehearsal displayed the macOS access guidance with capture off.
+
+In the installed build, a software-generated Escape exited the waiting rehearsal. Option Escape dismissed a pending presentation collection approval without opening another tab. Normal command mode was restored. All 31 generated 48 kHz cases passed, including direct requests for poster and presentation templates. Live microphone checks are still pending permission.
+
+The signed build passed 1,587 core and 136 integration checks, native smoke tests, four offline speech checks and 100 simulated local Escape trials. The generated guided time check passed. The longer Stop sample interrupted capture but failed strict recognition. A generated standalone Stop retry passed. All 200 streamed Escape trials passed, with 95th percentile software response times of 20.32 ms during capture and 18.07 ms during finalisation. The offline Stop fixture measures cancellation, whereas guided practice also requires a clear phrase. Neither measures physical key latency.
 
 ## Chrome, speech and appearance in 0.19.0
 
