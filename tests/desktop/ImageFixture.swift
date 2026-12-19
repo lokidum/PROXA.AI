@@ -47,6 +47,16 @@ struct ImageFixture {
     }
 
     static func main() async throws {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--sample" {
+            let output = URL(fileURLWithPath: CommandLine.arguments[2])
+            guard output.deletingLastPathComponent().path == "/private/tmp",
+                  output.pathExtension == "png" else { throw FixtureError.encode }
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+            defer { try? FileManager.default.removeItem(at: temporary) }
+            try makeImage(at: temporary, type: .png)
+            try Data(contentsOf: temporary).write(to: output, options: .withoutOverwriting)
+            return
+        }
         // Mirror the app's background Vision request and let the main queue run.
         try await Task.detached(priority: .userInitiated) { try runChecks() }.value
     }
@@ -59,11 +69,19 @@ struct ImageFixture {
         defer { try? files.removeItem(at: root) }
         var checks = 0
         func verify(_ url: URL) throws {
-            let output = try ImageReader().read(url)
-            let lines = output.split(whereSeparator: \.isNewline).map {
-                $0.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let scan = try ImageReader().scan(url)
+            let lines = scan.lines.map {
+                $0.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             }
             guard lines == ["Open Finder", "Stop now"] else { throw FixtureError.wrongText }
+            checks += 1
+            let top = scan.lines[0].box
+            let bottom = scan.lines[1].box
+            let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+            guard scan.image.width == 1200, scan.image.height == 420,
+                  unit.contains(top), unit.contains(bottom), top.minY > bottom.maxY,
+                  top.contains(CGPoint(x: 0.24, y: 0.69)),
+                  bottom.contains(CGPoint(x: 0.18, y: 0.30)) else { throw FixtureError.orientation }
             checks += 1
         }
         func reject(_ url: URL, _ expected: ImageReadError, reader: ImageReader = ImageReader()) throws {

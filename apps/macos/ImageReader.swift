@@ -6,6 +6,18 @@ import Vision
 
 enum ImageReadError: Error { case invalid, tooLarge, empty, cancelled, failed }
 
+/// Each box uses Vision's normalised coordinates with a bottom-left origin.
+struct ImageLine: Sendable {
+    let text: String
+    let box: CGRect
+}
+
+/// Keep the exact oriented bitmap used for recognition. Never reopen the source for review.
+struct ImageScan: Sendable {
+    let image: CGImage
+    let lines: [ImageLine]
+}
+
 /// One operation per picker result. Only cancellation crosses to the UI thread.
 /// The lock protects publication of the running request, never decoding or OCR.
 final class ImageReader: @unchecked Sendable {
@@ -32,6 +44,10 @@ final class ImageReader: @unchecked Sendable {
     }
 
     nonisolated func read(_ url:URL) throws -> String {
+        try scan(url).lines.map(\.text).joined(separator:"\n")
+    }
+
+    nonisolated func scan(_ url:URL) throws -> ImageScan {
         try checkCancellation()
         let image = try thumbnail(bytes(url))
         try checkCancellation()
@@ -53,11 +69,21 @@ final class ImageReader: @unchecked Sendable {
             throw ImageReadError.failed
         }
         try checkCancellation()
-        // Preserve Vision's observation order and line boundaries.
-        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        let text = lines.joined(separator:"\n")
-        guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw ImageReadError.empty }
-        return text
+        let observations = request.results ?? []
+        guard observations.count <= 500 else { throw ImageReadError.tooLarge }
+        var lines = [ImageLine]()
+        var length = 0
+        for observation in observations {
+            try checkCancellation()
+            guard let text = observation.topCandidates(1).first?.string,
+                  !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { continue }
+            length += text.utf16.count + (lines.isEmpty ? 0 : 1)
+            guard length <= 30_000 else { throw ImageReadError.tooLarge }
+            lines.append(ImageLine(text:text, box:observation.boundingBox))
+        }
+        guard !lines.isEmpty else { throw ImageReadError.empty }
+        try checkCancellation()
+        return ImageScan(image:image, lines:lines)
     }
 
     private func bytes(_ url:URL) throws -> Data {

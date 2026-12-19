@@ -26,3 +26,34 @@ func runImageTextTests() {
     draft.undo()
     check((try? ImageText(fits,draft:draft,revision:revision)) == nil && draft.canRedo,"overflow preserves redo")
 }
+
+func runImageSelectionTests() {
+    let revision = UUID()
+    let source = try! ImageSelection(lines:["Open Finder","Stop","Open Finder","🦘"],revision:revision)
+    var draft = Draft()
+    check(source.proposal([2,0,1],draft:draft)?.text == "Open Finder\nStop\nOpen Finder","duplicate lines in source order")
+    check(source.proposal([2,3],draft:draft)?.text == "Open Finder\n🦘","nonadjacent literal selection")
+    for invalid: Set<Int> in [[],[-1],[0,4]] {
+        check(source.proposal(invalid,draft:draft) == nil,"reject invalid line selection")
+    }
+    for bad in [[],[""],["one\ntwo"],["test\u{202E}"],["line\tend"],["\u{2029}"],Array(repeating:"a",count:501),[String(repeating:"😀",count:15001)]] {
+        check((try? ImageSelection(lines:bad,revision:revision)) == nil,"bound and validate source before review")
+    }
+    _ = draft.append(String(repeating:"x",count:9997))
+    check(source.proposal([0,3],draft:draft) == nil,"full selection exceeds draft")
+    let small = source.proposal([3],draft:draft)!
+    check(small.text == "🦘" && small.revision == revision,"smaller selection fits exactly")
+    var result = try! small.applying(to:draft,revision:revision)
+    result.undo()
+    check(result.text == draft.text,"single undo leaves original intact")
+    let square = CGSize(width:200,height:200)
+    let box = CGRect(x:0.25,y:0.5,width:0.5,height:0.25)
+    check(ImageGeometry.rect(box,image:CGSize(width:400,height:200),canvas:square) ==
+          CGRect(x:50,y:75,width:100,height:25),"letterbox and vertical flip")
+    check(ImageGeometry.rect(box,image:CGSize(width:100,height:200),canvas:square) ==
+          CGRect(x:75,y:50,width:50,height:50),"portrait fit")
+    for invalid in [CGRect.zero,.null,.infinite,CGRect(x:-0.1,y:0,width:1,height:1),CGRect(x:0,y:0.9,width:1,height:0.2),CGRect(x:0.5,y:0,width:-0.1,height:1)] {
+        check(ImageGeometry.rect(invalid,image:square,canvas:square) == nil,"ignore invalid regions")
+    }
+    check(ImageGeometry.rect(box,image:.zero,canvas:square) == nil,"invalid source")
+}
