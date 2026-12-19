@@ -1,10 +1,19 @@
-# Proxa 0.12.0 | Voice control for Mac
+# Proxa 0.13.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
 Open Proxa in your personal Applications folder. The **wave logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 
 [MVP readiness and remaining work](docs/Readiness.md)
+
+## Insert a reviewed draft into TextEdit
+
+1. Prepare your draft in Proxa. You can use a draft plan or text you reviewed from an image.
+2. With TextEdit control enabled, place the caret in a TextEdit document. Leave no text selected.
+3. Choose **Draft > Insert in TextEdit** or say or type **“Insert draft”**. Check the entire [review card](docs/previews/DraftTransfer.png). Choose **Insert** or **Cancel**. You have 23 seconds from the start of the command, including speech time. If it expires, refocus the document and repeat the command.
+4. Proxa checks the resulting text. **Undo** requires another approval and the exact original insertion. The draft stays in Proxa and the clipboard stays unchanged. If verification fails, inspect TextEdit before trying again.
+
+Only plain text and line breaks are supported. Hidden formatting characters, including those in some joined emoji, can prevent insertion. A draft plan never inserts text automatically. The handoff always needs a separate request.
 
 ## Review a draft plan
 

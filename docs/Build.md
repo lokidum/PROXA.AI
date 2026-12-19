@@ -1,4 +1,4 @@
-# Proxa 0.12.0 | Build record
+# Proxa 0.13.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,14 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## TextEdit handoff in 0.13.0
+
+The handoff requires an explicit command and approval. A draft snapshot carries its revision and exact UTF-16 text. The app checks it on preparation, approval and dispatch. The review expires 23 seconds after capture. The desktop queue consumes a prepared target on the first attempt, including permission failure. It checks the focused field, owning window, sheets, caret, document and payload before writing. The original document is limited to 50,000 UTF-16 units. Reviewed drafts allow 10,000 units and LF. Direct typing retains its single-line 1,000 unit limit.
+
+The synthetic field uses local Accessibility stand-ins. It opts in to document reads only for insertion tests. Window control tests still fail on unexpected reads. The fixture covers changed focus and selection, same-length edits, stale approvals, Stop, restoration of permission, altered readback, unsupported writes and exact undo. A successful system write cannot be cancelled retroactively. These checks do not establish live microphone, real TextEdit or physical shortcut performance.
+
+The signed build passed 1,174 core checks, 46 identity checks, 25 simulated window checks, 28 simulated draft transfer checks, 10 Vision checks and native smoke tests. All 18 generated 48 kHz speech cases, four offline phrases, two guided checks, 100 synthetic Stop events and 200 simulated Escape events passed. In the installed app the empty draft action was disabled. With temporary text it became available, reported missing access without a permission prompt and preserved the draft. Escape returned to idle. Undo cleared the test text.
 
 ## Draft plans in 0.12.0
 
