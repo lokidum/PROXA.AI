@@ -42,4 +42,6 @@ Versions 0.23 to 0.25 add three points. Pointer coaching keeps keyboard focus an
 
 Version 0.26 keeps the score at 35. The real Chrome trial on 0.25 correctly recognised the request but the approval listener went silent. Renewed listening, expiry and late callback isolation passed native checks on 0.26. Noisy audio interrupted all ten generated Stop cases, including four broad cancellations. The live Chrome confirmation and meeting trials are still open.
 
+Version 0.27 keeps the score at 35. The installed app showed a new Chrome tab review with spoken confirmation available, then returned to Drive listening. This observation alone cannot establish how the review was dismissed or whether the user restarted the mic. The launch callback and interrupted speech recovery passed native checks. Four noisy long Stop fixtures cancelled safely without matching the full phrase. All seven generated meeting checks passed. A hands-free Chrome sequence, spoken Stop and consented meeting trial still need field confirmation.
+
 Update this record when a capability or its acceptance evidence changes. Include the current percentage and remaining estimate in every build report, even when the score stays unchanged.
