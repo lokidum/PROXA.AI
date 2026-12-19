@@ -120,10 +120,11 @@ import SwiftUI
                 } else if model.mode == .selfDrive {
                     VStack(alignment:.leading,spacing:12) {
                         Text("Try saying").font(.system(size:14,weight:.medium)).foregroundStyle(palette.textSecondary)
-                        ForEach(["Open Chrome","New tab","I want to learn music"],id:\.self) { example in
+                        let wake = model.requireWake ? "Proxa, " : ""
+                        ForEach([wake + "Open Chrome","Proxa, make a note meeting on Tuesday",wake + "I want to learn music"],id:\.self) { example in
                             HStack(spacing:12) {
                                 Image(systemName:"waveform").foregroundStyle(palette.accent).frame(width:22)
-                                Text("“" + (model.requireWake ? "Proxa, " : "") + example + "”").font(.system(size:16,weight:.medium))
+                                Text("“" + example + "”").font(.system(size:16,weight:.medium))
                             }
                         }
                     }.padding(.horizontal,18)

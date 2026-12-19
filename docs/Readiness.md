@@ -109,3 +109,5 @@ Version 0.61.0 retains 44 out of 100. The local Drive recogniser has improved on
 Version 0.62.0 retains 44 out of 100. Generated speech crossed several Drive restarts and a silence renewal. The test simulates navigation and does not establish physical microphone or browser reliability.
 
 Version 0.63.0 retains 44 out of 100. Generated input now tests a separate wake detector on ordinary commands. Physical noise, microphone release, short draft accuracy and live desktop workflows remain acceptance gaps.
+
+Version 0.64.0 retains 44 out of 100. Drive can now edit a local note by voice. This does not close the remaining live dictation, editing across apps or physical accessibility trials.

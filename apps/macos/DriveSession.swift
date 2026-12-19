@@ -2,6 +2,8 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
+        draftCapture = nil
+        driveDraftHistory = nil
         bubble.clearRetryCue()
         if model.continuous {
             bubble.clearConfirmation()
@@ -154,6 +156,8 @@ import Cocoa
 
     func driveHeard(_ raw:String) {
         driveRecovery = DriveRecovery()
+        let capture = draftCapture
+        draftCapture = nil
         guard model.continuous, !model.practice, !model.guided, !model.recovered,
               island.request == nil, !island.exclusive else { return }
         bubble.clearRetryCue()
@@ -176,6 +180,17 @@ import Cocoa
         }
         pointLesson.cancel()
         model.editorPrompt = ""
+        if model.mode == .selfDrive, DriveDraftEdit.parse(command) != nil {
+            guard addressed != nil else { waitForDrive(); return }
+            guard !VoiceSession.interrupts(raw,driveInput:true) else { stop(); return }
+            // Drive.addressed normalises whitespace for command matching. Keep
+            // original spacing in a draft and reject controls before stripping.
+            let original = raw.drop(while: \.isWhitespace).drop(while: { !$0.isWhitespace })
+            let unsafe = raw.rangeOfCharacter(from:.controlCharacters.union(.newlines)) != nil
+            let edit = unsafe ? .invalid : DriveDraftEdit.parse(String(original)) ?? .invalid
+            applyDriveDraft(edit,capture:capture)
+            return
+        }
         if PointQuestion.matches(command), !tutor.library.attached {
             supersedeSearch()
             let position = speechPoint
@@ -360,6 +375,7 @@ import Cocoa
 @MainActor extension App {
     func checkDrive() {
         checkApprovalRenewal()
+        checkDriveDraft()
         stop()
         ExamplePlayer.check()
         if let area = NSScreen.main?.visibleFrame { pointer.checkOverlay(in:area) }

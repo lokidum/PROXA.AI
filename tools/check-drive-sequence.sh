@@ -5,8 +5,12 @@ work=$(mktemp -d)
 trap 'rm -f "$work"/drive "$work"/*.aiff "$work"/*.wav; rmdir "$work"' EXIT
 swiftc -D DEBUG -j 6 -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift apps/macos/DesignSystem/*.swift -o "$work/drive"
 cd "$work"
-for phrase in "Open Chrome" "New tab" "Search for Canva" "Open the link" "Proxa stop"; do
-    say -v Karen -o "$phrase.aiff" "$phrase [[slnc 5000]]"
+for phrase in "Open Chrome" "New tab" "Search for Canva" "Open the link" "Proxa stop" \
+    "Proxa make a note meeting on Tuesday" "Proxa change Tuesday to Thursday" "Proxa undo draft" \
+    "Proxa restore draft" "Proxa replace last phrase with bus stop"; do
+    spoken="${phrase/#Proxa /Proxa, }"
+    if [ "$phrase" = "Proxa stop" ]; then spoken="$phrase"; fi
+    say -v Karen -o "$phrase.aiff" "$spoken [[slnc 5000]]"
     afconvert -f WAVE -d LEI16@48000 -c 1 "$phrase.aiff" "$phrase.wav"
 done
 python3 - <<'AUDIO'
@@ -17,3 +21,4 @@ with wave.open("Proxa stop.wav", "rb") as source, wave.open("quiet-lead.wav", "w
     target.writeframes(bytes(12 * 48000 * 2) + source.readframes(source.getnframes()))
 AUDIO
 ./drive --drive-sequence-test "$work"
+./drive --drive-sequence-test "$work" --local-draft

@@ -6,7 +6,15 @@ import AVFoundation
 /// executeNavigation intercepts dispatch before any workspace lookup.
 @MainActor final class DriveSequenceTest {
     private let directory:URL
-    private let commands = ["Open Chrome", "Open Chrome", "New tab", "Search for Canva", "Open the link"]
+    private let draftSteps = [
+        ("Proxa make a note meeting on Tuesday", "meeting on tuesday"),
+        ("Proxa change Tuesday to Thursday", "meeting on thursday"),
+        ("Proxa undo draft", "meeting on tuesday"),
+        ("Proxa restore draft", "meeting on thursday"),
+        ("Proxa replace last phrase with bus stop", "bus stop")
+    ]
+    private let editing = CommandLine.arguments.contains("--local-draft")
+    private var commands:[String] { editing ? draftSteps.map { $0.0 } : ["Open Chrome", "Open Chrome", "New tab", "Search for Canva", "Open the link"] }
     private var index = 0
     private var starts = 0
     private var actions = 0
@@ -46,6 +54,22 @@ import AVFoundation
                 return
             }
             let fixed = self.commands[self.index]
+            if self.editing {
+                // Only the expected edit can enter the real local draft route.
+                guard let addressed = Drive.addressed(raw), let edit = DriveDraftEdit.parse(addressed),
+                      edit != .invalid, !VoiceSession.interrupts(raw,driveInput:true) else { self.fail("missing edit") }
+                switch (self.index,edit) {
+                case (0,.add), (1,.change), (2,.undo), (3,.redo), (4,.replace): break
+                default: self.fail("wrong edit")
+                }
+                self.lastFinal = self.now
+                app.routeVoiceFinal(raw)
+                guard Command.normal(app.draft.text) == self.draftSteps[self.index].1,
+                      app.driveTask != nil, app.island.undo == nil, app.island.request == nil,
+                      app.historyStore == nil else { self.fail("local draft or rearm") }
+                self.index += 1
+                return
+            }
             guard let action = ActionPolicy.navigation(raw), action == ActionPolicy.navigation(fixed)
             else { self.fail("unexpected command") }
             self.lastFinal = self.now
@@ -57,8 +81,13 @@ import AVFoundation
         app.beginDrive()
         while !stopped && now < deadline { try? await Task.sleep(for:.milliseconds(50)) }
         try? await Task.sleep(for:.milliseconds(550))
-        guard stopped, starts == commands.count + 2, actions == 4, app.voice.isClosed,
+        guard stopped, starts == commands.count + 2, actions == (editing ? 0 : 4), app.voice.isClosed,
               !app.model.recording, !app.model.continuous, app.driveTask == nil else { fail("closure or rollover") }
+        if editing {
+            guard app.driveDraftHistory == nil, Command.normal(app.draft.text) == "bus stop" else { fail("Stop changed draft") }
+            print("Passed. Local note, correction, undo, restore, replacement, silence renewal and exact wake Stop.")
+            exit(0)
+        }
         print("Passed. One retry, four simulated actions, silence renewal and exact wake Stop. Listener closed.")
         exit(0)
     }
@@ -73,7 +102,7 @@ import AVFoundation
         guard !stopped, starts == index || (index == commands.count && starts == index + 1)
         else { fail("extra restart") }
         starts += 1
-        app.model.requireWake = index == 0
+        app.model.requireWake = editing || index == 0
         let file:AVAudioFile
         do {
             if let quiet { file = quiet }

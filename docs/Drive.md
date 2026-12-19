@@ -1,5 +1,21 @@
 # Proxa Drive
 
+## Make and correct a local note
+
+Choose Self Drive and select Start Drive. Wait for Listening between phrases. Always start these edits with “Proxa”, even when other commands do not need a wake word.
+
+| Say | Effect |
+| --- | --- |
+| “Proxa, make a note meeting on Tuesday” | Adds a phrase to the draft in Proxa. |
+| “Proxa, change Tuesday to Thursday” | Changes one matching word or group of words in the latest phrase. |
+| “Proxa, undo draft” | Reverses the most recent Drive edit once. |
+| “Proxa, restore draft” | Restores that edit. “Proxa, redo draft” also works. |
+| “Proxa, replace last phrase with bus stop” | Replaces the entire last single-line phrase. |
+
+“Make a note” and “add to draft” both append text. If a word occurs twice, replace the whole phrase. A correction does not change your dictionary. Commands inside a note stay as text. “Proxa stop” is always reserved for stopping. No text is sent or typed into another app.
+
+Open Draft to check the wording before using it. Stop ends voice undo for this session and keeps the draft. You can still use the draft controls. Quitting Proxa discards the draft.
+
 ## When Drive asks you to repeat
 
 Wait for the microphone to show Listening. You can speak while the reminder is still on screen. If a direct app check takes eight seconds, Drive abandons the check and starts listening again. It never automatically repeats the command. While the microphone is off, use the X or Option Escape to stop.

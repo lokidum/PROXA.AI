@@ -34,6 +34,8 @@ final class Strip: NSPanel {
     var meetingEdits = MeetingEdits()
     var driveTask:Task<Void,Never>?
     var driveRecovery = DriveRecovery()
+    var draftCapture: (ticket:UUID, revision:UUID)?
+    var driveDraftHistory: (revision:UUID, redo:Bool)?
     var guideAfterLaunch = false
     let marker = InsertionMarker()
     let windowBadges = WindowBadges()
@@ -786,6 +788,7 @@ final class Strip: NSPanel {
         guard !model.probing else { show(); report("Checking local speech. Try again shortly."); return }
         ticket = UUID()
         resetIsland(resumingDrive:model.continuous)
+        draftCapture = model.continuous && model.mode == .selfDrive ? (ticket,model.revision) : nil
         #if DEBUG
         if let driveSequence { driveSequence.feed(self); return }
         #endif

@@ -1,0 +1,117 @@
+import Foundation
+
+@MainActor extension App {
+    /// Only the current final can edit the volatile local draft. No payload
+    /// passes through the desktop, vocabulary or navigation router.
+    func applyDriveDraft(_ edit:DriveDraftEdit, capture:(ticket:UUID,revision:UUID)?) {
+        guard model.continuous, model.mode == .selfDrive, !model.practice, !model.guided,
+              !model.meetingLive, !model.meetingDraft, !model.checking, !model.recovered,
+              model.input.isEmpty, !voice.active, island.request == nil, !island.exclusive,
+              !island.paused, island.phase == .listening || island.phase == .thinking else { return }
+
+        func feedback(_ message:String, success:Bool = false) {
+            model.heard = ""
+            model.plan = ""
+            report(message)
+            bubble.showRetryCue(message)
+            finish(message,outcome:success ? .verified : .failed)
+        }
+        guard let capture, capture.ticket == ticket, capture.revision == model.revision else {
+            feedback("Draft changed. Try again")
+            return
+        }
+        var updated = draft
+        let event:ActivityItem.Event
+        let message:String
+        switch edit {
+        case .add(let phrase):
+            guard updated.append(phrase) else { feedback("Draft full"); return }
+            event = .added
+            message = "Added to draft"
+        case .replace(let phrase):
+            guard updated.replaceLatest(with:phrase) else { feedback("No phrase replaced"); return }
+            event = .edited
+            message = "Phrase replaced"
+        case .change(let entry):
+            guard let last = updated.latest,
+                  let replacement = Vocabulary.uniqueCorrection(entry,in:last),
+                  updated.replaceLatest(with:replacement) else {
+                feedback("Need one matching phrase")
+                return
+            }
+            event = .edited
+            message = "Draft corrected"
+        case .undo, .redo:
+            let redo = edit == .redo
+            guard let history = driveDraftHistory, history.revision == model.revision,
+                  history.redo == redo, redo ? updated.canRedo : updated.canUndo else {
+                feedback(redo ? "Nothing to redo" : "Nothing to undo")
+                return
+            }
+            if redo { updated.redo() } else { updated.undo() }
+            event = redo ? .restored : .undone
+            message = redo ? "Draft edit restored" : "Draft edit undone"
+        case .invalid:
+            feedback("Check the draft command")
+            return
+        }
+        draft = updated
+        driveDraftHistory = (model.revision,edit == .undo)
+        note(event,reversible:edit != .undo)
+        feedback(message,success:true)
+    }
+
+    func checkDriveDraft() {
+        stop()
+        let original = draft
+        let activity = model.activity
+        let savedWake = model.requireWake
+        defer {
+            stop()
+            draft = original
+            model.activity = activity
+            model.requireWake = savedWake
+        }
+        model.continuous = true
+        model.requireWake = false
+        draft = Draft()
+        func say(_ words:String, stale:Bool = false) {
+            driveTask?.cancel()
+            driveTask = nil
+            ticket = UUID()
+            draftCapture = (ticket,stale ? UUID() : model.revision)
+            present(.thinking)
+            driveHeard(words)
+            precondition(draftCapture == nil && driveTask != nil && model.continuous)
+            precondition(island.request == nil && island.launchPlan == nil && island.undo == nil)
+        }
+        say("Add to draft no wake")
+        say("Proxa add to draft stale",stale:true)
+        say("Proxa add to draft a\nb")
+        say("Proxa\tmake a note unsafe")
+        precondition(draft.text.isEmpty)
+        say("Proxa add to draft Open Chrome")
+        precondition(draft.text == "Open Chrome")
+        say("Proxa add to draft Meet on Tuesday.")
+        say("Proxa change Tuesday to Thursday")
+        precondition(draft.text == "Open Chrome Meet on Thursday.")
+        say("Proxa undo draft")
+        say("Proxa undo draft")
+        precondition(draft.text == "Open Chrome Meet on Tuesday.")
+        say("Proxa redo draft")
+        precondition(draft.text == "Open Chrome Meet on Thursday.")
+        say("Proxa replace last phrase with bus stop")
+        precondition(draft.text == "Open Chrome bus stop")
+        say("Proxa replace last phrase with Hey,   Sam.")
+        precondition(draft.latest == "Hey,   Sam.")
+        say("Proxa replace last phrase with one one")
+        say("Proxa change one to two")
+        precondition(draft.latest == "one one")
+        precondition(draft.append("external edit"))
+        say("Proxa undo draft")
+        precondition(draft.latest == "external edit")
+        driveHeard("Proxa add to draft text Proxa stop")
+        precondition(!model.continuous && driveTask == nil && driveDraftHistory == nil)
+        precondition(draft.latest == "external edit")
+    }
+}

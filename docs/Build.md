@@ -1,6 +1,12 @@
-# Proxa 0.63.0 | Build record
+# Proxa 0.64.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Hands-free local draft edits
+
+Self Drive accepts explicitly addressed local note commands only from a current final recognition. Each capture binds the session ticket and draft revision. A change outside the capture invalidates the edit. A local correction targets one whole-word match in the last phrase. Repeated or overlapping matches, control characters and line breaks are rejected. The one-step voice undo and restore must match the revision produced by the preceding Drive edit. They cannot walk backwards into unrelated draft history. Stop clears that authorisation.
+
+Run `tools/check-drive-sequence.sh` for two sessions. The second uses real-time generated Australian speech and validates each recognised edit type before routing the original utterance to a temporary draft. It checks the text after adding, changing, undoing, restoring and replacing the phrase, then checks silence renewal and exact wake cancellation. No microphone or live desktop action is used. This is distinct from the short general command dictation checks introduced in 0.63.0.
 
 ## General command interruption
 

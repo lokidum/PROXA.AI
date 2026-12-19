@@ -89,6 +89,34 @@ struct Vocabulary {
         return body
     }
 
+    /// Check every possible start, including overlapping matches. Only the
+    /// matching words change. Keep surrounding punctuation and spacing intact.
+    static func uniqueCorrection(_ entry: Entry, in text: String) -> String? {
+        guard text.utf16.count <= 10_000,
+              text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
+              !text.unicodeScalars.contains(where: { $0.properties.isDefaultIgnorableCodePoint })
+        else { return nil }
+        let words = entry.id.split(separator: " ")
+        let tokens = text.split(whereSeparator: \.isWhitespace).map(Self.word)
+        guard tokens.count >= words.count else { return nil }
+        var match: Range<String.Index>?
+        candidates: for start in 0...(tokens.count - words.count) {
+            guard let first = tokens[start] else { continue }
+            var end = first.startIndex
+            for offset in words.indices {
+                guard let token = tokens[start + offset],
+                      text[end..<token.startIndex].allSatisfy({ $0 == " " }),
+                      Entry.key(String(token)) == words[offset] else { continue candidates }
+                end = token.endIndex
+            }
+            guard match == nil else { return nil }
+            match = first.startIndex..<end
+        }
+        guard let match, text[match] != entry.spelling else { return nil }
+        let result = text.replacingCharacters(in: match, with: entry.spelling)
+        return result.utf16.count <= 10_000 ? result : nil
+    }
+
     func applying(to text: String, limit: Int = 1000) -> String? {
         guard !entries.isEmpty else { return text.utf16.count <= limit ? text : nil }
         let spellings = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.spelling) })

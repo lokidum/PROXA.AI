@@ -1,6 +1,7 @@
 import Foundation
 
 func runDraftCorrectionTests() {
+    checkDriveDraftEdits()
     var draft = Draft()
     check(draft.latest == nil && !draft.replaceLatest(with: "First"), "no correction on an empty draft")
     check(draft.append("First") && draft.append(" new nick"), "add two phrases")
@@ -43,4 +44,32 @@ func runDraftCorrectionTests() {
     check(draft.latest == "x", "old correction eviction preserves phrase undo")
     for _ in 0...100 { draft.redo() }
     check(draft.latest == "105" && !draft.canRedo, "redo after history eviction")
+}
+
+private func checkDriveDraftEdits() {
+    check(DriveDraftEdit.parse("Make a note, Open Chrome!") == .add("Open Chrome!"), "note stays literal")
+    check(DriveDraftEdit.parse("Restore draft.") == .redo, "spoken restore")
+    check(DriveDraftEdit.parse("Add to draft Open Chrome!") == .add("Open Chrome!"), "keep app command literal")
+    check(DriveDraftEdit.parse("Replace last phrase with Hey,   Sam.") == .replace("Hey,   Sam."), "preserve replacement punctuation")
+    check(DriveDraftEdit.parse("UNDO DRAFT.") == .undo && DriveDraftEdit.parse("redo draft") == .redo, "exact draft history")
+    for text in ["draft hello", "undo", "add to drafts hello", "replace window", "switch to Finder", "save spelling hi as Hi"] {
+        check(DriveDraftEdit.parse(text) == nil, "unrelated commands remain separate")
+    }
+    for text in ["add to draft", "add to draft !", "replace last phrase", "replace last phrase with ",
+                 "undo draft and send", "redo draft! now", "change x to y to z", "change Friday",
+                 "add to draft a\nb", "replace last phrase with A\u{202E}b", "add to draft \u{200B}hello",
+                 "add to draft " + String(repeating: "🦘", count: 501)] {
+        check(DriveDraftEdit.parse(text) == .invalid, "reject malformed draft edits")
+    }
+    check(DriveDraftEdit.parse("add to draft " + String(repeating: "🦘", count: 500)) == .add(String(repeating: "🦘", count: 500)), "exact speech limit")
+    let change = Vocabulary.Entry(heard: "new nick", spelling: "Nunik", saved: false)!
+    check(DriveDraftEdit.parse("Change new nick to Nunik.") == .change(change), "parse local correction")
+    check(Vocabulary.uniqueCorrection(change, in: "Hi  “NEW  Nick”, Joe!") == "Hi  “Nunik”, Joe!", "change one quoted phrase")
+    for text in ["new nick and New Nick", "new nickname", "new, nick", "new\nnick", "new nick\nOther", "new nick@domain.test", "new nick_1", "https://new nick"] {
+        check(Vocabulary.uniqueCorrection(change, in: text) == nil, "reject ambiguous or unsafe change")
+    }
+    let overlapping = Vocabulary.Entry(heard: "go go", spelling: "go", saved: false)!
+    check(Vocabulary.uniqueCorrection(overlapping, in: "go go go") == nil, "overlapping matches are ambiguous")
+    let same = Vocabulary.Entry(heard: "hello", spelling: "Hello", saved: false)!
+    check(Vocabulary.uniqueCorrection(same, in: "Hello!") == nil, "no change leaves history intact")
 }
