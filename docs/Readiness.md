@@ -125,3 +125,5 @@ Version 0.69.0 holds at 44%. Both generated interrupted searches now cancel whil
 Version 0.70.0 holds at 44%. Spoken wording choices support recovery by voice. First-pass accuracy, live VoiceOver use, varied speech and desktop acceptance remain unverified.
 
 Version 0.74.0 holds at 44%. The welcome card, permission guidance and optional practice path are available. Independent first use remains open. Check a new installation with no prior permissions, a refused microphone request, recovery through Settings, both spoken checks and an unassisted switch from practice to Drive. Verify keyboard and VoiceOver navigation with a participant.
+
+Version 0.75.0 holds at 44%. The secondary local recogniser can now interrupt a pending command when the speaker ends it with “Proxa stop”. Repeat with people speaking at different speeds and in a noisy room. Confirm what reaches the target app, whether capture closes and how quickly it stops. A request already sent to macOS cannot be recalled.

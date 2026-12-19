@@ -1,6 +1,22 @@
-# Proxa 0.74.0 | Build record
+# Proxa 0.75.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Interrupting a pending command
+
+Build 79 fixes a missed cancellation in general speech. With generated noisy “New tab, Proxa stop”, the primary heard “New term, Prox’s job” and the secondary heard the complete request. The secondary previously discarded it. The updated monitor forwards only an exact trailing wake pair. A split pair requires a final name and a bare Stop within the existing timing bounds. The monitor cannot issue commands. Five independent replays of the missed clip cancelled without a command result.
+
+The signed app passed smoke tests and 100 synthetic desktop revocations. All 7,210 core checks, 45 component tests, 600 streamed Escape trials and three continuous sequences passed. All six interrupted requests cancelled without execution or review. All 26 standalone interruptions cancelled, including 24 exact matches. An experimental noise sequence altered the literal search sample and missed the text once without cancelling. The final generator retains the original noise for every existing control. Both literal searches passed.
+
+The accelerated general wake fixture still returned code 10. The earlier cancellation on a variant takes priority. Practice and rolling recognition matched the exact words. The general Chrome sample still reached review only. The 48 kHz suite passed 40 of 42 cases. Both “Draft bus stop” samples missed the literal payload without cancelling. Only one offered the correct alternative on the final run. No live microphone or desktop action was used.
+
+To compare the synchronous decision on partial speech, run the following on the same Mac with identical compiler settings. Each case checks 1,000 decisions. The measured long draft median fell from 227,667 to 92,959 ns. The wake median remained 1,208 ns. These measurements exclude speech recognition and hardware latency.
+
+```sh
+mkdir -p build.nosync
+swiftc -parse-as-library core/*.swift tools/StopMatcherBenchmark.swift -o build.nosync/stop-matcher
+build.nosync/stop-matcher
+```
 
 ## Optional voice setup
 
