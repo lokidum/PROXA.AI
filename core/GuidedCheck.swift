@@ -18,6 +18,20 @@ struct GuidedCheck {
         }
     }
 
+    // File checks must distinguish literal recognition from a safe cancellation.
+    enum StopEvidence: Equatable {
+        case bare, wake, recognisedVariant, driveVariant, other
+
+        init(_ text:String) {
+            let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+            if words == ["stop"] { self = .bare }
+            else if words == ["proxa","stop"] { self = .wake }
+            else if words.count == 3 && VoiceSession.driveCancellation(words) { self = .driveVariant }
+            else if GuidedCheck.confirmsStop(text) { self = .recognisedVariant }
+            else { self = .other }
+        }
+    }
+
     // Cancellation is deliberately broader than evidence of a spoken Stop.
     static func confirmsStop(_ phrase:String) -> Bool {
         let words = phrase.lowercased().split { $0.isWhitespace || $0.isPunctuation }.joined(separator:" ")

@@ -89,6 +89,9 @@ final class Voice {
     var pause = VoiceSession.Pause.standard
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var bufferReceived: () -> Void = {}
+    #if DEBUG
+    var stopEvidence: ((GuidedCheck.StopEvidence) -> Void)?
+    #endif
     var unconfirmedStop: (() -> Void)?
     var spokenStop: (() -> Void)?
     var inputRunning: Bool { engine?.isRunning == true && sink != nil }
@@ -183,6 +186,9 @@ final class Voice {
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)
             if !text.isEmpty && effect != .stop { self.caption(text) }
             if failed && self.installed != nil { self.localFailure() }
+            #if DEBUG
+            if effect == .stop { self.stopEvidence?(GuidedCheck.StopEvidence(text)) }
+            #endif
             if effect == .stop, let unconfirmedStop = self.unconfirmedStop, !GuidedCheck.confirmsStop(text) {
                 unconfirmedStop()
                 if self.engine != nil { self.cancel() }

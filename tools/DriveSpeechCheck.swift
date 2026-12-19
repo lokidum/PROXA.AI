@@ -25,9 +25,8 @@ import Accelerate
             case .right: return PointerCommand.parse(command) == .move(80,0)
             case .down: return DirectControl.parse(command) == .scroll(down:true)
             case .wakeStop:
-                let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
-                return GuidedCheck.confirmsStop(text) && VoiceSession.containsWakeStop(words)
-            case .stop: return Command.normal(text) == "stop"
+                return GuidedCheck.StopEvidence(text) == .wake
+            case .stop: return GuidedCheck.StopEvidence(text) == .bare
             }
         }
     }
@@ -66,6 +65,7 @@ import Accelerate
             case .stop:
                 if sample != .stop && sample != .wakeStop { result = "unexpected cancellation" }
                 else if sample.matches(text) { result = "passed" }
+                else if GuidedCheck.StopEvidence(text) == .driveVariant { result = "cancelled, Drive variant only" }
                 else if sample == .wakeStop && Command.normal(text) == "stop" { result = "cancelled, wake word missing" }
                 else { result = "cancelled, phrase unconfirmed" }
             case .run(let query):

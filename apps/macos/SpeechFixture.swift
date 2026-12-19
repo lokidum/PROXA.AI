@@ -5,9 +5,10 @@ import Speech
 /// requesting permission, printing a transcript or dispatching an action.
 /// Exit codes: 0 matched, 1 mismatch, 2 permission absent, 3 model absent,
 /// 4 invalid fixture, 5 recognition failed, 6 no final, 7 cancelled,
-/// 8 denied, 9 restricted.
+/// 8 denied, 9 restricted, 10 cancelled without an exact phrase match.
 @MainActor
-func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, captions:Bool = false) async -> Int32 {
+func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, captions:Bool = false, wakeStop:Bool = false) async -> Int32 {
+    let expectedStop: GuidedCheck.StopEvidence = wakeStop ? .wake : .bare
     guard url.isFileURL, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
           let audio = try? AVAudioFile(forReading: url), audio.length > 0,
           audio.processingFormat.channelCount <= 2, audio.processingFormat.sampleRate <= 96000,
@@ -23,9 +24,11 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, ca
         let (results, completion) = AsyncStream<Int32>.makeStream(bufferingPolicy:.bufferingOldest(1))
         let pipeline = LocalTranscriber(locale:locale,rollingCaptions:captions) { text, final, failed in
             // Match the live cancellation path. A partial never passes an ordinary command.
-            if !captions && expected == .stop && VoiceSession.interrupts(text) { completion.yield(0) }
+            if !captions && expected == .stop && VoiceSession.interrupts(text) {
+                completion.yield(GuidedCheck.StopEvidence(text) == expectedStop ? 0 : 10)
+            }
             else if failed { completion.yield(5) }
-            else if final { completion.yield(sampleMatches(text,expected) ? 0 : 1) }
+            else if final { completion.yield(sampleMatches(text,expected,expectedStop) ? 0 : 1) }
         }
         let timeout = Task {
             do { try await Task.sleep(for:.seconds(VoiceSession.finalLimit)) } catch { return }
@@ -65,10 +68,10 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, ca
     let (results, completion) = AsyncStream<Int32>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let recognition = speech.recognitionTask(with: request) { result, error in
         if expected == .stop, let result, VoiceSession.interrupts(result.bestTranscription.formattedString) {
-            completion.yield(0)
+            completion.yield(GuidedCheck.StopEvidence(result.bestTranscription.formattedString) == expectedStop ? 0 : 10)
         } else if error != nil { completion.yield(5) }
         else if let result, result.isFinal {
-            completion.yield(sampleMatches(result.bestTranscription.formattedString,expected) ? 0 : 1)
+            completion.yield(sampleMatches(result.bestTranscription.formattedString,expected,expectedStop) ? 0 : 1)
         }
     }
     let timeout = Task {
@@ -90,11 +93,11 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, ca
 
 
 // Pass synthetic phrases through the same Stop filter as a live session.
-private func sampleMatches(_ text: String, _ expected: Command) -> Bool {
+private func sampleMatches(_ text: String, _ expected: Command, _ expectedStop: GuidedCheck.StopEvidence) -> Bool {
     var session = VoiceSession()
     let id = session.start(handsFree:true,now:0)
     switch session.receive(text,final:true,failed:false,id:id,now:1) {
-    case .stop: return expected == .stop
+    case .stop: return expected == .stop && GuidedCheck.StopEvidence(text) == expectedStop
     case .run(let result): return Command.parse(result) == expected
     default: return false
     }

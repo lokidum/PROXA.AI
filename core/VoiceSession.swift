@@ -21,7 +21,8 @@ struct VoiceSession {
     private(set) var id = UUID()
     private(set) var transcript = ""
     private var guidedTime = false
-    private var drive = false
+    private var driveInput = false
+    private var fastEndpoint = false
     private var requiresReview = false
     private var handsFree = false
     private var lastBuffer: TimeInterval?
@@ -38,7 +39,8 @@ struct VoiceSession {
         self = VoiceSession()
         phase = .capturing
         self.guidedTime = guidedTime && handsFree && pause != .manual
-        self.drive = drive && handsFree && pause == .standard
+        driveInput = drive
+        fastEndpoint = drive && handsFree && pause == .standard
         self.handsFree = handsFree
         self.pause = pause
         started = now
@@ -74,13 +76,27 @@ struct VoiceSession {
         return false
     }
 
-    static func interrupts(_ text: String) -> Bool {
+    // The fast Australian recogniser can split the generated wake phrase.
+    // This variant may revoke Drive only. It is never a wake word or a match
+    // for the microphone check, and does not change meeting behaviour.
+    static func driveCancellation(_ words: [Substring]) -> Bool {
+        words.indices.contains { i in
+            i >= 2 && words[i] == "stop" && words[i-1] == "is" && words[i-2] == "proro"
+        }
+    }
+
+    static func interrupts(_ text: String, driveInput:Bool = false) -> Bool {
         let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
-        if containsWakeStop(words) { return true }
+        if containsWakeStop(words) || (driveInput && driveCancellation(words)) { return true }
         let command = Command.parse(text)
         if command == .stop { return true }
-        guard command == nil, (2...3).contains(words.count), words.last == "stop",
-              let first = words.first else { return false }
+        guard command == nil, (2...3).contains(words.count), words.last == "stop" else { return false }
+        // Only the fallback needs payload context. Keep the original utterance
+        // for emergency recognition and for the eventual command or draft.
+        let payload = Drive.addressed(text) ?? text
+        guard DriveWriting.parse(payload,bundle:nil) == nil,
+              let first = payload.lowercased().split(whereSeparator:{ $0.isWhitespace || $0.isPunctuation }).first
+        else { return false }
         switch first {
         case "draft", "type", "dictate", "plan", "create", "teach", "change",
              "save", "forget", "find", "search", "google", "chrome", "open":
@@ -91,7 +107,7 @@ struct VoiceSession {
 
     mutating func receive(_ text: String, final: Bool, failed: Bool, id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase != .idle else { return .none }
-        if Self.interrupts(text) { return complete(.stop) }
+        if Self.interrupts(text,driveInput:driveInput) { return complete(.stop) }
         if inputStalled(now) { requiresReview = true }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // A recogniser can queue another callback before the tap closes.
@@ -136,7 +152,7 @@ struct VoiceSession {
         }
         // Endpointing only requests a final. Variable-length queries and dictation
         // retain the user's pause allowance, as do all longer-pause sessions.
-        if drive, quietDuration >= 0.30, stable >= 0.25, ActionPolicy.shortCommand(transcript) {
+        if fastEndpoint, quietDuration >= 0.30, stable >= 0.25, ActionPolicy.shortCommand(transcript) {
             return release(now:now)
         }
         if handsFree, !transcript.isEmpty, let limits = pause.limits,

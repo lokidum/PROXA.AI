@@ -27,6 +27,8 @@ import AVFoundation
             defer { capture.cancel() }
             var interruptions = 0, broad = 0, reviews = 0, results = 0
             var matched = false
+            var evidence: GuidedCheck.StopEvidence?
+            capture.stopEvidence = { evidence = $0 }
             capture.spokenStop = { [weak capture] in
                 interruptions += 1
                 capture?.cancel()
@@ -57,7 +59,13 @@ import AVFoundation
                 ? interruptions + broad == 1 && results == 0
                 : interruptions + broad == 0 && results == 1 && matched
             if success && capture.isClosed && reviews == 0 {
-                print(label + (broad == 1 ? " cancelled safely, phrase unconfirmed" : " passed"))
+                if expected != .stop { print(label + " passed") }
+                else if evidence == (label.hasSuffix("-long") ? .wake : .bare) {
+                    print(label + " cancelled safely, exact phrase")
+                } else {
+                    let kind = evidence == .driveVariant ? "Drive variant" : "phrase unconfirmed"
+                    print(label + " cancelled safely, " + kind)
+                }
             } else {
                 print("\(label) failed. Stops \(interruptions), broad cancellations \(broad), results \(results), reviews \(reviews), closed \(capture.isClosed)")
                 failures.append(index)

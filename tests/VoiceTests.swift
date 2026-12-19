@@ -20,12 +20,21 @@ func runVoiceTests() {
         check(session.receive("open Chrome",final:true,failed:false,id:id,now:2.5) == .none,"ignore late audio after drain")
     }
     for phrase in ["Prox a stop", "Prox-ah, stop", "Pro xa stop!", "Draft hello Pro ksa stop now",
-                   "Proximity stop", "Hey proxying stop."] {
+                   "Proximity stop", "Hey proxying stop.", "Proxa please stop", "do not stop",
+                   "write Proxa stop", "Proxa write Proxa stop", "Canva stop", "meeting stop",
+                   "meeting notes Proxa stop", "Canva prompt proxy stop", "random stop"] {
         for final in [true, false] {
             id = start(true)
             check(session.receive(phrase,final:final,failed:false,id:id,now:1) == .stop,"spoken Stop variation")
             check(session.receive("open Notes",final:true,failed:false,id:id,now:2) == .none,"cancelled speech stays closed")
         }
+    }
+    for phrase in ["write bus stop", "Canva prompt stop", "Meeting notes: stop", "Proxa, draft stop",
+                   "Proxa write stop", "Proxy search stop", "Proxes type stop", "Peroxa, find stop"] {
+        id = session.start(handsFree:true,now:0,drive:true)
+        check(session.receive(phrase,final:false,failed:false,id:id,now:1) == .none,"payload partial stays open")
+        check(session.receive(phrase,final:true,failed:false,id:id,now:2) == .run(phrase),"preserve original payload on final")
+        check(session.receive(phrase,final:true,failed:false,id:id,now:3) == .none,"ignore duplicate payload final")
     }
     for phrase in ["draft stop", "type bus stop", "dictate bus stop", "plan draft stop", "create plan stop",
                    "teach me stop", "save spelling stop", "change to stop", "forget stop", "find bus stop",

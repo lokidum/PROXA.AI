@@ -1,6 +1,14 @@
-# Proxa 0.58.0 | Build record
+# Proxa 0.59.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Stop and dictation
+
+Drive recognises an additional split pronunciation only for interruption. It cannot start commands, approve an action or pass a microphone check. The fast speech configuration stays enabled. Removing fast results delayed synthetic standalone Stop from around 1.4 seconds to over 5 seconds from playback start on the development Mac.
+
+The generated speech script checks literal Stop and Proxa stop separately and runs the remaining fixtures after a mismatch. Exit 10 means cancellation without an exact match. The noise suite measures safe interruption and prints the evidence for each case. It only passes a control when the intended command comes through without cancellation.
+
+On the development Mac the 0.59 Drive run matched 10 of 11 samples. The remaining wake sample took the cancellation-only path. All ten noise samples cancelled. Five standalone Stop samples matched exactly and none of the five longer ones did. All four controls passed. The isolated file check matched time, standalone Stop, editor and rolling time. It failed literal wake recognition for both the interruption and rolling caption fixtures. These results do not establish live microphone performance.
 
 ## Drive search continuity
 
@@ -488,4 +496,4 @@ These timings start at local event dispatch. They exclude hardware key delivery,
 
 Run `tools/check-bubble.sh` with Swift 6.2 or later. This test-only SwiftPM package pins [ViewInspector 0.10.5](https://github.com/nalexn/ViewInspector/tree/0.10.5) under the [MIT licence](https://github.com/nalexn/ViewInspector/blob/0.10.5/LICENSE). SwiftPM checks out the licence alongside the dependency. No third-party binary ships with Proxa. The script explicitly supplies the Swift Testing plug-in directory when present because the standalone command line tools can omit it. The tests inspect status labels and compare the real Canvas output at different timestamps, input levels and contrast settings.
 
-On the development Mac, Drive matched 10 of 11 generated phrases. The wake phrase cancelled safely without a confirmed name. Three of four noisy long variants had the same limitation. Standalone Stop passed in all four conditions. The 500 synthetic Escape trials measure event handling, not spoken latency.
+On the development Mac, Drive matched 10 of 11 generated phrases. The wake phrase cancelled safely without a confirmed name. Four of five noisy long variants had the same limitation. Standalone Stop passed in all five conditions. The 500 synthetic Escape trials measure event handling, not spoken latency.

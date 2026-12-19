@@ -12,6 +12,31 @@ func runGuidedNoiseTests() {
     check(VoiceSession.interrupts("Open Mail pro is stop now") && GuidedCheck.confirmsStop("Pro is stop"),"Australian synthetic split Stop")
     check(!GuidedCheck.confirmsStop("Open Mail pro is stop") && Drive.addressed("Pro is open Mail") == nil,"Stop alias cannot authorise commands")
     check(!Drive.confirms("Pro is confirm search",action:"Search"),"Stop alias cannot approve")
+    typealias Evidence = GuidedCheck.StopEvidence
+    check(Evidence("Stop!") == .bare && Evidence("Proxa, stop.") == .wake,"literal fixture evidence")
+    for phrase in ["Pro is stop","Proxy stop","please stop","stop now"] {
+        check(Evidence(phrase) == .recognisedVariant,"accepted variants are not exact fixture matches")
+    }
+    let split = "Proro is stop"
+    check(Evidence(split) == .driveVariant && !GuidedCheck.confirmsStop(split),"Drive cancellation cannot pass practice")
+    check(Drive.addressed("Proro is open Chrome") == nil && !Drive.confirms("Proro is confirm search",action:"Search"),"Drive split has no authority")
+    check(!VoiceSession.containsWakeStop(["proro","is","stop"]),"shared meeting wake set stays fixed")
+    for phrase in ["draft Proro is stop now", "Open Chrome, proro is stop"] {
+        check(!VoiceSession.interrupts(phrase) && Evidence(phrase) == .other,"non-Drive payload unaffected")
+        for pause in VoiceSession.Pause.allCases {
+            for final in [true,false] {
+                var capture = VoiceSession()
+                let old = capture.start(handsFree:true,now:0,drive:true)
+                let id = capture.start(handsFree:true,now:0,pause:pause,drive:true)
+                check(capture.receive(phrase,final:final,failed:false,id:old,now:1) == .none,"stale split ignored")
+                check(capture.receive(phrase,final:final,failed:false,id:id,now:1) == .stop,"split stops Drive before command")
+                check(capture.receive("open Chrome",final:true,failed:false,id:id,now:2) == .none,"cannot dispatch after split")
+            }
+        }
+    }
+    for phrase in ["Proro is stopping","Proro island stop now","Proro is almost stop","Write prorogue is stop"] {
+        check(!VoiceSession.interrupts(phrase,driveInput:true),"no fuzzy Drive interruption")
+    }
     let timeID = guidedCheck.begin()!
     guidedCheck.audio(timeID)
     guidedCheck.receive(.final("What time is it?"),id:timeID)
