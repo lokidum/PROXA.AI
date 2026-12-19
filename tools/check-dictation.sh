@@ -35,7 +35,9 @@ sample open-chrome 'Open Chrome. [[slnc 5000]]'
 sample chrome-canva 'Chrome open new tab search Canva open link. [[slnc 5000]]'
 sample standalone-stop 'Stop. [[slnc 4000]]'
 sample open-canva 'Open Canva. [[slnc 5000]]'
+sample posters 'Open Canva poster templates. [[slnc 5000]]'
+sample presentations 'Open Canva presentation templates. [[slnc 5000]]'
 "$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav" "$work/one.wav" "$work/two.wav" "$work/three.wav" "$work/four.wav" "$work/five.wav" \
     "$work/window-controls.wav" "$work/window-one.wav" "$work/window-two.wav" "$work/scan-panels.wav" "$work/image.wav" "$work/plan.wav" "$work/paused.wav" "$work/transfer.wav" "$work/scan-window.wav" "$work/choose-zoom.wav" "$work/choose-minimise.wav" "$work/find.wav" \
     "$work/running-apps.wav" "$work/scan-apps.wav" "$work/app-route.wav" \
-    "$work/open-chrome.wav" "$work/chrome-canva.wav" "$work/standalone-stop.wav" "$work/open-canva.wav"
+    "$work/open-chrome.wav" "$work/chrome-canva.wav" "$work/standalone-stop.wav" "$work/open-canva.wav" "$work/posters.wav" "$work/presentations.wav"

@@ -16,6 +16,7 @@ import Carbon
         model.input = "unsent"
         openRehearsal()
         for (index,path) in paths.enumerated() {
+            if index == 2 && model.check.step == .passed { break }
             guard let id = model.check.begin() else { throw TestFailure.failedStep(index) }
             let capture = prepareRehearsal(id)
             let audio = try AVAudioFile(forReading:URL(fileURLWithPath:path))
@@ -23,6 +24,15 @@ import Carbon
             // No explicit release. Recognition must finish on quiet or spoken Stop.
             for _ in 0..<90 where model.check.active {
                 try await Task.sleep(for:.milliseconds(100))
+            }
+            if index == 1 && paths.count == 3 && model.check.step == .stop && model.check.retryStop {
+                guard !model.check.active, model.check.hasAudio, rehearsal == nil, capture.isClosed,
+                      model.guided, model.practice, model.check.sampleName == "ShortStopCheck",
+                      model.input == "unsent", model.draft.text.isEmpty, model.heard.isEmpty else {
+                    throw TestFailure.unexpectedAction
+                }
+                print("Long Stop did not pass. Testing the short Stop retry.")
+                continue
             }
             guard model.check.step == (index == 0 ? .stop : .passed),
                   capture.isClosed, rehearsal == nil, model.check.hasAudio else {
@@ -34,6 +44,7 @@ import Carbon
                   model.practice, model.guided else { throw TestFailure.unexpectedAction }
             print("Guided step \(index+1) passed with generated audio and no manual finish")
         }
+        guard model.check.step == .passed else { throw TestFailure.failedStep(1) }
         closeRehearsal()
         // Exercise the production Escape monitor with the recogniser running.
         // No global shortcut registration, microphone or desktop dispatch.

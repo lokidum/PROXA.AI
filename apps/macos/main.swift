@@ -130,7 +130,7 @@ final class Strip: NSPanel {
         if let index = arguments.firstIndex(of:"--rehearsal-test"), arguments.indices.contains(index+2) {
             Task {
                 do {
-                    try await checkGuidedPipeline(Array(arguments[(index+1)...(index+2)]))
+                    try await checkGuidedPipeline(Array(arguments.dropFirst(index+1).prefix(3).prefix { !$0.hasPrefix("--") }))
                     exit(0)
                 } catch { print("Guided pipeline failed: \(error)"); exit(1) }
             }
@@ -352,6 +352,11 @@ final class Strip: NSPanel {
             stop()
             precondition(!player.isPlaying && samplePlayer == nil && !model.guided && !model.speakerTest)
             openRehearsal()
+            let abandoned = prepareRehearsal(model.check.begin()!)
+            abandoned.level(0.2)
+            abandoned.unconfirmedStop?()
+            precondition(!model.guided && !model.active && abandoned.isClosed)
+            openRehearsal()
             let first = model.check.begin()!
             let initialCapture = prepareRehearsal(first)
             initialCapture.bufferReceived()
@@ -563,10 +568,10 @@ final class Strip: NSPanel {
         if fromVoice, let suggestion = ChromeSuggestion.recognise(text) {
             desktop.cancel()
             guard !model.practice else { report("Practice is on. No app opened."); return }
-            resolveLaunch("Chrome",review:true,browser:suggestion == .searchCanva ? .search("Canva",openCanva:true) : nil)
+            resolveLaunch("Chrome",review:true,browser:suggestion == .searchCanva ? .searchCanva(.home,follow:true) : nil)
             return
         }
-        if ["open link","open the link"].contains(Command.normal(text)) {
+        if ["open link","open the link","open first link","open the first link"].contains(Command.normal(text)) {
             desktop.cancel()
             guard !model.practice, let followUp, let previous = followUp.previousChrome,
                   previous == appWorkspace.active, ProcessInfo.processInfo.systemUptime < followUp.deadline else {

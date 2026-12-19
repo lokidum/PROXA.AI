@@ -1,14 +1,39 @@
 import Foundation
 
+/// Only these reviewed addresses may follow a Google search.
+enum CanvaPage: String, CaseIterable {
+    case home = "Canva"
+    case templates = "Canva templates"
+    case posters = "Canva poster templates"
+    case presentations = "Canva presentation templates"
+
+    var address: String {
+        switch self {
+        case .home: "www.canva.com/"
+        case .templates: "www.canva.com/templates/"
+        case .posters: "www.canva.com/posters/templates/"
+        case .presentations: "www.canva.com/presentations/templates/"
+        }
+    }
+}
+
 /// Browser commands are data. No transcript becomes a URL, script or shell argument.
 enum BrowserCommand: Equatable {
-    case newTab, canva, search(String, openCanva:Bool)
+    case newTab, canva(CanvaPage), search(String), searchCanva(CanvaPage, follow:Bool)
+
+    var query: String? {
+        switch self {
+        case .search(let text): text
+        case .searchCanva(let page,_): page.rawValue
+        default: nil
+        }
+    }
 
     var destination: URL {
         switch self {
         case .newTab: return URL(string:"about:blank")!
-        case .canva: return URL(string:"https://www.canva.com/")!
-        case .search(let query,_):
+        case .canva(let page): return URL(string:"https://" + page.address)!
+        case .search, .searchCanva:
             var url = URLComponents(string:"https://www.google.com/search")!
             url.queryItems = [URLQueryItem(name:"q",value:query)]
             url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
@@ -18,16 +43,18 @@ enum BrowserCommand: Equatable {
     var title:String {
         switch self {
         case .newTab: "New Chrome tab"
-        case .canva: "Open Canva"
-        case .search: "Search Google"
+        case .canva(let page): "Open " + page.rawValue
+        case .search, .searchCanva: "Search Google"
         }
     }
     var detail:String {
         switch self {
-        case .newTab: "Open a blank tab in Google Chrome."
-        case .canva: "www.canva.com in Google Chrome"
-        case .search(let query,let follow):
-            "Send “" + query + "” to Google in Chrome." + (follow ? " Review Canva next." : "")
+        case .newTab: return "Open a blank tab in Google Chrome."
+        case .canva(let page): return page.address + " in Google Chrome"
+        case .search, .searchCanva:
+            let text = "Send “" + (query ?? "") + "” to Google in Chrome."
+            if case .searchCanva(_,true) = self { return text + " Review the official Canva page next." }
+            return text
         }
     }
 
@@ -53,26 +80,34 @@ enum BrowserCommand: Equatable {
             if words.isEmpty || words.map(key) == ["in","chrome"] { return .newTab }
             joiner()
         }
-        if take("open canva") || take("go to canva") || take("open the canva link") {
-            return words.isEmpty || words.map(key) == ["in","chrome"] ? .canva : nil
-        }
-        guard take("search for") || take("search") || take("google") else { return nil }
         if words.suffix(2).map(key) == ["in","chrome"] { words.removeLast(2) }
-        guard !words.isEmpty else { return nil }
-        if key(words[0]) == "canva" {
-            let saved = words
-            words.removeFirst()
-            if words.isEmpty { return .search("Canva",openCanva:false) }
+        func canvaPage() -> CanvaPage? {
+            guard take("canva") else { return nil }
+            if take("poster templates") || take("poster template") { return .posters }
+            if take("presentation templates") || take("presentation template") { return .presentations }
+            if take("templates") { return .templates }
+            return .home
+        }
+        if take("open the canva link") { return words.isEmpty ? .canva(.home) : nil }
+        if take("open") || take("go to") || take("browse") {
+            guard let page = canvaPage(), words.isEmpty else { return nil }
+            return .canva(page)
+        }
+        guard take("search for") || take("search") || take("google"), !words.isEmpty else { return nil }
+        let saved = words
+        if let page = canvaPage() {
+            if words.isEmpty { return .searchCanva(page,follow:false) }
             joiner()
             if take("open link") || take("open the link") || take("open first link") || take("open the first link") || take("open canva") {
-                return words.isEmpty ? .search("Canva",openCanva:true) : nil
+                return words.isEmpty ? .searchCanva(page,follow:true) : nil
             }
+            guard page == .home, !saved.map(key).contains(where:{ $0 == "template" || $0 == "templates" }) else { return nil }
             words = saved
         }
         let query = words.joined(separator:" ")
         guard query.count <= 120, !words.map(key).contains("then"),
               !words.map(key).contains("open"), !query.contains("://") else { return nil }
-        return .search(query,openCanva:false)
+        return .search(query)
     }
 }
 
@@ -84,6 +119,10 @@ enum InstalledAppRequest {
               ["open","launch"].contains(text[..<space].lowercased()) else { return nil }
         var name = String(text[text.index(after:space)...]).trimmingCharacters(in:.whitespaces)
         if let last = name.last, ".!?".contains(last) { name.removeLast() }
+        // Reserve the Canva namespace even when a malformed browser command
+        // happens to match the filename of an installed application.
+        let tokens = name.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        guard !tokens.contains("canva") else { return nil }
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn:" +&'-"))
         guard !name.isEmpty, name.unicodeScalars.allSatisfy(allowed.contains),
               !name.lowercased().split(separator:" ").contains("then") else { return nil }

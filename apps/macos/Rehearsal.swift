@@ -109,7 +109,12 @@ import AVFoundation
             self?.finishRehearsal(.final(phrase),id:id)
         }
         capture.unconfirmedStop = { [weak self] in
-            self?.finishRehearsal(.failed,id:id,reason:"Stopped. The check needs a clear “Stop”.")
+            guard let self else { return }
+            if self.model.check.step == .time {
+                self.finishRehearsal(.spokenStop,id:id)
+            } else {
+                self.finishRehearsal(.failed,id:id,reason:"Stopped. The check needs a clear “Stop”.")
+            }
         }
         capture.spokenStop = { [weak self] in self?.finishRehearsal(.spokenStop,id:id) }
         return capture

@@ -11,6 +11,8 @@ struct LaunchTarget: Equatable, Sendable {
 
     private static let chromePath = "/Applications/Google Chrome.app"
     private static let chromeBundle = "com.google.Chrome"
+    var isChrome: Bool { bundle == Self.chromeBundle && url.path == Self.chromePath }
+
     private static let prohibited = [
         "terminal", "iterm", "script editor", "scripteditor", "automator", "shortcuts",
         "system settings", "systempreferences", "passwords", "installer", "uninstall",

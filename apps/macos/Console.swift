@@ -324,6 +324,7 @@ struct Console: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                     section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
+                    section("Canva", "Open Canva templates · Open Canva poster templates · Open Canva presentation templates.")
                     section("Chrome", "Open Chrome · Chrome open new tab search Canva open link. Review each web step before it runs.")
                     section("Draft plans", "Create a plan draft good morning then new line then draft welcome back. Review the steps before running. One Undo removes the whole addition.")
                     section("Draft", "Read image · Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")

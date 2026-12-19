@@ -198,7 +198,17 @@ private struct RailStyle: ButtonStyle {
             Text(request.title).font(.system(size:24,weight:.semibold)).tracking(-0.6).minimumScaleFactor(0.76).lineLimit(2).multilineTextAlignment(.center)
             ScrollView { Label(request.detail,systemImage:request.symbol).font(.system(size:16,weight:.medium)).fixedSize(horizontal:false,vertical:true) }
                 .frame(height:request.isWord ? 132 : request.isLaunch ? 105 : 56).multilineTextAlignment(.center)
-            Text("Waiting for you").font(.system(size:14)).foregroundStyle(navy.opacity(0.78))
+            if case .launchPlan(let plan) = request.action, plan.progressLabel != "Checking app" {
+                HStack(spacing:8) {
+                    ForEach(0..<2, id: \.self) { index in
+                        Capsule().fill(index == 0 || plan.previousChrome != nil ? blue : navy.opacity(0.15))
+                            .frame(width:28,height:4)
+                    }
+                    Text(plan.progressLabel).font(.system(size:13,weight:.medium)).monospacedDigit()
+                }.accessibilityElement(children:.combine)
+            } else {
+                Text("Waiting for you").font(.system(size:14)).foregroundStyle(navy.opacity(0.78))
+            }
             HStack(spacing:14) {
                 Button {
                     guard state.request?.id == request.id else { return }

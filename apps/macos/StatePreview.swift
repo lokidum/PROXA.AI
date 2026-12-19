@@ -53,7 +53,7 @@ import SwiftUI
         show()
         _ = capture(card,"ready")
         if let chrome = LaunchTarget.resolve("Chrome") {
-            reviewLaunch(LaunchPlan(target:chrome,browser:.search("Canva",openCanva:true),
+            reviewLaunch(LaunchPlan(target:chrome,browser:.searchCanva(.posters,follow:true),
                                     deadline:ProcessInfo.processInfo.systemUptime+90,previousChrome:nil))
             _ = capture(card,"browser")
             stop()

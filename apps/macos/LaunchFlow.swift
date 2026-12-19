@@ -8,7 +8,7 @@ struct LaunchPlan: Equatable {
     let previousChrome: AppIdentity?
     var progressLabel: String {
         if previousChrome != nil { return "Step 2 of 2" }
-        if case .search(_,true) = browser { return "Step 1 of 2" }
+        if case .searchCanva(_,true) = browser { return "Step 1 of 2" }
         return "Checking app"
     }
     var title:String { browser?.title ?? "Open " + target.name }
@@ -21,6 +21,7 @@ struct LaunchPlan: Equatable {
         desktop.cancel()
         let session = ticket
         model.plan = browser?.title ?? "Open " + name
+        guard browser == nil || review else { stop(); return }
         if review { present(.thinking) }
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let target = LaunchTarget.resolve(name)
@@ -43,9 +44,14 @@ struct LaunchPlan: Equatable {
     }
 
     func reviewLaunch(_ plan:LaunchPlan) {
+        guard plan.browser == nil || plan.target.isChrome else { stop(); return }
+        if let previous = plan.previousChrome {
+            guard previous.bundle == plan.target.bundle, previous.path == plan.target.url.path,
+                  appWorkspace.active == previous else { stop(); return }
+        }
         island.launchPlan = plan
         model.plan = plan.title
-        let confirm = if case .search = plan.browser { "Search" } else { "Open" }
+        let confirm = plan.browser?.query == nil ? "Open" : "Search"
         ask(.init(action:.launchPlan(plan),title:plan.title+"?",detail:plan.detail,
                   symbol:confirm == "Search" ? "magnifyingglass" : "arrow.up.forward.app",confirm:confirm))
         let id = plan.id
@@ -90,6 +96,7 @@ struct LaunchPlan: Equatable {
 
     private func dispatchLaunch(_ plan:LaunchPlan,session:UUID) {
         guard launchCurrent(plan,session:session) else { return }
+        guard plan.browser == nil || plan.target.isChrome else { stop(); return }
         if let previous = plan.previousChrome, appWorkspace.active != previous {
             launchError("Chrome changed. Ask to open Canva again.")
             return
@@ -134,17 +141,18 @@ struct LaunchPlan: Equatable {
         }
         island.launchPlan = nil
         note(.opened)
-        if case .search("Canva",false) = plan.browser, let identity = MacWorkspace.identity(app) {
-            canvaFollowUp = LaunchPlan(target:plan.target,browser:.canva,
-                deadline:min(plan.deadline,ProcessInfo.processInfo.systemUptime+30),previousChrome:identity)
-        }
-        if case .search(_,true) = plan.browser {
-            guard let identity = MacWorkspace.identity(app) else { launchError("Check Chrome before continuing."); return }
-            reviewLaunch(LaunchPlan(target:plan.target,browser:.canva,deadline:plan.deadline,previousChrome:identity))
-            return
+        if case .searchCanva(let page,let follow) = plan.browser {
+            guard let identity = MacWorkspace.identity(app), identity == appWorkspace.active else {
+                launchError("Check Chrome before continuing.")
+                return
+            }
+            let deadline = follow ? plan.deadline : min(plan.deadline,ProcessInfo.processInfo.systemUptime+30)
+            let link = LaunchPlan(target:plan.target,browser:.canva(page),deadline:deadline,previousChrome:identity)
+            if follow { reviewLaunch(link); return }
+            canvaFollowUp = link
         }
         let result = switch plan.browser {
-        case .search: "Search sent to Chrome"
+        case .search, .searchCanva: "Search sent to Chrome"
         case .newTab: "Tab request sent to Chrome"
         case .canva: "Canva sent to Chrome"
         case nil: plan.target.name + " opened"
@@ -177,16 +185,28 @@ struct LaunchPlan: Equatable {
         precondition(island.launchPlan == nil && island.request == nil)
         stop()
         if let origin = appWorkspace.active {
-            let link = LaunchPlan(target:target,browser:.canva,deadline:now+30,previousChrome:origin)
+            let link = LaunchPlan(target:target,browser:.canva(.posters),deadline:now+30,previousChrome:origin)
             canvaFollowUp = link
             run("Open the link",pid:front)
-            precondition(island.launchPlan == link && canvaFollowUp == nil)
+            precondition(island.launchPlan == nil && island.request == nil && canvaFollowUp == nil)
             stop()
             canvaFollowUp = link
             stop()
             run("Open link",pid:front)
             precondition(island.launchPlan == nil && island.request == nil)
             stop()
+        }
+        if let chrome = LaunchTarget.resolve("Chrome") {
+            let search = LaunchPlan(target:chrome,browser:.searchCanva(.posters,follow:true),deadline:now+30,previousChrome:nil)
+            reviewLaunch(search)
+            precondition(island.request?.confirm == "Search" && search.progressLabel == "Step 1 of 2")
+            let requestID = island.request!.id
+            approve(requestID)
+            pauseWork()
+            let pending = island.queued!
+            stop()
+            pending()
+            precondition(island.launchPlan == nil && island.request == nil && island.queued == nil)
         }
         print("App review, stale requests, pause, Stop, practice and expiry passed")
     }
