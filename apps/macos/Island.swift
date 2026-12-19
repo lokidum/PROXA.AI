@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case compact, inspector, console, words, history, numbers }
-    enum Action { case switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Action { case launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -28,6 +28,7 @@ import AppKit
     var imageImport: ImageImport?
     var scan: SwitchScan?
     var numbersID: UUID?
+    var launchPlan: LaunchPlan?
     var route: AppRoute?
     var routeStep = 0
     var routeStatus: String? {
@@ -143,6 +144,7 @@ import AppKit
         position()
     }
     func resetIsland() {
+        island.launchPlan = nil
         island.route = nil
         island.routeStep = 0
         island.apps = nil
@@ -185,6 +187,7 @@ import AppKit
     func ask(_ request:Island.Request) {
         let now = ProcessInfo.processInfo.systemUptime
         switch request.action {
+        case .launchPlan(let plan): island.deadline = plan.deadline
         case .switchApp(let apps,_): island.deadline = apps.deadline - 2
         case .search(let snapshot,_): island.deadline = snapshot.deadline
         case .window(let snapshot,_): island.deadline = snapshot.deadline - 1.6
@@ -224,6 +227,7 @@ import AppKit
         if case .image(let review) = request.action, !review.confirming || review.proposal == nil { return }
         island.request = nil
         switch request.action {
+        case .launchPlan(let plan): queueLaunch(plan)
         case .switchApp(let apps,let index): queueApp(apps,index:index)
         case .search(let snapshot,let index): queueSearch(snapshot,index:index)
         case .plan(let review): beginPlan(review,id:id)
@@ -263,16 +267,7 @@ import AppKit
             self.island.progress = 0.67
             self.report("Step 2 of 2")
             if case .launch(let name) = command {
-                let path = name == "Finder" ? "/System/Library/CoreServices/Finder.app" : name == "Safari" ? "/Applications/Safari.app" : "/System/Applications/\(name).app"
-                NSWorkspace.shared.openApplication(at:URL(fileURLWithPath:path),configuration:.init()) { app,_ in
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
-                        guard id == self.ticket else { return }
-                        if app?.processIdentifier == self.front {
-                            self.report("\(name) is in front")
-                            self.note(.opened); self.finish("\(name) opened")
-                        } else { self.report("Could not verify \(name)"); self.present(.idle,page:.inspector) }
-                    }
-                }
+                self.resolveLaunch(name,review:false)
             } else {
                 self.desktop.execute(command,pid:pid) { message in
                     guard id == self.ticket else { return }
@@ -290,7 +285,7 @@ import AppKit
     func schedule() {
         let timer = UUID()
         island.timer = timer
-        report(island.routeStatus ?? "Step 1 of 2")
+        report(island.launchPlan?.progressLabel ?? island.routeStatus ?? "Step 1 of 2")
         DispatchQueue.main.asyncAfter(deadline:.now()+1.5) {
             guard timer == self.island.timer, !self.island.paused, let work = self.island.queued else { return }
             self.island.queued = nil

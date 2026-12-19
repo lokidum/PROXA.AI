@@ -1,6 +1,7 @@
 import Foundation
 
 enum Command: Equatable {
+    case browser(BrowserCommand)
     case draftPlan(DraftPlan), insertDraft, find(String)
     case appRoute([String]), runningApps, scanApps, readImage, numbers, scanPanels, scanWindow, windowNumbers, vocabulary(WordCommand)
     case draft(String), showDraft, hideDraft, undoDraft, redoDraft, readDraft
@@ -26,6 +27,10 @@ enum Command: Equatable {
                   payload.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
             return prefix == "draft " ? .draft(payload) : .write(payload)
         }
+        if ["chrome","open chrome","open google chrome","launch chrome","launch google chrome","google chrome"].contains(s) {
+            return .launch("Chrome")
+        }
+        if let browser = BrowserCommand.parse(raw) { return .browser(browser) }
         if s.hasPrefix("find ") { return DocumentSearch.query(raw).map(Command.find) }
         if s.hasPrefix("plan") || s.hasPrefix("create a plan") { return DraftPlan.parse(raw).map(Command.draftPlan) }
         if let word = WordCommand.parse(raw) { return .vocabulary(word) }
@@ -65,6 +70,7 @@ enum Command: Equatable {
     }
     var plan: String {
         switch self {
+        case .browser(let action): return action.title
         case .find: return "Find text in TextEdit"
         case .insertDraft: return "Review draft for TextEdit"
         case .draftPlan: return "Review a local draft plan"

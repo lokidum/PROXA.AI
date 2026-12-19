@@ -10,7 +10,8 @@ import AVFoundation
             "Number choice 1", "Number choice 2", "Number choice 3", "Number choice 4", "Number choice 5",
             "Show window controls", "Window choice 1", "Window choice 2", "Scan panels", "Read image", "Three-step draft plan", "Paused plan prefix", "Insert draft",
             "Scan window controls", "Choose the Zoom button", "Choose Minimise", "Find in TextEdit",
-            "Show running apps", "Scan running apps", "Switch to Preview then Finder"
+            "Show running apps", "Scan running apps", "Switch to Preview then Finder",
+            "Open Chrome", "Search Canva and review the official link", "Standalone Stop", "Open Canva"
         ]
         guard paths.count == labels.count else { throw TestFailure.unavailable }
         guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
@@ -51,6 +52,9 @@ import AVFoundation
                 else if index == 22 { matched = Command.parse(phrase) == .runningApps }
                 else if index == 23 { matched = Command.parse(phrase) == .scanApps }
                 else if index == 24 { matched = Command.parse(phrase) == .appRoute(["Preview","Finder"]) }
+                else if index == 25 { matched = Command.parse(phrase) == .launch("Chrome") }
+                else if index == 26 { matched = Command.parse(phrase) == .browser(.search("Canva",openCanva:true)) }
+                else if index == 28 { matched = Command.parse(phrase) == .browser(.canva) }
                 else if (15...16).contains(index), case .draftPlan(let plan) = Command.parse(phrase) {
                     matched = plan.steps.count == 3 && plan.steps[0].lowercased().trimmingCharacters(in:.punctuationCharacters) == (index == 15 ? "good morning" : "hello") &&
                         plan.steps[1] == "\n" && Command.normal(plan.steps[2]) == (index == 15 ? "welcome back" : "world")
@@ -68,7 +72,8 @@ import AVFoundation
                 capture.release()
             }
             for _ in 0..<100 where capture.active { try await Task.sleep(for:.milliseconds(100)) }
-            let success = index == 1 ? stops == 1 && results == 0 : stops == 0 && results == 1 && matched
+            let expectStop = index == 1 || index == 27
+            let success = expectStop ? stops == 1 && results == 0 : stops == 0 && results == 1 && matched
             guard success, capture.isClosed, reviews == 0, (index != 0 || partials > 0) else {
                 print("Case \(index) results \(results), interruptions \(stops), reviews \(reviews), captions \(partials), closed \(capture.isClosed)")
                 failures.append(index)

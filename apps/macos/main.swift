@@ -395,6 +395,7 @@ final class Strip: NSPanel {
             checkSearchFlow()
             checkAppSwitcher()
             checkAppRoute()
+            checkLaunchPlan()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
@@ -540,6 +541,12 @@ final class Strip: NSPanel {
         present(.idle,page:.inspector)
         model.heard = text
         guard let command = Command.parse(text) else {
+            if let name = InstalledAppRequest.name(text) {
+                desktop.cancel()
+                guard !model.practice else { report("Practice is on. No app opened."); return }
+                resolveLaunch(name,review:true)
+                return
+            }
             model.plan = "No action"
             report(Command.normal(text).hasPrefix("plan ") ? "Use 2 to 6 steps. Try “plan draft Hello then draft world”." : "Unknown command · try Commands")
             return
@@ -566,6 +573,7 @@ final class Strip: NSPanel {
             return
         }
         switch command {
+        case .browser(let browser): resolveLaunch("Chrome",review:true,browser:browser)
         case .draftPlan(let plan): reviewPlan(plan)
         case .appRoute(let names): startRoute(names,pid:pid)
         case .runningApps, .scanApps: showRunningApps(pid:pid,scanning:command == .scanApps)
