@@ -83,3 +83,5 @@ Version 0.48.0 retains 43 out of 100. Twelve activity states, continuous Drive f
 Version 0.49.0 retains 43 out of 100. The toolbar now has a reproducible two-appearance capture harness and an isolated state explorer. Simulated animation and accessibility checks do not establish live field readiness.
 
 Version 0.50.0 retains 43 out of 100. Drive and Guide share tested mode choices. Keyboard focus, VoiceOver and Switch Control still need live checks. The panel needs a separate dark appearance pass.
+
+Version 0.51.0 retains 43 out of 100. Light and dark Drive and lesson previews now include Assisted drive, its Chrome search step and compact guidance. Real desktop navigation, hardware accessibility and independent field trials remain open.

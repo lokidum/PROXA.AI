@@ -14,6 +14,8 @@ enum ProxaFinish: String, CaseIterable {
 
 private struct Frost: ViewModifier {
     let radius: CGFloat
+    var adaptive = false
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(ProxaFinish.key) private var finish = ProxaFinish.liquid
     @AppStorage(ProxaFinish.transparencyKey) private var transparency = ProxaFinish.defaultTransparency
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -23,10 +25,14 @@ private struct Frost: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: radius >= 35 ? .circular : .continuous)
         let high = contrast == .increased || finish == .contrast
         let opaque = high || reduceTransparency
+        let palette = SurfaceTokens(scheme: adaptive ? scheme : .light)
         content
-            .foregroundStyle(Ink.base)
+            .foregroundStyle(palette.textPrimary)
             .background {
-                if opaque {
+                if adaptive {
+                    PanelSurface(radius: radius, liquid: finish == .liquid, highContrast: high,
+                                 opaque: opaque, transparency: transparency)
+                } else if opaque {
                     shape.fill(Color.white)
                 } else {
                     material(shape)
@@ -38,10 +44,12 @@ private struct Frost: ViewModifier {
             }
             .clipShape(shape)
             .overlay {
-                shape.strokeBorder(high ? Ink.base : .white.opacity(0.92), lineWidth: high ? 1.5 : 1)
-                    .allowsHitTesting(false)
+                if !adaptive {
+                    shape.strokeBorder(high ? Ink.base : .white.opacity(0.92), lineWidth: high ? 1.5 : 1)
+                        .allowsHitTesting(false)
+                }
             }
-            .environment(\.colorScheme, .light)
+            .environment(\.colorScheme, palette.scheme)
     }
 
     @ViewBuilder private func material(_ shape: RoundedRectangle) -> some View {
@@ -58,7 +66,7 @@ private struct Frost: ViewModifier {
 }
 
 extension View {
-    func glass(_ radius: CGFloat) -> some View { modifier(Frost(radius: radius)) }
+    func glass(_ radius: CGFloat, adaptive: Bool = false) -> some View { modifier(Frost(radius: radius, adaptive: adaptive)) }
 }
 
 struct AppearanceSettings: View {

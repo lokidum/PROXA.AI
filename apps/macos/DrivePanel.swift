@@ -7,6 +7,8 @@ import SwiftUI
     @AppStorage("proxa.coach.size") private var size = 16.0
     @AppStorage("proxa.coach.reduce") private var reduceMotion = false
     @AppStorage("proxa.coach.enabled") private var enabled = true
+    @Environment(\.colorScheme) private var scheme
+    private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     private var model: ConsoleState { owner.model }
     @Environment(\.accessibilityReduceMotion) private var reduced
     private final class Search: ObservableObject { @Published var query = "" }
@@ -74,9 +76,10 @@ import SwiftUI
     }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:14) {
+        let inStep = Topic(rawValue: model.driveTopic) != nil && model.mode != .selfDrive
+        VStack(alignment:.leading,spacing:12) {
             HStack(spacing:12) {
-                ProxaWordmark(size:30)
+                ProxaWordmark(size: 30, letteringColour: palette.textPrimary)
                 Spacer()
                 if !model.mode.teaching {
                     Button(action:owner.openCaptions) {
@@ -91,14 +94,14 @@ import SwiftUI
                     Image(systemName:"xmark").frame(width:44,height:44)
                 }.accessibilityLabel("Close and stop")
             }.font(.system(size:18,weight:.medium))
-            if model.mode != .learn {
+            if model.mode != .learn && !inStep {
                 Text(model.mode.teaching ? "How would you like to learn?" : "Who’s driving?")
                 .font(.system(size:27,weight:.semibold)).tracking(-0.75)
             }
             HStack(spacing:12) {
                 ForEach(ProxaMode.allCases.filter { $0.teaching == model.mode.teaching },id:\.self) { mode in
                     ModeChoice(title: mode.rawValue, detail: mode.detail, icon: mode.icon,
-                               selected: mode == model.mode, compact: model.mode == .learn,
+                               selected: mode == model.mode, compact: model.mode == .learn || inStep,
                                highContrast: finish == .contrast, reduceMotion: reduceMotion) {
                         if model.mode != mode { owner.pointLesson.cancel(); owner.tutor.clear() }
                         model.mode = mode
@@ -116,10 +119,10 @@ import SwiftUI
                     LearningCard(owner:owner)
                 } else if model.mode == .selfDrive {
                     VStack(alignment:.leading,spacing:12) {
-                        Text("Try saying").font(.system(size:14,weight:.medium)).foregroundStyle(Ink.soft)
+                        Text("Try saying").font(.system(size:14,weight:.medium)).foregroundStyle(palette.textSecondary)
                         ForEach(["Open Chrome","New tab","I want to learn music"],id:\.self) { example in
                             HStack(spacing:12) {
-                                Image(systemName:"waveform").foregroundStyle(Ink.accent).frame(width:22)
+                                Image(systemName:"waveform").foregroundStyle(palette.accent).frame(width:22)
                                 Text("“" + (model.requireWake ? "Proxa, " : "") + example + "”").font(.system(size:16,weight:.medium))
                             }
                         }
@@ -135,7 +138,7 @@ import SwiftUI
                 }
             }
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
-            .background(.white.opacity(0.52),in:.rect(cornerRadius:19))
+            .background(palette.surfaceRaised,in:.rect(cornerRadius:16,style:.continuous))
             HStack(spacing:10) {
                 Button {
                     if model.ready {
@@ -154,14 +157,14 @@ import SwiftUI
                 .accessibilityHint(model.mode.teaching ? "Listen for lesson questions until Stop." : "Listen until Stop. Ordinary commands run immediately in Drive.")
                 Button { run(model.pointerVisible ? "Hide pointer" : "Show pointer") } label: {
                     Image(systemName:model.pointerVisible ? "cursorarrow.slash" : "cursorarrow")
-                        .font(.system(size:19)).frame(width:48,height:48).background(.white.opacity(0.6),in:.rect(cornerRadius:15))
+                        .font(.system(size:19)).frame(width:48,height:48).background(palette.surfaceRaised,in:.rect(cornerRadius:16,style:.continuous))
                 }.accessibilityLabel(model.pointerVisible ? "Hide pointer" : "Show pointer")
             }.disabled(model.practice || model.recovered || !model.input.isEmpty || model.probing)
-            Text(footer).font(.system(size:13,weight:.medium)).foregroundStyle(Ink.soft)
+            Text(footer).font(.system(size:13,weight:.medium)).foregroundStyle(palette.textPrimary)
                 .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth:.infinity)
         }
         .onChange(of: [model.driveTopic, String(model.driveStep), String(fixed), String(size), String(enabled)]) { _, _ in owner.refreshCoach() }
-        .buttonStyle(.plain).padding(22).frame(width:460,height:model.mode == .learn ? 626 : 530).glass(29)
+        .buttonStyle(.plain).padding(22).frame(width:460,height:model.mode == .learn ? 626 : 530).glass(24, adaptive: true)
     }
 
     private var pointerPrompt:String {
@@ -195,10 +198,10 @@ import SwiftUI
                 } label: {
                     HStack(spacing: 13) {
                         Image(systemName: topic.icon).font(.system(size: 19, weight: .medium))
-                            .foregroundStyle(Ink.accent).frame(width: 28)
+                            .foregroundStyle(palette.accent).frame(width: 28)
                         Text(topic.title).font(.system(size: 16, weight: .medium))
                         Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(Ink.soft)
+                        Image(systemName: "chevron.right").foregroundStyle(palette.textSecondary)
                     }.padding(.horizontal, 16).frame(minHeight:44).contentShape(.rect)
                 }
             }
@@ -209,20 +212,20 @@ import SwiftUI
         let step = min(max(0, model.driveStep), topic.steps.count - 1)
         let hasSearch = topic == .youtube || topic == .chrome
         let search = entry.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return VStack(alignment: .leading, spacing: 9) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button {
                     model.driveTopic = ""
                     model.driveStep = 0
                     entry.query = ""
                 } label: {
-                    Label("All tasks", systemImage: "chevron.left").frame(minHeight: 28)
-                }.foregroundStyle(Ink.accent)
+                    Label("All tasks", systemImage: "chevron.left").frame(minHeight: 44).contentShape(.rect)
+                }.foregroundStyle(palette.accent)
                 Spacer()
-                Text("Step \(step + 1) of \(topic.steps.count)").monospacedDigit().foregroundStyle(Ink.soft)
+                Text("Step \(step + 1) of \(topic.steps.count)").monospacedDigit().foregroundStyle(palette.textSecondary)
             }.font(.system(size: 13, weight: .medium))
             Label(topic.title, systemImage: topic.icon).font(.system(size: 19, weight: .semibold))
-            Text(model.mode == .learn ? topic.lessons[step] : topic.steps[step]).font(.system(size: 15)).foregroundStyle(Ink.soft)
+            Text(model.mode == .learn ? topic.lessons[step] : topic.steps[step]).font(.system(size: 15)).foregroundStyle(palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if hasSearch && step == 0 && !model.mode.teaching {
                 TextField(topic == .chrome ? "Search terms" : "Song, artist or video", text: $entry.query)
@@ -236,19 +239,22 @@ import SwiftUI
                     } label: {
                         Label(topic.launch, systemImage: "arrow.up.forward")
                             .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 16).frame(height: 38)
+                            .padding(.horizontal, 16).frame(minWidth: 44, minHeight: 44)
                             .background(Ink.primary, in: .rect(cornerRadius: 12))
                     }.disabled(model.practice || (hasSearch && (search.isEmpty || search.count > 120)))
                 } else if step > 0 {
-                    Button("Back") { owner.navigateCoach("back") }.frame(height: 38)
+                    Button { owner.navigateCoach("back") } label: { Text("Back").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
                 }
                 Spacer()
-                Button(step == topic.steps.count - 1 ? "Done" : "Next") {
+                Button {
                     owner.navigateCoach(step == topic.steps.count - 1 ? "dismiss" : "next")
                     if model.driveTopic.isEmpty { entry.query = "" }
-                }.frame(height: 38)
-            }.font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.accent)
-        }.padding(16)
+                } label: {
+                    Text(step == topic.steps.count - 1 ? "Done" : "Next")
+                        .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                }
+            }.font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.accent)
+        }.padding(12)
     }
 
     private func run(_ text: String) { owner.run(text, pid: owner.front) }

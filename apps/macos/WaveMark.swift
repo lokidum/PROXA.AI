@@ -166,6 +166,7 @@ struct WaveMark: View {
 // Keeping the artwork self-contained also allows the standalone icon tool to use it.
 struct ProxaWordmark: View {
     var size: CGFloat = 22
+    var letteringColour: Color = .proxaInk
     private static let lettering: Path = {
         var path = Path()
         path.move(to: .init(x: 86, y: 0))
@@ -282,7 +283,7 @@ struct ProxaWordmark: View {
             context.fill(mark, with: .color(.proxaBlue))
             context.translateBy(x: size * 0.715, y: size * 0.63)
             context.scaleBy(x: size / 1000, y: size / 1000)
-            context.fill(Self.lettering, with: .color(.proxaInk))
+            context.fill(Self.lettering, with: .color(letteringColour))
         }
         .frame(width: size * 2.8, height: size * 1.02)
         .accessibilityElement(children: .ignore)

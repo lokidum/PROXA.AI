@@ -990,6 +990,8 @@ import SwiftUI
 }
 
 @MainActor struct LearningCard:View {
+    @Environment(\.colorScheme) private var scheme
+    private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     let owner:App
     var compact = false
     var body:some View {
@@ -997,13 +999,13 @@ import SwiftUI
         VStack(alignment:.leading,spacing:9) {
             HStack(spacing:8) {
                 Image(systemName:owner.model.recording ? "mic.fill" : "book")
-                    .foregroundStyle(Ink.accent)
+                    .foregroundStyle(palette.accent)
                 Text(tutor.library.attached ? tutor.library.name : tutor.guidedTask?.section ?? (tutor.pages.count > 1 ? tutor.session.goal : tutor.session.heading)).font(.system(size:16,weight:.semibold)).lineLimit(1)
                 Spacer()
                 if tutor.reading || tutor.thinking || tutor.library.loading || tutor.library.answering { ProgressView().controlSize(.small) }
                 if !tutor.library.attached {
                     Button { tutor.respond("Find the manual",owner:owner) } label: {
-                        Image(systemName:"book.closed").frame(width:36,height:40)
+                        Image(systemName:"book.closed").frame(width:44,height:44).contentShape(.rect)
                     }.buttonStyle(.plain).disabled(tutor.library.busy || !tutor.readingGuide.isEmpty)
                     .accessibilityLabel("Find the front app’s manual").help("Find the front app’s manual")
                 }
@@ -1013,7 +1015,7 @@ import SwiftUI
                         else { tutor.library.choose(owner) }
                     } label: {
                         Image(systemName:tutor.library.attached ? "xmark.circle" : "paperclip")
-                            .foregroundStyle(Ink.accent).frame(width:44,height:44).contentShape(Rectangle())
+                            .foregroundStyle(palette.accent).frame(width:44,height:44).contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(tutor.library.busy || !tutor.readingGuide.isEmpty)
                         .accessibilityLabel(tutor.library.attached ? "Remove file and clear lesson" : "Learn from a file")
                         .help(tutor.library.attached ? "Remove file and clear lesson" : "Choose a local PDF, TXT or Markdown file")
@@ -1034,29 +1036,29 @@ import SwiftUI
                     if tutor.speaking { tutor.silence(resuming:owner) } else { tutor.announce(owner,force:true) }
                 } label: {
                     Image(systemName:tutor.speaking ? "speaker.slash.fill" : "speaker.wave.2")
-                        .foregroundStyle(Ink.accent).frame(width:44,height:44).contentShape(Rectangle())
+                        .foregroundStyle(palette.accent).frame(width:44,height:44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(tutor.speaking ? "Silence lesson" : "Read lesson aloud")
                 if compact {
-                    Text(tutor.speaking && owner.model.recording ? "Stop only" : owner.model.recording ? "Listening" : "Mic off").font(.caption).foregroundStyle(Ink.soft)
+                    Text(tutor.speaking && owner.model.recording ? "Stop only" : owner.model.recording ? "Listening" : "Mic off").font(.caption).foregroundStyle(palette.textSecondary)
                 }
             }
             if tutor.readingSteps {
                 HStack {
                     Text("Step \(tutor.stepIndex+1) of \(tutor.stepCount)").font(.callout.bold().monospacedDigit())
                     ProgressView(value:Double(tutor.stepIndex+1),total:Double(tutor.stepCount))
-                        .tint(Ink.accent).accessibilityHidden(true)
+                        .tint(palette.accent).accessibilityHidden(true)
                 }
             }
             if tutor.library.attached && !tutor.audioNotice.isEmpty {
-                Text(tutor.audioNotice).font(.caption).foregroundStyle(Ink.soft)
+                Text(tutor.audioNotice).font(.caption).foregroundStyle(palette.textSecondary)
             } else if tutor.library.attached {
                 Label(tutor.library.guideSource != nil ? (tutor.library.truncated ? "Partial guide · On this Mac" : "Guide excerpt · On this Mac") : tutor.library.name.hasSuffix(".help") ? "Selected help topics only · On this Mac" : tutor.library.truncated ? "Part of file only · On this Mac" : "File only · Read aloud on request",systemImage:"lock.fill")
-                    .foregroundStyle(Ink.soft).font(.caption)
+                    .foregroundStyle(palette.textSecondary).font(.caption)
             } else if tutor.pages.count > 1 && !compact {
                 partControls
             } else if !tutor.evidence.isEmpty || !tutor.session.goal.isEmpty || tutor.reading || !tutor.audioNotice.isEmpty {
                 Text(tutor.reading ? (tutor.readingGuide.isEmpty ? "Checking the front app…" : tutor.readingGuide) : !tutor.audioNotice.isEmpty ? tutor.audioNotice : tutor.source)
-                    .foregroundStyle(Ink.soft).font(.caption).lineLimit(2)
+                    .foregroundStyle(palette.textSecondary).font(.caption).lineLimit(2)
             }
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
@@ -1076,27 +1078,27 @@ import SwiftUI
                                 Text(label).font(.body.weight(.medium)).multilineTextAlignment(.leading)
                                     .fixedSize(horizontal:false,vertical:true)
                                 Spacer(minLength:4)
-                                Image(systemName:"chevron.right").foregroundStyle(Ink.soft)
+                                Image(systemName:"chevron.right").foregroundStyle(palette.textSecondary)
                             }.padding(.horizontal,12).frame(minHeight:48)
-                                .background(Ink.mist,in:.rect(cornerRadius:12))
+                                .background(palette.surface,in:.rect(cornerRadius:12))
                                 .contentShape(.rect)
                         }.buttonStyle(.plain).accessibilityLabel("Option " + number + ", " + label)
                             .accessibilityHint("Checks the selected publisher article")
                     }
                     Text(owner.model.continuous && owner.model.requireWake ? "Say “Proxa” followed by the number or name." : "Say the number or name, or ask a new question.")
-                        .font(.callout).foregroundStyle(Ink.soft).fixedSize(horizontal:false,vertical:true)
+                        .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal:false,vertical:true)
                 }
                 if tutor.explainingStep && tutor.stepCount > 0 {
-                    Button("Resume lesson") { turn("resume lesson") }.buttonStyle(.bordered)
+                    Button("Resume lesson") { turn("resume lesson") }.buttonStyle(.bordered).controlSize(.extraLarge)
                 }
                 if !tutor.evidence.isEmpty {
                     DisclosureGroup(tutor.explainingStep && tutor.stepCount > 0 ? "Source for the original step" : "Source",isExpanded:$tutor.showingEvidence) {
                         Text(verbatim:tutor.evidence).font(.caption).textSelection(.enabled)
                             .frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
-                    }.foregroundStyle(Ink.accent)
+                    }.foregroundStyle(palette.accent)
                 }
                 if let location = tutor.library.guideSource {
-                    Text(verbatim:location).font(.caption).foregroundStyle(Ink.soft).textSelection(.enabled)
+                    Text(verbatim:location).font(.caption).foregroundStyle(palette.textSecondary).textSelection(.enabled)
                 }
                 if let query = tutor.manualQuery, !tutor.reading {
                     if let guide = tutor.offeredGuide {
@@ -1105,27 +1107,27 @@ import SwiftUI
                             Text(verbatim:guide.url.absoluteString).font(.caption).textSelection(.enabled)
                                 .fixedSize(horizontal:false,vertical:true)
                             Button("Load guide") { tutor.loadPublisher(guide,owner:owner) }
-                                .buttonStyle(.borderedProminent).tint(Ink.accent)
+                                .buttonStyle(.borderedProminent).controlSize(.extraLarge).tint(Ink.accent)
                         }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
-                            .background(Ink.mist,in:.rect(cornerRadius:14))
+                            .background(palette.surface,in:.rect(cornerRadius:14))
                     }
                     Text(verbatim:query).font(.subheadline).textSelection(.enabled)
-                    Button("Review Google search",action:owner.searchManual)
+                    Button(action:owner.searchManual) { Text("Review Google search").frame(minHeight:44).contentShape(.rect) }
                 }
                 if !tutor.library.attached && tutor.manualQuery != nil && !tutor.reading {
                     Button { tutor.respond("Use this guide",owner:owner) } label: {
-                        Label("Use visible guide in Safari or Chrome",systemImage:"safari")
+                        Label("Use visible guide in Safari or Chrome",systemImage:"safari").frame(minHeight:44).contentShape(.rect)
                     }.accessibilityHint("Reads the visible page text once using Accessibility")
                     PasteButton(payloadType:String.self) { values in
                         if let first = values.first { tutor.pasteManual(first,owner:owner) }
-                    }.accessibilityLabel("Paste guide text").help("Learn from a copied manual excerpt")
+                    }.controlSize(.extraLarge).accessibilityLabel("Paste guide text").help("Learn from a copied manual excerpt")
                 }
                 if tutor.library.attached && !tutor.library.quote.isEmpty {
                     VStack(alignment:.leading,spacing:6) {
-                        Label(tutor.library.browsing ? tutor.library.location : "AI answer · Check " + tutor.library.location,systemImage:"doc.text").font(.caption.bold()).foregroundStyle(Ink.accent)
+                        Label(tutor.library.browsing ? tutor.library.location : "AI answer · Check " + tutor.library.location,systemImage:"doc.text").font(.caption.bold()).foregroundStyle(palette.accent)
                         Text(verbatim:tutor.library.quote).font(.system(size:15)).textSelection(.enabled)
                             .fixedSize(horizontal:false,vertical:true)
-                    }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Ink.mist,in:.rect(cornerRadius:12))
+                    }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(palette.surface,in:.rect(cornerRadius:12))
                 } else if !tutor.stages.isEmpty {
                     ConceptDiagram(stages:tutor.stages)
                 } else if tutor.pages.count == 0, let diagram = tutor.activeDiagram {
@@ -1135,47 +1137,54 @@ import SwiftUI
             }.id(String(tutor.pages.index) + tutor.message)
             if tutor.stepCount > 0 && !compact {
                 HStack {
-                    Button("Back") { turn("previous step") }.disabled(tutor.stepIndex == 0)
+                    Button { turn("previous step") } label: { Text("Back").frame(minWidth:44,minHeight:44).contentShape(.rect) }.disabled(tutor.stepIndex == 0)
                     Spacer()
-                    Button("Repeat") { turn("repeat") }
+                    Button { turn("repeat") } label: { Text("Repeat").frame(minWidth:44,minHeight:44).contentShape(.rect) }
                     Spacer()
-                    Button("Next") { turn("next step") }.disabled(tutor.stepIndex+1 >= tutor.stepCount)
-                }.font(.headline).foregroundStyle(Ink.accent)
+                    Button { turn("next step") } label: { Text("Next").frame(minWidth:44,minHeight:44).contentShape(.rect) }.disabled(tutor.stepIndex+1 >= tutor.stepCount)
+                }.font(.headline).foregroundStyle(palette.accent)
             }
             if !compact {
                 HStack {
                     TextField(tutor.library.attached ? "Ask about this source" : tutor.pages.count > 0 ? "Ask a follow-up question" : tutor.manualQuery != nil ? "Ask about another app" : "What would you like to learn?",text:$tutor.input)
                         .textFieldStyle(.plain).onSubmit { send() }
-                    Button(action:send) { Image(systemName:"arrow.up.circle.fill").font(.system(size:25)).foregroundStyle(Ink.accent).frame(width:40,height:42) }
+                    Button(action:send) { Image(systemName:"arrow.up.circle.fill").font(.system(size:25)).foregroundStyle(palette.accent).frame(width:44,height:44).contentShape(.rect) }
                         .accessibilityLabel("Ask Proxa").disabled(tutor.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                }.disabled(tutor.library.busy || !tutor.readingGuide.isEmpty).padding(.leading,12).background(.white.opacity(0.86),in:.rect(cornerRadius:13))
+                }.disabled(tutor.library.busy || !tutor.readingGuide.isEmpty).padding(.leading,12).background(palette.surface,in:.rect(cornerRadius:13))
             } else if tutor.pages.count > 1 {
                 partControls
             } else {
                 HStack {
                     ForEach(tutor.library.attached ? ["Back","Read aloud","Next","Show source"] : ["Back","Repeat","Next","Look again"],id:\.self) { label in
-                        Button(label) { owner.tutor.respond(label,owner:owner) }.buttonStyle(.plain)
-                            .frame(maxWidth:.infinity,minHeight:40).contentShape(.rect)
+                        Button { owner.tutor.respond(label,owner:owner) } label: {
+                            Text(label).frame(maxWidth:.infinity,minHeight:44).contentShape(.rect)
+                        }.buttonStyle(.plain)
                     }
-                }.font(.system(size:14,weight:.medium)).foregroundStyle(Ink.accent)
+                }.font(.system(size:14,weight:.medium)).foregroundStyle(palette.accent)
             }
-        }.padding(15)
+        }.padding(16)
+            .background {
+                if compact {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(palette.surfaceRaised).padding(8)
+                }
+            }
     }
     private var partControls: some View {
         let pages = owner.tutor.pages
         return HStack(spacing: 6) {
             Button { turn("previous part") } label: {
                 Label("Back", systemImage: "chevron.left")
-                    .frame(minWidth: 70, minHeight: 40).contentShape(.rect)
+                    .frame(minWidth: 70, minHeight: 44).contentShape(.rect)
             }.disabled(!pages.canGoBack).accessibilityLabel("Previous part")
             Spacer(minLength: 0)
-            Text("Part \(pages.index + 1) of \(pages.count)").monospacedDigit().foregroundStyle(Ink.soft)
+            Text("Part \(pages.index + 1) of \(pages.count)").monospacedDigit().foregroundStyle(palette.textSecondary)
             Spacer(minLength: 0)
             Button { turn("more") } label: {
                 HStack(spacing: 4) { Text("More"); Image(systemName: "chevron.right") }
-                    .frame(minWidth: 70, minHeight: 40).contentShape(.rect)
+                    .frame(minWidth: 70, minHeight: 44).contentShape(.rect)
             }.disabled(!pages.canGoForward).accessibilityLabel("More").accessibilityHint("Read the next part")
-        }.buttonStyle(.plain).foregroundStyle(Ink.accent).font(.system(size: 14, weight: .medium))
+        }.buttonStyle(.plain).foregroundStyle(palette.accent).font(.system(size: 14, weight: .medium))
     }
     private func turn(_ command: String) {
         owner.tutor.respond(command, owner: owner)

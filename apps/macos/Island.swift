@@ -134,6 +134,12 @@ import AppKit
         if model.dockLeft { rect.origin.x = area.minX+14 }
         rect.origin.y = min(area.maxY-rect.height,max(area.minY,area.minY+area.height*model.dockHeight-rect.height/2)).rounded()
         if rail.frame != rect { rail.setFrame(rect,display:true) }
+        // Keep the same hosting view and first responder when moving between pages.
+        let liveLesson = island.page == .compact && model.continuous &&
+            (model.mode == .learn || !model.pointHint.isEmpty) &&
+            [.listening, .thinking, .held].contains(island.phase)
+        let appearance = island.page == .drive || liveLesson ? nil : NSAppearance(named: .aqua)
+        if panel.appearance?.name != appearance?.name { panel.appearance = appearance }
         guard island.hasCard else { panel.orderOut(nil); return }
         let size = island.size(model)
         let preferredX = model.dockLeft ? rect.maxX+14 : rect.minX-14-size.width

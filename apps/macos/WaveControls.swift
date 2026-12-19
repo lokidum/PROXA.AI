@@ -206,6 +206,7 @@ private struct StopCross:Shape {
 }
 
 @MainActor struct ActivityCard: View {
+    @Environment(\.colorScheme) private var scheme
     let owner:App
     @FocusState private var cancelFocused: Bool
     var state:Island { owner.island }
@@ -254,9 +255,14 @@ private struct StopCross:Shape {
             case .completed: completed.transition(entrance)
             default:
                 if !model.pointHint.isEmpty && model.continuous {
-                    PointLessonCard(owner:owner).glass(24)
+                    PointLessonCard(owner:owner)
+                        .background {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(SurfaceTokens(scheme: scheme).surfaceRaised).padding(8)
+                        }
+                        .glass(24, adaptive: true)
                 } else if model.mode == .learn && model.continuous {
-                    LearningCard(owner:owner,compact:true).glass(24)
+                    LearningCard(owner:owner,compact:true).glass(24, adaptive: true)
                 } else if model.continuous && !model.editorPrompt.isEmpty {
                     VStack(alignment:.leading,spacing:8) {
                         Label("Choose an editor",systemImage:"mic.fill").font(.headline).foregroundStyle(Ink.accent)

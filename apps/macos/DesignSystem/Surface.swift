@@ -20,7 +20,7 @@ struct SurfaceTokens {
     var surface: Color { dark ? Ink.base : Ink.mist }
     var surfaceRaised: Color { dark ? Color(.sRGB, red:0.17,green:0.22,blue:0.30) : .white }
     var textPrimary: Color { dark ? Ink.mist : Ink.base }
-    var textSecondary: Color { dark ? Ink.haze : Ink.soft }
+    var textSecondary: Color { dark ? Color(.sRGB, red: 203/255, green: 211/255, blue: 224/255) : Ink.soft }
     var separator: Color { textPrimary.opacity(0.18) }
     var accent: Color { dark ? Ink.haze : Ink.accent }
     var selectedFill: Color { Ink.haze }

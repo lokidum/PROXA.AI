@@ -40,6 +40,16 @@ import SwiftUI
         bubble.confirm()
         _ = capture(rail.contentView!,"drive-confirmation")
         bubble.clearConfirmation()
+        model.mode = .learn
+        position()
+        _ = capture(card,"compact-learning")
+        model.pointTitle = "Mixer"
+        model.pointHint = "Balance the volume of each instrument here."
+        position()
+        _ = capture(card,"compact-point")
+        model.pointHint = ""
+        model.pointTitle = ""
+        model.mode = .selfDrive
         model.continuous = false
         model.recording = false
         present(.thinking)
@@ -71,6 +81,11 @@ import SwiftUI
         model.probing = false
         _ = capture(card,"drive")
         _ = capture(rail.contentView!,"toolbar")
+        model.mode = .assisted
+        _ = capture(card,"assisted")
+        model.driveTopic = "chrome"
+        _ = capture(card,"assisted-search")
+        model.driveTopic = ""
         model.mode = .guide
         _ = capture(card,"teaching")
         model.mode = .learn

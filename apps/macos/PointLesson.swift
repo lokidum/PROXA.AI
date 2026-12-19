@@ -142,19 +142,21 @@ import SwiftUI
 }
 
 @MainActor struct PointLessonCard:View {
+    @Environment(\.colorScheme) private var scheme
+    private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     let owner:App
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
                 Label(owner.model.pointTitle,systemImage:"cursorarrow.rays")
-                    .font(.headline).foregroundStyle(Ink.accent).lineLimit(1)
+                    .font(.headline).foregroundStyle(palette.accent).lineLimit(1)
                 Spacer()
                 if owner.model.recording {
-                    Image(systemName:"mic.fill").foregroundStyle(Ink.accent)
+                    Image(systemName:"mic.fill").foregroundStyle(palette.accent)
                         .accessibilityLabel(owner.tutor.speaking ? "Listening for Stop" : "Listening")
                 }
                 Button { owner.pointLesson.cancel() } label: {
-                    Image(systemName:"xmark.circle.fill").font(.title3).foregroundStyle(Ink.soft).frame(width:32,height:32)
+                    Image(systemName:"xmark.circle.fill").font(.title3).foregroundStyle(palette.textSecondary).frame(width:44,height:44).contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityLabel("Dismiss explanation")
             }
             ScrollView {
