@@ -13,6 +13,7 @@ final class Strip: NSPanel {
     let model = ConsoleState()
     let speech = ReadAloud()
     let island = Island()
+    let marker = InsertionMarker()
     let rail = Strip(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     var draft: Draft {
         get { model.draft }
@@ -139,6 +140,10 @@ final class Strip: NSPanel {
         }
         item.menu = menu
         setupPanels()
+        desktop.insertionBounds = { [weak self] bounds, pid in
+            guard let self, self.front == pid else { return }
+            self.marker.show(bounds,pid:pid)
+        }
         speech.cancelled = { [weak self] in self?.stop() }
         voice.level = { [weak self] value in
             guard let self else { return }
@@ -149,7 +154,9 @@ final class Strip: NSPanel {
             guard let self else { return }
             self.report(message)
             if self.voice.active {
-                self.present(self.voice.recording ? .listening : self.voice.finishing ? .thinking : .held)
+                let keepDetails = self.island.page == .inspector && self.island.phase != .idle
+                self.present(self.voice.recording ? .listening : self.voice.finishing ? .thinking : .held,
+                             page:keepDetails ? .inspector : .compact)
             } else if self.island.phase != .approval && self.island.phase != .working {
                 self.present(.idle,page:.console)
             }
@@ -271,12 +278,17 @@ final class Strip: NSPanel {
             precondition(island.request == nil && island.phase == .idle)
             run("open TextEdit",pid:front)
             precondition(island.phase == .working && island.canPause)
+            var dispatched = false
+            island.queued = { dispatched = true }
             pauseWork()
             precondition(island.paused)
+            RunLoop.current.run(until:Date().addingTimeInterval(1.7))
+            precondition(!dispatched && island.paused)
             pauseWork()
             precondition(!island.paused)
             stop()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+            RunLoop.current.run(until: Date().addingTimeInterval(1.7))
+            precondition(!dispatched && !island.canPause)
             precondition(model.status == "Stopped" && !voice.active)
             precondition(model.drawer == nil && draft.text == "Hello Nunik\npress send")
             model.input = "draft not yet sent"
@@ -308,7 +320,16 @@ final class Strip: NSPanel {
             precondition(model.check.step == .time && draft.text == saved)
             sessionBoundary(Notification(name:NSWorkspace.willSleepNotification))
             precondition(!panel.isVisible && !voice.active && model.input == "draft not yet sent")
-            print("Strip, draft, undo, redo and stop passed")
+            precondition(!rail.isVisible)
+            sessionBoundary(Notification(name:NSWorkspace.didWakeNotification))
+            precondition(rail.isVisible && rail.frame.height == 70 && !panel.isVisible)
+            model.practice = false
+            copyDraft()
+            let late = island.request!
+            island.deadline = ProcessInfo.processInfo.systemUptime - 1
+            approve(late.id)
+            precondition(island.request == nil && model.status.contains("expired"))
+            print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
     }
@@ -318,13 +339,16 @@ final class Strip: NSPanel {
         startedByKey = false
         panel.orderOut(nil)
         rail.orderOut(nil)
+        if notification.name == NSWorkspace.didWakeNotification || notification.name == NSWorkspace.sessionDidBecomeActiveNotification {
+            present(.idle)
+        }
     }
     @objc private func retryKeys(_ notification: Notification) {
         guard !model.failed.isEmpty else { return }
         model.failed = registerShortcuts(model.failed)
         position()
     }
-    @objc func showDraft() { guard !model.guided else { return }; show(); drawer(.draft); position() }
+    @objc func showDraft() { guard !model.guided, island.phase != .approval else { return }; show(); drawer(.draft); position() }
     @objc func undoPhrase() { run("undo draft",pid:front) }
     @objc func redoPhrase() { run("redo draft",pid:front) }
     @objc func readPhrase() { run("read draft",pid:front) }
@@ -347,7 +371,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
-        if island.phase == .approval { stop() }
+        if island.phase == .approval { panel.makeKeyAndOrderFront(nil); return }
         present(island.phase,page:.console)
         panel.makeKeyAndOrderFront(nil)
         model.focus += 1
@@ -408,7 +432,7 @@ final class Strip: NSPanel {
         model.input = ""
         run(text,pid:front)
     }
-    @objc func help() { guard !model.guided else { return }; show(); drawer(.guide) }
+    @objc func help() { guard !model.guided, island.phase != .approval else { return }; show(); drawer(.guide) }
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         guard !model.guided else { return }
@@ -438,7 +462,7 @@ final class Strip: NSPanel {
             report("Draft · \(draft.text.count) characters")
             finish("Text added",undo:.undoDraft)
         case .showDraft: showDraft(); report("Draft open · temporary")
-        case .hideDraft: drawer(nil); report("Draft hidden")
+        case .hideDraft: drawer(nil); report("Draft hidden"); present(.idle)
         case .undoDraft, .redoDraft:
             if command == .undoDraft { draft.undo() } else { draft.redo() }
             showDraft()
@@ -472,7 +496,7 @@ final class Strip: NSPanel {
             }
             if !fromVoice {
                 if case .launch = command { /* No AX access needed. */ }
-                else { desktop.capture(pid) }
+                else { capturedAt = ProcessInfo.processInfo.systemUptime; desktop.capture(pid) }
             }
             switch command {
             case .write(let payload):

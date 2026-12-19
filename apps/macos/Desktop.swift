@@ -36,6 +36,8 @@ func setAttribute(_ element: AXUIElement, _ key: String, _ value: CFTypeRef) -> 
 }
 
 final class Desktop {
+    @MainActor var insertionBounds: ((CGRect, pid_t) -> Void)?
+
     // All AX calls and undo data are confined to this serial queue.
     private let queue = DispatchQueue(label:"co.nunik.proxa.desktop",qos:.userInitiated)
     private var undo: (AXUIElement,Insertion)?
@@ -127,6 +129,40 @@ final class Desktop {
             DispatchQueue.main.async { completion(message) }
         }
     }
+    /// Best effort only. Do not delay the insertion receipt or send
+    /// document contents to the UI. AX reports global screen coordinates.
+    private func reportBounds(_ range: NSRange, saved: Target) {
+        queue.async { [self] in
+            guard self.gate.accepts(saved.token), range.length > 0 else { return }
+            func line(_ index: Int) -> Int? {
+                var value: CFTypeRef?
+                guard AXUIElementCopyParameterizedAttributeValue(saved.field,
+                    kAXLineForIndexParameterizedAttribute as CFString,
+                    NSNumber(value:index), &value) == .success else { return nil }
+                return value as? Int
+            }
+            var input = CFRange(location:range.location, length:range.length)
+            var value: CFTypeRef?
+            var bounds = CGRect.zero
+            guard let first = line(range.location), first >= 0,
+                  first == line(NSMaxRange(range) - 1),
+                  let parameter = AXValueCreate(.cfRange, &input),
+                  AXUIElementCopyParameterizedAttributeValue(saved.field,
+                      kAXBoundsForRangeParameterizedAttribute as CFString, parameter, &value) == .success,
+                  let value, CFGetTypeID(value) == AXValueGetTypeID(),
+                  AXValueGetValue(value as! AXValue, .cgRect, &bounds),
+                  bounds.origin.x.isFinite, bounds.origin.y.isFinite,
+                  (1...1600).contains(bounds.size.width), (1...80).contains(bounds.size.height),
+                  let after = self.state(saved.field), after.count == saved.state.count + range.length,
+                  after.selection == range || after.selection == NSRange(location:NSMaxRange(range), length:0),
+                  self.isFocused(saved, expected:after) else { return }
+            DispatchQueue.main.async { [weak self, bounds, pid = saved.pid, token = saved.token] in
+                guard let self, self.gate.accepts(token), self.current(pid) else { return }
+                self.insertionBounds?(bounds, pid)
+            }
+        }
+    }
+
     private func perform(_ command: Command, pid: pid_t) -> String {
         guard AXIsProcessTrusted() else { return "Allow Accessibility first" }
         guard let saved = target, saved.pid == pid else { return "Focus a TextEdit document first" }
@@ -169,6 +205,7 @@ final class Desktop {
             undo = nil
             guard let result: String = attribute(field,"AXValue"), edit.matches(result) else { return "Check insertion · undo unavailable" }
             undo = (field,edit)
+            reportBounds(edit.range, saved:saved)
             return "Inserted · text verified"
         case .undo:
             guard let (old,edit) = undo, CFEqual(old,field),

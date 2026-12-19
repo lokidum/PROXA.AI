@@ -13,6 +13,7 @@ import AppKit
     var phase = Phase.idle
     var page = Page.compact
     var expanded = false
+    var deadline: TimeInterval = 0
     var request: Request?
     var result = ""
     var undo: Command?
@@ -62,7 +63,7 @@ import AppKit
     }
 
     func position() {
-        let area = NSScreen.main?.visibleFrame ?? rail.screen?.visibleFrame ?? rail.frame
+        let area = (rail.isVisible ? rail.screen : NSScreen.main)?.visibleFrame ?? NSScreen.main?.visibleFrame ?? rail.frame
         let h: CGFloat = island.expanded ? 356 : 70
         let rect = NSRect(x:area.maxX-84,y:area.midY-h/2,width:70,height:h).integral
         if rail.frame != rect { rail.setFrame(rect,display:true) }
@@ -85,7 +86,7 @@ import AppKit
         if !island.expanded { island.expanded = true; position() }
         else if island.phase == .idle && !model.guided && !model.checking { present(.idle) }
         else if island.phase == .completed { resetIsland(); present(.idle) }
-        else if island.phase != .approval && !model.guided { island.page = .compact; position() }
+        else if island.phase != .approval && !model.guided && !model.checking { island.page = .compact; position() }
     }
     func inspect() {
         guard island.phase != .approval, !model.guided else { return }
@@ -93,6 +94,7 @@ import AppKit
         position()
     }
     func resetIsland() {
+        marker.hide()
         island.timer = UUID()
         island.request = nil
         island.queued = nil
@@ -119,18 +121,30 @@ import AppKit
         }
     }
     func ask(_ request:Island.Request) {
+        let now = ProcessInfo.processInfo.systemUptime
+        switch request.action {
+        case .desktop: island.deadline = capturedAt + 23
+        case .copy: island.deadline = now + 24
+        }
+        guard island.deadline > now else { expireRequest(); return }
+        let id = request.id
         island.request = request
-        report("Waiting for you")
+        report(request.title + " Waiting for you")
         present(.approval)
-        DispatchQueue.main.asyncAfter(deadline:.now()+24) {
-            guard self.island.request?.id == request.id else { return }
-            self.stop()
-            self.report("Approval expired. Nothing ran.")
-            self.present(.idle,page:.inspector)
+        panel.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.asyncAfter(deadline:.now() + (island.deadline - now)) {
+            guard self.island.request?.id == id else { return }
+            self.expireRequest()
         }
     }
+    func expireRequest() {
+        stop()
+        report("Approval expired. Repeat your command to try again.")
+        present(.idle,page:.inspector)
+    }
     func approve(_ id:UUID) {
-        guard let request = island.request, request.id == id, !model.guided, !model.practice else { return }
+        guard island.phase == .approval, let request = island.request, request.id == id, !model.guided, !model.practice else { return }
+        guard ProcessInfo.processInfo.systemUptime < island.deadline else { expireRequest(); return }
         island.request = nil
         switch request.action {
         case let .copy(text,revision):
@@ -150,6 +164,11 @@ import AppKit
         let id = ticket
         island.queued = { [weak self] in
             guard let self, self.ticket == id else { return }
+            if case .launch = command { /* No document lease. */ }
+            else if ProcessInfo.processInfo.systemUptime - self.capturedAt >= 24.8 {
+                self.expireRequest()
+                return
+            }
             self.island.progress = 0.67
             self.report("Step 2 of 2")
             if case .launch(let name) = command {

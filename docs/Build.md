@@ -1,6 +1,6 @@
-# Proxa 0.5.0 | Build record
+# Proxa 0.6.0 | Build record
 
-19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in an AppKit panel. No external app dependencies. The bundled diagnostic phrase is generated locally using macOS say.
+19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic phrase is generated locally using macOS say.
 
 ## Reproduce
 
@@ -25,7 +25,13 @@ app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
 
-## Results
+## Wave controls
+
+The supplied images define the 0.6 design. The rail and activity card have independent window bounds. The insertion marker is click-through. The release contains no sample editor, simulated actions or wallpaper. Debug builds accept `--preview` to render the real controls using sample values and a presentation background. The individual PNGs go to the temporary directory under /tmp/proxa-*.png.
+
+The expanded smoke test covers collapse, cancelled and expired approvals, pause across a timer deadline, Stop after resume, guide isolation, and a simulated sleep and wake. The separate desktop test executable checks bounded document and payload identity, including same-length changes. A muted playback harness exercised replacement, pause, resume, completion and Stop. The OS can still decline playback or access to a document. No live user documents or clipboard content are used in the tests.
+
+## Earlier results and limitations
 
 - The debug-only rehearsal test streamed generated speech at normal speed through the capture buffer, meter, local recogniser, silence detector and guided callbacks. Both phases completed without manual release. The test skipped the physical microphone and hardware input tap.
 - Rehearsal regression tests cover wrong phrases, missing buffers, manual cancellation, duplicate Stop, stale results, unsent text and release at 14.9 seconds with a final at 16 seconds. The 15 second recording deadline does not shorten the separate 8 second finalisation window.

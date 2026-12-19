@@ -9,7 +9,7 @@ private struct Frost: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) var solid
     @Environment(\.colorSchemeContrast) var contrast
     func body(content:Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
+        let shape = RoundedRectangle(cornerRadius:radius,style:.circular)
         let opaque = solid || contrast == .increased
         content
             .foregroundStyle(navy)
@@ -57,8 +57,8 @@ private struct RailStyle: ButtonStyle {
                         .font(.system(size:20,weight:.semibold)).foregroundStyle(.white)
                         .frame(width:44,height:44).background(sky,in:Circle())
                         .shadow(color:blue.opacity(0.23),radius:5,y:3)
-                }.accessibilityLabel(model.active ? "Finish listening" : "Talk to Proxa")
-                    .help(model.active ? "Finish" : "Talk · ⌥ Space")
+                }.accessibilityLabel(model.active ? "Finish listening" : model.ready ? "Talk to Proxa" : "Enable voice")
+                    .help(model.active ? "Finish" : !model.ready ? "Enable voice" : model.failed.contains(1) ? "Talk" : "Talk · ⌥ Space")
                     .disabled(model.guided || model.finishing || model.checking || state.phase == .approval)
                 Button(action:owner.inspect) {
                     Image(systemName:"waveform").font(.system(size:23,weight:.medium))
@@ -106,6 +106,7 @@ private struct Levels: View {
 
 @MainActor struct ActivityCard: View {
     let owner:App
+    @FocusState private var cancelFocused: Bool
     var state:Island { owner.island }
     var model:ConsoleState { owner.model }
     var body:some View {
@@ -159,10 +160,12 @@ private struct Levels: View {
             Text(state.result).font(.system(size:18,weight:.semibold)).lineLimit(2).minimumScaleFactor(0.8)
             if let undo = state.undo {
                 Divider().frame(height:30).padding(.leading,10)
-                Button("Undo") {
-                    guard state.phase == .completed, state.undo == undo else { return }
+                let completion = state.timer
+                Button {
+                    guard state.timer == completion, state.phase == .completed, state.undo == undo else { return }
                     owner.run(undo == .undoDraft ? "undo draft" : "undo",pid:owner.front)
-                }.font(.system(size:18,weight:.semibold)).buttonStyle(.plain).foregroundStyle(blue).frame(minHeight:44)
+                } label: { Text("Undo").frame(minWidth:52,minHeight:44).contentShape(.rect) }
+                .id(completion).font(.system(size:18,weight:.semibold)).buttonStyle(.plain).foregroundStyle(blue)
             }
         }.padding(.horizontal,15).frame(maxWidth:.infinity,maxHeight:.infinity).glass(29)
     }
@@ -179,6 +182,7 @@ private struct Levels: View {
                         .background(.white.opacity(0.55),in:.rect(cornerRadius:12))
                         .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(blue))
                 }
+                .focused($cancelFocused).onAppear { cancelFocused = true }
                 Button { owner.approve(request.id) } label: {
                     Text(request.confirm).foregroundStyle(.white).frame(maxWidth:.infinity,minHeight:44).background(sky,in:.rect(cornerRadius:12))
                 }
@@ -211,7 +215,7 @@ private struct Levels: View {
             Image(systemName:icon).font(.system(size:18)).frame(width:24)
             VStack(alignment:.leading,spacing:2) {
                 Text(label).bold()
-                Text(value).fixedSize(horizontal:false,vertical:true)
+                Text(value).font(.system(size:label == "Heard" && !model.heard.isEmpty ? max(14,model.size-8) : 14)).fixedSize(horizontal:false,vertical:true)
             }.font(.system(size:14))
             Spacer(minLength:0)
         }.padding(.vertical,9).frame(minHeight:59)

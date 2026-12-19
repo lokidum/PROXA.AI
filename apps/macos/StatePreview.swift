@@ -1,0 +1,96 @@
+#if DEBUG
+import SwiftUI
+
+@MainActor extension App {
+    func renderStates() {
+        model.failed = []
+        func snapshot(_ view:NSView) -> NSImage {
+            RunLoop.current.run(until:Date().addingTimeInterval(0.25))
+            view.layoutSubtreeIfNeeded()
+            let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds)!
+            view.cacheDisplay(in:view.bounds,to:rep)
+            let image = NSImage(size:view.bounds.size)
+            image.addRepresentation(rep)
+            return image
+        }
+        func capture(_ view:NSView,_ name:String) -> NSImage {
+            let image = snapshot(view)
+            let data = (image.representations.first as! NSBitmapImageRep).representation(using:.png,properties:[:])!
+            try! data.write(to:URL(fileURLWithPath:"/tmp/proxa-\(name).png"))
+            return image
+        }
+        present(.idle)
+        let logo = capture(rail.contentView!,"idle")
+        let card = panel.contentView!
+        model.samples = Array(repeating:0,count:42) + [0.08,0.23,0.21,0.38,0.72,1,0.69,0.45,0.21,0.24,0.08]
+        model.recording = true
+        model.active = true
+        present(.listening)
+        let live = capture(card,"listening")
+        model.recording = false
+        present(.thinking)
+        let thinking = capture(card,"thinking")
+        model.active = false
+        model.heard = "Read my draft"
+        model.plan = "Read draft aloud"
+        model.status = "Reading aloud"
+        island.reading = true
+        island.progress = 0.66
+        present(.working)
+        let working = capture(card,"working")
+        let dock = capture(rail.contentView!,"rail")
+        inspect()
+        let inspector = capture(card,"inspector")
+        resetIsland()
+        island.request = .init(action:.desktop(.write("Available now."),0),title:"Add to TextEdit?",detail:"Available now.",symbol:"text.cursor",confirm:"Insert")
+        present(.approval)
+        let approval = capture(card,"approval")
+        resetIsland()
+        finish("Text added",undo:.undoDraft)
+        let done = capture(card,"completed")
+        stop()
+        model.status = "Ready"
+        show()
+        _ = capture(card,"ready")
+        drawer(.settings)
+        _ = capture(card,"settings")
+        openRehearsal()
+        _ = capture(card,"guide")
+        closeRehearsal()
+        hide()
+        rail.orderOut(nil)
+        let sheet = NSHostingView(rootView:StateSheet(logo:logo,live:live,thinking:thinking,working:working,dock:dock,inspector:inspector,approval:approval,done:done))
+        sheet.frame = NSRect(x:0,y:0,width:1220,height:750)
+        _ = capture(sheet,"states")
+    }
+}
+
+private struct StateSheet: View {
+    let logo, live, thinking, working, dock, inspector, approval, done:NSImage
+    func tile(_ image:NSImage) -> some View {
+        Image(nsImage:image).shadow(color:Color(red:0,green:0.17,blue:0.39).opacity(0.23),radius:16,y:9)
+    }
+    var body:some View {
+        VStack(spacing:42) {
+            HStack(spacing:17) {
+                WaveMark().frame(width:88,height:52)
+                Text("Proxa").font(.system(size:54,weight:.semibold)).tracking(-2)
+                    .foregroundStyle(Color(red:0.02,green:0.1,blue:0.23))
+            }
+            HStack(spacing:48) {
+                VStack(spacing:32) { tile(logo); tile(live); tile(thinking); tile(working) }
+                VStack(spacing:30) {
+                    tile(approval)
+                    InsertionCue(size:.init(width:124,height:25)).frame(width:230,height:88)
+                        .background(alignment:.topLeading) {
+                            Text("Available now.").font(.system(size:16,weight:.medium)).foregroundStyle(.white).offset(x:12,y:8)
+                        }
+                    tile(done)
+                }
+                HStack(spacing:18) { tile(inspector); tile(dock) }
+            }
+        }.frame(width:1220,height:750)
+        .background(LinearGradient(colors:[Color(red:0.93,green:0.98,blue:1),Color(red:0.56,green:0.81,blue:1),Color(red:0.16,green:0.54,blue:0.84)],startPoint:.topLeading,endPoint:.bottomTrailing))
+    }
+}
+#endif

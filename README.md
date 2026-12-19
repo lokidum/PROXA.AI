@@ -1,8 +1,18 @@
-# Proxa 0.5.0 | Voice control for Mac
+# Proxa 0.6.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
-Open Proxa in your personal Applications folder. The **waveform** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
+Open Proxa in your personal Applications folder. The **wave logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
+
+## Floating controls
+
+Click the wave at the right edge of the desktop. Select the microphone to talk, the waveform for **Heard**, **Plan** and **Doing**, or the speech bubble for typing, settings and drafts. Click the wave again to collapse idle controls.
+
+The listening capsule uses live microphone levels. Thinking means Proxa is finishing recognition or checking an insertion. A progress card appears for queued actions and read-aloud playback. Pause holds a queued command or pauses playback. It cannot recall a request already sent to another app. Resume starts a fresh countdown for queued work. A long pause can expire the original document target.
+
+Review clipboard replacement and TextEdit insertion or undo in the confirmation card. Use Stop to cancel. A verified single-line insertion can show a short blue location cue when TextEdit supplies its position. This never moves the system pointer. Undo on a draft addition removes the last phrase. Undo on a verified insertion requires fresh approval and a matching TextEdit document.
+
+[View the six states and activity panel](docs/previews/States.png)
 
 ## Check voice
 
@@ -20,7 +30,7 @@ The microphone turns off after capture. Spoken Stop cannot interrupt playback or
 
 ## Try a draft
 
-Say **“Draft Hello Nunik”**, **“new line”** then **“Draft my next idea”**. Use **undo draft**, **redo draft**, **read draft** or **show draft**. Copy replaces the local clipboard only on request. Quit discards the draft and its history. The limit is 500 phrases or 10,000 UTF-16 units.
+Say **“Draft Hello Nunik”**, **“new line”** then **“Draft my next idea”**. Use **undo draft**, **redo draft**, **read draft** or **show draft**. Choose Copy and confirm to replace the local clipboard. Quit discards the draft and its history. The limit is 500 phrases or 10,000 UTF-16 units.
 
 ## TextEdit
 
