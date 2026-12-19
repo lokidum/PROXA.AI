@@ -1,4 +1,4 @@
-# Proxa 0.40.0 | Voice control for Mac
+# Proxa 0.41.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -14,9 +14,9 @@ Ask **“How do I split a strip in Blender?”** or **“How do I make a beat in
 
 Midway through a lesson, try **“Simpler”**, **“Why do I do that?”** or **“What is a playhead?”**. Say **“Resume lesson”** to return to the step. Proxa uses the current step or supporting passage as context. This is temporary memory. It does not retrain the model.
 
-For other questions Proxa can look through the active app’s own local help and check the answer against an excerpt. This happens during the lesson. You do not need to search for the manual. If a matching source is unavailable, the local tutor can still provide general guidance, labelled separately.
+For unfamiliar apps, ask about the task in your own words. Proxa checks several local guides and help topics automatically. Say **“Show source”** to see which file and passage supported the answer. If Proxa detects conflicting instructions, it shows the excerpts so you can see why it held back. If there is no relevant material, the tutor can offer separately labelled general guidance.
 
-**Settings > Check publisher guides automatically** is optional. It allows fixed article requests for supported products named in a relevant question. The site sees the topic, your IP address and the time. Your questions and screen stay on your Mac. [How Proxa chooses a source](docs/Drive.md#automatic-teaching-in-0390)
+**Settings > Check publisher guides automatically** is optional. It allows fixed article requests for supported products named in a relevant question. The site sees the topic, your IP address and the time. Your questions and screen stay on your Mac. [How Proxa chooses a source](docs/Drive.md#automatic-teaching)
 
 ## Live captions
 

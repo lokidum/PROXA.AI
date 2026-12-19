@@ -3,6 +3,10 @@ import Foundation
 @main struct GuideResearchCheck {
     @MainActor static func main() async throws {
         let research = GuideResearch()
+        precondition(GuideResearch.localQuestion("How do I edit in Studio?",app:"Studio") == "how do i edit")
+        for phrase in ["How do I edit in Studio 3?", "What is Studio?", "How do I edit in Other Studio?"] {
+            precondition(GuideResearch.localQuestion(phrase,app:"Studio") == phrase)
+        }
         let doc = LessonReference(pages:["Magnetic timeline\nDrag the clip to the magnetic timeline to align its start."],pdf:false)!
         let question = "How do I use the magnetic timeline?"
         let url = URL(fileURLWithPath:"/Applications/Example.app")
@@ -10,8 +14,54 @@ import Foundation
         precondition(doc.supportingPassages("Why is the timeline red?").isEmpty)
         precondition(doc.supportingPassages(question).first?.text.contains("Drag") == true)
         let bundled = await research.evidence(question:question,appURL:url,publisher:nil,authorised:{ false },current:{ true },
-            local:{ _ in (doc,"Application guide") },download:{ _ in fatalError("Unexpected network") })
-        precondition(bundled?.source == "Application guide")
+            local:{ _ in .init(documents:[(doc,"Application guide")],incomplete:false) },download:{ _ in fatalError("Unexpected network") })
+        precondition(bundled?.sources.first == "Application guide")
+        func localCheck(_ question:String,_ texts:[String],partial:Bool = false) async -> GuideResearch.Evidence? {
+            let docs = texts.enumerated().map { (LessonReference(pages:[$0.element],pdf:false)!, "Guide \($0.offset).md") }
+            return await research.evidence(question:question,appURL:url,publisher:.blender,authorised:{ true },current:{ true },
+                local:{ _ in .init(documents:docs,incomplete:partial) },download:{ _ in fatalError("Unexpected network fallback") })
+        }
+        let fifth = await localCheck("What is the rhythm tempo?",[
+            "The rhythm tempo is 120 beats per minute.",
+            "The rhythm tempo is shown on screen.",
+            "The rhythm tempo is adjustable from the editor.",
+            "The rhythm tempo is part of a project.",
+            "The rhythm tempo is 90 beats per minute."])
+        precondition(fifth?.issue == .conflict && fifth?.sources == ["Guide 0.md","Guide 4.md"])
+        precondition(fifth?.excerpts.contains("90 beats") == true && fifth?.excerpts.contains("120 beats") == true)
+        let negative = await localCheck("How do I enable magnetic snapping?",["Enable magnetic snapping before editing.","Do not enable magnetic snapping before editing."])
+        precondition(negative?.issue == .conflict)
+        let keys = await localCheck("How do I use the rhythm grid?",["Press Command G for the rhythm grid.","Press Command R for the rhythm grid."])
+        precondition(keys?.issue == .conflict)
+        for (question,left,right) in [
+            ("What is the recording gain?","The recording gain is −6 dB.","The recording gain is +6 dB."),
+            ("How do I enable magnetic snapping?","You can enable magnetic snapping.","You cannot enable magnetic snapping."),
+            ("How do I enable magnetic snapping?","You can enable magnetic snapping.","You can’t enable magnetic snapping."),
+            ("How do I display the rhythm grid?","Press Command-G to display the rhythm grid.","Press Command-R to display the rhythm grid."),
+            ("How do I display the rhythm grid?","Press Command G to display the rhythm grid.","Press Command Shift G to display the rhythm grid."),
+            ("How do I display the rhythm grid?","Press ⌘G to display the rhythm grid.","Press ⌥G to display the rhythm grid."),
+            ("How do I display the rhythm grid?","Press F5 to display the rhythm grid.","Press F7 to display the rhythm grid.")
+        ] {
+            let conflict = await localCheck(question,[left,left,left,left,right])
+            precondition(conflict?.issue == .conflict && conflict?.sources.last == "Guide 4.md",left)
+        }
+        let alias = await localCheck("How do I display the rhythm grid?",["Press Command-G to display the rhythm grid.","Press ⌘G to display the rhythm grid."])
+        precondition(alias?.issue == nil && alias?.passages.count == 2)
+        let clipped = LessonReference(pages:[String(repeating:"No relevant text.\n",count:513)],pdf:false)!
+        let clippedWeb = await research.evidence(question:question,appURL:nil,publisher:.audacity,authorised:{ true },
+            current:{ true },download:{ _ in clipped })
+        precondition(clippedWeb?.issue == .incomplete && clippedWeb?.publisher == true)
+        research.clear()
+        let partial = await localCheck(question,["A note about unrelated features."],partial:true)
+        precondition(partial?.issue == .incomplete && partial?.passages.isEmpty == true)
+        let cross = await localCheck("What is the magnetic timeline?",["The magnetic timeline has four channels.","The magnetic timeline is an editing surface."])
+        precondition(cross?.sources.first == "Guide 1.md" && cross?.issue == nil)
+        let unique = await localCheck(question,["Drag the clip to the magnetic timeline to align its start.","Drag the clip to the magnetic timeline to align its start."])
+        precondition(unique?.passages.count == 1)
+        let blockedRead = await research.evidence(question:question,appURL:url,publisher:.iMovie,authorised:{ true },current:{ true },
+            local:{ _ in throw LessonFile.Failure.timeout },download:{ _ in fatalError("Unexpected download after timeout") })
+        precondition(blockedRead?.issue == .incomplete)
+        print("Multi-file ranking, per-file citations, conflicts, partial reads and isolation passed")
         let off = await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ false },
             current:{ true },download:{ _ in fatalError("No permission") })
         precondition(off == nil)
@@ -20,7 +70,7 @@ import Foundation
         precondition(blocked == nil)
         let live = await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ true },
             current:{ true },download:{ guide in precondition(guide == .iMovie); return doc })
-        precondition(live?.source == PublisherGuide.iMovie.url.absoluteString)
+        precondition(live?.sources.first == PublisherGuide.iMovie.url.absoluteString)
         let cached = await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ true },
             current:{ true },download:{ _ in fatalError("Repeated download") })
         precondition(cached != nil)

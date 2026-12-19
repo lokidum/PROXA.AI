@@ -167,7 +167,7 @@ Only use the browser command on pages you are comfortable sharing with the on-de
 
 Each direct source covers one topic. Check the software version before following a step. Publisher articles are limited to 1 MiB and indexed up to 4,096 passages or 480,000 characters. Longer sources can be partial. Personal files keep their smaller limits. A blocked page or redirect never triggers an automatic search. For [Premiere trimming](https://helpx.adobe.com/premiere/desktop/edit-projects/trim-clips/trim-a-clip.html), open Adobe Help in your browser. The direct request was declined during testing.
 
-## Automatic teaching in 0.40.0
+## Automatic teaching
 
 Start with a question. For example, ask “How do I open the Command Palette in VS Code?” or, with iMovie in front, “How do I trim a clip?” Say “Next”, “Back” or “Repeat” to work at your own pace. “Show source” reveals the relevant guide section. The earlier manual controls are optional.
 
@@ -175,12 +175,18 @@ Start with a question. For example, ask “How do I open the Command Palette in 
 2. For covered tasks, Proxa uses original offline practice steps based on the publisher sections linked above. No network or language model is needed for those steps. They cover selected tasks across eight products. Check the cited version when your controls differ.
 3. For other eligible questions, the on-device tutor looks for relevant help inside the front app. Proxa can use readable manuals from previously unknown apps. It labels bundled material as unverified and requires supporting text before attributing a model answer to it.
 4. If you have enabled automatic publisher lookup in Settings, a question naming a supported product and related topic can retrieve a fixed public article. The front app’s display name alone cannot initiate a web request. The selected site receives the request and can infer its subject, your IP address and time. No question, account credential, screenshot or file is sent. Switching this off clears the lesson.
-5. If no answer can be verified, the on-device tutor may give general help without a manual citation. It can be wrong. A cited passage shows the evidence used and does not guarantee the answer applies to every version.
+5. If Proxa finds conflicting evidence, an incomplete scan or relevant text it cannot verify, it withholds the generated answer and shows available excerpts. If no relevant material turns up, the on-device tutor may give general help without a manual citation. It can be wrong. A cited passage shows the evidence used and does not guarantee the answer applies to every version.
 
-The session keeps a single retrieved source in memory. Stop clears it. This is retrieval during a conversation. Proxa does not retrain model weights, download whole websites or grant a manual permission to run commands.
+A new automatic question checks the local guides again. The session can keep the last publisher article and evidence for the current answer in memory. Stop clears them. This is retrieval during a conversation. Proxa does not retrain model weights, download whole websites or grant a manual permission to run commands.
 
 ### Following up during a lesson
 
 Say “Simpler” or “Why do I do that?” for the current step. If the explanation spans several parts, use “Next” and “Back” to read them. “Next step” and “Previous step” move through the original task. “Resume lesson” restores the current instruction. A generated explanation can add context beyond the original instruction. For a cited AI answer, Proxa checks the follow-up against the same passage and falls back to the quotation if it cannot support more detail.
 
 A new question clears the previous quotation. A different recognised product also resets the conversation. Stop clears the lesson. A guided step or cited answer expires after 15 minutes without renewal. No manual becomes a source of desktop commands.
+
+### Multiple help files
+
+For an automatic lookup Proxa reads eligible local files inside the active app’s Resources folder. It rotates between manual folders and Apple help books. An introductory page can appear first without hiding a more relevant user guide. The source uses a relative file name and the original text line or PDF page. HTML line numbers refer to extracted text. Files with unsuitable display names use a numbered label.
+
+Each lookup has an eight second reading budget, up to 32 file attempts, 12 MiB of source data and 2,048 indexed passages. Limits can leave a scan incomplete. Separate documents are ranked together. Proxa compares similar sentences for conflicting numbers, keyboard shortcuts and negation before passing up to four passages to the local model. It can miss contradictions expressed in different words. A citation supports a specific answer and does not certify the app version.

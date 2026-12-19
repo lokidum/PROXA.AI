@@ -23,7 +23,10 @@ enum LessonFile {
     private static let textLimit = 1_048_576
 
     static func read(_ url: URL) throws -> LessonReference {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(6))
+        try read(url, byteLimit: 8 * textLimit, deadline: .now.advanced(by: .seconds(6)))
+    }
+
+    static func read(_ url: URL, byteLimit: Int, deadline: ContinuousClock.Instant) throws -> LessonReference {
         func check() throws {
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline else { throw Failure.timeout }
@@ -36,7 +39,7 @@ enum LessonFile {
         let pdf = ext == "pdf"
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let data = try bytes(url, limit: pdf ? 8 * textLimit : textLimit)
+        let data = try bytes(url, limit: min(byteLimit, pdf ? 8 * textLimit : textLimit), deadline: deadline)
         try check()
 
         var pages = [String]()
@@ -71,7 +74,16 @@ enum LessonFile {
         return reference
     }
 
-    private static func bytes(_ url: URL, limit: Int) throws -> Data {
+    static func bundledHTML(_ url: URL, byteLimit: Int, deadline: ContinuousClock.Instant) throws -> String {
+        guard url.isFileURL, (url.host ?? "").isEmpty, url.path.hasPrefix("/"),
+              !url.path.utf8.contains(0), !url.pathComponents.contains(".."),
+              ["html", "htm", "xhtml"].contains(url.pathExtension.lowercased()) else { throw Failure.local }
+        let data = try bytes(url, limit: min(byteLimit, 256_000), deadline: deadline)
+        guard let text = String(data: data, encoding: .utf8), !data.contains(0) else { throw Failure.format }
+        return text
+    }
+
+    private static func bytes(_ url: URL, limit: Int, deadline: ContinuousClock.Instant) throws -> Data {
         // Expand only macOS system aliases. Reject links in every other path component.
         let path = url.path.hasPrefix("/var/") || url.path.hasPrefix("/tmp/") ? "/private" + url.path : url.path
         let parts = url.pathComponents.map { $0.lowercased() }
@@ -98,12 +110,13 @@ enum LessonFile {
         var data = Data(capacity: Int(info.st_size))
         while data.count < info.st_size {
             try Task.checkCancellation()
+            guard ContinuousClock.now < deadline else { throw Failure.timeout }
             guard let chunk = try? file.read(upToCount: min(65_536, Int(info.st_size) - data.count)),
                   !chunk.isEmpty else { throw Failure.local }
             data.append(chunk)
         }
         var after = stat()
-        guard fstat(fd, &after) == 0, after.st_size == info.st_size,
+        guard fstat(fd, &after) == 0, after.st_nlink == 1, after.st_size == info.st_size,
               after.st_ctimespec.tv_sec == info.st_ctimespec.tv_sec,
               after.st_ctimespec.tv_nsec == info.st_ctimespec.tv_nsec else { throw Failure.local }
         return data

@@ -1,4 +1,4 @@
-# Proxa 0.40.0 | Build record
+# Proxa 0.41.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -322,3 +322,16 @@ A separate exploratory check of raw publisher passages in 0.38 found four matche
 The native smoke check moves to the second Blender instruction, simplifies it, interrupts an explanation, pages through a sample answer, returns to the earlier step and switches tasks and products. Offline fixtures check dismissal, source boundaries, long guides, a cancelled 4,096 passage lookup, keyboard placeholders and instructions that apply only after opening a control.
 
 All eight publisher articles indexed without truncation and returned literal excerpts for the eight questions in the live publisher check. Ableton supplied 1,017 passages. The fictional app check returned two correct answers with matching lines. A separate direct model probe with three real articles produced a supported Calc answer. Blender had insufficient evidence and VS Code had no eligible opening instructions after filtering unresolved keyboard placeholders and actions inside an already open control. The reviewed offline lessons cover splitting strips and opening the Command Palette. Retrieval alone does not establish generated answer accuracy.
+
+## Automatic multi-file retrieval in 0.41.0
+
+The unfamiliar app test above now places a welcome file before two identically named manuals in different folders. It asks two distinct questions, one naming the app. Both answers must contain the right menu, quote the correct document and identify the right relative file. The test uses temporary fictional files and the local model.
+
+The regular suite checks source limits, duplicate text, safe labels, isolated HTML topics, incomplete reads, conflict detection beyond the fourth match and cancellation. The file scan is bounded and excludes links and unavailable cloud content. Real cloud placeholders and OS directory read errors have no fault injection coverage. Multi-file retrieval applies to automatic teaching. Explicitly attaching a guide still selects one source.
+
+For a separate cancellation stress check on macOS 15 or later, run the following from the project folder. The benchmark times the software invalidation request only. It waits separately for every worker and fails if any result escapes after cancellation. It does not measure a physical key or microphone.
+
+```sh
+swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift tools/GuideCancellationCheck.swift -o build.nosync/guide-cancellation
+build.nosync/guide-cancellation
+```

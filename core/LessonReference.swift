@@ -132,6 +132,11 @@ extension LessonReference {
     /// A citation must stand on its own. Never join a heading to a neighbouring document,
     /// infer missing details from another line, or relax the query to fit the first four hits.
     func supportingPassages(_ question: String) -> [Passage] {
+        rankedSentences(question).prefix(4).map(\.passage)
+    }
+
+    // Keep all matching sentences until the multi-document conflict check is complete.
+    func rankedSentences(_ question: String) -> [(score:Int,index:Int,passage:Passage)] {
         guard question.utf8.count <= 2048, question.count <= 500 else { return [] }
         let generic: Set<String> = ["open","create","make","use","start","using","change","app","work","works",
                                     "guide","software","new","find","set","manual","mean","means","used","purpose"]
@@ -197,6 +202,6 @@ extension LessonReference {
             if $0.score != $1.score { return $0.score > $1.score }
             return $0.index < $1.index
         }
-        return candidates.prefix(4).map(\.passage)
+        return candidates
     }
 }

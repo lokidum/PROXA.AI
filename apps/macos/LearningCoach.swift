@@ -611,17 +611,22 @@ import SwiftUI
             var checked:GuideResearch.Evidence?
             self.request.start(timeout:.seconds(20),operation:{ [weak self, weak owner] in
                 if shouldCheck {
-                    let found = await research.evidence(question:text,appURL:appURL,publisher:publisher,
+                    let found = await research.evidence(question:text,appURL:appURL,appName:snapshot.app,publisher:publisher,
                         authorised:{ UserDefaults.standard.bool(forKey:GuideResearch.key) &&
                             LearningScreen.resourceApp(origin) != nil && LearningScreen.isCurrent(snapshot) },
                         current:{ self?.revision == token && owner?.model.mode == .learn && LearningScreen.isCurrent(snapshot) })
                     guard !Task.isCancelled, self?.revision == token else { return .timedOut }
                     if let found {
-                        let result = await ReferenceTutor.answer(text,passages:found.passages)
-                        if case .referenced = result {
+                        if let issue = found.issue {
                             checked = found
-                            return result
+                            return .unavailable(issue.message)
                         }
+                        let result = await ReferenceTutor.answer(text,passages:found.passages)
+                        checked = found
+                        if case .unavailable = result {
+                            return .unavailable("I found related instructions, but I couldn’t verify the answer.")
+                        }
+                        return result
                     }
                 }
                 guard !Task.isCancelled else { return .timedOut }
@@ -642,16 +647,27 @@ import SwiftUI
                 case .referenced(let answer,let index,let quote):
                     guard let checked, checked.passages.indices.contains(index),
                           checked.passages[index].text.contains(quote) else { self.changedWindow(); return }
-                    let web = checked.source.hasPrefix("https://")
+                    let web = checked.publisher
                     guard !web || UserDefaults.standard.bool(forKey:GuideResearch.key) else { self.clear(resuming:owner); return }
-                    self.thread.cite(.init(title:checked.title,source:checked.source,passage:checked.passages[index],quote:quote,publisher:web))
+                    self.thread.cite(.init(title:checked.title,source:checked.sources[index],passage:checked.passages[index],quote:quote,publisher:web))
                     self.renewThread()
                     self.source = checked.title
-                    self.evidence = checked.source + " · " + checked.passages[index].location + "\n" + quote
+                    self.evidence = checked.sources[index] + " · " + checked.passages[index].location + "\n" + quote
                     self.showLesson(answer,stages:[])
                     self.rememberPart()
                 case .unavailable(let reason):
-                    self.source = "Local tutor unavailable"
+                    if let checked {
+                        guard !checked.publisher || UserDefaults.standard.bool(forKey:GuideResearch.key) else {
+                            self.clear(resuming:owner)
+                            return
+                        }
+                        self.source = checked.title
+                        self.evidence = checked.excerpts
+                        self.showingEvidence = !self.evidence.isEmpty
+                        self.renewThread()
+                    } else {
+                        self.source = "Local tutor unavailable"
+                    }
                     self.reply = reason
                 case .timedOut:
                     self.source = "Local tutor timed out"

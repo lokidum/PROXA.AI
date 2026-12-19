@@ -63,3 +63,5 @@ Version 0.38.0 remains at 43 points. Eight official article requests and topic i
 Version 0.39.0 maintains the original 43 point estimate. Automatic retrieval has new evidence from previously unknown synthetic help and local model answers. That does not replace a real user completing an unfamiliar task or validate broad application control. Track those trials separately from deterministic lesson coverage.
 
 Version 0.40.0 retains 43 out of 100. Finding relevant passages in eight public articles and handling follow-up questions improves coverage within the existing allocation. Reliable answers across unfamiliar software and observed hands-free use remain open.
+
+Version 0.41.0 holds at 43 out of 100. The unfamiliar app test now covers multiple manuals, an irrelevant first file and per-file citations. This is synthetic evidence. Independent use of unfamiliar software, version matching and complete live tasks still need assessment.

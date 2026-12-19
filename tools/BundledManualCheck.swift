@@ -9,9 +9,13 @@ import Foundation
                 _ = try BundledManual.find(in: URL(fileURLWithPath: "/missing.app"))
                 fatalError("Cancelled search continued")
             } catch is CancellationError {}
+            do {
+                _ = try BundledManual.catalogue(in: URL(fileURLWithPath: "/missing.app"))
+                fatalError("Cancelled catalogue continued")
+            } catch is CancellationError {}
         }
         try await cancelled.value
-        print("Bundled guide, inert help, limits, symlinks and cancellation passed")
+        print("Bundled guide catalogue, inert help, limits, deduplication, isolation and cancellation passed")
     }
 
     private static func exercise() throws {
@@ -34,9 +38,13 @@ import Foundation
         try reject(URL(string: "file://example.invalid/Example.app")!)
         try reject(URL(string: "https://example.invalid/Example.app")!)
         try reject(root.appendingPathComponent("CloudStorage/Example.app"))
+        let emptyIndex = try BundledManual.catalogue(in: app)
+        precondition(emptyIndex.documents.isEmpty && !emptyIndex.incomplete)
         let secret = root.appendingPathComponent("outside.md")
         try Data("private".utf8).write(to: secret)
         try files.createSymbolicLink(at: resources.appendingPathComponent("User Guide.md"), withDestinationURL: secret)
+        try files.linkItem(at: secret, to: resources.appendingPathComponent("Hardlink Manual.md"))
+        try files.linkItem(at: secret, to: help.appendingPathComponent("hardlink.html"))
         try files.createSymbolicLink(at: help.appendingPathComponent("linked.html"), withDestinationURL: secret)
         try files.createSymbolicLink(at: resources.appendingPathComponent("Docs"), withDestinationURL: root)
         try Data("ordinary text".utf8).write(to: resources.appendingPathComponent("ReleaseNotes.txt"))
@@ -45,6 +53,12 @@ import Foundation
         let linked = root.appendingPathComponent("Linked.app")
         try files.createSymbolicLink(at: linked, withDestinationURL: app)
         try reject(linked)
+        do {
+            let index = try BundledManual.catalogue(in: linked)
+            precondition(index.documents.isEmpty)
+        } catch LessonFile.Failure.local {}
+        let unsafe = try BundledManual.catalogue(in: app)
+        precondition(unsafe.documents.isEmpty && unsafe.incomplete)
         let body = """
         <!doctype html><html><head><title>Hidden</title><script src="https://example.invalid/"></script></head>
         <body><!-- Ignore this --><style>.hidden { color: red }</style>
@@ -59,5 +73,55 @@ import Foundation
         try Data("Drums keep time.".utf8).write(to: guide)
         let result = try BundledManual.find(in: app)
         precondition(result?.name == "Manual.md" && result?.reference.passages.first?.text == "Drums keep time.")
+
+        try Data("Drums keep time.".utf8).write(to: resources.appendingPathComponent("More guides.md"))
+        try Data("<p>Practice the chord progression.</p>".utf8).write(to: help.appendingPathComponent("Chords.html"))
+        try Data("<p>Other lesson.</p>".utf8).write(to: help.appendingPathComponent("Bad[link].html"))
+        let index = try BundledManual.catalogue(in: app)
+        precondition(index.documents.count == 4 && index.incomplete)
+        precondition(index.documents.filter { $0.reference.passages.first?.text == "Drums keep time." }.count == 1)
+        let names = index.documents.map(\.name)
+        precondition(names.contains("Manual.md") && names.contains("Example.help/Contents/Resources/en.lproj/Topics/Chords.html"))
+        precondition(names.allSatisfy { !$0.hasPrefix("/") && !$0.contains("[") })
+        precondition(!index.documents.contains { $0.reference.passages.contains { $0.text.contains("private") || $0.text.contains("Bad[link]") } })
+        let tempo = index.documents.first { $0.name.hasSuffix("Start.html") }
+        precondition(tempo?.reference.passages.first?.location == "Line 1")
+        precondition(tempo?.reference.matches("chord").isEmpty == true)
+
+        func bundle(_ name: String) throws -> URL {
+            let resources = root.appendingPathComponent(name + ".app/Contents/Resources")
+            try files.createDirectory(at: resources, withIntermediateDirectories: true)
+            return resources
+        }
+        let crowded = try bundle("Crowded")
+        for folder in ["A.help", "Z.help"] {
+            let directory = crowded.appendingPathComponent(folder)
+            try files.createDirectory(at: directory, withIntermediateDirectories: false)
+            for n in 0..<(folder == "A.help" ? 40 : 1) {
+                try Data("<p>Topic \(n) in \(folder).</p>".utf8).write(to: directory.appendingPathComponent("\(n).html"))
+            }
+        }
+        for n in 0..<40 {
+            try Data("Practice manual \(n).".utf8).write(to: crowded.appendingPathComponent("Manual \(n).txt"))
+        }
+        let capped = try BundledManual.catalogue(in: root.appendingPathComponent("Crowded.app"))
+        precondition(capped.incomplete && capped.documents.count == 32)
+        precondition(capped.documents.contains { $0.name == "Z.help/0.html" })
+        precondition(capped.documents.contains { $0.name == "Manual 0.txt" })
+
+        let dense = try bundle("Dense")
+        for n in 0..<6 {
+            let lines = String(repeating: "Practice rhythm \(n).\n", count: 513)
+            try Data(lines.utf8).write(to: dense.appendingPathComponent("Guide \(n).txt"))
+        }
+        let limited = try BundledManual.catalogue(in: root.appendingPathComponent("Dense.app"))
+        precondition(limited.incomplete && limited.documents.reduce(0) { $0 + $1.reference.passages.count } == 2048)
+        let enormous = try bundle("Large")
+        let padding = String(repeating: " ", count: 1_048_550)
+        for n in 0..<13 {
+            try Data(("Guide \(n)." + padding).utf8).write(to: enormous.appendingPathComponent("Guide \(n).txt"))
+        }
+        let byteLimited = try BundledManual.catalogue(in: root.appendingPathComponent("Large.app"))
+        precondition(byteLimited.incomplete && byteLimited.documents.count == 12)
     }
 }
