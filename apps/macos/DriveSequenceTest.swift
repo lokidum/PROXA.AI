@@ -21,10 +21,14 @@ import AVFoundation
         ("Proxa show wordings", "bus stop new side"),
         ("Proxa use wording one", "bus stop new site")
     ]
-    let results = CommandLine.arguments.contains("--local-results")
+    private let templates = CommandLine.arguments.contains("--local-templates")
+    var results: Bool { templates || CommandLine.arguments.contains("--local-results") }
     private var visible:DriveResults?
     private var destinations = [URL]()
-    private let choices = ["Proxa open the result about piano lessons", "Proxa open result about coastal walks", "Open result two"]
+    private var choices: [String] {
+        templates ? ["Proxa open template about piano lessons", "Proxa open template about coastal walks", "Open template two"] :
+            ["Proxa open the result about piano lessons", "Proxa open result about coastal walks", "Open result two"]
+    }
     private let editing = CommandLine.arguments.contains("--local-draft")
     private var commands:[String] { results ? choices : editing ? draftSteps.map { $0.0 } : ["Open Chrome", "Open Chrome", "New tab", "Search for Canva", "Open the link"] }
     private var index = 0
@@ -98,7 +102,9 @@ import AVFoundation
             self.lastFinal = received
             let fixed = self.commands[self.index]
             if self.results {
-                let expected:[ResultCommand] = [.about(["piano","lessons"]),.about(["coastal","walks"]),.open(2)]
+                let expected:[ResultCommand] = self.templates
+                    ? [.templateAbout(["piano","lessons"]),.templateAbout(["coastal","walks"]),.template(2)]
+                    : [.about(["piano","lessons"]),.about(["coastal","walks"]),.open(2)]
                 guard expected.indices.contains(self.index), let visible = self.visible,
                       app.resultSession.spokenList == visible.id,
                       ResultCommand.parse(Drive.addressed(raw) ?? raw) == expected[self.index],
@@ -214,6 +220,17 @@ import AVFoundation
         actions += 1
     }
 
+    private func sampleGallery() -> DriveResults {
+        let seed = App.sampleResults()
+        let rows = zip(seed.page.rows, ["EAF20274ikI-coastal-walks", "EAHTeK_B-SA-bondi-walk"]).map { row, slug in
+            BrowserManual.ResultRow(title:row.title, url:URL(string:"https://www.canva.com/templates/" + slug + "/")!,
+                                    frame:row.frame)
+        }
+        let page = BrowserManual.ResultPage(address:"https://www.canva.com/posters/templates/",
+                                            viewport:seed.page.viewport,rows:rows)
+        return DriveResults(chrome:seed.chrome,window:seed.window,page:page,deadline:seed.deadline)
+    }
+
     func feed(_ app:App) {
         guard !stopped, starts == index || (index == commands.count && starts == index + 1)
         else { fail("extra restart") }
@@ -221,7 +238,7 @@ import AVFoundation
         app.model.requireWake = editing || index == 0
         if results {
             if index == 0 || index == 2 || (index == commands.count && quiet == nil) {
-                let sample = App.sampleResults()
+                let sample = templates ? sampleGallery() : App.sampleResults()
                 visible = sample
                 app.island.results = sample
                 (app.appWorkspace as? SampleWorkspace)?.active = sample.chrome

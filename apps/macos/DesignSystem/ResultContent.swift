@@ -10,19 +10,22 @@ import SwiftUI
     let recording: Bool
     let requiresWake: Bool
     let hint: String?
+    var templates = false
     let choose: (Int) -> Void
     @Environment(\.colorScheme) private var scheme
 
     private var instruction: String {
-        let numbered = requiresWake ? "Proxa, open result one" : "Open result one"
-        return "Say “Proxa, open result about” plus two to eight consecutive title words, or “\(numbered)”."
+        let noun = templates ? "template" : "result"
+        let numbered = requiresWake ? "Proxa, open \(noun) one" : "Open \(noun) one"
+        return "Say “Proxa, open \(noun) about” plus two to eight consecutive title words, or “\(numbered)”."
     }
 
     private var spokenHint: String {
+        let subject = templates ? " a template" : ""
         let guidance = requiresWake
-            ? "Start with Proxa. Choose by number or by two to eight consecutive title words."
-            : "Choose by number. For two to eight consecutive title words, start with Proxa."
-        guard let hint, !hint.lowercased().contains("open result") else { return guidance }
+            ? "Start with Proxa. Choose\(subject) by number or by two to eight consecutive title words."
+            : "Choose\(subject) by number. For two to eight consecutive title words, start with Proxa."
+        guard let hint, !hint.lowercased().contains("open result"), !hint.lowercased().contains("open template") else { return guidance }
         return hint
     }
 
@@ -30,7 +33,7 @@ import SwiftUI
         let palette = SurfaceTokens(scheme:scheme)
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text("Visible results").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(templates ? "Canva templates" : "Visible results").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Label(recording ? "Listening" : "Checking",systemImage:recording ? "mic.fill" : "ellipsis")
                     .font(.callout).foregroundStyle(palette.textSecondary)
@@ -60,7 +63,7 @@ import SwiftUI
                         }
                         .buttonStyle(PanelActionStyle(.secondary))
                         // A web heading can itself contain a spoken command.
-                        .accessibilityLabel(Text(verbatim:"Result \(index+1), \(row.host)"))
+                        .accessibilityLabel(Text(verbatim:"\(templates ? "Template" : "Result") \(index+1), \(row.host)"))
                         .disabled(!recording)
                     }
                 }.padding(4)

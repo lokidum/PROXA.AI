@@ -9,7 +9,7 @@ import SwiftUI
 
     var body:some View {
         let rows = list.page.rows.map { ResultContent.Row(title:$0.title,host:$0.url.host ?? "") }
-        ResultContent(rows:rows,recording:recording,requiresWake:requiresWake,hint:hint) { index in
+        ResultContent(rows:rows,recording:recording,requiresWake:requiresWake,hint:hint,templates:list.page.isCanva) { index in
             choose(index,list.id)
         }
         .glass(24,adaptive:true)

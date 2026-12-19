@@ -7,6 +7,10 @@ import Accelerate
     enum Sample:String, CaseIterable {
         case chrome = "Open Chrome", tab = "New tab", canva = "Search for Canva"
         case show = "Show results", choose = "Open result two", dismiss = "Dismiss results"
+        case shortGallery = "Show templates", shortHide = "Hide templates"
+        case gallery = "Show Canva templates", template = "Open template two", hideTemplates = "Dismiss templates"
+        case instagram = "Open Canva Instagram post templates"
+        case templateTitle = "Proxa open template about coastal walks"
         case coastal = "Proxa open result about coastal walks"
         case piano = "Proxa open the result about piano lessons"
         case follow = "Open the link"
@@ -39,6 +43,12 @@ import Accelerate
             case .chrome: return ActionPolicy.navigation(command) == .launch("Chrome")
             case .tab: return ActionPolicy.navigation(command) == .browser(.newTab)
             case .canva: return ActionPolicy.navigation(command) == .browser(.searchCanva(.home,follow:false))
+            case .gallery, .shortGallery: return ResultCommand.parse(command) == .showTemplates
+            case .template: return ResultCommand.parse(command) == .template(2)
+            case .hideTemplates, .shortHide: return ResultCommand.parse(command) == .dismissTemplates
+            case .instagram: return ActionPolicy.navigation(command) == .browser(.canva(.instagram))
+            case .templateTitle:
+                return Drive.validWake(text) && ResultCommand.parse(command) == .templateAbout(["coastal","walks"])
             case .show: return ResultCommand.parse(command) == .show
             case .choose: return ResultCommand.parse(command) == .open(2)
             case .dismiss: return ResultCommand.parse(command) == .dismiss

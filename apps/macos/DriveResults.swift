@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-/// URLs come only from the signed browser's visible search headings. A list
+/// URLs come only from the signed browser's visible search headings or gallery links. A list
 /// exists for one selection and never enters the activity log or transcript.
 struct DriveResults {
     let id = UUID()
@@ -79,22 +79,36 @@ struct DriveResults {
             bubble.showRetryCue(message)
             waitForDrive()
         }
+        let templates: Bool
         switch intent {
-        case .dismiss: waitForDrive()
-        case .invalid: reply("Say “show results”")
-        case .show:
+        case .showTemplates, .template, .templateAbout, .dismissTemplates: templates = true
+        default: templates = false
+        }
+        let prompt = templates ? "Say “show templates”" : "Say “show results”"
+        switch intent {
+        case .dismiss, .dismissTemplates: waitForDrive()
+        case .invalid:
+            if let list, list.page.isCanva, spoken == list.id, list.chrome == appWorkspace.active,
+               speechWindowID == list.window, ProcessInfo.processInfo.systemUptime < list.deadline {
+                island.results = list
+                expireResults(list)
+                reply("Choose a template by number")
+            } else {
+                reply(command.lowercased().contains("template") ? "Say “show templates”" : prompt)
+            }
+        case .show, .showTemplates:
             guard let active = appWorkspace.active, active.pid == voiceTarget, let window = speechWindowID,
                   active.path == "/Applications/Google Chrome.app", active.bundle == "com.google.Chrome" else {
-                reply("Focus Chrome search results")
+                reply(templates ? "Focus a Canva gallery in Chrome" : "Focus Chrome search results")
                 return true
             }
             guard AXIsProcessTrusted() else { reply("Check Accessibility access"); return true }
-            reply("Looking for results")
-            readResults(chrome:active,window:window,choice:nil)
-        case .single, .open, .about:
-            guard let list, list.chrome.pid == voiceTarget, speechWindowID == list.window,
+            reply(templates ? "Looking for templates" : "Looking for results")
+            readResults(chrome:active,window:window,choice:nil,templates:templates)
+        case .single, .open, .about, .template, .templateAbout:
+            guard let list, list.page.isCanva == templates, list.chrome.pid == voiceTarget, speechWindowID == list.window,
                   list.chrome == appWorkspace.active, ProcessInfo.processInfo.systemUptime < list.deadline else {
-                reply("Say “show results”")
+                reply(prompt)
                 return true
             }
             func retry(_ message:String) -> Bool {
@@ -107,14 +121,14 @@ struct DriveResults {
             guard addressed || !NSWorkspace.shared.isVoiceOverEnabled else { return retry("Start with “Proxa”") }
             let index:Int
             switch intent {
-            case .about(let phrase):
+            case .about(let phrase), .templateAbout(let phrase):
                 guard addressed, Drive.validWake(raw) else { return retry("Start with “Proxa”") }
                 let matches = ResultCommand.titleMatches(phrase,titles:list.page.rows.map(\.title))
                 guard matches.count == 1, let only = matches.first else {
                     return retry(matches.isEmpty ? "No title matched. Try a number" : "Several match. Choose a number")
                 }
                 index = only
-            case .open(let number): index = number - 1
+            case .open(let number), .template(let number): index = number - 1
             case .single where list.page.rows.count == 1: index = 0
             default: return retry("Choose a listed number")
             }
@@ -134,7 +148,8 @@ struct DriveResults {
         }
     }
 
-    private func readResults(chrome:AppIdentity, window:CGWindowID, choice:(DriveResults,Int)?) {
+    private func readResults(chrome:AppIdentity, window:CGWindowID, choice:(DriveResults,Int)?, templates:Bool = false) {
+        let gallery = choice?.0.page.isCanva ?? templates
         let token = UUID()
         resultSession.token = token
         resultSession.selection = choice
@@ -162,7 +177,7 @@ struct DriveResults {
                 bubble.showRetryCue("Check Chrome and try again")
                 return
             }
-            let fresh = await BrowserManual.results(pid:chrome.pid)
+            let fresh = gallery ? await BrowserManual.templates(pid:chrome.pid) : await BrowserManual.results(pid:chrome.pid)
             guard !Task.isCancelled, resultSession.token == token else { return }
             let now = ProcessInfo.processInfo.systemUptime
             let frontWindow = LearningScreen.frontWindowID(chrome.pid)
@@ -170,7 +185,7 @@ struct DriveResults {
                   appWorkspace.active == chrome, frontWindow == window, let fresh, !fresh.rows.isEmpty,
                   let app = NSRunningApplication(processIdentifier:chrome.pid), target.matches(app) else {
                 clearResults()
-                bubble.showRetryCue("No matching results visible")
+                bubble.showRetryCue(gallery ? "No visible templates. Check the gallery" : "No matching results visible")
                 return
             }
             if choice != nil {
@@ -202,7 +217,9 @@ struct DriveResults {
             bubble.showRetryCue("Results changed. Ask again")
             return
         }
-        send(list.page.rows[index].url)
+        let url = list.page.rows[index].url
+        guard !list.page.isCanva || BrowserManual.templateURL(url.absoluteString) == url else { return }
+        send(url)
         bubble.showRetryCue("Sent to Chrome")
     }
 }
@@ -303,6 +320,33 @@ struct DriveResults {
         send(selected,list.page)
         precondition(sent == [list.page.rows[2].url])
         sent.removeAll()
+        let poster = URL(string:"https://www.canva.com/templates/EAF20274ikI-minimalist-art-exhibition-poster/")!
+        let row = BrowserManual.ResultRow(title:"Art exhibition poster",url:poster,frame:list.page.rows[0].frame)
+        let gallery = BrowserManual.ResultPage(address:"https://www.canva.com/posters/templates/",
+                                               viewport:list.page.viewport,rows:[row])
+        let templates = DriveResults(chrome:list.chrome,window:list.window,page:gallery,deadline:list.deadline)
+        for (source,phrase) in [(list,"Proxa open template one"),(templates,"Proxa open result one"),
+                                (templates,"Proxa open the link")] {
+            island.results = source
+            resultSpeechBegan()
+            driveHeard(phrase)
+            precondition(!resultSession.opening && island.results == nil)
+        }
+        for phrase in ["Proxa open template one","Proxa open template about art exhibition"] {
+            island.results = templates
+            resultSpeechBegan()
+            driveHeard(phrase)
+            guard let id = resultSession.token else { preconditionFailure("Missing template selection") }
+            send(id,gallery)
+        }
+        precondition(sent == [poster,poster])
+        sent.removeAll()
+        island.results = templates
+        resultSpeechBegan()
+        driveHeard("Proxa open template one")
+        guard let stale = resultSession.token else { preconditionFailure("Missing gallery read") }
+        send(stale,list.page)
+        precondition(sent.isEmpty)
         model.requireWake = previousWake
         sendResult(token:stage(0),fresh:list.page,deadline:now,window:{list.window}) { sent.append($0) }
         sendResult(token:stage(0),fresh:list.page,deadline:now+5,window:{8}) { sent.append($0) }
