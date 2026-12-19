@@ -106,7 +106,7 @@ import AppKit
             window.isOpaque = false
             window.backgroundColor = .clear
             window.hasShadow = true
-            window.appearance = NSAppearance(named:.aqua)
+            window.appearance = window === rail ? nil : NSAppearance(named:.aqua)
         }
         rail.setAccessibilityLabel("Proxa controls")
         panel.setAccessibilityLabel("Proxa activity")

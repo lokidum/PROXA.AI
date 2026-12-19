@@ -26,3 +26,19 @@ struct MarkPreviews: PreviewProvider {
     }
 }
 #endif
+
+#if DEBUG
+struct RailPreviews: PreviewProvider {
+    static var previews: some View {
+        HStack(spacing:16) {
+            ForEach([ColorScheme.light, .dark],id:\.self) { scheme in
+                ForEach([false,true],id:\.self) { solid in
+                    RailSurface(liquid:true,opaque:solid)
+                        .frame(width:70,height:356)
+                        .environment(\.colorScheme,scheme)
+                }
+            }
+        }.padding(24)
+    }
+}
+#endif

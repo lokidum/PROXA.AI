@@ -77,3 +77,5 @@ Version 0.45.0 retains 43 out of 100. On-device task matching adds coverage for 
 Version 0.46.0 retains 43 out of 100. Cancellation now precedes interface and history updates. Generated continuous Drive trials and a full synthetic history exercise the software path. Real input latency, noisy-room speech and external application behaviour still need live verification.
 
 Version 0.47.0 retains 43 out of 100. Pointer questions, synthetic display geometry, cancellation and four local model examples passed. Live placement, speech and focus across different apps and displays remain open.
+
+Version 0.48.0 retains 43 out of 100. Twelve activity states, continuous Drive feedback, reduced motion and rail appearance now have synthetic checks. Verify sustained frame pacing, live speech, VoiceOver, Switch Control and the physical Stop shortcut before raising the field score. Other panels still need adaptive appearance.

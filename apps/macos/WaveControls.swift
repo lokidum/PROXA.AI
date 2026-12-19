@@ -17,6 +17,8 @@ private struct RailStyle: ButtonStyle {
     private struct RailFace: View {
         let configuration: ButtonStyleConfiguration
         let signal: Bool
+        @Environment(\.colorScheme) private var scheme
+        private var palette: SurfaceTokens { SurfaceTokens(scheme:scheme) }
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
         @Environment(\.accessibilityReduceMotion) private var reduced
@@ -26,11 +28,11 @@ private struct RailStyle: ButtonStyle {
         var body: some View {
             let lifted = enabled && hovering && !configuration.isPressed
             let pressed = enabled && configuration.isPressed
-            let motion: Animation = reduced ? .easeOut(duration:0.15) : .snappy(duration:0.2,extraBounce:0)
+            let motion = SurfaceTokens.press(reduced:reduced)
             configuration.label
-                .frame(width:46,height:46)
+                .frame(minWidth:44,minHeight:44)
                 .background {
-                    if lifted && !signal { Circle().fill(Ink.mist) }
+                    if lifted && !signal { Circle().fill(palette.surfaceRaised) }
                 }
                 .opacity(enabled || signal ? 1 : contrast == .increased ? 0.78 : 0.54)
                 .shadow(color:navy.opacity(lifted ? 0.10 : 0),radius:2,y:1)
@@ -39,13 +41,13 @@ private struct RailStyle: ButtonStyle {
                 .scaleEffect(pressed && !reduced ? 0.97 : 1)
                 .overlay {
                     if focused {
-                        Circle().stroke(Ink.mist,lineWidth:4).padding(-1)
-                        Circle().stroke(Ink.accent,lineWidth:2).padding(-1)
+                        Circle().stroke(palette.surfaceRaised,lineWidth:4).padding(-1)
+                        Circle().stroke(palette.accent,lineWidth:2).padding(-1)
                     }
                 }
                 .animation(motion,value:lifted)
                 .animation(motion,value:pressed)
-                .frame(width:46,height:46)
+                .frame(minWidth:44,minHeight:44)
                 .contentShape(.rect)
                 .onHover { hovering = $0 }
         }
@@ -61,6 +63,8 @@ private struct RailStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+    private var palette: SurfaceTokens { SurfaceTokens(scheme:scheme) }
     private var locked:Bool {
         model.guided || model.checking || state.numbersID != nil || state.imageImport != nil ||
         state.exclusive || state.phase == .approval ||
@@ -82,7 +86,7 @@ private struct RailStyle: ButtonStyle {
         let status = owner.bubbleState
         let result = owner.driveBadge
         let description = result == .notice ? status.label : result == .verified ? "Done. Listening" : "Needs help. Listening"
-        VStack(spacing:3) {
+        VStack(spacing:4) {
             Button(action:owner.logo) {
                 ProxaMarkView(state:status,level:status == .listening && !reduced ? model.samples.last ?? 0 : 0)
                     .frame(width:46,height:46)
@@ -116,7 +120,7 @@ private struct RailStyle: ButtonStyle {
                 }.disabled(locked)
                 tool("person.2","Meeting",active:state.page == .meeting) { owner.openMeeting() }
                     .disabled(locked || model.practice || !model.input.isEmpty || model.recovered)
-                Capsule().fill(navy.opacity(0.13)).frame(width:28,height:1).padding(.vertical,3)
+                Capsule().fill(palette.separator).frame(width:28,height:1)
                 Button {
                     if model.continuous { owner.stop() }
                     else if model.active || model.practice || state.numbersID != nil { owner.toggle() }
@@ -137,10 +141,10 @@ private struct RailStyle: ButtonStyle {
                 .help(micAction)
                 .disabled(state.exclusive || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
                 Button(action:owner.stop) {
-                    StopCross().stroke(navy,style:StrokeStyle(lineWidth:2.7,lineCap:.round,lineJoin:.round))
+                    StopCross().stroke(palette.textPrimary,style:StrokeStyle(lineWidth:2.7,lineCap:.round,lineJoin:.round))
                         .frame(width:19,height:19).frame(width:42,height:42)
-                        .background(Ink.mist,in:Circle())
-                        .overlay { Circle().strokeBorder(navy.opacity(contrast == .increased ? 1 : 0.12),lineWidth:1) }
+                        .background(palette.surfaceRaised,in:Circle())
+                        .overlay { Circle().strokeBorder(palette.textPrimary.opacity(contrast == .increased ? 1 : 0.12),lineWidth:1) }
                 }.accessibilityLabel("Stop").accessibilityHint("Stops everything immediately").help("Stop everything · ⌥ Esc")
                 if state.canPause {
                     tool(state.paused ? "play.fill" : "pause.fill",state.paused ? "Resume" : "Pause",active:state.paused,owner.pauseWork)
@@ -155,7 +159,10 @@ private struct RailStyle: ButtonStyle {
         .buttonStyle(RailStyle())
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .background {
-            if state.expanded { Color.clear.glass(35).allowsHitTesting(false) }
+            if state.expanded {
+                RailSurface(liquid:finish == .liquid, opaque:solid || contrast == .increased || finish == .contrast)
+                    .allowsHitTesting(false)
+            }
         }
         .onHover { model.railHovered = $0 }
         .task(id:canDim) {
@@ -172,11 +179,11 @@ private struct RailStyle: ButtonStyle {
     func tool(_ symbol:String,_ label:String,active:Bool,_ action:@escaping ()->Void) -> some View {
         Button(action:action) {
             Image(systemName:symbol).font(.system(size:19,weight:.medium))
-                .foregroundStyle(active ? Ink.accent : navy)
+                .foregroundStyle(active ? palette.accent : palette.textPrimary)
                 .frame(width:42,height:42)
-                .background(active ? Ink.haze.opacity(0.33) : .clear,in:Circle())
+                .background(active ? palette.accent.opacity(0.15) : .clear,in:Circle())
                 .overlay(alignment:.leading) {
-                    if active { Capsule().fill(Ink.accent).frame(width:3,height:13) }
+                    if active { Capsule().fill(palette.accent).frame(width:3,height:13) }
                 }
         }.help(label).accessibilityLabel(label).accessibilityAddTraits(active ? .isSelected : [])
     }

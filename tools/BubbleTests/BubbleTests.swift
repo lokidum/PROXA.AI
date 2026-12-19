@@ -25,10 +25,10 @@ struct BubbleTests {
     func hasMotionAndAnEquivalentStillFrame(_ state: ProxaState) throws {
         let start = try pixels(state, at: 0.05)
         let underway = try pixels(state, at: 0.45)
-        #expect(start != underway)
+        #expect(!match(start,underway))
         let still = try pixels(state, at: 0, level: 0, still: true)
         let quiet = try pixels(state, at: 12, level: 1, still: true)
-        #expect(still == quiet)
+        #expect(match(still,quiet))
         let settles: Set<ProxaState> = [.paused, .offline, .stuck, .done]
         #expect(state.settles == settles.contains(state))
     }
@@ -36,13 +36,13 @@ struct BubbleTests {
     @Test func inputPowerIsBounded() throws {
         let quiet = try pixels(.listening, at: 0.25, level: 0)
         let loud = try pixels(.listening, at: 0.25, level: 1)
-        #expect(quiet != loud)
+        #expect(!match(quiet,loud))
         for level in [-1.0, Double.nan, .infinity] {
             let frame = try pixels(.listening, at: 0.25, level: level)
-            #expect(frame == quiet)
+            #expect(match(frame,quiet))
         }
         let clipped = try pixels(.listening, at: 0.25, level: 10)
-        #expect(clipped == loud)
+        #expect(match(clipped,loud))
     }
 
     private func pixels(_ state: ProxaState, at seconds: Double, level: Double = 0.7,
@@ -52,7 +52,43 @@ struct BubbleTests {
         let renderer = ImageRenderer(content: frame)
         renderer.scale = 2
         let image = try #require(renderer.cgImage)
-        let bytes = try #require(image.dataProvider?.data)
-        return bytes as Data
+        return try pixelRows(image)
     }
+}
+
+@MainActor
+struct RailTests {
+    @Test func adaptiveRailKeepsOpaqueFallbackIndependentOfGlass() throws {
+        func pixels(_ scheme: ColorScheme, liquid: Bool) throws -> Data {
+            let view = RailSurface(liquid:liquid,opaque:true)
+                .frame(width:70,height:356).environment(\.colorScheme,scheme)
+            let image = try #require(ImageRenderer(content:view).cgImage)
+            return try pixelRows(image)
+        }
+        let light = try pixels(.light,liquid:true)
+        let dark = try pixels(.dark,liquid:true)
+        #expect(!match(light,dark))
+        #expect(try match(pixels(.light,liquid:false),light))
+        #expect(try match(pixels(.dark,liquid:false),dark))
+        let surface = RailSurface(liquid:true,opaque:true)
+        #expect(try surface.body.inspect().zStack().count == 2)
+    }
+}
+
+// Compare visible pixels only. CGImage providers can have undefined row padding.
+private func pixelRows(_ image:CGImage) throws -> Data {
+    let bytes = try #require(image.dataProvider?.data) as Data
+    let width = (image.width * image.bitsPerPixel + 7) / 8
+    var result = Data()
+    for row in 0..<image.height {
+        let start = row * image.bytesPerRow
+        result.append(bytes[start..<(start+width)])
+    }
+    return result
+}
+
+// Identical gradient renders can differ by one 8-bit channel value after rasterisation.
+// Use the same threshold for detecting motion and rejecting it.
+private func match(_ a:Data, _ b:Data) -> Bool {
+    a.count == b.count && zip(a,b).allSatisfy { abs(Int($0) - Int($1)) <= 1 }
 }

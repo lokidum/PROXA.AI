@@ -12,20 +12,6 @@ enum ProxaFinish: String, CaseIterable {
     static let defaultFade = 0.15
 }
 
-enum Ink {
-    static let base = Color.proxaInk
-    static let accent = Color(.sRGB, red: 62/255, green: 95/255, blue: 201/255)
-    static let blue = Color.proxaBlue
-    static let mist = Color(.sRGB, red: 245/255, green: 247/255, blue: 251/255)
-    static let haze = Color(.sRGB, red: 155/255, green: 184/255, blue: 245/255)
-    static let seaGlass = Color.proxaSeaGlass
-    static let honey = Color(.sRGB, red: 230/255, green: 164/255, blue: 71/255)
-    static let darkHoney = Color.proxaDarkHoney
-    static let rose = Color.proxaInk
-    static let soft = Color(.sRGB, red: 74/255, green: 85/255, blue: 104/255)
-    static let primary = accent
-}
-
 private struct Frost: ViewModifier {
     let radius: CGFloat
     @AppStorage(ProxaFinish.key) private var finish = ProxaFinish.liquid
