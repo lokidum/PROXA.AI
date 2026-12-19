@@ -1,0 +1,27 @@
+import Foundation
+
+func runGuidedNoiseTests() {
+    let phrase = "What time is it?"
+    for guided in [true,false] {
+        var capture = VoiceSession()
+        let id = capture.start(handsFree:true,now:0,limit:15,guidedTime:guided)
+        check(capture.receive(phrase,final:false,failed:false,id:id,now:1) == .none,"partial never runs")
+        for i in 1...8 {
+            let effect = capture.audio(i.isMultiple(of:2) ? 0.012 : 0.02,duration:0.1,id:id,now:1+Double(i)/10)
+            check(effect == .none,"wait for stable practice phrase")
+        }
+        check(capture.audio(0.012,duration:0.1,id:id,now:1.9) == (guided ? .finishInput : .none),"only practice can finish over changing noise")
+        check(capture.receive("Proxa stop",final:false,failed:false,id:id,now:2) == .stop,"interrupt during finalisation")
+    }
+    var capture = VoiceSession()
+    let id = capture.start(handsFree:true,now:0,limit:15,guidedTime:true)
+    _ = capture.receive("What time",final:false,failed:false,id:id,now:10)
+    check(capture.audio(0.02,duration:0.1,id:id,now:13) == .none,"incomplete phrase stays open")
+    check(capture.tick(id:id,now:14.1) == .finishInput,"request final before practice timeout")
+    check(capture.receive("",final:false,failed:true,id:id,now:15) == .review("What time"),"failure remains unverified")
+    let held = capture.start(handsFree:false,now:0,limit:15,guidedTime:true)
+    _ = capture.receive(phrase,final:false,failed:false,id:held,now:1)
+    check(capture.audio(0.02,duration:0.1,id:held,now:3) == .none,"held key keeps control")
+    check(Command.parse("Switch to Preview then Finder") == .appRoute(["Preview","Finder"]),"route command")
+    check(Command.parse("Draft switch to Preview then Finder") == .draft("switch to Preview then Finder"),"literal route draft")
+}

@@ -20,6 +20,7 @@ struct VoiceSession {
     private(set) var phase: Phase = .idle
     private(set) var id = UUID()
     private(set) var transcript = ""
+    private var guidedTime = false
     private var handsFree = false
     private var lastBuffer: TimeInterval?
     private var heardSound = false
@@ -31,9 +32,10 @@ struct VoiceSession {
     static let captureLimit: TimeInterval = 35
     static let finalLimit: TimeInterval = 8
 
-    mutating func start(handsFree: Bool, now: TimeInterval, limit: TimeInterval = Self.captureLimit, pause: Pause = .standard) -> UUID {
+    mutating func start(handsFree: Bool, now: TimeInterval, limit: TimeInterval = Self.captureLimit, pause: Pause = .standard, guidedTime: Bool = false) -> UUID {
         self = VoiceSession()
         phase = .capturing
+        self.guidedTime = guidedTime && handsFree && pause != .manual
         self.handsFree = handsFree
         self.pause = pause
         started = now
@@ -100,6 +102,11 @@ struct VoiceSession {
         }
         // Only end the audio stream. The recogniser must still supply a final.
         let stable = now - lastChange
+        // The practice phrase has a known endpoint even in a noisy room.
+        // Closing input only requests a final. It never accepts a partial.
+        if guidedTime, stable >= 0.85, Command.parse(transcript) == .time {
+            return release(now:now)
+        }
         if handsFree, !transcript.isEmpty, let limits = pause.limits,
             (quietDuration >= limits.quiet && stable >= limits.quiet) ||
             (background.steadyDuration >= limits.background && stable >= limits.background) {
@@ -124,6 +131,9 @@ struct VoiceSession {
         }
         if phase == .capturing && transcript.isEmpty {
             if !heardSound && now - started >= 12 { return recover("No speech heard. Check the mic level.") }
+        }
+        if guidedTime, phase == .capturing, !transcript.isEmpty, now >= deadline - 1, now < deadline {
+            return release(now:now)
         }
         guard now >= deadline else { return .none }
         return recover(heardSound ? "No words recognised. Check English speech settings." : "No speech heard. Check the input device.")

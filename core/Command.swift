@@ -2,7 +2,7 @@ import Foundation
 
 enum Command: Equatable {
     case draftPlan(DraftPlan), insertDraft, find(String)
-    case runningApps, scanApps, readImage, numbers, scanPanels, scanWindow, windowNumbers, vocabulary(WordCommand)
+    case appRoute([String]), runningApps, scanApps, readImage, numbers, scanPanels, scanWindow, windowNumbers, vocabulary(WordCommand)
     case draft(String), showDraft, hideDraft, undoDraft, redoDraft, readDraft
     case stop, help, front, time, undo, clear
     case launch(String), scroll(String), button(String), write(String), select(String)
@@ -30,6 +30,7 @@ enum Command: Equatable {
         if s.hasPrefix("plan") || s.hasPrefix("create a plan") { return DraftPlan.parse(raw).map(Command.draftPlan) }
         if let word = WordCommand.parse(raw) { return .vocabulary(word) }
         if s == "open the text editor" || s == "open text editor" { return .launch("TextEdit") }
+        if s.hasPrefix("switch to "), s.contains(" then ") { return AppRoute.parse(raw).map(Command.appRoute) }
         let key = s.replacingOccurrences(of:"text edit",with:"textedit")
         for prefix in ["open ","switch to ","show ","launch ","go to "] where key.hasPrefix(prefix) {
             if let app = apps[String(key.dropFirst(prefix.count))] { return .launch(app) }
@@ -71,6 +72,7 @@ enum Command: Equatable {
         case .windowNumbers: return "Find TextEdit window controls"
         case .scanPanels: return "Scan Proxa panels"
         case .readImage: return "Choose an image to read locally"
+        case .appRoute(let names): return names.joined(separator:" → ")
         case .runningApps: return "Show running apps"
         case .scanApps: return "Scan running apps"
         case .numbers: return "Show numbered panels"

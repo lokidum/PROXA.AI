@@ -124,7 +124,10 @@ private struct Levels: View {
             case .idle: Color.clear
             case .approval:
                 if let request = state.request {
-                    if case .plan(let review) = request.action { PlanReview(owner:owner,request:request,review:review) }
+                    if let route = state.route, case .switchApp = request.action {
+                        AppRouteReview(owner:owner,request:request,route:route,step:state.routeStep).id(request.id)
+                    }
+                    else if case .plan(let review) = request.action { PlanReview(owner:owner,request:request,review:review) }
                     else if case .search(let snapshot,let index) = request.action {
                         SearchReview(owner:owner,request:request,snapshot:snapshot,index:index).id(snapshot.id)
                     }

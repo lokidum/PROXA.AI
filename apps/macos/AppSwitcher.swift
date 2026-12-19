@@ -77,9 +77,51 @@ import Cocoa
         }
     }
 
+    func startRoute(_ names:[String],pid:pid_t) {
+        desktop.cancel()
+        model.heard = ""
+        let deadline = ProcessInfo.processInfo.systemUptime + 120
+        guard let origin = appWorkspace.active, origin.pid == pid,
+              let route = AppRoute(names:names,origin:origin,candidates:appWorkspace.candidates,deadline:deadline) else {
+            appSwitchError("Use running apps and start with a different app. Nothing switched.")
+            return
+        }
+        island.route = route
+        let routeID = route.id
+        DispatchQueue.main.asyncAfter(deadline:.now()+max(0,deadline-2-ProcessInfo.processInfo.systemUptime)) { [weak self] in
+            self?.expireRoute(routeID)
+        }
+        reviewRoute(route,step:0)
+    }
+
+    func expireRoute(_ id:UUID) {
+        guard island.route?.id == id, island.destination == nil else { return }
+        appSwitchError("Switch sequence expired.")
+    }
+
+    private func reviewRoute(_ route:AppRoute,step:Int) {
+        guard island.route?.id == route.id, route.legs.indices.contains(step) else { return }
+        let leg = route.legs[step]
+        island.routeStep = step
+        island.apps = leg.apps
+        guard canSwitch(leg.apps,leg.index) else {
+            appSwitchError("An app changed or the sequence expired.")
+            return
+        }
+        model.plan = "Switch to " + route.names[step]
+        ask(.init(action:.switchApp(leg.apps,leg.index),title:model.plan + "?",
+                  detail:route.names.joined(separator:" → "),symbol:"macwindow.on.rectangle",confirm:"Switch"))
+    }
+
+    private func switchProgress(_ fraction:Double) -> Double {
+        guard let route = island.route else { return fraction }
+        return (Double(island.routeStep)+fraction)/Double(route.names.count)
+    }
+
     private func appSwitchError(_ message:String) {
+        let completed = island.routeStep
         stop()
-        report(message)
+        report(completed > 0 ? "Verified \(completed). " + message : message)
         present(.idle,page:.inspector)
     }
 
@@ -114,14 +156,14 @@ import Cocoa
             }
             let target = apps.choices[index]
             self.island.destination = target
-            self.island.progress = 0.67
+            self.island.progress = self.switchProgress(0.67)
             let limit = min(apps.deadline,ProcessInfo.processInfo.systemUptime + 1.8)
             let accepted = self.appWorkspace.activate(target,from:apps.origin,before:apps.deadline - 2)
             guard self.ticket == session, self.island.apps?.id == apps.id else { return }
             guard accepted else { self.appSwitchError("Could not switch apps."); return }
             self.verifySwitch(session:session,id:apps.id,until:limit)
         }
-        island.progress = 0.33
+        island.progress = switchProgress(0.33)
         present(.working)
         schedule()
     }
@@ -139,7 +181,16 @@ import Cocoa
             island.destination = nil
             report(name + " is in front")
             note(.opened)
-            finish(name + " is in front")
+            if let route = island.route {
+                let next = island.routeStep + 1
+                if next < route.legs.count {
+                    reviewRoute(route,step:next)
+                    return
+                }
+                island.route = nil
+                island.routeStep = 0
+                finish("\(next) switches verified")
+            } else { finish(name + " is in front") }
         } else if active == apps.origin || active == nil {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.08) { [weak self] in
                 self?.verifySwitch(session:session,id:id,until:limit)

@@ -90,6 +90,9 @@ import SwiftUI
         run("scan running apps",pid:example.origin.pid)
         _ = capture(card,"running-apps")
         stop()
+        run("Switch to Preview then Finder then Notes",pid:example.origin.pid)
+        _ = capture(card,"app-route")
+        stop()
         appWorkspace = liveWorkspace
         displayWindow(sampleWindow())
         _ = capture(card,"window-controls")

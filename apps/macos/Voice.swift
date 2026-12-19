@@ -77,6 +77,7 @@ final class Voice {
     private var timer: Task<Void, Never>?
     private var permission: Task<Void, Never>?
     private var session = VoiceSession()
+    var guidedTime = false
     var pause = VoiceSession.Pause.standard
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var bufferReceived: () -> Void = {}
@@ -159,7 +160,7 @@ final class Voice {
     }
 
     private func makeStream(handsFree:Bool,limit:TimeInterval) -> AudioSink? {
-        let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause)
+        let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime)
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)

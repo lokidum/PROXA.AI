@@ -30,6 +30,7 @@ sample choose-minimise 'Choose minimise. [[slnc 5000]]'
 sample find 'Find the meeting in the text editor. [[slnc 5000]]'
 sample running-apps 'Show running apps. [[slnc 5000]]'
 sample scan-apps 'Scan running apps. [[slnc 5000]]'
+sample app-route 'Switch to Preview then Finder. [[slnc 5000]]'
 "$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav" "$work/one.wav" "$work/two.wav" "$work/three.wav" "$work/four.wav" "$work/five.wav" \
     "$work/window-controls.wav" "$work/window-one.wav" "$work/window-two.wav" "$work/scan-panels.wav" "$work/image.wav" "$work/plan.wav" "$work/paused.wav" "$work/transfer.wav" "$work/scan-window.wav" "$work/choose-zoom.wav" "$work/choose-minimise.wav" "$work/find.wav" \
-    "$work/running-apps.wav" "$work/scan-apps.wav"
+    "$work/running-apps.wav" "$work/scan-apps.wav" "$work/app-route.wav"

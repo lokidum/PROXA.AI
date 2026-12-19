@@ -54,6 +54,7 @@ import AVFoundation
     func prepareRehearsal(_ id: UUID) -> Voice {
         let capture = Voice()
         rehearsal = capture
+        capture.guidedTime = model.check.step == .time
         capture.installed = voice.installed
         capture.localFailure = voice.localFailure
         capture.bufferReceived = { [weak self, weak capture] in
@@ -93,7 +94,7 @@ import AVFoundation
             }
         }
         capture.review = { [weak self] _ in
-            self?.finishRehearsal(.failed,id:id,reason:"Incomplete speech. Try again.")
+            self?.finishRehearsal(.failed,id:id,reason:"Speech was incomplete. Try again and choose Finish after speaking.")
         }
         capture.execute = { [weak self] phrase in
             self?.finishRehearsal(.final(phrase),id:id)

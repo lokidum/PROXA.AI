@@ -28,6 +28,12 @@ import AppKit
     var imageImport: ImageImport?
     var scan: SwitchScan?
     var numbersID: UUID?
+    var route: AppRoute?
+    var routeStep = 0
+    var routeStatus: String? {
+        guard let route else { return nil }
+        return "Step \(routeStep+1) of \(route.names.count)"
+    }
     var apps: RunningApps?
     var destination: AppIdentity?
     var searchPID: pid_t?
@@ -56,6 +62,7 @@ import AppKit
         case .compact:
             switch phase {
             case .approval:
+                if let route { return .init(width:380,height:CGFloat(220+route.names.count*46)) }
                 if case .search = request?.action { return .init(width:440,height:390) }
                 if case .plan = request?.action { return .init(width:460,height:520) }
                 if case .image(let review) = request?.action, !review.confirming { return .init(width:480,height:580) }
@@ -136,6 +143,8 @@ import AppKit
         position()
     }
     func resetIsland() {
+        island.route = nil
+        island.routeStep = 0
         island.apps = nil
         island.destination = nil
         if island.searchPID != nil { island.searchPID = nil; desktop.cancel() }
@@ -281,7 +290,7 @@ import AppKit
     func schedule() {
         let timer = UUID()
         island.timer = timer
-        report("Step 1 of 2")
+        report(island.routeStatus ?? "Step 1 of 2")
         DispatchQueue.main.asyncAfter(deadline:.now()+1.5) {
             guard timer == self.island.timer, !self.island.paused, let work = self.island.queued else { return }
             self.island.queued = nil
