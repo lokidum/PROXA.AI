@@ -57,3 +57,9 @@ Choose a task or start Drive and say “Proxa, guide me through Chrome”. Mail,
 Say “Proxa, next”, “Proxa, back”, “Proxa, repeat”, “Proxa, help” or “Proxa, dismiss”. The steps are written instructions. Next never clicks. The ring marks the pointer tip, not a verified control. Hints hide during grid selection, review and execution. Stop ends Drive and clears guidance.
 
 The sliders menu in Drive adjusts hint size, fixed positioning, motion and visibility. Use Settings under Appearance for transparency and contrast. A hint moves away from the pointer or hides when space is insufficient.
+
+## Voice recovery in 0.24
+
+Drive retries an empty failed session after half a second and then after 1.5 seconds. A further failure ends Drive. Healthy silence can renew the session. A partial command that needs review is never retried automatically. Stop cancels pending restarts. Small listening gaps remain between sessions.
+
+When you dictate a message, the first preview can use your vocabulary. Switching format starts again from the original speech. Repetitive vocabulary is held for review. The Australian synthetic split “Pro is stop” can interrupt speech but cannot address Drive or confirm an action.

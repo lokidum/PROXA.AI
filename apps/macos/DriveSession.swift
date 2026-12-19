@@ -7,6 +7,8 @@ import Cocoa
         driveTask = nil
         model.continuous = false
         voice.renewSilence = nil
+        voice.recoverEmptyDrive = nil
+        driveRecovery = DriveRecovery()
     }
 
     @objc func openDrive() {
@@ -26,7 +28,11 @@ import Cocoa
         guard model.ready else { enable(); return }
         endDrive()
         model.continuous = true
-        voice.renewSilence = { [weak self] in self?.waitForDrive() }
+        voice.renewSilence = { [weak self] in
+            self?.driveRecovery = DriveRecovery()
+            self?.waitForDrive()
+        }
+        voice.recoverEmptyDrive = { [weak self] in self?.recoverDrive() ?? false }
         listenAgain()
     }
 
@@ -61,11 +67,26 @@ import Cocoa
         rearmDrive()
     }
 
-    func rearmDrive() {
+    func recoverDrive() -> Bool {
+        guard model.continuous, !voice.active, !model.practice, !model.guided,
+              !model.recovered, model.input.isEmpty, !model.checking,
+              island.phase == .idle || island.phase == .listening || island.phase == .thinking,
+              island.page != .meeting, island.page != .writing, island.request == nil,
+              let delay = driveRecovery.nextDelay() else { return false }
+        desktop.cancel()
+        model.heard = ""
+        report("Mic off. Retrying Drive…")
+        island.result = "Mic off. Retrying Drive…"
+        present(.completed)
+        rearmDrive(after: delay)
+        return true
+    }
+
+    func rearmDrive(after retryDelay: Int? = nil) {
         guard model.continuous else { return }
         driveTask?.cancel()
         let session = ticket
-        let delay = island.phase == .completed ? 850 : 160
+        let delay = retryDelay ?? (island.phase == .completed ? 850 : 160)
         driveTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for:.milliseconds(delay)) } catch { return }
             guard let self, self.ticket == session, self.model.continuous else { return }
@@ -74,6 +95,7 @@ import Cocoa
     }
 
     func driveHeard(_ raw:String) {
+        driveRecovery = DriveRecovery()
         guard let command = Drive.addressed(raw) else { waitForDrive(); return }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
@@ -201,6 +223,11 @@ import Cocoa
         openDrive()
         precondition(island.page == .drive && panel.frame.width == 460 && !voice.active)
         model.continuous = true
+        precondition(recoverDrive() && driveTask != nil)
+        stop()
+        precondition(!model.continuous && driveTask == nil && voice.recoverEmptyDrive == nil)
+        precondition(!recoverDrive())
+        model.continuous = true
         let before = draft.text
         driveHeard("Proxa guide me through Chrome")
         precondition(model.driveTopic == "chrome" && model.driveStep == 0)
@@ -238,6 +265,19 @@ import Cocoa
         model.practice = false
         stop()
         let original = draft
+        let oldVocabulary = model.vocabulary
+        model.vocabulary = Vocabulary()
+        precondition(model.vocabulary.put(.init(heard:"new nick",spelling:"Nunik",saved:false)!))
+        run("write a message new nick",pid:front,fromVoice:true)
+        precondition(island.page == .writing && model.writing.contains("Nunik") && !model.writingError.isEmpty)
+        precondition(model.writingSource == "new nick")
+        reformat(.meeting)
+        precondition(model.writing.contains("new nick") && !model.writing.contains("Nunik"))
+        stop()
+        run("draft Nunik Nunik Nunik",pid:front,fromVoice:true)
+        precondition(model.recovered && draft.text == original.text && island.request == nil)
+        stop()
+        model.vocabulary = oldVocabulary
         run("write an email the meeting starts at nine",pid:front)
         precondition(island.page == .writing && model.writing.hasPrefix("Hi,"))
         reformat(.canva)

@@ -63,11 +63,11 @@ struct VoiceSession {
         let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
         for i in words.indices where words[i] == "stop" && i > 0 {
             let name = words[i-1]
-            if name == "proxa" || name == "proxy" || name == "proxes" { return true }
+            if name == "proxa" || name == "proxy" || name == "proxes" || name == "peroxa" { return true }
             if i >= 2 {
                 let first = words[i-2]
                 if first == "prox" && (name == "a" || name == "ah") { return true }
-                if first == "pro" && (name == "xa" || name == "ksa") { return true }
+                if first == "pro" && (name == "xa" || name == "ksa" || name == "is") { return true }
             }
         }
         let command = Command.parse(text)

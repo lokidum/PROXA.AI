@@ -9,6 +9,9 @@ func runGuidedNoiseTests() {
     for phrase in ["Stop!", "Proxa, stop.", "Proxy stop", "Pro xa stop", "Prox ah stop", "please stop"] {
         check(VoiceSession.interrupts(phrase) && GuidedCheck.confirmsStop(phrase),"recognised Stop")
     }
+    check(VoiceSession.interrupts("Open Mail pro is stop now") && GuidedCheck.confirmsStop("Pro is stop"),"Australian synthetic split Stop")
+    check(!GuidedCheck.confirmsStop("Open Mail pro is stop") && Drive.addressed("Pro is open Mail") == nil,"Stop alias cannot authorise commands")
+    check(!Drive.confirms("Pro is confirm search",action:"Search"),"Stop alias cannot approve")
     let timeID = guidedCheck.begin()!
     guidedCheck.audio(timeID)
     guidedCheck.receive(.final("What time is it?"),id:timeID)

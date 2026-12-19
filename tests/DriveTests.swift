@@ -1,6 +1,7 @@
 import Foundation
 
 func checkDriveCore() {
+    checkSpeechSafety()
     for text in ["click", "open Mail", "I said Proxa move", "Proxa", "Proxamax click", ""] {
         check(Drive.addressed(text) == nil,"ignore unaddressed speech")
     }
@@ -48,4 +49,44 @@ func checkDriveCore() {
     let held = session.start(handsFree:false,now:0)
     _ = session.audio(0,duration:0.1,id:held,now:11)
     check(!session.canRenewSilence(now:11.1),"held command stays manual")
+}
+
+func checkSpeechSafety() {
+    var delivery = SpeechDelivery()
+    check(delivery.requestFinalTranscript() && !delivery.requestFinalTranscript(), "request one final")
+    check(delivery.deliverFinalTranscriptIfNeeded() && !delivery.deliverFinalTranscriptIfNeeded(), "deliver one final")
+    var early = SpeechDelivery()
+    check(early.deliverFinalTranscriptIfNeeded() && !early.requestFinalTranscript(), "early final blocks release")
+    var recovery = DriveRecovery()
+    check(recovery.nextDelay() == 500 && recovery.nextDelay() == 1500, "bounded Drive retry delays")
+    check(recovery.nextDelay() == nil && recovery.nextDelay() == nil, "exhausted recovery stays off")
+
+    let hints = DictationHints(["Talia","New South Wales","Nunik","Unneeded"], budget: 29)
+    check(hints.terms == ["Talia","New South Wales","Nunik"],"budget at entry boundary")
+    check(hints.likelyEcho("Talia, New South Wales, Nunik."),"three consecutive hints")
+    check(hints.likelyEcho("Nunik Nunik Nunik!"),"looped hint")
+    for text in ["Nunik Nunik", "New South Wales", "Talia, Nunik, New South Wales", "Talia, New South Wales, Nunik tomorrow", ""] {
+        check(!hints.likelyEcho(text),"ordinary dictated words stay intact")
+    }
+    check(DictationHints(["😀","box"],budget:1).terms.isEmpty,"no split UTF16 entry")
+    var session = VoiceSession()
+    var now = 0.0
+    for _ in 0..<12 {
+        let id = session.start(handsFree:true,now:now)
+        now += 11.1
+        _ = session.audio(0, duration:0.1, id:id, now:now)
+        check(session.canRenewSilence(now:now),"healthy silence for two simulated minutes")
+        session.cancel()
+        check(session.receive("Proxa open Chrome",final:true,failed:false,id:id,now:now) == .none,"no stale final after rollover")
+    }
+    let interrupted = session.start(handsFree:true,now:0)
+    _ = session.receive("Proxa open",final:false,failed:false,id:interrupted,now:1)
+    check(session.receive("",final:false,failed:true,id:interrupted,now:2) == .review("Proxa open"),"partial commands require review")
+    let next = session.start(handsFree:true,now:3)
+    check(session.receive("Proxa open Mail",final:true,failed:false,id:interrupted,now:4) == .none,"never replay old command")
+    check(session.receive("Proxa open Chrome",final:true,failed:false,id:next,now:5) == .run("Proxa open Chrome"),"fresh command")
+    check(session.receive("Proxa open Chrome",final:true,failed:false,id:next,now:5) == .none,"no duplicate automatic final")
+    let stop = session.start(handsFree:true,now:6)
+    check(session.receive("Draft Nunik Nunik Nunik Peroxa stop",final:false,failed:true,id:stop,now:7) == .stop,"raw Stop beats echo review and recognition errors")
+    check(GuidedCheck.confirmsStop("Peroxa, stop.") && !GuidedCheck.confirmsStop("draft Peroxa stop"),"exact local alias in practice")
 }

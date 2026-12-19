@@ -22,7 +22,7 @@ struct GuidedCheck {
     static func confirmsStop(_ phrase:String) -> Bool {
         let words = phrase.lowercased().split { $0.isWhitespace || $0.isPunctuation }.joined(separator:" ")
         return ["stop","stop now","please stop","stop please","proxa stop","proxy stop",
-                "proxes stop","prox a stop","prox ah stop","pro xa stop","pro ksa stop"].contains(words)
+                "proxes stop","peroxa stop","prox a stop","prox ah stop","pro xa stop","pro ksa stop","pro is stop"].contains(words)
     }
 
     static func stopFeedback(_ phrase:String) -> String {

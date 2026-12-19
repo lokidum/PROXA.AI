@@ -19,3 +19,7 @@ Clicky, Glide, Meetily and OpenWhispr include MIT licence material. Open-Cluely 
 ## Source reuse from 0.23.0
 
 The earlier source-only study describes 0.22. Proxa now ships [MIT notices and archive revisions](../ThirdPartyNotices.txt) in its app resources. Clicky’s `leanring-buddy/CompanionResponseOverlay.swift` supplied the flip and clamp logic for CoachPlacement. This adaptation uses Proxa’s own pointer, avoids its panels and falls back to corners. No cursor tracking service or cloud requests were imported.
+
+## Local speech in 0.24.0
+
+Glide’s `apps/macos/Glide/AppleSpeechTranscriptionProvider.swift` supplied the request and delivery guards in SpeechDelivery. Only the on-device path is eligible. OpenWhispr’s `src/utils/dictionaryPromptCap.js` and `src/utils/dictionaryEchoFilter.js` supplied the whole-entry budget and repetition checks ported to DictationHints. Proxa uses these checks on dictated payloads only. A suspected echo requires review. No hints are supplied to the command or approval recognisers.

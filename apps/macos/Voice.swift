@@ -77,6 +77,8 @@ final class Voice {
     private var timer: Task<Void, Never>?
     private var permission: Task<Void, Never>?
     private var session = VoiceSession()
+    private var delivery = SpeechDelivery()
+    var recoverEmptyDrive: (() -> Bool)?
     var renewSilence:(() -> Void)?
     var guidedTime = false
     var pause = VoiceSession.Pause.standard
@@ -148,7 +150,7 @@ final class Voice {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { report("Check your input device"); return }
+        guard format.sampleRate > 0, format.channelCount > 0 else { emptyFailure("Check your input device"); return }
 
         guard let sink = makeStream(handsFree:handsFree,limit:limit) else { return }
         do {
@@ -157,14 +159,14 @@ final class Voice {
             engine.prepare()
             try engine.start()
         } catch {
-            cancel()
-            report("Could not start the microphone. Check Sound input.")
+            emptyFailure("Could not start the microphone. Check Sound input.")
             return
         }
         report(handsFree ? (pause == .manual ? "Listening. Choose Finish." : "Listening. Pause to finish.") : "Listening. Release to finish.")
     }
 
     private func makeStream(handsFree:Bool,limit:TimeInterval) -> AudioSink? {
+        delivery = SpeechDelivery()
         let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime)
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
@@ -266,6 +268,7 @@ final class Voice {
         switch effect {
         case .none: break
         case .finishInput:
+            guard delivery.requestFinalTranscript() else { return }
             closeAudio()
             completeInput?()
             completeInput = nil
@@ -275,6 +278,7 @@ final class Voice {
             closeAudio()
             report("Mic off. Finish within 8 seconds or choose Stop.")
         case .run(let text):
+            guard delivery.deliverFinalTranscriptIfNeeded() else { return }
             cancel()
             execute(text)
         case .review(let text):
@@ -282,13 +286,18 @@ final class Voice {
             review(text)
 
         case .failed(let reason):
-            cancel()
-            report(reason)
+            emptyFailure(reason)
         case .stop:
             // The controller revokes desktop work before tearing down audio.
             if let spokenStop { spokenStop() } else { execute("stop") }
             if engine != nil { cancel() }
         }
+    }
+
+    // VoiceSession routes any nonempty partial to review instead, never here.
+    private func emptyFailure(_ reason: String) {
+        cancel()
+        if recoverEmptyDrive?() != true { report(reason) }
     }
 
     private func closeAudio() {

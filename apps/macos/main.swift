@@ -22,6 +22,7 @@ final class Strip: NSPanel {
     var approvalVoice:Voice?
     var writingRevision:UUID?
     var driveTask:Task<Void,Never>?
+    var driveRecovery = DriveRecovery()
     var guideAfterLaunch = false
     let marker = InsertionMarker()
     let windowBadges = WindowBadges()
@@ -612,13 +613,32 @@ final class Strip: NSPanel {
         let followUp = canvaFollowUp
         canvaFollowUp = nil
         let bundle = pid == front ? NSRunningApplication(processIdentifier:pid)?.bundleIdentifier : nil
+        if fromVoice, !model.practice, !model.vocabulary.entries.isEmpty {
+            let payload: String?
+            switch Command.parse(text) {
+            case .draft(let phrase), .write(let phrase): payload = phrase
+            default: payload = DriveWriting.parse(text,bundle:bundle)?.1
+            }
+            if let payload, DictationHints(model.vocabulary.entries.map(\.spelling)).likelyEcho(payload) {
+                // Keep the original intact. Never silently cut legitimate repeated speech.
+                endDrive()
+                voice.review(text)
+                report("Possible repeated vocabulary. Check the original words before running.")
+                return
+            }
+        }
         if let (style,source) = DriveWriting.parse(text,bundle:bundle) {
             desktop.cancel()
             guard !model.practice else { report("Practice only. Draft unchanged."); return }
             endDrive()
+            let revised = fromVoice && style != .meeting ? model.vocabulary.applying(to:source,limit:8_000) : nil
             model.writingSource = source
             writingRevision = model.revision
             reformat(style)
+            if let revised, revised != source {
+                model.writing = style.format(revised,signature:model.signature)
+                model.writingError = "Check your vocabulary changes before adding this draft."
+            }
             present(.idle,page:.writing)
             panel.makeKeyAndOrderFront(nil)
             return
