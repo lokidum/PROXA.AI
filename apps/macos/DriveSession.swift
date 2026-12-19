@@ -95,7 +95,7 @@ import Cocoa
     func recoverDrive() -> Bool {
         guard model.continuous, !voice.active, !model.practice, !model.guided,
               !model.recovered, model.input.isEmpty, !model.checking,
-              island.phase == .idle || island.phase == .listening || island.phase == .thinking,
+              island.phase == .idle || island.phase == .listening || island.phase == .thinking || island.phase == .completed,
               island.page != .meeting, island.page != .writing, island.request == nil,
               let delay = driveRecovery.nextDelay() else { return false }
         desktop.cancel()
@@ -250,6 +250,7 @@ import Cocoa
         precondition(island.page == .drive && panel.frame.width == 460 && !voice.active)
         model.continuous = true
         precondition(recoverDrive() && driveTask != nil)
+        precondition(island.phase == .completed && recoverDrive() && driveTask != nil)
         stop()
         precondition(!model.continuous && driveTask == nil && voice.recoverEmptyDrive == nil)
         precondition(!recoverDrive())

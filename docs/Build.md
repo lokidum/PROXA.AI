@@ -239,3 +239,9 @@ Six extra offline Australian English fixtures used 48 kHz mono 16-bit audio, eit
 Three reruns of the same noisy long Stop fixture returned recognition mismatch (exit code 1). Keep the standalone Stop and Option Escape fallbacks available. No alternative words such as “stock” are treated as Stop.
 
 An additional one-second quiet tail after noisy speech gave two offline matches out of three. With continued noise only short Stop matched offline. A separate temporary streaming harness fed just the six Stop variants into the debug dictation path, without an executor. Both abrupt endings missed interruption, with one held for review. Both phrases passed with a second of silence or continued noise. No actions ran. The harness used the same generated clips, independently from the live microphone. Neither test establishes reliable cancellation in a noisy room.
+
+## Continuous Chrome handoff in 0.27.0
+
+The blue microphone opens the Drive choice. On the Drive screen the blue microphone starts Drive. Talk once and the hold shortcut remain single commands. The exact Chrome and new tab shortcuts create reviews only. No change to approval grammar. Display changes still cancel coordinate-based work. Launch verification errors clear the queued request before returning to Drive. Incomplete speech cannot enter the manual run field during Drive.
+
+The native smoke check simulates a display change and the verified launch callback. It checks that another listen is scheduled and that Stop cancels it. Verify the actual handoff separately by starting Drive, saying “Open Chrome”, confirming with “Confirm open now”, then requesting “New tab” without touching the mic. Say “Stop” at the second review. No tab should open.

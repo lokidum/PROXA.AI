@@ -239,8 +239,7 @@ final class Voice {
     private func legacy(_ receive: @escaping @MainActor (String,Bool,Bool) -> Void) -> (@Sendable (AVAudioPCMBuffer) -> Void)? {
         guard let speech = ["en-AU", "en-US"].compactMap({ SFSpeechRecognizer(locale:Locale(identifier:$0)) })
             .first(where: { $0.supportsOnDeviceRecognition && $0.isAvailable }) else {
-            cancel()
-            report("Offline English unavailable. Check Dictation settings.")
+            emptyFailure("Offline English unavailable. Check Dictation settings.")
             return nil
         }
         let request = SFSpeechAudioBufferRecognitionRequest()

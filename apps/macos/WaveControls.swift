@@ -31,6 +31,10 @@ private struct RailStyle: ButtonStyle {
         state.numbersID == nil && (state.phase == .idle || state.phase == .completed) &&
         model.input.isEmpty && !model.recovered
     }
+    private var voiceChoice: String {
+        if state.page == .drive { return model.ready ? "Start Drive" : "Enable voice" }
+        return "Choose continuous Drive or one command"
+    }
     private var canDim: Bool {
         !state.expanded && state.phase == .idle && !model.railHovered && !model.active &&
         !solid && contrast != .increased && finish != .contrast
@@ -46,7 +50,9 @@ private struct RailStyle: ButtonStyle {
                 VStack(spacing:8) {
                 Button {
                     if state.page == .meeting || state.page == .writing { return }
-                    if offerDrive { owner.openDrive() }
+                    if offerDrive && state.page == .drive {
+                        if model.ready { owner.beginDrive() } else { owner.enable() }
+                    } else if offerDrive { owner.openDrive() }
                     else if model.ready || model.active || state.numbersID != nil { owner.toggle() }
                     else { owner.show(); owner.drawer(.settings); owner.enable() }
                 } label: {
@@ -54,8 +60,8 @@ private struct RailStyle: ButtonStyle {
                         .font(.system(size:20,weight:.semibold)).foregroundStyle(.white)
                         .frame(width:44,height:44).background(sky,in:Circle())
                         .shadow(color:blue.opacity(0.23),radius:5,y:3)
-                }.accessibilityLabel(model.continuous ? "End Drive" : model.active ? "Finish listening" : offerDrive ? "Choose continuous Drive or one command" : model.ready ? "Talk once" : "Enable voice")
-                    .help(model.continuous ? "End Drive" : model.active ? "Finish" : offerDrive ? "Continuous Drive or one command" : !model.ready ? "Enable voice" : "Talk once")
+                }.accessibilityLabel(model.continuous ? "End Drive" : model.active ? "Finish listening" : offerDrive ? voiceChoice : model.ready ? "Talk once" : "Enable voice")
+                    .help(model.continuous ? "End Drive" : model.active ? "Finish" : offerDrive ? voiceChoice : !model.ready ? "Enable voice" : "Talk once")
                     .disabled(state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.imageImport != nil)
                 Button(action:owner.inspect) {
                     Image(systemName:"waveform").font(.system(size:23,weight:.medium))
