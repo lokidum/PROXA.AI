@@ -107,6 +107,15 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
+        if let index = arguments.firstIndex(of:"--rehearsal-test"), arguments.indices.contains(index+2) {
+            Task {
+                do {
+                    try await checkGuidedPipeline(Array(arguments[(index+1)...(index+2)]))
+                    exit(0)
+                } catch { print("Guided pipeline failed: \(error)"); exit(1) }
+            }
+            return
+        }
         diagnosticLaunch = diagnosticLaunch || arguments.contains("--preview")
         #endif
         if arguments.contains("--instance-check") { exit(InstanceGuard.acquire() ? 0 : 10) }

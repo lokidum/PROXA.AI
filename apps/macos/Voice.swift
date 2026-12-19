@@ -142,6 +142,21 @@ final class Voice {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { report("Check your input device"); return }
 
+        guard let sink = makeStream(handsFree:handsFree,limit:limit) else { return }
+        do {
+            try sink.install(on: input)
+            self.engine = engine
+            engine.prepare()
+            try engine.start()
+        } catch {
+            cancel()
+            report("Could not start the microphone. Check Sound input.")
+            return
+        }
+        report(handsFree ? "Listening. Pause to finish." : "Listening. Release to finish.")
+    }
+
+    private func makeStream(handsFree:Bool,limit:TimeInterval) -> AudioSink? {
         let id = session.start(handsFree: handsFree, now: now, limit: limit)
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
@@ -158,11 +173,11 @@ final class Voice {
             completeInput = { pipeline.finish() }
             cancelLocal = { pipeline.cancel() }
         } else {
-            guard let feed = legacy(receive) else { return }
+            guard let feed = legacy(receive) else { return nil }
             consume = feed
         }
         #else
-        guard let feed = legacy(receive) else { return }
+        guard let feed = legacy(receive) else { return nil }
         consume = feed
         #endif
         let sink = AudioSink(consume:consume) { [weak self] rms, duration in
@@ -175,17 +190,6 @@ final class Voice {
             }
         }
         self.sink = sink
-        do {
-            try sink.install(on: input)
-            self.engine = engine
-            engine.prepare()
-            try engine.start()
-        } catch {
-            cancel()
-            report("Could not start the microphone. Check Sound input.")
-            return
-        }
-        report(handsFree ? "Listening. Pause to finish." : "Listening. Release to finish.")
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
@@ -194,7 +198,23 @@ final class Voice {
                 self.apply(effect)
             }
         }
+        return sink
     }
+
+    #if DEBUG
+    /// Feed generated PCM at real-time speed through the same converter, level
+    /// meter and silence detector as the microphone. Never open an input node.
+    func streamTestAudio(_ file: AVAudioFile) async throws {
+        guard installed != nil, let sink = makeStream(handsFree:true,limit:15),
+              let chunk = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024) else { return }
+        while recording && file.framePosition < file.length {
+            try file.read(into:chunk,frameCount:1024)
+            guard chunk.frameLength > 0 else { return }
+            sink.append(chunk)
+            try await Task.sleep(for:.seconds(Double(chunk.frameLength)/file.processingFormat.sampleRate))
+        }
+    }
+    #endif
 
     private func legacy(_ receive: @escaping @MainActor (String,Bool,Bool) -> Void) -> (@Sendable (AVAudioPCMBuffer) -> Void)? {
         guard let speech = ["en-AU", "en-US"].compactMap({ SFSpeechRecognizer(locale:Locale(identifier:$0)) })
