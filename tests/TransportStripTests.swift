@@ -53,7 +53,35 @@ func checkTransportStrip() {
     let next = button("Next frame",x:100)
     let toggle = button("Play/Pause")
     let strip = group([next,toggle,back],"")
+    let jump = button("Go To Next Edit Point",x:150)
+    let program = group([jump],"Program Monitor")
+    let source = group([jump],"Source Monitor")
+    let extended = group([next,jump,toggle,back],"")
+    rejected(.ambiguous) { try find([program,source],.nextEdit,.premiere) }
+    rejected(.ambiguous) { try find([program,extended],.nextEdit,.premiere) }
+    rejected(.ambiguous) { try find([group([source],"Program Monitor")],.nextEdit,.premiere) }
+    rejected(.ambiguous) { try find([group([program],"Source Monitor")],.nextEdit,.premiere) }
+    rejected(.ambiguous) { try find([group([jump,jump],"Program Monitor")],.nextEdit,.premiere) }
+    rejected(.ambiguous) {
+        try find([Node("AXGroup",["Program Monitor","Source Monitor"],children:[jump])],.nextEdit,.premiere)
+    }
     do {
+        for (action,name) in [(EditorTransport.nextEdit,"Go To Next Edit Point"),
+                              (.previousEdit,"Go To Previous Edit Point"),(.goToIn,"Go To In Point"),(.goToOut,"Go To Out Point")] {
+            let target = button(name)
+            let nested = group([Node("AXToolbar",children:[target])],"Program Monitor")
+            check(try find([nested],action,.premiere)?.button == target,"timeline navigation in Program Monitor")
+            check(try find([group([target],"Source Monitor")],action,.premiere) == nil,"never navigate a source clip")
+            check(try find([group([target],"Player")],action,.capcut) == nil,"do not borrow Premiere labels")
+            check(try find([group([Node("AXButton",[name])],"Program Monitor")],action,.premiere) == nil,"hidden edit control")
+            check(try find([group([Node("AXButton",[name,"Add Edit"],frame:target.frame)],"Program Monitor")],action,.premiere) == nil,"conflicting action")
+        }
+        check(try find([extended],.nextEdit,.premiere) == nil,"anonymous row cannot grant edit navigation")
+        check(try find([extended],.toggle,.premiere)?.button == toggle,"extra edit controls preserve existing playback")
+        for panel in ["Button Editor","Source Monitor: Clip","Shot Comparison","Effects"] {
+            let wrapped = group([group([jump],panel)],"Program Monitor")
+            check(try find([wrapped],.nextEdit,.premiere) == nil,"nested named panel cannot inherit monitor authority")
+        }
         let result = try find([player])
         check(result?.button == play && result?.frame == play.frame && result?.labels == ["Play"] &&
               result?.action == .play,"match the visible native button and retain its identity")

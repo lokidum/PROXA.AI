@@ -22,6 +22,8 @@ enum TransportStrip {
 
     static func find<T:Tree>(_ tree:T, window:T.Node, editor:EditorApp,
                              action:EditorTransport) throws -> Match<T.Node>? {
+        let timeline = action.isTimelineNavigation
+        guard !timeline || editor == .premiere else { return nil }
         var budget = 900
         var scopes = 0
         var matches = [Match<T.Node>]()
@@ -32,24 +34,29 @@ enum TransportStrip {
         case .iMovie, .finalCut: players = ["viewer"]
         case .resolve: return nil
         }
-        func visit(_ node:T.Node, inPlayer:Bool, depth:Int, knownRole:String? = nil) throws {
+        func visit(_ node:T.Node, inPlayer:Bool, depth:Int, knownRole:String? = nil,
+                   monitor:String? = nil) throws {
             try Task.checkCancellation()
             guard budget > 0, depth <= 20 else { throw Failure.limit }
             budget -= 1
             let role = try knownRole ?? tree.role(node)
             guard depth != 0 || role == "AXWindow" else { throw Failure.unsafe }
             if role == "AXButton" {
+                guard inPlayer, !timeline || monitor == "program monitor" else { return }
                 let labels = try tree.labels(node)
-                guard let intent = EditorTransport.allCases.first(where:{ $0.matches(labels:labels,editor:editor) }),
+                guard action.matches(labels:labels,editor:editor),
                       let rect = try tree.visibleButton(node) else { return }
-                if inPlayer && action == intent {
-                    matches.append(Match(button:node,frame:rect,action:intent,labels:labels))
-                }
+                matches.append(Match(button:node,frame:rect,action:action,labels:labels))
                 return
             }
             guard depth == 0 || ["AXGroup","AXSplitGroup","AXToolbar","AXScrollArea","AXTabGroup","AXLayoutArea","AXLayoutItem"].contains(role) else { return }
             let names = depth == 0 ? [] : try tree.labels(node).map { $0.lowercased() }
-            let player = inPlayer || (Set(names).count == 1 && names.contains(where:players.contains))
+            let named = names.first(where:players.contains)
+            if timeline, named != nil, (inPlayer || Set(names).count != 1) { throw Failure.ambiguous }
+            // A palette such as Button Editor can contain identical buttons
+            // for customisation. Only unnamed wrappers inherit the monitor.
+            if timeline && inPlayer && names.contains(where:{ !$0.isEmpty }) { return }
+            let player = inPlayer || (Set(names).count == 1 && named != nil)
             if player && !inPlayer { scopes += 1 }
             let nodes = try tree.children(node,limit:budget)
             guard nodes.count <= budget, depth < 20 || nodes.isEmpty else { throw Failure.limit }
@@ -61,11 +68,11 @@ enum TransportStrip {
                     budget -= 1
                     let labels = try tree.labels(child)
                     if let intent = EditorTransport.allCases.first(where:{ $0.matches(labels:labels,editor:editor) }),
-                       let rect = try tree.visibleButton(child) {
+                       !intent.isTimelineNavigation, let rect = try tree.visibleButton(child) {
                         row.append(Match(button:child,frame:rect,action:intent,labels:labels))
                     }
                 } else {
-                    try visit(child,inPlayer:player,depth:depth+1,knownRole:childRole)
+                    try visit(child,inPlayer:player,depth:depth+1,knownRole:childRole,monitor:named ?? monitor)
                 }
             }
             // Unlabelled toolbars must have both frame controls flanking one
