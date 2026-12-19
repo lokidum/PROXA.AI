@@ -2,10 +2,11 @@ import Foundation
 
 /// The preview is the complete query. Never include screen content or a lesson question.
 enum ManualRequest: Equatable {
-    case current, named(String)
+    case current, named(String), openPage
 
     static func parse(_ text:String) -> Self? {
         let key = Command.normal(text)
+        if ["use this guide","use this page as my manual","use this page as a guide","learn from this page","read this guide"].contains(key) { return .openPage }
         if ["find the manual","find a manual","find the guide","find this app's manual","find the manual for this app","find app help","use the manual","find this app’s manual"].contains(key) { return .current }
         for prefix in ["find the manual for ","find a manual for ","find the guide for ","find documentation for "] where key.hasPrefix(prefix) {
             let name = String(key.dropFirst(prefix.count))

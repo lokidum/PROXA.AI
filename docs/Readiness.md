@@ -57,3 +57,5 @@ Version 0.35.0 estimates 41 points. The first two video points cover a native ed
 Version 0.36.0 estimates 43 points. Two more video points reflect complete multi-caption, trim and music exports with independently decoded frames and audio, supported by native playback checks. The 24 synthetic vision tests and generated audio do not replace field trials. No new credit for voice or general screen control.
 
 Version 0.37.0 holds at 43 points on the original scale. The earlier clip exports remain historical evidence. They do not demonstrate external editor control. Acceptance now needs guided edits in real applications, correct source selection on unfamiliar Macs, a live audio route and a consented meeting trial. A successful query preview does not establish publisher authenticity.
+
+Version 0.38.0 remains at 43 points. Eight official article requests and topic indexing passed on the development Mac. The browser path has synthetic Accessibility coverage. Verify a live page with permission, ask grounded follow-ups and complete an observed task in an unfamiliar app before crediting further screen or workflow readiness.

@@ -145,3 +145,24 @@ Say “Find documentation for Blender” to prepare a search even if Blender is 
 “Edit a video” lists recognised installations. “Open Premiere Pro” can resolve a versioned Adobe folder. When a publisher team has not been pinned, Proxa requests review. Learning mode explains trimming in the chosen app. If an individual control cannot be located, use the diagram and explanation. A lesson never clicks the timeline.
 
 “Live captions” opens a separate consent panel. Starting capture uses a private Core Audio tap excluding Proxa, without a microphone or screen recording stream. Six seconds without an update clears the standalone text. Drag the panel by its background and adjust reading size. The spoken words in Mac audio never dispatch actions or stop capture. Use X or Option Escape. In a meeting, floating captions mirror the existing session. Closing the mirror keeps the meeting alive. The rail Stop ends it and clears the session.
+
+## Online guides in 0.38.0
+
+**From Drive**, say “Find the manual for FL Studio”. The lesson offers one article with its exact address. “Load guide” requests only that page. “Show source” and “Read source” let you check the evidence. If the on-device language model is unavailable, use “Show source” to browse matching passages. “Remove guide” clears the source. Stop also forgets any question waiting for a download.
+
+**From a browser**, bring an HTTPS guide into focus in Safari or Google Chrome. Say “Use this guide”. This reads the visible page once, without taking a screenshot, downloading a link or opening another tab. The displayed site and excerpt identify an unverified source. The source remains available when you switch back to the app you are learning. To change sections, scroll the guide, remove the old source and ask again.
+
+Only use the browser command on pages you are comfortable sharing with the on-device tutor. It requires macOS Accessibility permission. Proxa checks the foreground browser, focus, page URL, window, visible bounds and read-only text. It skips form controls, nested web areas and partially visible text. Private browsing flags are not available in every browser or language. Avoid sensitive pages. Some complex pages, PDFs, long or partially visible paragraphs and browser versions expose no suitable text. Paste a short excerpt or attach a file if needed.
+
+| Product | Direct article |
+| --- | --- |
+| Blender 5.0 | [Editing strips](https://docs.blender.org/manual/en/5.0/video_editing/edit/montage/editing.html) |
+| FL Studio | [Channel Rack](https://www.image-line.com/fl-studio-learning-content/fl-studio-online-manual/html/channelrack.htm) |
+| Ableton Live 12 | [Recording clips](https://www.ableton.com/en/live-manual/12/recording-new-clips/) |
+| Audacity | [Recording, editing and exporting](https://manual.audacityteam.org/man/basic_recording_editing_and_exporting.html) |
+| iMovie | [Trimming clips](https://support.apple.com/en-au/guide/imovie/movf8b8fc9b2/mac) |
+| Final Cut Pro | [Ripple edits](https://support.apple.com/en-au/guide/final-cut-pro/ver9847ec25/mac) |
+| Visual Studio Code | [User interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface.md) |
+| LibreOffice Calc | [SUM](https://help.libreoffice.org/latest/en-GB/text/scalc/01/func_sum.html?DbPAR=CALC) |
+
+Each direct source covers one topic. Check the software version before following a step. Up to 512 passages or 120,000 characters are indexed. Long articles such as the Ableton chapter can be partial. A blocked page or redirect never triggers an automatic search. For [Premiere trimming](https://helpx.adobe.com/premiere/desktop/edit-projects/trim-clips/trim-a-clip.html), open Adobe Help in your browser. The direct request was declined during testing.

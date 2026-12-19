@@ -47,18 +47,96 @@ import SwiftUI
         return reply.isEmpty ? session.prompt : reply
     }
     private(set) var manualQuery:String?
+    private(set) var offeredGuide:PublisherGuide?
+    private(set) var readingGuide = ""
+    private(set) var guideQuestion:String?
     private var revision = UUID()
 
-    private func discover(_ intent:ManualRequest,owner:App) {
+    private func guideReady(_ owner:App,notice:String) {
+        if let question = guideQuestion {
+            guideQuestion = nil
+            audioNotice = ""
+            // Never reroute delayed text through the desktop command parser.
+            library.ask(question)
+        } else if owner.model.continuous {
+            announce(owner,wordsOverride:notice)
+        }
+    }
+
+    func loadPublisher(_ guide:PublisherGuide,owner:App,
+                       fetch:@escaping @Sendable (PublisherGuide) async throws -> LessonReference = { try await PublisherManual.fetch($0) }) {
+        guard offeredGuide == guide, !reading, !library.attached, !library.busy,
+              owner.model.mode == .learn, !owner.model.guided, !owner.model.practice,
+              !owner.model.recovered, !owner.island.exclusive, owner.island.request == nil,
+              owner.island.page == .drive || owner.model.continuous else { return }
+        endHint(resuming:owner)
+        let token = UUID()
+        revision = token
+        reading = true
+        readingGuide = "Reading " + (guide.url.host ?? guide.title)
+        reply = "Fetching the selected article…"
+        pending = Task { [weak self,weak owner] in
+            guard !Task.isCancelled else { return }
+            let result = try? await fetch(guide)
+            guard let self, self.revision == token, !Task.isCancelled,
+                  let owner, owner.model.mode == .learn else { return }
+            self.reading = false
+            self.readingGuide = ""
+            guard let result else {
+                self.guideQuestion = nil
+                defer { if owner.model.continuous { self.announce(owner) } }
+                self.reply = "I couldn’t load this article. Try the search, or open a guide in Safari or Chrome and say “Use this guide”."
+                return
+            }
+            self.offeredGuide = nil
+            self.manualQuery = nil
+            self.library.attach(result,name:guide.title,source:guide.url.absoluteString)
+            self.guideReady(owner,notice:"I have the article. What would you like to know?")
+        }
+    }
+
+    private func openPage(_ origin:pid_t,owner:App) {
+        let token = revision
+        reading = true
+        readingGuide = "Reading the visible page on this Mac"
+        reply = "Checking for guide text in Safari or Chrome…"
+        pending = Task { [weak self,weak owner] in
+            let result = await BrowserManual.read(pid:origin)
+            guard let self, self.revision == token, !Task.isCancelled,
+                  let owner, owner.model.mode == .learn else { return }
+            self.reading = false
+            self.readingGuide = ""
+            guard let result else {
+                self.guideQuestion = nil
+                self.reply = "I couldn’t read that page. Focus the guide in Safari or Chrome, check Accessibility access and try again. You can also paste an excerpt."
+                if owner.model.continuous { self.announce(owner) }
+                return
+            }
+            self.library.attach(result.reference,name:"Visible guide · Unverified",source:result.name)
+            self.guideReady(owner,notice:"I have the visible text. What would you like to know?")
+        }
+    }
+
+    private func discover(_ intent:ManualRequest,owner:App,origin:pid_t) {
         clear(resuming:owner)
+        if intent == .openPage { openPage(origin,owner:owner); return }
         func offer(_ name:String) {
+            offeredGuide = PublisherGuide.match(name)
             manualQuery = ManualRequest.query(name)
-            reply = manualQuery == nil ? "Say “Find the manual for” and the app name." :
-                "I haven’t verified a manual yet. Review the search below. Choose the publisher’s guide, then attach a file or paste an excerpt."
+            defer {
+                if owner.model.continuous {
+                    announce(owner,wordsOverride:offeredGuide.map { $0.title + ". Say load guide to request this article from " + ($0.url.host ?? "the publisher") } ?? reply)
+                }
+            }
+            if let guide = offeredGuide {
+                reply = "Say “Load guide” to request this article from " + (guide.url.host ?? "the publisher") + ". Your question stays on this Mac."
+            } else {
+                reply = "Open the publisher’s guide in Safari or Chrome and say “Use this guide”. I’ll read the visible text on this Mac."
+            }
         }
         if case .named(let name) = intent,
-           NSWorkspace.shared.frontmostApplication?.localizedName?.lowercased() != name { offer(name); return }
-        guard let app = NSWorkspace.shared.frontmostApplication, app != .current,
+           origin <= 0 || NSWorkspace.shared.frontmostApplication?.localizedName?.lowercased() != name { offer(name); return }
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == origin, app != .current,
               app.activationPolicy == .regular, let url = app.bundleURL, let name = app.localizedName,
               ManualRequest.query(name) != nil else {
             reply = "Bring the app forward or say “Find the manual for” and its name."
@@ -130,12 +208,17 @@ import SwiftUI
         pending?.cancel()
         pending = nil
         request.cancel()
-        if thinking { reply = "Ask again when you’re ready." }
+        if thinking || !readingGuide.isEmpty { reply = "Ask again when you’re ready." }
+        readingGuide = ""
+        guideQuestion = nil
         reading = false
         thinking = false
     }
     func clear(resuming owner:App? = nil) {
         manualQuery = nil
+        offeredGuide = nil
+        readingGuide = ""
+        guideQuestion = nil
         library.clear()
         endHint(resuming:owner)
         revision = UUID()
@@ -167,25 +250,45 @@ import SwiftUI
         reply = "You changed apps. Say “look again” for the next step."
         source = "Screen changed"
     }
-    func respond(_ raw:String,owner:App,submitted:Bool = false) {
+    func respond(_ raw:String,owner:App,submitted:Bool = false,manualPID:pid_t? = nil) {
         let text = String(raw.trimmingCharacters(in:.whitespacesAndNewlines).prefix(500))
         guard !owner.model.practice, !owner.model.guided, owner.model.mode == .learn,
               !owner.island.exclusive else { return }
         if Command.parse(text) == .stop { owner.stop(); return }
         guard !library.busy else { return }
+        if reading && !readingGuide.isEmpty {
+            if !submitted, LearningSession.isQuestion(text), guideQuestion == nil {
+                guideQuestion = text
+                reply = "I’ll check your question as soon as the guide is ready."
+            }
+            return
+        }
         endHint(resuming:owner)
         pointer = owner.pointer
         let draft = input
         input = ""
         audioNotice = ""
         let key = Command.normal(text)
-        if let intent = ManualRequest.parse(text), !library.attached { discover(intent,owner:owner); return }
+        if let intent = ManualRequest.parse(text) {
+            if library.attached {
+                audioNotice = "Say “Remove guide” to change sources."
+                if owner.model.continuous { announce(owner,wordsOverride:audioNotice) }
+                return
+            }
+            discover(intent,owner:owner,origin:manualPID ?? owner.front)
+            return
+        }
+        if let guide = offeredGuide, ["load guide","load the guide","load article","load the article"].contains(key) {
+            loadPublisher(guide,owner:owner)
+            return
+        }
         if manualQuery != nil && ["search for the manual","search online","search the web"].contains(key) {
             owner.searchManual()
             return
         }
         manualQuery = nil
-        if library.attached && ["remove file","forget document","detach document","remove document","new topic","new goal","start over","change goal"].contains(key) {
+        offeredGuide = nil
+        if library.attached && ["remove guide","forget guide","remove file","forget document","detach document","remove document","new topic","new goal","start over","change goal"].contains(key) {
             clear(resuming:owner)
             return
         }
@@ -409,7 +512,7 @@ import SwiftUI
                 if !tutor.library.attached {
                     Button { tutor.respond("Find the manual",owner:owner) } label: {
                         Image(systemName:"book.closed").frame(width:36,height:40)
-                    }.buttonStyle(.plain).disabled(tutor.library.busy)
+                    }.buttonStyle(.plain).disabled(tutor.library.busy || !tutor.readingGuide.isEmpty)
                     .accessibilityLabel("Find the front app’s manual").help("Find the front app’s manual")
                 }
                 if !compact || tutor.library.attached {
@@ -419,7 +522,7 @@ import SwiftUI
                     } label: {
                         Image(systemName:tutor.library.attached ? "xmark.circle" : "paperclip")
                             .foregroundStyle(Ink.accent).frame(width:44,height:44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(tutor.library.busy)
+                    }.buttonStyle(.plain).disabled(tutor.library.busy || !tutor.readingGuide.isEmpty)
                         .accessibilityLabel(tutor.library.attached ? "Remove file and clear lesson" : "Learn from a file")
                         .help(tutor.library.attached ? "Remove file and clear lesson" : "Choose a local PDF, TXT or Markdown file")
                 }
@@ -445,27 +548,42 @@ import SwiftUI
                     Text(tutor.speaking && owner.model.recording ? "Stop only" : owner.model.recording ? "Listening" : "Mic off").font(.caption).foregroundStyle(Ink.soft)
                 }
             }
-            if tutor.library.attached {
-                Label(tutor.library.name.hasSuffix(".help") ? "Selected help topics only · On this Mac" : tutor.library.truncated ? "Part of file only · On this Mac" : "File only · Read aloud on request",systemImage:"lock.fill")
+            if tutor.library.attached && !tutor.audioNotice.isEmpty {
+                Text(tutor.audioNotice).font(.caption).foregroundStyle(Ink.soft)
+            } else if tutor.library.attached {
+                Label(tutor.library.guideSource != nil ? (tutor.library.truncated ? "Partial guide · On this Mac" : "Guide excerpt · On this Mac") : tutor.library.name.hasSuffix(".help") ? "Selected help topics only · On this Mac" : tutor.library.truncated ? "Part of file only · On this Mac" : "File only · Read aloud on request",systemImage:"lock.fill")
                     .foregroundStyle(Ink.soft).font(.caption)
             } else if tutor.pages.count > 1 && !compact {
                 partControls
             } else if !tutor.session.goal.isEmpty || tutor.reading || !tutor.audioNotice.isEmpty {
-                Text(tutor.reading ? "Checking the front app…" : !tutor.audioNotice.isEmpty ? tutor.audioNotice : tutor.source)
+                Text(tutor.reading ? (tutor.readingGuide.isEmpty ? "Checking the front app…" : tutor.readingGuide) : !tutor.audioNotice.isEmpty ? tutor.audioNotice : tutor.source)
                     .foregroundStyle(Ink.soft).font(.caption).lineLimit(2)
             }
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                 Text(verbatim:tutor.message).font(.system(size:17)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                     .frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
-                if let query = tutor.manualQuery {
-                    Text(verbatim:query).font(.headline).textSelection(.enabled)
-                    HStack {
-                        Button("Review Google search",action:owner.searchManual)
-
+                if let location = tutor.library.guideSource {
+                    Text(verbatim:location).font(.caption).foregroundStyle(Ink.soft).textSelection(.enabled)
+                }
+                if let query = tutor.manualQuery, !tutor.reading {
+                    if let guide = tutor.offeredGuide {
+                        VStack(alignment:.leading,spacing:7) {
+                            Label(guide.title,systemImage:"book.pages").font(.headline)
+                            Text(verbatim:guide.url.absoluteString).font(.caption).textSelection(.enabled)
+                                .fixedSize(horizontal:false,vertical:true)
+                            Button("Load guide") { tutor.loadPublisher(guide,owner:owner) }
+                                .buttonStyle(.borderedProminent).tint(Ink.accent)
+                        }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
+                            .background(Ink.mist,in:.rect(cornerRadius:14))
                     }
+                    Text(verbatim:query).font(.subheadline).textSelection(.enabled)
+                    Button("Review Google search",action:owner.searchManual)
                 }
                 if !tutor.library.attached && (tutor.manualQuery != nil || tutor.session.goal.isEmpty) && !tutor.reading {
+                    Button { tutor.respond("Use this guide",owner:owner) } label: {
+                        Label("Use visible guide in Safari or Chrome",systemImage:"safari")
+                    }.accessibilityHint("Reads the visible page text once using Accessibility")
                     PasteButton(payloadType:String.self) { values in
                         if let first = values.first { tutor.pasteManual(first,owner:owner) }
                     }.accessibilityLabel("Paste guide text").help("Learn from a copied manual excerpt")
@@ -485,11 +603,11 @@ import SwiftUI
             }.id(String(tutor.pages.index) + tutor.message)
             if !compact {
                 HStack {
-                    TextField(tutor.library.attached ? "Ask about this file" : tutor.pages.count > 0 ? "Ask a follow-up question" : "I want to learn music",text:$tutor.input)
+                    TextField(tutor.library.attached ? "Ask about this source" : tutor.pages.count > 0 ? "Ask a follow-up question" : tutor.manualQuery != nil ? "Ask about another app" : "What would you like to learn?",text:$tutor.input)
                         .textFieldStyle(.plain).onSubmit { send() }
                     Button(action:send) { Image(systemName:"arrow.up.circle.fill").font(.system(size:25)).foregroundStyle(Ink.accent).frame(width:40,height:42) }
                         .accessibilityLabel("Ask Proxa").disabled(tutor.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                }.disabled(tutor.library.busy).padding(.leading,12).background(.white.opacity(0.86),in:.rect(cornerRadius:13))
+                }.disabled(tutor.library.busy || !tutor.readingGuide.isEmpty).padding(.leading,12).background(.white.opacity(0.86),in:.rect(cornerRadius:13))
             } else if tutor.pages.count > 1 {
                 partControls
             } else {

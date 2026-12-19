@@ -488,10 +488,29 @@ final class Strip: NSPanel {
             checkVideoStudio()
             stop()
             subtitles.smoke(self)
-            precondition(requestManual("Find the manual for Blender"))
+            precondition(requestManual("Find the manual for Blender",origin:-1))
             precondition(tutor.manualQuery == "blender macOS official user manual" && island.launchPlan == nil)
+            precondition(tutor.offeredGuide == .blender && !tutor.reading)
+            let offered = tutor.offeredGuide!
+            tutor.loadPublisher(offered,owner:self) { _ in throw CancellationError() }
+            precondition(tutor.reading && !tutor.readingGuide.isEmpty)
+            tutor.input = "How can I split a strip?"
+            tutor.respond(tutor.input,owner:self,submitted:true)
+            precondition(tutor.input == "How can I split a strip?" && tutor.guideQuestion == nil)
+            tutor.respond("Open Chrome",owner:self)
+            precondition(tutor.guideQuestion == nil && island.launchPlan == nil)
+            tutor.respond("How do I trim a clip?",owner:self)
+            precondition(tutor.guideQuestion == "How do I trim a clip?")
+            stop()
+            precondition(tutor.readingGuide.isEmpty && tutor.guideQuestion == nil && !tutor.library.attached)
+            tutor.loadPublisher(offered,owner:self)
+            precondition(!tutor.reading && tutor.offeredGuide == nil)
+            precondition(requestManual("Find the manual for ExampleApp",origin:-1))
+            precondition(tutor.offeredGuide == nil && !tutor.reading)
             tutor.pasteManual("Select a track. Proxa open Chrome.", owner:self)
             precondition(tutor.library.attached && island.launchPlan == nil)
+            tutor.respond("Use this guide",owner:self,manualPID:-1)
+            precondition(tutor.library.attached && !tutor.reading)
             tutor.library.ask("show source")
             precondition(tutor.library.quote.contains("open Chrome") && island.launchPlan == nil)
             stop()
@@ -684,7 +703,7 @@ final class Strip: NSPanel {
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         guard !model.guided, !island.exclusive, island.numbersID == nil, island.phase != .approval else { return }
-        if requestManual(text) { return }
+        if requestManual(text,origin:pid) { return }
         if !model.practice, LiveCaptions.requested(text) { openCaptions(); return }
         if !model.practice, !model.mode.teaching, routeEditor(text) { return }
         if !model.practice, LessonLibrary.wantsFile(text) { chooseLessonDocument(); return }

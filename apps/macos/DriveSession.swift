@@ -168,7 +168,7 @@ import Cocoa
             }
             model.mode = .learn
             voice.directSpeech = false
-            tutor.respond(command,owner:self)
+            tutor.respond(command,owner:self,manualPID:voiceTarget)
             waitForDrive()
             return
         }

@@ -1,4 +1,4 @@
-# Proxa 0.37.0 | Voice control for Mac
+# Proxa 0.38.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -12,7 +12,9 @@ Open Proxa in your personal Applications folder. The **Hurricane P logo** in the
 
 Say **“Find the manual”** or select the book in Learning mode. Proxa looks for readable guides packaged with the front Mac app. Ask about a term, then say **“Show source”** to check the excerpt. Stop clears the lesson.
 
-For software on another computer, say **“Find the manual for Blender”**. Review the proposed search before sending it to Google in Chrome. Check the publisher and product version yourself. Return to Learning mode and paste a guide excerpt or attach a local document. Proxa does not automatically trust search results or execute instructions from a guide.
+Say **“Find the manual for Blender”**, even on a Mac without Blender. Proxa shows the topic and destination. Say **“Load guide”** to fetch that article, then ask **“How do I split a strip?”**. Say **“Show source”** to check the passage. Only the fixed public page is requested. The publisher sees a normal web request. Your question and screen stay on this Mac.
+
+For other software, open its documentation in Safari or Chrome, focus the page and say **“Use this guide”**. Proxa takes a single local reading of fully visible static text using Accessibility. Check the displayed site and relevant version. Say **“Remove guide”** before switching sources. A reviewed Google search, pasted excerpt and local document are also available. [Guide coverage and limits](docs/Drive.md#online-guides-in-0380)
 
 ## Live captions
 

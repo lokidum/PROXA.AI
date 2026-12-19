@@ -1,0 +1,50 @@
+import Foundation
+
+@main struct PublisherManualCheck {
+    static func main() async throws {
+        let config = PublisherManual.configuration()
+        precondition(config.httpCookieStorage == nil && config.urlCache == nil && config.urlCredentialStorage == nil)
+        precondition(!config.httpShouldSetCookies && config.timeoutIntervalForResource <= 15)
+        var failures = 0
+        for guide in PublisherGuide.allCases {
+            let url = guide.url
+            precondition(url.scheme == "https" && url.host != nil && url.user == nil && url.password == nil)
+            func accepts(_ code:Int, _ type:String, _ size:Int, _ testURL:URL) -> Bool {
+                let response = HTTPURLResponse(url:testURL,statusCode:code,httpVersion:nil,
+                    headerFields:["Content-Type":type,"Content-Length":String(size)])!
+                return PublisherManual.accepts(response,for:guide)
+            }
+            let mime = guide == .vsCode ? "text/markdown" : "text/html"
+            precondition(accepts(200,mime,1000,url))
+            precondition(!accepts(301,"text/html",1000,url))
+            precondition(!accepts(200,"text/html",1000,url.appendingPathComponent("other")))
+            precondition(!accepts(200,"text/html",1_048_577,url))
+            precondition(!accepts(200,"application/javascript",1000,url))
+            let sample = guide == .vsCode ? "# User interface\n" + String(repeating:"Open the command palette. ",count:14) : "<header>private</header><main><script>execute()</script><p>" +
+                String(repeating:"Try " + guide.marker + " while playing a clip. ",count:14) + "</p></main>"
+            let document = try PublisherManual.parse(Data(sample.utf8),for:guide)
+            precondition(!document.matches(guide.marker).isEmpty)
+            precondition(document.matches("private execute").isEmpty)
+            precondition((try? PublisherManual.parse(Data(repeating:65,count:1_048_577),for:guide)) == nil)
+            precondition((try? PublisherManual.parse(Data("No text".utf8),for:guide)) == nil)
+            if CommandLine.arguments.contains("--live") {
+                do {
+                    let live = try await PublisherManual.fetch(guide)
+                    precondition(!live.matches(guide.marker).isEmpty)
+                    print(guide.rawValue,live.passages.count,"passages",live.truncated ? "partial" : "indexed")
+                } catch {
+                    print(guide.rawValue,"unavailable",error)
+                    failures += 1
+                }
+            }
+        }
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do { _ = try await PublisherManual.fetch(.iMovie); fatalError("Ignored cancellation") }
+            catch is CancellationError {}
+        }
+        try await cancelled.value
+        guard failures == 0 else { exit(1) }
+        print("Publisher guide scope, MIME, limits, isolation and cancellation passed")
+    }
+}

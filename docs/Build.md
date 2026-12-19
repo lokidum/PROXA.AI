@@ -1,4 +1,4 @@
-# Proxa 0.37.0 | Build record
+# Proxa 0.38.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -297,3 +297,11 @@ A first attempt with the SwiftUI video player crashed during runtime class resol
 Run the standard build and smoke checks above. The test script also creates isolated mock applications with a manual, HTML help topics, misleading links, oversized resources and cancellation. The smoke path shows a synthetic meeting caption, changes the text and verifies that Stop discards it and rejects late results. It tests a named manual preview and an untrusted excerpt without opening a browser. On macOS 26 with installed English speech, tools/check-speech.sh also sends generated samples to the rolling recogniser.
 
 Read-only discovery on the development Mac located and revalidated signed CapCut and Adobe Premiere Pro 2027. No real project, microphone, call, Mac audio or private screen content was used. A live check is still required for Core Audio permission, Proxa process exclusion, output changes, full-screen playback and meeting agreement. The older clip export path still produces AVFoundation deprecation warnings.
+
+## Guide checks in 0.38.0
+
+The standard suite builds two offline harnesses. BrowserManualCheck uses a synthetic Accessibility tree. PublisherManualCheck checks the fixed request catalogue, response type, size, status, wrong destinations, script exclusion and cancellation. The smoke path exercises a pending download with a fake transport, preserves an unsent question, isolates desktop commands and verifies Stop. No live browser or private text is required.
+
+After running the tests, run `build.nosync/publisher-check --live` separately to send anonymous HTTPS requests to all eight listed public articles. Each article must contain a searchable topic term. This checks availability and indexing only. It cannot establish the accuracy of answers or compatibility with a particular installed version. No downloaded content is added to the repository.
+
+The app uses a transient URLSession with no cookie, credential or response stores. Redirects are refused. The reader bounds decoded responses to 1 MiB and restricts the response format to the expected HTML or Markdown. No remote script, link or media is loaded by the parser. Browser content is separate from the catalogue and cannot supply a URL to the downloader.

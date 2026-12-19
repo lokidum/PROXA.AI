@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// One volatile reference per lesson. No bookmarks, saved paths, app context or persistent history.
 @MainActor @Observable final class LessonLibrary {
     private(set) var name = ""
+    private(set) var guideSource:String?
     private(set) var loading = false
     private(set) var answering = false
     private(set) var answer = ""
@@ -39,6 +40,7 @@ import UniformTypeIdentifiers
         picker = nil
         old?.cancel(nil)
         reference = nil
+        guideSource = nil
         candidates = []
         noMatches = false
         browsing = false
@@ -100,9 +102,10 @@ import UniformTypeIdentifiers
             }
         }
     }
-    func attach(_ document:LessonReference,name:String) {
+    func attach(_ document:LessonReference,name:String,source:String? = nil) {
         clear()
         reference = document
+        guideSource = source
         self.name = String(name.prefix(100))
         truncated = document.truncated
         answer = "What would you like to know about this document?"

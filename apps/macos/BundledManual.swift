@@ -119,7 +119,7 @@ enum BundledManual {
     }
 
     /// A bounded text scanner, never a web view or a document importer. No URLs are resolved.
-    private static func inertText(_ html: String) throws -> String? {
+    static func inertText(_ html: String) throws -> String? {
         let hidden: Set<String> = ["head","script","style","template","noscript","iframe","object","svg","canvas"]
         let blocks: Set<String> = ["p","div","br","li","h1","h2","h3","h4","h5","section","article","tr"]
         var rest = html[...]
