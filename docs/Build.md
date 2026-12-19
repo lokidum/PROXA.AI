@@ -1,4 +1,4 @@
-# Proxa 0.45.0 | Build record
+# Proxa 0.46.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -381,3 +381,13 @@ build.nosync/task-matcher
 ```
 
 The first 0.45.0 run on the corrected model matched nine development requests and declined 17 unsupported requests. A separate exploratory set in `tools/TaskMatcherExploration.swift` matched six of ten proposed paraphrases and declined all ten negative examples. It missed “place shapes in the middle”, “playback in reverse”, “arrange rows” and “pin columns”. The examples reflect possible learner intent. Context may change whether those phrases mean exactly the same thing. Keep this distinction when reporting results. Neither set measures microphone performance.
+
+## Emergency cancellation in 0.46.0
+
+In 80 instrumented generated Escape trials on the previous revision, the synchronous permission refresh in the reporting path averaged 17.04 ms and reached 46.79 ms. Revoking a pending task needs no new permissions. Proxa now invalidates the work ticket and desktop gate first, releases a held pointer gesture, cancels the Drive restart and detaches speech input before updating the interface and recording the event. Stop still publishes microphone state and the accessibility announcement. Opening the controls or starting capture rechecks permissions.
+
+Run the signed app with `--stop-benchmark` to check 100 idle and 100 working-state Escape events. The second pass uses an isolated preferences suite with 2,000 generated history records. It checks every revocation against 32 ms, every complete event against the 200 ms safety limit and verifies the persisted Stop count. The first signed run under load measured a maximum of 0.016 ms to revoke work and 4.745 ms for the full working-state event.
+
+Run `tools/check-rehearsal.sh --stress` for 100 capture and 100 finalisation cancellations in each of practice and continuous Drive. In Drive, a pending re-listen task must be cancelled and no late callback may change the draft or start an action. The test feeds generated speech and bypasses the real microphone, persistent history and accessibility announcements. Input detachment means the local speech callbacks have been disconnected and cancellation requested. The system speech analyser can finish its internal cleanup asynchronously.
+
+These timings start at local event dispatch. They exclude hardware key delivery, audio recognition time, physical microphone shutdown and any operation that a different app already accepted. A successful cancellation cannot undo an action already completed.

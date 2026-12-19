@@ -236,9 +236,9 @@ import UniformTypeIdentifiers
         work = nil
         let old = picker
         picker = nil
-        old?.cancel(nil)
         capture?.cancel()
         capture = nil
+        old?.cancel(nil)
         source = nil
         stamp = nil
         duration = 0

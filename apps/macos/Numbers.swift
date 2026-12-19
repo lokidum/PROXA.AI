@@ -34,7 +34,7 @@ import SwiftUI
             ProcessInfo.processInfo.systemUptime < island.numbersDeadline
     }
 
-    func endNumbers(keepingWindow:Bool = false) {
+    func endNumbers(keepingWindow:Bool = false,reportClosure:Bool = true) {
         guard island.numbersID != nil else { return }
         endScan()
         island.apps = nil
@@ -51,7 +51,7 @@ import SwiftUI
         numberVoice = nil
         startedByKey = false
         stopHeldShortcut()
-        report("Ready")
+        if reportClosure { report("Ready") }
     }
 
     func choose(_ choice:NumberChoice, id:UUID) {

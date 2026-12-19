@@ -173,9 +173,13 @@ import AVFoundation
         revokeWork()
         cancelRehearsalAudio()
         voice.cancel()
+        finishClosingRehearsal()
+    }
+
+    func finishClosingRehearsal() {
         model.check = GuidedCheck()
         model.guided = false
         model.practice = true
-        report("Practice on. Actions are off.")
+        reportAfterStop("Practice on. Actions are off.")
     }
 }

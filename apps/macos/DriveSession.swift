@@ -1,9 +1,8 @@
 import Cocoa
 
 @MainActor extension App {
-    func endDrive() {
+    func endDrive(reportClosure:Bool = true) {
         pendingDriveLaunch = nil
-        closeApprovalVoice()
         driveTask?.cancel()
         driveTask = nil
         model.continuous = false
@@ -11,6 +10,7 @@ import Cocoa
         voice.renewSilence = nil
         voice.recoverEmptyDrive = nil
         driveRecovery = DriveRecovery()
+        closeApprovalVoice(reportClosure:reportClosure)
     }
 
     @objc func openDrive() {

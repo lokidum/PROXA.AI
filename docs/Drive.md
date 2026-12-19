@@ -218,3 +218,7 @@ Say “Next step” or “Previous step” to change steps. During a long explan
 Try “Could you please teach me how to line up my clips?” in Learning mode. Proxa can recognise the heading “Align clips” when the app supplies a suitable numbered guide. If you then ask “How do I group clips?”, Proxa starts a fresh lookup even though both tasks involve clips. “Why select the clips?” stays with the current step.
 
 The model can recognise alternate action words, such as “silence the channel” for “Mute channel”. It still needs the object and its qualifiers to match. If it cannot identify one task, describe the operation and the specific item again. Exact questions still work on Macs without the local model.
+
+## Stopping immediately
+
+Say “Stop” while Drive is listening. The X button and Option Escape also stop Drive without waiting for a transcript. Escape works while Proxa has keyboard focus. If the long phrase is difficult to recognise in a noisy room, try just “Stop”. Check the microphone indicator before continuing. Stop cancels pending work and releases held pointer gestures. Changes already made in another app may need that app’s Undo command.

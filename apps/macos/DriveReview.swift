@@ -37,7 +37,7 @@ struct DrivePreference:View {
         }
     }
 
-    func closeApprovalVoice() {
+    func closeApprovalVoice(reportClosure:Bool = true) {
         approvalOrigin = nil
         approvalRetry?.cancel()
         approvalRetry = nil
@@ -46,7 +46,7 @@ struct DrivePreference:View {
         model.approvalListening = false
         model.approvalStatus = ""
         capture?.cancel()
-        if capture != nil { report("Microphone off") }
+        if reportClosure && capture != nil { report("Microphone off") }
     }
 
     func listenForApproval(_ request:Island.Request) {

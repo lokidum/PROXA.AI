@@ -120,6 +120,10 @@ final class Strip: NSPanel {
     }
     var appWorkspace: AppWorkspace = MacWorkspace()
     var lastRevocation: UInt64?
+    #if DEBUG
+    var lastSpeechCancellation: UInt64?
+    private let rehearsalTest = CommandLine.arguments.contains("--rehearsal-test")
+    #endif
     var ticket = UUID()
     var capturedAt: TimeInterval = 0
     var startedByKey = false
@@ -624,13 +628,25 @@ final class Strip: NSPanel {
         ask(.init(action:.copy(draft.text,NSPasteboard.general.changeCount),title:"Replace clipboard?",detail:draft.text,symbol:"doc.on.clipboard",confirm:"Copy"))
     }
     func report(_ message:String) {
+        updateStatus(message,refreshPermissions:true)
+    }
+
+    // Revocation never needs a new permission grant. Start and setup still check.
+    func reportAfterStop(_ message:String) {
+        updateStatus(message,refreshPermissions:false)
+    }
+
+    private func updateStatus(_ message:String,refreshPermissions:Bool) {
         model.status = message
         let current = video.capture ?? approvalVoice ?? numberVoice ?? rehearsal ?? voice
         model.active = current.active
         model.recording = current.recording
         model.finishing = current.finishing
-        model.refresh()
+        if refreshPermissions { model.refresh() }
         item.button?.image = current.recording ? NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"Listening") : WaveMark.menuImage()
+        #if DEBUG
+        if rehearsalTest { return }
+        #endif
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
@@ -658,8 +674,24 @@ final class Strip: NSPanel {
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }
     private func interrupt(_ message: String) {
+        // Invalidate queued work and release a held drag before any UI or history work.
+        revokeWork()
+        pointerDriver.cancel()
+        stopHeldShortcut()
+        let guided = model.guided
+        let recordStop = !guided && message == "Stopped" &&
+            (voice.active || island.phase == .working || island.phase == .approval)
+        endDrive(reportClosure:false)
+        if guided { cancelRehearsalAudio() }
+        voice.cancel()
+        #if DEBUG
+        lastSpeechCancellation = DispatchTime.now().uptimeNanoseconds
+        #endif
+        if !guided {
+            cancelCheck()
+            resetIsland(stopping:true)
+        }
         model.editorPrompt = ""
-        endDrive()
         guideAfterLaunch = false
         model.coachHelp = false
         model.simpleGuide = false
@@ -669,23 +701,17 @@ final class Strip: NSPanel {
         model.driveStep = 0
         pointer.hideCoach()
         pointer.interruptMotion(at:pointerPoint)
-        pointerDriver.cancel()
         pointer.hideGrid()
         canvaFollowUp = nil
-        if model.guided { closeRehearsal(); return }
-        if message == "Stopped" && (voice.active || island.phase == .working || island.phase == .approval) { note(.stopped) }
-        revokeWork()
-        stopHeldShortcut()
-        cancelCheck()
-        resetIsland()
-        voice.cancel()
-        drawer(nil)
+        if guided { finishClosingRehearsal(); return }
+        model.drawer = nil
         if model.recovered || message == "Ready" { model.input = "" }
         model.recovered = false
         model.heard = ""
         model.plan = ""
-        report(message)
+        reportAfterStop(message)
         present(.idle)
+        if recordStop { note(.stopped) }
     }
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }

@@ -172,7 +172,7 @@ import AppKit
         island.page = island.page == .inspector ? .compact : .inspector
         position()
     }
-    func resetIsland() {
+    func resetIsland(stopping:Bool = false) {
         subtitles.stop()
         if island.page == .video { video.cancel() }
         stopMeeting(discard:true)
@@ -194,7 +194,7 @@ import AppKit
             island.windowNumbers = nil
             desktop.cancel()
         }
-        endNumbers()
+        endNumbers(reportClosure:!stopping)
         marker.hide()
         island.timer = UUID()
         island.request = nil
