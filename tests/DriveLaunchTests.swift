@@ -64,7 +64,29 @@ private func checkTemplateChoices() {
     }
 }
 
+private func checkCanvaControls() {
+    let commands: [(String, CanvaControl)] = [
+        ("customise this template", .customise), ("customize this template", .customise),
+        ("show Canva text", .text), ("add a heading", .heading), ("add a text box", .textBox)
+    ]
+    for (phrase, expected) in commands {
+        check(CanvaControl.parse("Proxa " + phrase) == expected, "addressed Canva command")
+        check(CanvaControl.parse("PROXA,  " + phrase.uppercased() + ".") == expected, "spoken Canva punctuation")
+        for prefix in ["", "Hey ", "!Proxa ", "Proxa,, ", "Proxa\n", "Proxa\t", "Proxa stop "] {
+            check(CanvaControl.parse(prefix + phrase) == nil, "Canva requires a clean wake word")
+        }
+        for tail in [" then send", " and publish", " stop", "??", "\u{200B}", "\r", " open Chrome"] {
+            check(CanvaControl.parse("Proxa " + phrase + tail) == nil, "Canva requires one complete action")
+        }
+    }
+    for phrase in ["customise", "customise template two", "show text", "add a head\ning",
+                   "add a heading to this design", "add a text", "open Canva templates", "show templates"] {
+        check(CanvaControl.parse("Proxa " + phrase) == nil, "unrelated words cannot become Canva edits")
+    }
+}
+
 func checkDriveLaunch() {
+    checkCanvaControls()
     checkResultTitles()
     checkTemplateChoices()
     for phrase in ["open result two", "open result four", "open result 01", "open the second link"] {

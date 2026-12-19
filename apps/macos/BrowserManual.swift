@@ -78,16 +78,18 @@ enum BrowserManual {
         let viewport: CGRect
     }
 
-    private static func safe<T: Tree>(_ tree: T, _ node: T.Node) throws -> Bool {
+    private static func safe<T: Tree>(_ tree: T, _ node: T.Node, button: Bool = false) throws -> Bool {
         let subrole = try tree.text(node, "AXSubrole") ?? ""
         guard !["AXSecureTextField", "AXSearchField", "AXTextEntryArea", "AXSecureTextArea"].contains(subrole),
               try !tree.flag(node, "AXEditable"), try !tree.flag(node, "AXHidden"),
               try !tree.writable(node) else { return false }
         let tag = try tree.text(node, "AXDOMTag")?.lowercased() ?? ""
+        if button && ["canvas","svg","dialog","a"].contains(tag) { return false }
+        if button && tag == "button" { return true }
         return !["iframe", "frame", "input", "textarea", "select", "form", "button", "script", "style"].contains(tag)
     }
 
-    private static func snapshot<T: Tree>(_ tree: T) throws -> Snapshot<T.Node> {
+    private static func snapshot<T: Tree>(_ tree: T, controls: Bool = false) throws -> Snapshot<T.Node> {
         let (window, focus) = try tree.focused()
         let title = try tree.text(window, "AXTitle")?.lowercased() ?? ""
         guard !["incognito", "private browsing", "private window", "private mode", "inprivate"].contains(where: title.contains),
@@ -117,8 +119,9 @@ enum BrowserManual {
         var ancestor = focus
         for _ in 0..<24 {
             if ancestor == area { return Snapshot(window: window, area: area, address: address, viewport: frame.intersection(bounds)) }
-            guard let role = try tree.text(ancestor, "AXRole"), contentRoles.contains(role),
-                  try safe(tree, ancestor), let parent = try tree.parent(ancestor) else { throw Failure.rejected }
+            guard let role = try tree.text(ancestor, "AXRole"),
+                  contentRoles.contains(role) || (controls && (controlContainers.contains(role) || controlRoles.contains(role))),
+                  try safe(tree, ancestor, button: controls && ancestor == focus && controlRoles.contains(role)), let parent = try tree.parent(ancestor) else { throw Failure.rejected }
             ancestor = parent
         }
         throw Failure.rejected
@@ -164,12 +167,13 @@ enum BrowserManual {
     private struct LiveTree: Tree {
         typealias Node = AXUIElement
         let pid: pid_t
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        var deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        var timeout: Float = 0.025
 
         private func prepare(_ node: Node) throws {
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline, !IsSecureEventInputEnabled(),
-                  AXUIElementSetMessagingTimeout(node, 0.025) == .success else { throw Failure.rejected }
+                  AXUIElementSetMessagingTimeout(node, timeout) == .success else { throw Failure.rejected }
         }
 
         private func attribute(_ node: Node, _ key: String) throws -> CFTypeRef? {
@@ -462,5 +466,174 @@ extension BrowserManual {
         var result = ResultPage(address: page.address, viewport: page.viewport, rows: Array(choices.prefix(3)))
         result.identity = identify(page.window, page.area)
         return result
+    }
+}
+
+extension BrowserManual {
+    private static let controlRoles: Set<String> = ["AXButton", "AXTab", "AXRadioButton"]
+    private static let controlContainers: Set<String> = ["AXToolbar", "AXTabGroup", "AXScrollArea", "AXSplitGroup", "AXSidebar"]
+
+    static func editorAddress(_ address: String) -> Bool {
+        let pattern = #"^https://www[.]canva[.]com/design/[A-Za-z0-9_-]{6,64}(/[A-Za-z0-9_-]{6,128})?/edit$"#
+        return address.utf8.count <= 240 && address.range(of: pattern, options: .regularExpression) == address.startIndex..<address.endIndex
+    }
+
+    // Keep the original document handles only for the duration of one utterance.
+    struct CanvaPageBinding: @unchecked Sendable {
+        fileprivate let window: AXUIElement
+        fileprivate let area: AXUIElement
+        fileprivate let address: String
+        fileprivate let viewport: CGRect
+    }
+
+    @MainActor static func bindCanva(pid: pid_t) async -> CanvaPageBinding? {
+        await readPage(pid: pid, chromeOnly: true) { tree in
+            let page = try snapshot(tree, controls: true)
+            guard templateURL(page.address) != nil || editorAddress(page.address) else { return nil }
+            return CanvaPageBinding(window: page.window, area: page.area, address: page.address, viewport: page.viewport)
+        }
+    }
+
+    struct CanvaMatch<Node: Equatable>: Equatable {
+        let node: Node
+        let path: [Node]
+        let frame: CGRect
+        let label: String
+        let role: String
+    }
+
+    private static func controlLabel<T: Tree>(_ tree: T, node: T.Node, action: CanvaControl) throws -> String? {
+        let allowed: Set<String> = switch action {
+        case .customise: ["customize this template", "customise this template"]
+        case .text: ["text"]
+        case .heading: ["add a heading"]
+        case .textBox: ["add a text box"]
+        }
+        let labels = try ["AXTitle","AXDescription"].compactMap { try tree.text(node,$0) }
+            .filter { !$0.isEmpty }.map { $0.lowercased() }
+        guard let first = labels.first, allowed.contains(first), labels.allSatisfy({ $0 == first }) else { return nil }
+        return first
+    }
+
+    private static func panel<T: Tree>(_ tree: T, _ node: T.Node, role: String, action: CanvaControl) throws -> Bool {
+        if role == "AXTabGroup" && action == .text { return true }
+        if role == "AXToolbar" || role == "AXSidebar" { return true }
+        let subrole = try tree.text(node,"AXSubrole")
+        if subrole == "AXLandmarkComplementary" || subrole == "AXTabPanel" { return true }
+        return false
+    }
+
+    static func findCanva<T: Tree>(_ tree: T, action: CanvaControl) throws -> CanvaMatch<T.Node>? {
+        let page = try snapshot(tree, controls: true)
+        guard action == .customise ? templateURL(page.address) != nil : editorAddress(page.address) else { return nil }
+        let budget = 1280
+        var stack: [(T.Node,[T.Node],Bool)] = [(page.area,[],false)]
+        var visited = 1
+        var match: CanvaMatch<T.Node>?
+        while let (node,path,inPanel) = stack.popLast() {
+            try Task.checkCancellation()
+            var panelFound = inPanel
+            if node != page.area {
+                guard let role = try tree.text(node,"AXRole"), try !tree.flag(node,"AXHidden") else { continue }
+                let subrole = try tree.text(node,"AXSubrole") ?? ""
+                let tag = try tree.text(node,"AXDOMTag")?.lowercased()
+                let modal = try tree.flag(node,"AXModal")
+                if ["AXDialog","AXSheet","AXSystemDialog"].contains(role) || subrole.contains("Dialog") ||
+                    tag == "dialog" || modal { return nil }
+                if controlRoles.contains(role) {
+                    guard (action == .text || role == "AXButton"), action == .customise || panelFound,
+                          try safe(tree,node,button:true), try tree.flag(node,"AXEnabled"),
+                          let label = try controlLabel(tree,node:node,action:action),
+                          let frame = try tree.frame(node), !frame.isEmpty, page.viewport.contains(frame)
+                    else { continue }
+                    guard match == nil else { return nil }
+                    match = CanvaMatch(node:node,path:path,frame:frame,label:label,role:role)
+                    continue
+                }
+                guard (contentRoles.contains(role) || controlContainers.contains(role)),
+                      !["AXLink","AXStaticText","AXArticle","AXBlockQuote"].contains(role),
+                      tag != "canvas", tag != "svg", try safe(tree,node) else { continue }
+                if try panel(tree,node,role:role,action:action) { panelFound = true }
+            }
+            guard path.count < 40 else { return nil }
+            let children = try tree.children(node,limit:budget-visited)
+            visited += children.count
+            let ancestors = path + [node]
+            stack.append(contentsOf:children.map { ($0,ancestors,panelFound) })
+        }
+        guard let match, try snapshot(tree,controls:true) == page else { return nil }
+        return match
+    }
+
+    static func revalidateCanva<T: Tree>(_ tree: T, match: CanvaMatch<T.Node>, action: CanvaControl,
+                                         area: T.Node) throws -> Bool {
+        guard try tree.text(match.node,"AXRole") == match.role,
+              try tree.flag(match.node,"AXEnabled"), try safe(tree,match.node,button:true),
+              try !tree.flag(match.node,"AXModal"), try controlLabel(tree,node:match.node,action:action) == match.label,
+              try tree.frame(match.node) == match.frame else { return false }
+        var cursor = match.node
+        var qualified = action == .customise
+        for ancestor in match.path.reversed() {
+            guard try tree.parent(cursor) == ancestor, try safe(tree,ancestor),
+                  try !tree.flag(ancestor,"AXModal") else { return false }
+            cursor = ancestor
+            if ancestor == area { continue }
+            guard let role = try tree.text(ancestor,"AXRole"), contentRoles.contains(role) || controlContainers.contains(role),
+                  !["AXLink","AXStaticText","AXArticle","AXBlockQuote"].contains(role),
+                  try tree.text(ancestor,"AXSubrole")?.contains("Dialog") != true,
+                  !["canvas","svg","dialog"].contains(try tree.text(ancestor,"AXDOMTag")?.lowercased() ?? "") else { return false }
+            if try panel(tree,ancestor,role:role,action:action) { qualified = true }
+        }
+        return cursor == area && qualified
+    }
+
+    private struct PreparedCanva: @unchecked Sendable {
+        let match: CanvaMatch<AXUIElement>
+        let focus: AXUIElement
+        let windowFrame: CGRect
+        let expiry: ContinuousClock.Instant
+    }
+
+    private static func visible(_ tree: LiveTree, _ match: CanvaMatch<AXUIElement>) throws -> Bool {
+        let app = AXUIElementCreateApplication(tree.pid)
+        guard AXUIElementSetMessagingTimeout(app,tree.timeout) == .success else { return false }
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(app,Float(match.frame.midX),Float(match.frame.midY),&hit) == .success,
+              let hit else { return false }
+        if hit != match.node {
+            guard let role = try tree.text(hit,"AXRole"), ["AXStaticText","AXImage"].contains(role),
+                  try safe(tree,hit), try tree.parent(hit) == match.node else { return false }
+        }
+        var actions: CFArray?
+        return AXUIElementCopyActionNames(match.node,&actions) == .success && (actions as? [String])?.contains("AXPress") == true
+    }
+
+    @MainActor static func pressCanva(_ action: CanvaControl, binding: CanvaPageBinding, pid: pid_t,
+                                      authorised: @escaping @MainActor (CGPoint,CGRect) -> Bool) async -> Bool {
+        let prepared: PreparedCanva? = await readPage(pid:pid,chromeOnly:true) { tree in
+            let start = try snapshot(tree,controls:true)
+            guard start.window == binding.window, start.area == binding.area, start.address == binding.address,
+                  start.viewport == binding.viewport, let match = try findCanva(tree,action:action) else { return nil }
+            let page = try snapshot(tree,controls:true)
+            guard page.window == binding.window, page.area == binding.area, page.address == binding.address,
+                  page.viewport == binding.viewport, let frame = try tree.frame(page.window),
+                  try visible(tree,match) else { return nil }
+            let focus = try tree.focused().focus
+            return PreparedCanva(match:match,focus:focus,windowFrame:frame.integral,expiry:.now.advanced(by:.milliseconds(120)))
+        }
+        guard let prepared else { return false }
+        let match = prepared.match
+        let centre = CGPoint(x:match.frame.midX,y:match.frame.midY)
+        guard authorised(centre,prepared.windowFrame) else { return false }
+        let tree = LiveTree(pid:pid,deadline:min(prepared.expiry,.now.advanced(by:.milliseconds(32))),timeout:0.004)
+        do {
+            let (window,focus) = try tree.focused()
+            guard window == binding.window, focus == prepared.focus, try tree.text(binding.area,"AXURL") == binding.address,
+                  try !tree.flag(binding.area,"AXBusy"),
+                  try revalidateCanva(tree,match:match,action:action,area:binding.area),
+                  try visible(tree,match), authorised(centre,prepared.windowFrame),
+                  !Task.isCancelled, ContinuousClock.now < tree.deadline else { return false }
+            return AXUIElementPerformAction(match.node,kAXPressAction as CFString) == .success
+        } catch { return false }
     }
 }

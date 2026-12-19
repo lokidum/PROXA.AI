@@ -17,6 +17,8 @@ import Foundation
         var titles = [Int:String]()
         var addresses = [Int:String]()
         var frames = [Int:CGRect]()
+        var enabled = Set<Int>()
+        var tags = [Int:String]()
         var busy = false
         var dialog = false
 
@@ -29,7 +31,7 @@ import Foundation
             case "AXRole": roles[node]
             case "AXTitle": node == 0 ? title : titles[node]
             case "AXSubrole": node == 0 ? "AXStandardWindow" : node == 11 ? "AXSecureTextField" : nil
-            case "AXDOMTag": node == 14 ? "form" : node == 3 && dialog ? "DIALOG" : nil
+            case "AXDOMTag": tags[node] ?? (node == 14 ? "form" : node == 3 && dialog ? "DIALOG" : nil)
             case "AXURL": node == 2 ? (reads > 1 ? secondURL ?? url : url) : addresses[node]
             case "AXValue": value(node)
             default: nil
@@ -40,7 +42,7 @@ import Foundation
             return node == 4 ? "Open the piano roll." : node == 9 ? "Adjust the notes." : "private"
         }
         func flag(_ node: Int, _ key: String) -> Bool {
-            (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && node == 12) ||
+            (key == "AXEnabled" && enabled.contains(node)) || (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && node == 12) ||
                 (key == "AXPrivateBrowsing" && privateMode)
         }
         func parent(_ node: Int) -> Int? { node == 4 ? 3 : 2 }
@@ -51,6 +53,75 @@ import Foundation
         }
         func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
         func writable(_ node: Int) -> Bool { node == 13 }
+    }
+
+    private static func checkControls() throws {
+        let preview = "https://www.canva.com/templates/EAF20274ikI-art-show/"
+        let editor = "https://www.canva.com/design/DAG12345678/Abc_123-abc/edit"
+        func example(_ label: String, _ url: String = editor) -> Fixture {
+            let tree = Fixture()
+            tree.url = url
+            tree.links = [0:[1,2],2:[3],3:[4]]
+            tree.roles[3] = "AXToolbar"
+            tree.roles[4] = "AXButton"
+            tree.enabled = [4]
+            tree.tags[4] = "BUTTON"
+            tree.titles[4] = label
+            return tree
+        }
+        for (action,label) in [(CanvaControl.customise,"Customise this template"),(.customise,"Customize this template"),
+                               (.text,"Text"),(.heading,"Add a heading"),(.textBox,"Add a text box")] {
+            let url = action == .customise ? preview : editor
+            let tree = example(label,url)
+            if action == .customise { tree.roles[3] = "AXGroup" }
+            if action == .text { tree.roles[4] = "AXTab" }
+            let found = try BrowserManual.findCanva(tree,action:action)
+            precondition(found?.node == 4 && tree.values.isEmpty)
+            if let found {
+                let valid = try BrowserManual.revalidateCanva(tree,match:found,action:action,area:2)
+                precondition(valid)
+                tree.tags[4] = "svg"
+                let changed = try BrowserManual.revalidateCanva(tree,match:found,action:action,area:2)
+                precondition(!changed)
+                tree.tags[4] = "button"
+                tree.roles[3] = "AXGroup"
+                if action != .customise {
+                    let lostPanel = try BrowserManual.revalidateCanva(tree,match:found,action:action,area:2)
+                    precondition(!lostPanel)
+                }
+            }
+            tree.url = action == .customise ? editor : preview
+            let wrong = try BrowserManual.findCanva(tree,action:action)
+            precondition(wrong == nil)
+        }
+        let tabs = example("Text")
+        tabs.roles[3] = "AXTabGroup"
+        tabs.roles[4] = "AXTab"
+        let tab = try BrowserManual.findCanva(tabs,action:.text)
+        precondition(tab?.node == 4)
+        precondition(BrowserManual.editorAddress("https://www.canva.com/design/DAG12345678/edit"))
+        for url in [editor+"?share=1",editor+"#x",editor+"/",editor+"\n",editor+"/../edit",
+                    editor.replacingOccurrences(of:"www.",with:"account@www."),
+                    editor.replacingOccurrences(of:"canva.com",with:"canva.com.evil.com"),
+                    editor.replacingOccurrences(of:"/edit",with:"/view")] {
+            precondition(!BrowserManual.editorAddress(url))
+        }
+        for mutate: (Fixture) -> Void in [
+            { $0.roles[3] = "AXGroup" }, { $0.tags[3] = "canvas" }, { $0.tags[3] = "iframe" },
+            { $0.roles[3] = "AXWebArea" }, { $0.roles[3] = "AXDialog" }, { $0.tags[3] = "form" },
+            { $0.tags[4] = "canvas" }, { $0.tags[4] = "svg" }, { $0.roles[4] = "AXLink" }, { $0.enabled = [] }, { $0.changedWindow = true },
+            { $0.secondURL = editor.replacingOccurrences(of:"DAG",with:"DAH") },
+            { $0.titles[4] = "Add a heading and publish" }, { $0.busy = true }, { $0.privateMode = true },
+            { $0.frames[4] = CGRect(x:340,y:10,width:100,height:20) },
+            { $0.links[3] = [4,9]; $0.roles[9] = "AXButton"; $0.enabled.insert(9); $0.titles[9] = "Add a heading" },
+            { $0.links[3] = [6]; $0.links[6] = [4] }, { $0.links[3] = [3] }
+        ] {
+            let tree = example("Add a heading")
+            mutate(tree)
+            let found = try? BrowserManual.findCanva(tree,action:.heading)
+            precondition(found == nil && tree.values.isEmpty)
+        }
+        print("Canva preview, editor, panel scope, ambiguity, focus and document checks passed")
     }
 
     private static func checkTemplates() throws {
@@ -193,6 +264,7 @@ import Foundation
     static func main() async throws {
         try checkResults()
         try checkTemplates()
+        try checkControls()
         let example = Fixture()
         example.active = 4
         let result = try BrowserManual.collect(example)
