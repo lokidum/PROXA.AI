@@ -8,6 +8,8 @@ import SwiftUI
     let close:() -> Void
     var strong = false
     var still = false
+    var voiceHint:String? = nil
+    var keepShortcut:KeyboardShortcut? { voiceHint == nil ? .defaultAction : nil }
     @Environment(\.colorScheme) private var scheme
 
     var body:some View {
@@ -23,6 +25,10 @@ import SwiftUI
             }
             ScrollView {
                 VStack(alignment:.leading,spacing:8) {
+                    if let voiceHint {
+                        Text(verbatim:voiceHint).font(.callout.weight(.semibold))
+                            .fixedSize(horizontal:false,vertical:true)
+                    }
                     Text("In your draft").font(.callout).foregroundStyle(palette.textSecondary)
                     Text(verbatim:original).font(.body.weight(.semibold))
                         .fixedSize(horizontal:false,vertical:true).padding(.bottom,8)
@@ -30,18 +36,24 @@ import SwiftUI
                     ForEach(choices.indices,id:\.self) { index in
                         Button { select(index) } label: {
                             HStack(spacing:12) {
+                                Text(verbatim:String(index + 1))
+                                    .font(.callout.weight(.semibold)).monospacedDigit()
+                                    .frame(minWidth:24,minHeight:24)
+                                    .background(palette.textPrimary.opacity(0.08),in:Circle())
                                 Text(verbatim:choices[index]).multilineTextAlignment(.leading)
                                     .fixedSize(horizontal:false,vertical:true)
                                 Spacer(minLength:4)
                                 Image(systemName:"arrow.uturn.left").foregroundStyle(palette.accent).accessibilityHidden(true)
                             }.padding(.horizontal,12).frame(maxWidth:.infinity,minHeight:44).contentShape(.rect)
-                        }.buttonStyle(PanelActionStyle(.secondary, highContrast:strong, still:still)).accessibilityHint("Replace the last draft phrase")
+                        }.buttonStyle(PanelActionStyle(.secondary, highContrast:strong, still:still))
+                            .accessibilityLabel(Text(verbatim:"Wording \(index + 1), \(choices[index])"))
+                            .accessibilityHint("Replace the last draft phrase")
                     }
                 }.padding(4).frame(maxWidth:.infinity,alignment:.leading)
             }
             Button(action:keep) {
                 Text("Keep current wording").frame(maxWidth:.infinity,minHeight:44).contentShape(.rect)
-            }.buttonStyle(PanelActionStyle(.primary, highContrast:strong, still:still)).keyboardShortcut(.defaultAction)
+            }.buttonStyle(PanelActionStyle(.primary, highContrast:strong, still:still)).keyboardShortcut(keepShortcut)
         }.padding(20).foregroundStyle(palette.textPrimary)
     }
 }
@@ -52,6 +64,7 @@ struct DraftWordingPreviews:PreviewProvider {
         Group {
             sample().preferredColorScheme(.light)
             sample().preferredColorScheme(.dark)
+            sample(voiceHint:"Listening. Say “Proxa, use wording one” or “Proxa, keep wording”.")
             sample(strong:true)
             sample().background(Ink.mist)
             sample(still:true)
@@ -59,10 +72,10 @@ struct DraftWordingPreviews:PreviewProvider {
         }
     }
 
-    private static func sample(strong:Bool = false, still:Bool = false) -> some View {
+    private static func sample(strong:Bool = false, still:Bool = false, voiceHint:String? = nil) -> some View {
         DraftWordingContent(original:"Meet at the gate.",choices:["Meet at the gates.","Meet at the lake."],
-                            select:{ _ in },keep:{},close:{},strong:strong,still:still)
-            .frame(width:420,height:392)
+                            select:{ _ in },keep:{},close:{},strong:strong,still:still,voiceHint:voiceHint)
+            .frame(width:420,height:voiceHint == nil ? 392 : 420)
     }
 }
 #endif
