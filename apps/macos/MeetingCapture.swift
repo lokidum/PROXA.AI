@@ -154,6 +154,7 @@ import AppKit
             return
         }
         model.meetingText = text
+        subtitles.mirror(text)
         guard meetingRefresh == nil else { return }
         let delay = 1.2 - (ProcessInfo.processInfo.systemUptime - meetingUpdated)
         guard delay > 0 else { refreshMeetingNotes(); return }
@@ -173,6 +174,7 @@ import AppKit
     }
 
     func stopMeeting(discard:Bool = false) {
+        if subtitles.phase == .meeting { subtitles.stop() }
         if discard { meetingAssistant.reset() } else { meetingAssistant.cancel() }
         meetingRefresh?.cancel()
         meetingRefresh = nil

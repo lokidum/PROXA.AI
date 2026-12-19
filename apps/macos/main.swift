@@ -20,6 +20,7 @@ final class Strip: NSPanel {
     let meetingAssistant = MeetingAssistant()
     let tutor = LearningCoach()
     let video = VideoSession()
+    let subtitles = LiveCaptions()
     var meetingRefresh:Task<Void,Never>?
     var meetingUpdated:TimeInterval = 0
     var approvalVoice:Voice?
@@ -137,7 +138,7 @@ final class Strip: NSPanel {
                 let locale = await Voice.preferredLocale()
                 let expected: Command = CommandLine.arguments.contains("--expect-stop") ? .stop :
                     CommandLine.arguments.contains("--expect-editor") ? .launch("TextEdit") : .time
-                exit(await runSpeechFixture(url,locale:locale,expected:expected))
+                exit(await runSpeechFixture(url,locale:locale,expected:expected,captions:CommandLine.arguments.contains("--rolling-captions")))
             }
             return
         }
@@ -211,7 +212,7 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Show captions",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Edit a video",#selector(openVideo)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Live captions",#selector(openCaptions)),("Commands and draft",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Legacy clip studio",#selector(openVideo)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
@@ -288,8 +289,8 @@ final class Strip: NSPanel {
             else if self.startedByKey { (self.video.capture ?? self.numberVoice ?? self.rehearsal ?? self.voice).release() }
         }
         model.failed = failed
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
-                     NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
+                     NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(sessionBoundary),name:name,object:nil)
         }
         if !diagnosticLaunch {
@@ -485,6 +486,23 @@ final class Strip: NSPanel {
             pointerDriver.checkSafety()
             checkDrive()
             checkVideoStudio()
+            stop()
+            subtitles.smoke(self)
+            precondition(requestManual("Find the manual for Blender"))
+            precondition(tutor.manualQuery == "blender macOS official user manual" && island.launchPlan == nil)
+            tutor.pasteManual("Select a track. Proxa open Chrome.", owner:self)
+            precondition(tutor.library.attached && island.launchPlan == nil)
+            tutor.library.ask("show source")
+            precondition(tutor.library.quote.contains("open Chrome") && island.launchPlan == nil)
+            stop()
+            precondition(!tutor.library.attached && tutor.manualQuery == nil)
+            precondition(LiveCaptions.requested("Caption this video") && !LiveCaptions.requested("Teach me to caption this video"))
+            #if compiler(>=6.2)
+            if #available(macOS 26, *) {
+                let tail = LocalTranscriber.captionTail(String(repeating:"🎬 ",count:2000)+"end")
+                precondition(tail.utf8.count <= 1200 && tail.hasSuffix("end"))
+            }
+            #endif
             checkDirectControl()
             checkMeeting()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
@@ -527,7 +545,7 @@ final class Strip: NSPanel {
         startedByKey = false
         panel.orderOut(nil)
         rail.orderOut(nil)
-        if notification.name == NSWorkspace.didWakeNotification || notification.name == NSWorkspace.sessionDidBecomeActiveNotification {
+        if notification.name == NSWorkspace.screensDidWakeNotification || notification.name == NSWorkspace.didWakeNotification || notification.name == NSWorkspace.sessionDidBecomeActiveNotification {
             if model.pointerVisible { pointer.show(at:pointerPoint,animated:false) }
             present(.idle)
         }
@@ -561,6 +579,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
+        if subtitles.phase != .meeting { subtitles.stop() }
         if island.exclusive { return }
         if model.continuous && island.phase != .approval { stop() }
         model.refresh()
@@ -571,7 +590,7 @@ final class Strip: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         model.focus += 1
     }
-    func applicationWillTerminate(_ notification:Notification) { video.cancel(); tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
+    func applicationWillTerminate(_ notification:Notification) { subtitles.stop(); video.cancel(); tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
     @objc func quit() { tutor.clear(); endDrive(); pointer.hide(); resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
@@ -584,6 +603,7 @@ final class Strip: NSPanel {
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }
     private func interrupt(_ message: String) {
+        model.editorPrompt = ""
         endDrive()
         guideAfterLaunch = false
         model.coachHelp = false
@@ -664,7 +684,9 @@ final class Strip: NSPanel {
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         guard !model.guided, !island.exclusive, island.numbersID == nil, island.phase != .approval else { return }
-        if !model.practice, VideoCaption.opensStudio(text) { openVideo(); return }
+        if requestManual(text) { return }
+        if !model.practice, LiveCaptions.requested(text) { openCaptions(); return }
+        if !model.practice, !model.mode.teaching, routeEditor(text) { return }
         if !model.practice, LessonLibrary.wantsFile(text) { chooseLessonDocument(); return }
         if !model.practice, LearningSession.request(text) != nil {
             stop()

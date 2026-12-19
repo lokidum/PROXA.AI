@@ -81,6 +81,7 @@ import AppKit
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
             default:
                 if model.mode == .learn && model.continuous { return .init(width:400,height:350) }
+                if model.continuous && !model.editorPrompt.isEmpty { return .init(width:380,height:148) }
                 if model.continuous && model.recording && !model.driveTopic.isEmpty &&
                     (!model.pointerVisible || UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool == false) {
                     return .init(width:355,height:148)
@@ -172,6 +173,7 @@ import AppKit
         position()
     }
     func resetIsland() {
+        subtitles.stop()
         if island.page == .video { video.cancel() }
         stopMeeting(discard:true)
         closeApprovalVoice()

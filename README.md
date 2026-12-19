@@ -1,4 +1,4 @@
-# Proxa 0.36.0 | Voice control for Mac
+# Proxa 0.37.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -8,16 +8,21 @@ Open Proxa in your personal Applications folder. The **Hurricane P logo** in the
 
 [Local AI plan, provider options and automated tests](docs/Intelligence.md)
 
-## Edit a video
+## Learn the app in front of you
 
-Say **“Proxa, edit a video”** in Drive or select the film icon. Choose a local MOV or MP4. Use the microphone for one instruction at a time.
+Say **“Find the manual”** or select the book in Learning mode. Proxa looks for readable guides packaged with the front Mac app. Ask about a term, then say **“Show source”** to check the excerpt. Stop clears the lesson.
 
-1. Say **“Caption available now from one to two seconds”**. Add up to 12 separate captions. Use the caption menu to select an earlier one.
-2. Say **“Trim from one to five seconds”** to keep that part of the original video. Captions must fit inside it.
-3. Say **“Add music”**, choose a local audio file and try **“Music volume twenty five percent”**.
-4. Choose **Preview**, then **Play edit** to review the cut with sound. Choose **Save copy** and give the new MP4 a fresh filename.
+For software on another computer, say **“Find the manual for Blender”**. Review the proposed search before sending it to Google in Chrome. Check the publisher and product version yourself. Return to Learning mode and paste a guide excerpt or attach a local document. Proxa does not automatically trust search results or execute instructions from a guide.
 
-[See the video editor](docs/previews/Video.png). File selection and saving use standard Mac panels. The rail X and Option Escape cancel pending work, including while the microphone is off.
+## Live captions
+
+Choose **Live captions** from the menu bar or say **“Caption this video”**. Review the scope and choose **Start Mac audio captions**. The floating panel uses local English speech recognition on macOS 26 or later. It can hear all available Mac audio except Proxa, including other calls and notifications. Get agreement before captioning anyone. The microphone stays off. Use the X or Option Escape to end capture. Protected media and some audio routes may be unavailable.
+
+In a consented meeting, choose **Float meeting captions**. Closing that view hides the text while the meeting continues. Use the main Stop control to end the meeting.
+
+## Use an installed editor
+
+Say **“Edit a video”** to see available choices, then **“Open CapCut”** or **“Open Premiere Pro”**. In Learning mode try **“Teach me to trim a clip in CapCut”** with that app in front. Lessons also cover Final Cut Pro, DaVinci Resolve and iMovie. Drive can open recognised installations and offers general pointer and window controls. Automatic timeline edits in external apps remain unverified. The older local clip tool is available only through **Legacy clip studio** in the menu bar.
 
 ## Take a lesson one part at a time
 

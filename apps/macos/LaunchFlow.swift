@@ -63,7 +63,9 @@ struct LaunchPlan: Equatable {
                     return
                 }
                 let plan = LaunchPlan(target:target,browser:browser,deadline:deadline,previousChrome:nil)
-                if review { self.reviewLaunch(plan) }
+                // These editors have no pinned publisher team yet. Review the exact path.
+                let needsReview = [EditorApp.resolve, .finalCut, .iMovie].contains { $0.matches(bundle:target.bundle) }
+                if review || needsReview { self.reviewLaunch(plan) }
                 else {
                     self.island.launchPlan = plan
                     self.dispatchLaunch(plan,session:session)

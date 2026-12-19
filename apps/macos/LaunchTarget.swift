@@ -29,8 +29,14 @@ struct LaunchTarget: Equatable, Sendable {
         let key = name.lowercased()
         let chrome = key == "chrome" || key == "google chrome"
         let builtIn = chrome ? nil : Command.apps[key == "text edit" ? "textedit" : key]
+        let editor = EditorApp.named(key)
         let url: URL
-        if chrome {
+        if let editor {
+            guard let found = editorURL(editor),
+                  !key.hasPrefix("adobe premiere pro ") || found.deletingPathExtension().lastPathComponent.lowercased() == key
+            else { return nil }
+            url = found
+        } else if chrome {
             url = URL(fileURLWithPath:chromePath,isDirectory:true)
         } else if let builtIn {
             url = URL(fileURLWithPath:AppIdentity.systemPath(builtIn),isDirectory:true)
@@ -47,6 +53,7 @@ struct LaunchTarget: Equatable, Sendable {
               disabledOrAbsent(info["LSUIElement"]), disabledOrAbsent(info["LSBackgroundOnly"]),
               !prohibited.contains(where:{ key.contains($0) || bundle.lowercased().contains($0) }),
               chrome == (bundle == chromeBundle),
+              editor?.matches(bundle:bundle) != false,
               let hash = signature(url,bundle:bundle,apple:builtIn != nil || url.path.hasPrefix("/System/")) else { return nil }
         let target = LaunchTarget(name:title,url:url,bundle:bundle,signingHash:hash)
         let running = NSRunningApplication.runningApplications(withBundleIdentifier:bundle).filter { !$0.isTerminated }
@@ -76,6 +83,34 @@ struct LaunchTarget: Equatable, Sendable {
         return false
     }
 
+    // Only look one level deeper for the known vendor directories. Never
+    // follow aliases or choose between two releases of the same editor.
+    private static func editorURL(_ editor:EditorApp) -> URL? {
+        let files = FileManager.default
+        let roots = [URL(fileURLWithPath:"/Applications"),
+                     files.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+        var candidates = [URL]()
+        for root in roots where files.fileExists(atPath:root.path) {
+            guard let entries = try? files.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:.skipsHiddenFiles),
+                  entries.count <= 1024 else { return nil }
+            for url in entries {
+                if url.pathExtension.lowercased() == "app" {
+                    if EditorApp.named(url.deletingPathExtension().lastPathComponent) == editor { candidates.append(url) }
+                    continue
+                }
+                guard (editor == .premiere || editor == .resolve),
+                      EditorApp.named(url.lastPathComponent) == editor,
+                      url.path == url.resolvingSymlinksInPath().path else { continue }
+                guard let children = try? files.contentsOfDirectory(at:url,includingPropertiesForKeys:nil,options:.skipsHiddenFiles),
+                      children.count <= 1024 else { return nil }
+                candidates += children.filter {
+                    $0.pathExtension.lowercased() == "app" && EditorApp.named($0.deletingPathExtension().lastPathComponent) == editor
+                }
+            }
+        }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
     private static func installed(_ key:String) -> URL? {
         let files = FileManager.default
         let roots = [URL(fileURLWithPath:"/Applications"), URL(fileURLWithPath:"/System/Applications"),
@@ -100,7 +135,9 @@ struct LaunchTarget: Equatable, Sendable {
 
     private static func signature(_ url:URL,bundle:String,apple:Bool) -> Data? {
         let rule: String
-        if bundle == chromeBundle {
+        if EditorApp.iMovie.matches(bundle:bundle) || EditorApp.finalCut.matches(bundle:bundle) {
+            rule = "anchor apple"
+        } else if bundle == chromeBundle {
             rule = #"anchor apple generic and identifier "com.google.Chrome" and certificate leaf[subject.OU] = "EQHXZ8M8AV""#
         } else {
             rule = apple ? "anchor apple" : "anchor apple generic"
@@ -116,6 +153,11 @@ struct LaunchTarget: Equatable, Sendable {
               SecCodeCopySigningInformation(code,SecCSFlags(rawValue:kSecCSSigningInformation),&details) == errSecSuccess,
               let info = details as? [String:Any],
               info[kSecCodeInfoIdentifier as String] as? String == bundle else { return nil }
+        // Mac App Store builds can have an Apple leaf certificate. Pin the
+        // signed team identity rather than assuming a Developer ID leaf.
+        let team = info[kSecCodeInfoTeamIdentifier as String] as? String
+        if EditorApp.capcut.matches(bundle:bundle), team != "22MMUN2RN5" { return nil }
+        if EditorApp.premiere.matches(bundle:bundle), team != "JQ525L2MZD" { return nil }
         return info[kSecCodeInfoUnique as String] as? Data
     }
 }

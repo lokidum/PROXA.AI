@@ -16,7 +16,7 @@ import Cocoa
     @objc func openDrive() {
         guard !island.exclusive, !model.guided, !model.checking, island.phase != .approval, island.phase != .working,
               island.imageImport == nil, island.numbersID == nil else { return }
-        if model.continuous { stop() }
+        if model.continuous || subtitles.phase != .off { stop() }
         guard !voice.active else { return }
         model.refresh()
         present(.idle,page:.drive)
@@ -151,9 +151,11 @@ import Cocoa
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         let phrase = Command.normal(command)
-        if !model.mode.teaching, VideoCaption.opensStudio(command) { openVideo(); return }
+        model.editorPrompt = ""
+        if !model.mode.teaching, LiveCaptions.requested(command) { openCaptions(); return }
+        if !model.mode.teaching, routeEditor(command) { return }
         if LessonLibrary.wantsFile(command) { chooseLessonDocument(); return }
-        if model.mode == .learn || LearningSession.request(command) != nil {
+        if model.mode == .learn || ManualRequest.parse(command) != nil || LearningSession.request(command) != nil {
             pendingDriveLaunch = nil
             canvaFollowUp = nil
             model.driveTopic = ""

@@ -1,5 +1,12 @@
 import Foundation
 var checks = 0
+check(ManualRequest.parse("Find the manual") == .current,"current app manual")
+check(ManualRequest.parse("Find documentation for Blender") == .named("blender"),"arbitrary app")
+check(ManualRequest.parse("Find the manual for this app") == .current,"active app")
+check(ManualRequest.parse("Find the manual for https://example.org") == nil,"no URL")
+check(ManualRequest.query("App\nPrivate") == nil && ManualRequest.query("../secrets") == nil,"no paths or newlines")
+check(ManualRequest.query("C++") == "C++ macOS official user manual","preserve product punctuation")
+check(ManualRequest.parse("Draft find the manual for Pages") == nil,"literal draft")
 checkLearning()
 checkLessonPages()
 checkVideoCaption()

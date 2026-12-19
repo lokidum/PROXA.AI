@@ -86,7 +86,21 @@ final class LocalTranscriber {
         return nil
     }
 
-    init(locale: Locale, drive:Bool = false, receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
+    // Keep recent Mac captions only. Never split a grapheme to meet the byte limit.
+    nonisolated static func captionTail(_ text: String) -> String {
+        guard text.utf8.count > 1_200 else { return text }
+        var bytes = 0
+        var start = text.endIndex
+        while start > text.startIndex {
+            let previous = text.index(before: start)
+            bytes += text[previous..<start].utf8.count
+            guard bytes <= 1_200 else { break }
+            start = previous
+        }
+        return String(text[start...])
+    }
+
+    init(locale: Locale, drive:Bool = false, rollingCaptions:Bool = false, receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
         let (buffers, writer) = AsyncThrowingStream<Chunk, Error>.makeStream(bufferingPolicy: .bufferingOldest(96))
         continuation = writer
         let module = drive
@@ -105,12 +119,23 @@ final class LocalTranscriber {
                 }
                 var confirmed = [String]()
                 var finalOptions = [[String]]()
+                var lastCaption = ContinuousClock.now
                 var unsettled = false
                 for try await result in module.results {
                     try Task.checkCancellation()
                     guard self?.cancelled == false else { throw CancellationError() }
                     let phrase = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
                     unsettled = !result.isFinal && !phrase.isEmpty
+                    if rollingCaptions {
+                        let now = ContinuousClock.now
+                        if now - lastCaption >= .seconds(6) { confirmed.removeAll() }
+                        lastCaption = now
+                        let prior = confirmed.last ?? ""
+                        let combined = phrase.isEmpty ? prior : Self.captionTail(prior.isEmpty ? phrase : prior + " " + phrase)
+                        if result.isFinal && !combined.isEmpty { confirmed = [combined] }
+                        if !combined.isEmpty { receive(combined, false, false) }
+                        continue
+                    }
                     if result.isFinal && !phrase.isEmpty {
                         confirmed.append(phrase)
                         if drive {

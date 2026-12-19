@@ -16,7 +16,6 @@ func checkVideoCaption() {
     }
     check(VideoCaption.checked(String(repeating:"a",count:81),start:"1",end:"2",duration:3) == nil,"caption bound")
     check(VideoCaption.checked("Hi",start:"0",end:"1",duration:.infinity) == nil,"indefinite media")
-    check(VideoCaption.opensStudio("Caption a video.") && !VideoCaption.opensStudio("Teach me to caption a video"),"exact studio entry")
 }
 
 func checkVideoEdit() {

@@ -183,6 +183,11 @@ private struct StopCross:Shape {
             default:
                 if model.mode == .learn && model.continuous {
                     LearningCard(owner:owner,compact:true).glass(24)
+                } else if model.continuous && !model.editorPrompt.isEmpty {
+                    VStack(alignment:.leading,spacing:8) {
+                        Label("Choose an editor",systemImage:"mic.fill").font(.headline).foregroundStyle(Ink.accent)
+                        Text(model.editorPrompt).font(.system(size:16))
+                    }.padding(17).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).glass(24)
                 } else if let step = owner.currentInstruction, model.recording, (!model.pointerVisible || UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool == false) {
                     VStack(alignment:.leading,spacing:8) {
                         Label(model.mode.shortTitle + " · Listening",systemImage:"mic.fill")

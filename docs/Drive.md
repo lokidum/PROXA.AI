@@ -117,7 +117,7 @@ Speech output remains interruptible with Stop. During narration the microphone a
 
 ### Video captions in 0.35.0
 
-In Drive say “Proxa, caption a video”. You can also use the film button or the menu bar. Entering the editor ends continuous Drive. Choose a local self-contained MOV or MP4 of up to one hour with one video track and optionally one audio track. Cloud placeholders, network folders, references to other files and protected media are unsupported.
+The old clip tool is now under **Legacy clip studio** in the menu bar. Entering the editor ends continuous Drive. Choose a local self-contained MOV or MP4 of up to one hour with one video track and optionally one audio track. Cloud placeholders, network folders, references to other files and protected media are unsupported.
 
 Use the caption microphone or hold the speech shortcut. Give a complete instruction such as “Caption available now from one to two seconds”. The microphone accepts one caption at a time and the caption text is never interpreted as a desktop command. If you use manual finish, press the tick. An incomplete result leaves your edit untouched. Spoken Stop works during active capture only. The X and Option Escape remain available during rendering.
 
@@ -127,7 +127,7 @@ This version burns one caption into the picture. It does not create editable sub
 
 ### Video timeline in 0.36.0
 
-Choose **Edit a video** in the menu bar or say “Proxa, edit a video” in Drive. The editor accepts one spoken instruction per microphone activation. Its commands stay separate from desktop commands. Use X or Option Escape when the microphone is off.
+Choose **Legacy clip studio** in the menu bar. The editor accepts one spoken instruction per microphone activation. Its commands stay separate from desktop commands. Use X or Option Escape when the microphone is off.
 
 - **Captions.** Add up to 12 captions. “Caption opening night from one to three seconds” adds a new interval. “Previous caption” and “Next caption” change selection. “Replace caption doors open from one to three seconds” updates the selected caption. The plus button chooses a free gap and the bin removes the selected caption. Touching intervals are allowed. Overlaps prevent export.
 - **Trim.** “Trim from one to five seconds” keeps four seconds. All times use the original video clock. A caption at original second two appears one second into that cut. A trim conflict keeps your text and blocks preview. Adjust the times or say “Reset trim”.
@@ -135,3 +135,13 @@ Choose **Edit a video** in the menu bar or say “Proxa, edit a video” in Driv
 - **Review.** Preview checks a frame. Play edit uses the same timeline with audio and begins at the start of the cut. Pressing the microphone during playback first stops playback. Select it again to record. Changing the edit invalidates approval. Save copy only publishes to a fresh destination. Changing the clip successfully replaces the in-memory edit.
 
 This version also supports trimming or adding music without captions. File pickers and final saving still require direct interaction. The editor does not transcribe the soundtrack, create separate subtitle files or control third-party video tools.
+
+## App manuals and live captions in 0.37.0
+
+The book button and “Find the manual” work across applications. Discovery checks the front app’s resources for local PDF, Markdown, plain text and selected English Help topics. The search has limits on size, depth, time and the number of pages. Bundled text is unverified. “Show source” displays the supporting passage. A missing passage does not prove a feature is absent.
+
+Say “Find documentation for Blender” to prepare a search even if Blender is absent. The review shows the exact product name and manual terms for Google. No screen capture, window title or previous lesson is attached. Verify the publisher and version. Use Learning mode’s Paste or paperclip control to bring the relevant passage back. An attached document stays separate from desktop commands. Say “Remove file” before starting another document lesson.
+
+“Edit a video” lists recognised installations. “Open Premiere Pro” can resolve a versioned Adobe folder. When a publisher team has not been pinned, Proxa requests review. Learning mode explains trimming in the chosen app. If an individual control cannot be located, use the diagram and explanation. A lesson never clicks the timeline.
+
+“Live captions” opens a separate consent panel. Starting capture uses a private Core Audio tap excluding Proxa, without a microphone or screen recording stream. Six seconds without an update clears the standalone text. Drag the panel by its background and adjust reading size. The spoken words in Mac audio never dispatch actions or stop capture. Use X or Option Escape. In a meeting, floating captions mirror the existing session. Closing the mirror keeps the meeting alive. The rail Stop ends it and clears the session.

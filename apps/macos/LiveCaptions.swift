@@ -1,0 +1,192 @@
+import SwiftUI
+import AppKit
+
+/// The panel never sends words to Drive, the tutor, history or meeting notes.
+@MainActor @Observable final class LiveCaptions {
+    enum Phase { case off, consent, starting, listening, meeting, failed }
+    private(set) var phase = Phase.off
+    private(set) var text = ""
+    private(set) var status = ""
+    private var generation = UUID()
+    @ObservationIgnored private var work: Task<Void,Never>?
+    @ObservationIgnored private var clear: Task<Void,Never>?
+    @ObservationIgnored private var releaseAudio: (() -> Void)?
+    @ObservationIgnored private weak var owner: App?
+    let window = NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+
+    static func requested(_ input:String) -> Bool {
+        ["live captions","start live captions","show live captions","caption this video","caption a video",
+         "caption video","open video captions","caption mac audio","turn on live captions"].contains(Command.normal(input))
+    }
+
+    func show(_ app:App, meeting:Bool = false) {
+        stop()
+        owner = app
+        phase = meeting ? .meeting : .consent
+        status = meeting ? "Meeting" : "Live captions"
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        guard let frame = screen?.visibleFrame else { stop(); return }
+        let width = min(760,frame.width - 24)
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
+        window.isMovableByWindowBackground = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.hidesOnDeactivate = false
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView:CaptionView(session:self))
+        host.sizingOptions = []
+        window.contentView = host
+        window.setFrame(.init(x:frame.midX-width/2,y:frame.minY+44,width:width,height:168),display:true)
+        window.orderFrontRegardless()
+        if meeting { mirror(app.model.meetingText) }
+    }
+
+    func mirror(_ transcript:String) {
+        guard phase == .meeting else { return }
+        update(transcript, id:generation)
+    }
+
+    private func update(_ transcript:String, id:UUID) {
+        guard generation == id, phase == .listening || phase == .meeting else { return }
+        text = transcript.suffix(240).split(whereSeparator: \.isWhitespace).joined(separator:" ")
+        clear?.cancel()
+        clear = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(6)) } catch { return }
+            guard self?.generation == id else { return }
+            self?.text = ""
+        }
+    }
+
+    func start() {
+        guard phase == .consent, let owner, !owner.voice.active, !owner.model.continuous,
+              !owner.model.practice, !owner.island.exclusive, owner.island.phase == .idle else { return }
+        phase = .starting
+        status = "Checking on-device speech…"
+        let id = generation
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            work = Task { [weak self] in
+                let locale = await Voice.preferredLocale()
+                guard let self, self.generation == id, !Task.isCancelled else { return }
+                guard let locale else { fail("Install English speech recognition on this Mac."); return }
+                let audio = MeetingAudio()
+                releaseAudio = { audio.stop() }
+                do {
+                    try audio.startMac(locale:locale,firstSound:{ [weak self] in
+                        guard let self, self.generation == id else { return }
+                        self.status = "Mac audio · Mic off"
+                    },caption:{ [weak self] in self?.update($0,id:id) },ended:{ [weak self] _ in
+                        guard let self, self.generation == id else { return }
+                        self.fail("Transcription ended. Close and restart live captions.")
+                    })
+                } catch {
+                    if generation == id { fail("Check System Audio Recording access in Privacy & Security, then restart captions.") }
+                    return
+                }
+                guard generation == id else { audio.stop(); return }
+                phase = .listening
+                status = "Mac audio · Mic off · Waiting for sound"
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for:.seconds(1)) } catch { return }
+                    guard generation == id else { return }
+                    if !audio.healthy { fail("Mac audio disconnected. Close and start again."); return }
+                }
+            }
+            return
+        }
+        #endif
+        fail("Mac audio captions need macOS 26 and an on-device speech model.")
+    }
+
+    private func invalidate() {
+        generation = UUID()
+        work?.cancel()
+        work = nil
+        clear?.cancel()
+        clear = nil
+        releaseAudio?()
+        releaseAudio = nil
+        text = ""
+    }
+
+    private func fail(_ reason:String) {
+        invalidate()
+        phase = .failed
+        status = reason
+    }
+
+    func stop() {
+        invalidate()
+        phase = .off
+        status = ""
+        window.orderOut(nil)
+        window.contentView = nil
+        owner = nil
+    }
+
+    func smoke(_ app:App) {
+        show(app)
+        precondition(phase == .consent && releaseAudio == nil && !window.isKeyWindow && window.frame.height == 168)
+        stop()
+        show(app,meeting:true)
+        let id = generation
+        mirror("Proxa stop")
+        precondition(phase == .meeting && text == "Proxa stop")
+        mirror(String(repeating:"hello ",count:4000)+"open Chrome")
+        precondition(text.count <= 240 && text.hasSuffix("open Chrome"))
+        mirror("Revised")
+        precondition(text == "Revised")
+        app.stop()
+        update("Stale",id:id)
+        precondition(phase == .off && text.isEmpty && !window.isVisible)
+    }
+}
+
+private struct CaptionView:View {
+    let session:LiveCaptions
+    @AppStorage("captionReadingSize") private var size = 26
+    var body:some View {
+        VStack(spacing:8) {
+            HStack(spacing:12) {
+                Image(systemName:"captions.bubble.fill").foregroundStyle(.cyan)
+                Text(session.status).font(.headline)
+                Spacer()
+                if session.phase == .meeting || session.phase == .listening {
+                    Stepper("\(size) pt",value:$size,in:18...32,step:2)
+                        .accessibilityLabel("Caption size").accessibilityValue("\(size) points")
+                }
+                Button(action:session.stop) {
+                    Image(systemName:"xmark").frame(width:36,height:36)
+                }.buttonStyle(.plain).accessibilityLabel(session.phase == .meeting ? "Hide floating captions" : "Stop captions")
+            }
+            if session.phase == .consent {
+                Text("Caption sound from all apps, including calls and notifications. Your mic stays off. Get everyone’s agreement before captioning a call.")
+                    .font(.system(size:16)).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                Button("Start Mac audio captions",action:session.start).buttonStyle(.borderedProminent).controlSize(.large)
+            } else {
+                Text(session.text.isEmpty ? "…" : session.text)
+                    .font(.system(size:CGFloat(size),weight:.medium))
+                    .multilineTextAlignment(.center).lineLimit(2).truncationMode(.head)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
+        }
+        .padding(.horizontal,22).padding(.vertical,12)
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .foregroundStyle(.white).background(Color(red:0.04,green:0.07,blue:0.13).opacity(0.96),in:.rect(cornerRadius:22))
+        .environment(\.colorScheme,.dark)
+    }
+}
+
+@MainActor extension App {
+    @objc func openCaptions() {
+        if model.meetingLive { subtitles.show(self,meeting:true); return }
+        guard !island.exclusive, !model.guided, !model.recovered, !model.practice,
+              !model.checking, model.input.isEmpty, island.request == nil, island.imageImport == nil,
+              island.numbersID == nil, !pointerDriver.active, island.phase != .working,
+              island.phase != .approval, panel.attachedSheet == nil else { return }
+        stop()
+        subtitles.show(self)
+    }
+}

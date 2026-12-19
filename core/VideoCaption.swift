@@ -7,11 +7,6 @@ struct VideoCaption: Sendable, Equatable {
 }
 
 extension VideoCaption {
-    static func opensStudio(_ text: String) -> Bool {
-        ["open video editor", "edit video", "caption a video", "caption video", "add a video caption", "open video captions", "edit a video"]
-            .contains(Command.normal(text))
-    }
-
     static func seconds(_ source: String) -> Double? {
         let cleaned = source.lowercased().trimmingCharacters(in:.whitespacesAndNewlines)
         guard cleaned.utf8.count <= 64 else { return nil }

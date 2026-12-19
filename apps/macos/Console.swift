@@ -5,6 +5,7 @@ import AVFoundation
 
 @Observable final class ConsoleState {
     enum Drawer: String, CaseIterable { case draft = "Draft", guide = "Commands", settings = "Settings" }
+    var editorPrompt = ""
     var meetingDraft = false
     var compactMeeting = false
     var followCaptions = true

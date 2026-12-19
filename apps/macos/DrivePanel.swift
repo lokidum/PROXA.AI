@@ -78,9 +78,9 @@ import SwiftUI
                 ProxaWordmark(size:30)
                 Spacer()
                 if !model.mode.teaching {
-                    Button(action:owner.openVideo) {
-                        Image(systemName:"film").frame(width:44,height:44)
-                    }.accessibilityLabel("Edit a video").help("Edit a video")
+                    Button(action:owner.openCaptions) {
+                        Image(systemName:"captions.bubble").frame(width:44,height:44)
+                    }.accessibilityLabel("Live captions").help("Caption Mac audio")
                         .disabled(model.practice || model.recovered || !model.input.isEmpty)
                 }
                 Button { owner.show() } label: {

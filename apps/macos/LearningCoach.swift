@@ -46,7 +46,51 @@ import SwiftUI
         if !library.answer.isEmpty { return library.answer }
         return reply.isEmpty ? session.prompt : reply
     }
+    private(set) var manualQuery:String?
     private var revision = UUID()
+
+    private func discover(_ intent:ManualRequest,owner:App) {
+        clear(resuming:owner)
+        func offer(_ name:String) {
+            manualQuery = ManualRequest.query(name)
+            reply = manualQuery == nil ? "Say “Find the manual for” and the app name." :
+                "I haven’t verified a manual yet. Review the search below. Choose the publisher’s guide, then attach a file or paste an excerpt."
+        }
+        if case .named(let name) = intent,
+           NSWorkspace.shared.frontmostApplication?.localizedName?.lowercased() != name { offer(name); return }
+        guard let app = NSWorkspace.shared.frontmostApplication, app != .current,
+              app.activationPolicy == .regular, let url = app.bundleURL, let name = app.localizedName,
+              ManualRequest.query(name) != nil else {
+            reply = "Bring the app forward or say “Find the manual for” and its name."
+            return
+        }
+        let token = revision
+        reading = true
+        let job = Task.detached(priority:.userInitiated) { try? BundledManual.find(in:url) }
+        pending = Task { [weak self] in
+            let result = await withTaskCancellationHandler(operation:{ await job.value },onCancel:{ job.cancel() })
+            guard let self, self.revision == token, !Task.isCancelled else { return }
+            self.reading = false
+            guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app, app.bundleURL == url else {
+                self.reply = "The front app changed. Ask again when you’re ready."
+                return
+            }
+            if let result {
+                self.library.attach(result.reference,name:"Unverified · " + name + " · " + result.name)
+            } else { offer(name) }
+        }
+    }
+
+    func pasteManual(_ excerpt:String,owner:App) {
+        guard !library.busy, !library.attached, owner.model.mode == .learn, !owner.model.practice,
+              !owner.model.guided, !owner.island.exclusive else { return }
+        guard excerpt.utf8.count <= 120_000, let document = LessonReference(pages:[excerpt],pdf:false) else {
+            reply = "Paste a shorter passage of plain text."
+            return
+        }
+        clear(resuming:owner)
+        library.attach(document,name:"Pasted guide · Unverified")
+    }
     @ObservationIgnored private var pending:Task<Void,Never>?
     @ObservationIgnored private var context:LearningSnapshot?
     @ObservationIgnored private var recent:[TutorContext.Turn] = []
@@ -91,6 +135,7 @@ import SwiftUI
         thinking = false
     }
     func clear(resuming owner:App? = nil) {
+        manualQuery = nil
         library.clear()
         endHint(resuming:owner)
         revision = UUID()
@@ -134,6 +179,12 @@ import SwiftUI
         input = ""
         audioNotice = ""
         let key = Command.normal(text)
+        if let intent = ManualRequest.parse(text), !library.attached { discover(intent,owner:owner); return }
+        if manualQuery != nil && ["search for the manual","search online","search the web"].contains(key) {
+            owner.searchManual()
+            return
+        }
+        manualQuery = nil
         if library.attached && ["remove file","forget document","detach document","remove document","new topic","new goal","start over","change goal"].contains(key) {
             clear(resuming:owner)
             return
@@ -355,6 +406,12 @@ import SwiftUI
                 Text(tutor.library.attached ? tutor.library.name : tutor.pages.count > 1 ? tutor.session.goal : tutor.session.heading).font(.system(size:16,weight:.semibold)).lineLimit(1)
                 Spacer()
                 if tutor.reading || tutor.thinking || tutor.library.loading || tutor.library.answering { ProgressView().controlSize(.small) }
+                if !tutor.library.attached {
+                    Button { tutor.respond("Find the manual",owner:owner) } label: {
+                        Image(systemName:"book.closed").frame(width:36,height:40)
+                    }.buttonStyle(.plain).disabled(tutor.library.busy)
+                    .accessibilityLabel("Find the front app’s manual").help("Find the front app’s manual")
+                }
                 if !compact || tutor.library.attached {
                     Button {
                         if tutor.library.attached { tutor.respond("remove file",owner:owner) }
@@ -389,7 +446,7 @@ import SwiftUI
                 }
             }
             if tutor.library.attached {
-                Label(tutor.library.truncated ? "Part of file only · On this Mac" : "File only · Read aloud on request",systemImage:"lock.fill")
+                Label(tutor.library.name.hasSuffix(".help") ? "Selected help topics only · On this Mac" : tutor.library.truncated ? "Part of file only · On this Mac" : "File only · Read aloud on request",systemImage:"lock.fill")
                     .foregroundStyle(Ink.soft).font(.caption)
             } else if tutor.pages.count > 1 && !compact {
                 partControls
@@ -401,6 +458,18 @@ import SwiftUI
                 VStack(alignment:.leading,spacing:10) {
                 Text(verbatim:tutor.message).font(.system(size:17)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                     .frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
+                if let query = tutor.manualQuery {
+                    Text(verbatim:query).font(.headline).textSelection(.enabled)
+                    HStack {
+                        Button("Review Google search",action:owner.searchManual)
+
+                    }
+                }
+                if !tutor.library.attached && (tutor.manualQuery != nil || tutor.session.goal.isEmpty) && !tutor.reading {
+                    PasteButton(payloadType:String.self) { values in
+                        if let first = values.first { tutor.pasteManual(first,owner:owner) }
+                    }.accessibilityLabel("Paste guide text").help("Learn from a copied manual excerpt")
+                }
                 if tutor.library.attached && !tutor.library.quote.isEmpty {
                     VStack(alignment:.leading,spacing:6) {
                         Label(tutor.library.browsing ? tutor.library.location : "AI answer · Check " + tutor.library.location,systemImage:"doc.text").font(.caption.bold()).foregroundStyle(Ink.accent)

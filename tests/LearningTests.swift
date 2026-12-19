@@ -1,6 +1,33 @@
 import Foundation
 
 func checkLearning() {
+    check(EditorApp.request("Edit a video") == .choose, "choose installed editor")
+    check(EditorApp.request("Open Cap Cut") == .open(.capcut), "spoken CapCut")
+    check(EditorApp.request("Edit in Da Vinci Resolve") == .open(.resolve), "spoken Resolve")
+    check(EditorApp.request("Launch Adobe Premiere") == .open(.premiere), "spoken Premiere")
+    check(EditorApp.request("Open Final Cut") == .open(.finalCut), "spoken Final Cut")
+    check(EditorApp.request("Open i Movie") == .open(.iMovie), "spoken iMovie")
+    for command in ["teach me to edit in Premiere", "type open CapCut", "stop", "open Premiere then export",
+                    "open Adobe Premiere Pro 2024", "edit in /Applications/CapCut", "open CapCut.app"] {
+        check(EditorApp.request(command) == nil, "avoid unintended launch")
+    }
+    check(EditorApp.premiere.matches(bundle:"com.adobe.PremierePro.27"),"versioned Adobe identity")
+    check(!EditorApp.premiere.matches(bundle:"com.adobe.PremierePro.27.helper"),"exclude Adobe helpers")
+    check(!EditorApp.iMovie.matches(bundle:"com.apple.iMovieApp.fake"),"exclude bundle suffix")
+    for (editor,label) in [("CapCut","Import"), ("Adobe Premiere Pro 2027","Project panel"),
+                           ("DaVinci Resolve","Media Pool"), ("Final Cut Pro","Import media"), ("iMovie","Import")] {
+        var editing = LearningSession()
+        editing.respond("How do I trim a clip in " + editor,app:editor,labels:[label])
+        check(editing.target == label && editing.diagram == .clip,"editor import anchor")
+        editing.respond("repeat",app:editor,labels:[label,label])
+        check(editing.target == nil,"no duplicate editor anchors")
+        editing.respond("next",app:"Finder",labels:["Timeline"])
+        check(editing.target == nil && editing.diagram == .timeline,"no target outside editor")
+        editing.respond("repeat",app:editor,labels:["Timeline"])
+        check(editing.target == "Timeline","resume in the named editor")
+        editing.respond("next",app:editor,labels:["Trim"])
+        check(editing.target == "Trim" && editing.diagram == .trim,"editor trim anchor")
+    }
     check(LearningSession.request("Hey, I wanna learn music, how do I do it?") == "music","spoken learning request")
     check(LearningSession.request("Proxa, teach me to trim a video.") == "to trim a video","addressed lesson")
     check(LearningSession.request("How do I make a beat?") == "make a beat","free question")

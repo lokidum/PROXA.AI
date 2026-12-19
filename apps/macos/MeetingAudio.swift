@@ -3,7 +3,8 @@ import AVFoundation
 import AppKit
 import CoreAudio
 
-/// A private, inclusive process tap. Never fall back to a global output tap.
+/// Separate entry points for one meeting app and explicitly requested Mac captions.
+/// A selected app can never widen to a global tap, including on startup failure.
 @available(macOS 26, *)
 @MainActor final class MeetingAudio {
     enum Failure: Error { case unavailable }
@@ -11,25 +12,43 @@ import CoreAudio
     private var device:AudioObjectID = 0
     private var callback:AudioDeviceIOProcID?
     private let queue = DispatchQueue(label:"co.nunik.proxa.meeting.call",qos:.userInitiated)
-    private var selected:NSRunningApplication?
+    private enum Scope {
+        case meeting(NSRunningApplication)
+        case mac
+        var isMac: Bool { if case .mac = self { return true }; return false }
+    }
+    private var source: Scope?
+    private var process: AudioObjectID = 0
+    private var generation = UUID()
     private var analyser:LocalTranscriber?
     private var sink:AudioSink?
     private var lastAudio:TimeInterval = 0
     private var heardSound = false
     var healthy:Bool {
-        selected?.isTerminated == false && ProcessInfo.processInfo.systemUptime - lastAudio < 5
+        guard let source, callback != nil, process != 0,
+              ProcessInfo.processInfo.systemUptime - lastAudio < 5 else { return false }
+        return (try? Self.object(for: source)) == process
     }
 
-    private static func object(for app:NSRunningApplication) throws -> AudioObjectID {
-        guard !app.isTerminated, app != .current, app.activationPolicy == .regular,
-              app.bundleIdentifier != nil else { throw Failure.unavailable }
+    private static func object(for source: Scope) throws -> AudioObjectID {
+        let app: NSRunningApplication
+        switch source {
+        case .meeting(let selected):
+            guard !selected.isTerminated, selected != .current, selected.activationPolicy == .regular,
+                  selected.bundleIdentifier != nil else { throw Failure.unavailable }
+            app = selected
+        case .mac:
+            app = .current
+        }
         var address = AudioObjectPropertyAddress(mSelector:kAudioHardwarePropertyTranslatePIDToProcessObject,
             mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
         var pid = app.processIdentifier
+        guard pid > 0, (pid == getpid()) == source.isMac else { throw Failure.unavailable }
         var object:AudioObjectID = 0
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),&address,
-            UInt32(MemoryLayout<pid_t>.size),&pid,&size,&object) == noErr, object != 0, !app.isTerminated
+            UInt32(MemoryLayout<pid_t>.size),&pid,&size,&object) == noErr,
+              size == MemoryLayout<AudioObjectID>.size, object != kAudioObjectUnknown, !app.isTerminated
         else { throw Failure.unavailable }
         return object
     }
@@ -48,12 +67,31 @@ import CoreAudio
     func start(_ app:NSRunningApplication,locale:Locale,firstSound:@escaping @MainActor ()->Void,
                caption:@escaping (String)->Void,
                ended:@escaping (String)->Void) throws {
-        let process = try Self.object(for:app)
-        let description = CATapDescription(monoMixdownOfProcesses:[process])
-        description.name = "Proxa meeting audio"
+        try start(scope: .meeting(app), locale: locale, firstSound: firstSound, caption: caption, ended: ended)
+    }
+
+    func startMac(locale: Locale, firstSound: @escaping @MainActor () -> Void,
+                  caption: @escaping (String) -> Void, ended: @escaping (String) -> Void) throws {
+        try start(scope: .mac, locale: locale, firstSound: firstSound, caption: caption, ended: ended)
+    }
+
+    private func start(scope: Scope, locale: Locale, firstSound: @escaping @MainActor () -> Void,
+                       caption: @escaping (String) -> Void, ended: @escaping (String) -> Void) throws {
+        guard source == nil, device == 0, tap == 0, callback == nil else { throw Failure.unavailable }
+        var started = false
+        defer { if !started { stop() } }
+        let token = generation
+        // No empty exclusion list. A missing or changed process object closes this capture.
+        let process = try Self.object(for: scope)
+        let mac = scope.isMac
+        let description = mac
+            ? CATapDescription(monoGlobalTapButExcludeProcesses: [process])
+            : CATapDescription(monoMixdownOfProcesses: [process])
+        description.name = mac ? "Proxa Mac captions" : "Proxa meeting audio"
         description.isPrivate = true
-        description.isExclusive = false
+        description.isExclusive = mac
         description.isProcessRestoreEnabled = false
+        guard description.processes == [process], description.isExclusive == mac else { throw Failure.unavailable }
         guard AudioHardwareCreateProcessTap(description,&tap) == noErr, tap != 0 else { throw Failure.unavailable }
         var address = AudioObjectPropertyAddress(mSelector:kAudioTapPropertyFormat,
             mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
@@ -63,23 +101,27 @@ import CoreAudio
               format.mSampleRate > 0, format.mChannelsPerFrame == 1,
               let pcm = AVAudioFormat(streamDescription:&format) else { throw Failure.unavailable }
         let properties:[String:Any] = [
-            kAudioAggregateDeviceNameKey:"Proxa meeting",
+            kAudioAggregateDeviceNameKey:description.name,
             kAudioAggregateDeviceUIDKey:UUID().uuidString,
             kAudioAggregateDeviceIsPrivateKey:true,
             kAudioAggregateDeviceTapAutoStartKey:true,
             kAudioAggregateDeviceTapListKey:[[kAudioSubTapUIDKey:description.uuid.uuidString]]
         ]
         guard AudioHardwareCreateAggregateDevice(properties as CFDictionary,&device) == noErr,
-              device != 0, try Self.object(for:app) == process else { throw Failure.unavailable }
-        selected = app
-        let speech = LocalTranscriber(locale:locale) { text,_,failed in
-            if failed { ended("Call transcription stopped. Review the last captions.") }
-            else { caption(text) }
+              device != 0, try Self.object(for:scope) == process else { throw Failure.unavailable }
+        self.source = scope
+        self.process = process
+        let speech = LocalTranscriber(locale:locale, rollingCaptions:mac) { [weak self] text,_,failed in
+            guard let self, self.generation == token else { return }
+            if failed {
+                self.stop()
+                ended(mac ? "Mac transcription stopped." : "Call transcription stopped. Review the last captions.")
+            } else { caption(text) }
         }
         analyser = speech
         let input = AudioSink(consume:{ speech.append($0) }) { [weak self] rms,_ in
             Task { @MainActor in
-                guard let self, self.selected != nil else { return }
+                guard let self, self.generation == token, self.source != nil else { return }
                 // Silent buffers keep the stream healthy but cannot prove the app is audible.
                 self.lastAudio = ProcessInfo.processInfo.systemUptime
                 if !self.heardSound && MeetingAssistant.hasSignal(rms) {
@@ -91,10 +133,18 @@ import CoreAudio
         sink = input
         lastAudio = ProcessInfo.processInfo.systemUptime
         guard AudioDeviceCreateIOProcIDWithBlock(&callback,device,queue,Self.receiver(format:pcm,sink:input)) == noErr,
-              let callback, AudioDeviceStart(device,callback) == noErr else { throw Failure.unavailable }
+              let callback, AudioDeviceStart(device,callback) == noErr,
+              try Self.object(for:scope) == process else { throw Failure.unavailable }
+        started = true
     }
 
+    isolated deinit { stop() }
+
     func stop() {
+        generation = UUID()
+        source = nil
+        process = 0
+        lastAudio = 0
         sink?.end()
         analyser?.cancel()
         analyser = nil
@@ -106,7 +156,6 @@ import CoreAudio
         }
         if device != 0 { AudioHardwareDestroyAggregateDevice(device); device = 0 }
         if tap != 0 { AudioHardwareDestroyProcessTap(tap); tap = 0 }
-        selected = nil
         heardSound = false
     }
 }

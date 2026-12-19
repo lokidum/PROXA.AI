@@ -142,6 +142,11 @@ import SwiftUI
     private var captions: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
+                if model.meetingLive {
+                    Button(action:owner.openCaptions) {
+                        Image(systemName:"captions.bubble").frame(width:32,height:32)
+                    }.accessibilityLabel("Float meeting captions").help("Float meeting captions")
+                }
                 Button(action: owner.toggleCompactMeeting) {
                     Label(model.compactMeeting ? "Expand" : "Compact",
                           systemImage: model.compactMeeting ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")

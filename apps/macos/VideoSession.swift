@@ -509,6 +509,9 @@ import UniformTypeIdentifiers
         stop()
         model.practice = false
         run("caption a video",pid:front)
+        precondition(subtitles.phase == .consent && !voice.active)
+        stop()
+        openVideo()
         precondition(island.page == .video && !voice.active && !model.continuous)
         openMeeting()
         openDrive()
@@ -552,7 +555,7 @@ import UniformTypeIdentifiers
         precondition(video.source == nil && video.capture == nil && island.page == .compact && video.line.isEmpty)
         model.continuous = true
         driveHeard("Proxa caption a video")
-        precondition(island.page == .video && !model.continuous && driveTask == nil)
+        precondition(subtitles.phase == .consent && !model.continuous && driveTask == nil)
         stop()
         print("Video caption isolation, timing, incomplete speech, Stop and stale callbacks passed")
     }

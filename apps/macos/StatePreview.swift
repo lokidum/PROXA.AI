@@ -20,6 +20,12 @@ import SwiftUI
             return image
         }
         present(.idle)
+        subtitles.show(self)
+        _ = capture(subtitles.window.contentView!,"caption-consent")
+        subtitles.show(self,meeting:true)
+        subtitles.mirror("Let’s start with the first clip. Drag it down to the timeline, then play it back.")
+        _ = capture(subtitles.window.contentView!,"subtitles")
+        subtitles.stop()
         let logo = capture(rail.contentView!,"idle")
         let card = panel.contentView!
         model.samples = Array(repeating:0,count:42) + [0.08,0.23,0.21,0.38,0.72,1,0.69,0.45,0.21,0.24,0.08]
@@ -88,6 +94,9 @@ import SwiftUI
         tutor.source = "On-device AI"
         tutor.showLesson("Start by tapping four steady beats on the table. Count one, two, three, four. That steady pulse is the foundation of your rhythm. Now try making beats two and four a little louder. Listen for the difference between the steady pulse and the accents. When you are ready, add a quiet tap between each pair of beats.", stages:[])
         _ = capture(card,"parts")
+        tutor.clear()
+        tutor.respond("Find the manual for Blender",owner:self)
+        _ = capture(card,"manual-search")
         tutor.clear()
         let manual = LessonReference(pages:["A bar has four beats in common time.","For a simple backbeat, place the snare on beats two and four."],pdf:true)!
         tutor.library.attach(manual,name:"Rhythm basics.pdf")

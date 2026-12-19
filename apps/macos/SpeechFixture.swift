@@ -7,7 +7,7 @@ import Speech
 /// 4 invalid fixture, 5 recognition failed, 6 no final, 7 cancelled,
 /// 8 denied, 9 restricted.
 @MainActor
-func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time) async -> Int32 {
+func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, captions:Bool = false) async -> Int32 {
     guard url.isFileURL, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
           let audio = try? AVAudioFile(forReading: url), audio.length > 0,
           audio.processingFormat.channelCount <= 2, audio.processingFormat.sampleRate <= 96000,
@@ -21,9 +21,9 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time) as
     if #available(macOS 26, *), let locale {
         guard !Task.isCancelled else { return 7 }
         let (results, completion) = AsyncStream<Int32>.makeStream(bufferingPolicy:.bufferingOldest(1))
-        let pipeline = LocalTranscriber(locale:locale) { text, final, failed in
+        let pipeline = LocalTranscriber(locale:locale,rollingCaptions:captions) { text, final, failed in
             // Match the live cancellation path. A partial never passes an ordinary command.
-            if expected == .stop && VoiceSession.interrupts(text) { completion.yield(0) }
+            if !captions && expected == .stop && VoiceSession.interrupts(text) { completion.yield(0) }
             else if failed { completion.yield(5) }
             else if final { completion.yield(sampleMatches(text,expected) ? 0 : 1) }
         }
@@ -48,6 +48,7 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time) as
         return 7
     }
     #endif
+    if captions { return 3 }
     switch SFSpeechRecognizer.authorizationStatus() {
     case .authorized: break
     case .denied: return 8

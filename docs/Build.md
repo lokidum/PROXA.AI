@@ -1,4 +1,4 @@
-# Proxa 0.36.0 | Build record
+# Proxa 0.37.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -291,3 +291,9 @@ Run `python3 tools/check-video.py` for the original four renders plus five edite
 Run `tools/check-video-voice.sh` for a muted native playback test and generated speech. The first scenario injects recognised instructions through the video controller, reviews a trimmed two-caption edit with music, waits for actual playback completion and saves a temporary copy. The second streams a generated Australian caption command through the on-device recogniser. The test does not open a microphone, use personal media or operate file pickers. It requires FFmpeg for generated fixtures. Set PROXA_VIDEO_PREVIEW to an empty test directory for a single debug fixture invocation to capture review.png. The public build includes no fixture renderer.
 
 A first attempt with the SwiftUI video player crashed during runtime class resolution on the development Mac. Hosting AVPlayerView directly passed the same playback and completion test. Compatibility warnings remain for the AVFoundation APIs used to support macOS 14.
+
+## Version 0.37.0 acceptance
+
+Run the standard build and smoke checks above. The test script also creates isolated mock applications with a manual, HTML help topics, misleading links, oversized resources and cancellation. The smoke path shows a synthetic meeting caption, changes the text and verifies that Stop discards it and rejects late results. It tests a named manual preview and an untrusted excerpt without opening a browser. On macOS 26 with installed English speech, tools/check-speech.sh also sends generated samples to the rolling recogniser.
+
+Read-only discovery on the development Mac located and revalidated signed CapCut and Adobe Premiere Pro 2027. No real project, microphone, call, Mac audio or private screen content was used. A live check is still required for Core Audio permission, Proxa process exclusion, output changes, full-screen playback and meeting agreement. The older clip export path still produces AVFoundation deprecation warnings.

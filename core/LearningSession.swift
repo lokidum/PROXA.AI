@@ -171,7 +171,7 @@ struct LearningSession {
         self = Self()
         goal = value
         topic = Self.classify(value)
-        clarifying = Self.isBroadGoal(Self.exercise(value))
+        clarifying = Self.isBroadGoal(Self.exercise(value)) || EditorApp.named(Self.exercise(value)) != nil
     }
 
     private static func appTopic(_ app:String) -> Topic {
@@ -189,6 +189,7 @@ struct LearningSession {
         let prefixes = ["i would like to ","i want to ","i wanna ","i’d like to ","i'd like to ",
                         "learn to ","how to ","to ","let’s ","let's "]
         if let prefix = prefixes.first(where:key.hasPrefix) { key.removeFirst(prefix.count) }
+        if let match = EditorApp.lessonSuffix(key) { return match.exercise }
         for app in ["fl studio","logic pro","garageband","ableton","imovie","premiere pro",
                     "final cut pro","davinci resolve","capcut","xcode","visual studio code","swift","python"] {
             if let suffix = [" in " + app," using " + app," with " + app].first(where:key.hasSuffix) {
@@ -207,6 +208,7 @@ struct LearningSession {
 
     private static func classify(_ value:String) -> Topic {
         let key = exercise(value)
+        if EditorApp.named(key) != nil { return .video }
         if isBroadGoal(key) {
             switch key {
             case "video","video editing","edit a video": return .video
@@ -306,11 +308,45 @@ struct LearningSession {
                 Step("Clap on two and four.", "Alternate tapping and clapping to build your first rhythm.")
             ]
         case .video:
-            let editor = Self.appTopic(app) == .video
+            let active = EditorApp.named(app)
+            let requested = goal.components(separatedBy:" · ").compactMap {
+                EditorApp.lessonSuffix($0.lowercased())?.app ?? EditorApp.named(Self.exercise($0))
+            }.last
+            let editor = requested ?? active
+            let first:String
+            let timeline:String
+            let labels:[String]
+            switch editor {
+            case .capcut:
+                first = "In CapCut, choose Import in the Media tab."
+                timeline = "Drag the clip from Media to the main track."
+                labels = ["Import","Media"]
+            case .premiere:
+                first = "In Premiere Pro, import a clip into the Project panel."
+                timeline = "Drag the clip into an empty Timeline panel to create a sequence."
+                labels = ["Import","Project panel"]
+            case .resolve:
+                first = "In DaVinci Resolve, import a clip into the Media Pool."
+                timeline = "On the Edit page, drag the clip from the Media Pool to the timeline."
+                labels = ["Media Pool","Import media"]
+            case .finalCut:
+                first = "In Final Cut Pro, choose Import Media."
+                timeline = "Drag the clip from the browser into the project’s primary storyline."
+                labels = ["Import media","Import"]
+            case .iMovie:
+                first = "In an iMovie movie project, choose Import Media."
+                timeline = "Drag the clip from My Media to the timeline."
+                labels = ["Import media","Import"]
+            case nil:
+                first = "Choose a short practice clip in your video editor."
+                timeline = "Place your practice clip on the timeline."
+                labels = []
+            }
+            let canPoint = active != nil && active == editor
             return [
-                Step("Choose a short practice clip.", "Use a copy so your original stays safe.",editor ? ["Import media","Import"] : []),
-                Step("Find the timeline.", "Place your practice clip there. Time runs from left to right.",editor ? ["Timeline"] : []),
-                Step("Trim the end of the clip.", "Drag the right edge inward and preview the shorter cut.",editor ? ["Trim","Play"] : [])
+                Step(first, "Use a copy so your original stays safe.",canPoint ? labels : []),
+                Step(timeline, "Time runs from left to right.",canPoint ? ["Timeline"] : []),
+                Step("Trim the end of the clip.", "Drag the right edge inward and preview the shorter cut.",canPoint ? ["Trim","Play"] : [])
             ]
         case .code:
             let editor = Self.appTopic(app) == .code

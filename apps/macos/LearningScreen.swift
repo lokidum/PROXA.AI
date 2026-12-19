@@ -34,7 +34,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
                 "com.apple.logic10","com.apple.garageband10","com.apple.imovieapp","com.lemon.lvoverseas",
                 "com.apple.finalcut","com.adobe.photoshop","com.adobe.illustrator",
                 "com.adobe.premierepro","com.blackmagic-design.davinciresolve","com.figma.desktop"].contains(name)
-            || name.hasPrefix("com.jetbrains.")
+            || EditorApp.premiere.matches(bundle:bundle) || name.hasPrefix("com.jetbrains.")
     }
 
     nonisolated private static let vocabulary: [String:String] = {
@@ -50,7 +50,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             "Run","Build","Test","Debug","Run and debug","Debug console","Source control","Explorer",
             "Extensions","Navigator","Show navigator","Hide navigator","Project navigator","Inspector",
             "Show inspector","Hide inspector","Terminal","Problems","Output","Editor","Preview",
-            "Timeline","Media","Cut","Trim","Effects library","Transitions","Captions","Colour","Color",
+            "Media Pool","Project panel","Titles","Deliver","Share file","Timeline","Media","Cut","Trim","Effects library","Transitions","Captions","Colour","Color",
             "Audio","Video","Text","Add text","Layers","Properties","Design","Uploads","Elements",
             "Brush","Eraser","Crop","Transform","Move","Select","Mask","Opacity","Canvas","Artboard"
         ]
