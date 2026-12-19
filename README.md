@@ -1,6 +1,8 @@
-# Proxa 0.70.0 | Voice control for Mac
+# Proxa 0.71.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+In Chrome, say “Proxa, show results”, then “Proxa, open result about coastal walks” if those words appear in one [visible title](docs/Drive.md#choose-a-visible-search-result). You can also choose a number.
 
 Correct the end of a note in Self Drive with “Proxa, replace last word with Friday”. In Talk once, a spoken draft can offer [other wordings](docs/Drive.md#review-other-wordings) beside Undo.
 

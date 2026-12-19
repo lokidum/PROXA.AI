@@ -1,6 +1,16 @@
-# Proxa 0.70.0 | Build record
+# Proxa 0.71.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Spoken search results
+
+Build 75 lets Self Drive choose one visible Chrome result by two to eight consecutive words in its title. A title request always needs the wake word. An ambiguous or missing phrase leaves the original deadline in place. The final handoff checks the list, window, application and expiry again. New speech cancels a pending open, including when a tap occurred after the first audio level.
+
+The local Drive speech suite matched all 28 generated Australian commands after adding two result phrase hints. Before the hints, the recogniser returned “opened” for “open” in the piano lesson request. The parser still rejects that past tense statement.
+
+Run `tools/check-drive-sequence.sh` for three independent sessions. The third supplies fixed Chrome snapshots and intercepts URL dispatch. It checks a title miss, a successful retry, a number on a fresh list, silence renewal and exact wake Stop with the original pending list still visible. The stricter rerun measured 40 to 52 ms from final transcript to next simulated recording. This excludes physical microphone startup, speech endpoint detection and Chrome latency.
+
+All 26 generated interruptions cancelled, with 24 exact phrases. The accelerated command fixture still cancelled with code 10. Neither primary hints nor reversing the order of audio delivery improved exact recognition in 16 generated trials, so both experiments were discarded. The 600 streamed Escape trials and 100 simulated desktop revocations passed. Real microphone, Chrome and VoiceOver verification remain open.
 
 ## Hands-free wording review
 
@@ -60,7 +70,7 @@ Build 69 adds Self Drive choices for eligible Google and YouTube headings. The b
 
 Self Drive accepts explicitly addressed local note commands only from a current final recognition. Each capture binds the session ticket and draft revision. A change outside the capture invalidates the edit. A local correction targets one whole-word match in the last phrase. Repeated or overlapping matches, control characters and line breaks are rejected. The one-step voice undo and restore must match the revision produced by the preceding Drive edit. They cannot walk backwards into unrelated draft history. Stop clears that authorisation.
 
-Run `tools/check-drive-sequence.sh` for two sessions. The second uses real-time generated Australian speech and validates each recognised edit type before routing the original utterance to a temporary draft. It checks the text after adding, changing, undoing, restoring and replacing the phrase, then checks silence renewal and exact wake cancellation. No microphone or live desktop action is used. This is distinct from the short general command dictation checks introduced in 0.63.0.
+Run `tools/check-drive-sequence.sh` for three sessions. The second uses real-time generated Australian speech and validates each recognised edit type before routing the original utterance to a temporary draft. It checks the text after adding, changing, undoing, restoring and replacing the phrase, then checks silence renewal and exact wake cancellation. No microphone or live desktop action is used. This is distinct from the short general command dictation checks introduced in 0.63.0.
 
 ## General command interruption
 
