@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case compact, inspector, console, words, history, numbers }
-    enum Action { case window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Action { case image(ImageText), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -13,11 +13,13 @@ import AppKit
             if case .word(.append) = action { return true }
             return false
         }
+        var isImage:Bool { if case .image = action { return true }; return false }
         var isWord:Bool { if case .word = action { return true }; return false }
     }
     var phase = Phase.idle
     var page = Page.compact
     var expanded = false
+    var imageImport: ImageImport?
     var scan: SwitchScan?
     var numbersID: UUID?
     var windowNumbers: WindowNumbers?
@@ -43,7 +45,9 @@ import AppKit
         case .inspector: return .init(width:256,height:278)
         case .compact:
             switch phase {
-            case .approval: return .init(width:request?.isWord == true ? 410 : 352,height:request?.isWord == true ? 356 : 270)
+            case .approval:
+                if request?.isImage == true { return .init(width:440,height:410) }
+                return .init(width:request?.isWord == true ? 410 : 352,height:request?.isWord == true ? 356 : 270)
             case .working: return .init(width:264,height:118)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
             default: return .init(width:348,height:88)
@@ -99,6 +103,7 @@ import AppKit
         if island.hasCard && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func logo() {
+        guard island.imageImport == nil else { return }
         if island.numbersID != nil { stop(); return }
         if !island.expanded { island.expanded = true; position() }
         else if island.phase == .idle && !model.guided && !model.checking { present(.idle) }
@@ -106,12 +111,14 @@ import AppKit
         else if island.phase != .approval && !model.guided && !model.checking { island.page = .compact; position() }
     }
     func inspect() {
+        guard island.imageImport == nil else { return }
         endNumbers()
         guard island.phase != .approval, !model.guided else { return }
         island.page = island.page == .inspector ? .compact : .inspector
         position()
     }
     func resetIsland() {
+        cancelImage()
         if island.windowNumbers != nil, island.numbersID == nil {
             windowBadges.hide()
             island.windowNumbers = nil
@@ -149,6 +156,7 @@ import AppKit
         switch request.action {
         case .window(let snapshot,_): island.deadline = snapshot.deadline - 1.6
         case .desktop: island.deadline = capturedAt + 23
+        case .image: island.deadline = now + 180
         case .word: island.deadline = now + 60
         case .copy: island.deadline = now + 24
         }
@@ -173,6 +181,7 @@ import AppKit
         guard ProcessInfo.processInfo.systemUptime < island.deadline else { expireRequest(); return }
         island.request = nil
         switch request.action {
+        case .image(let proposal): addImage(proposal)
         case let .word(proposal):
             island.phase = .idle
             if original, case let .append(text,_) = proposal { appendPhrase(text) }

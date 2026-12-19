@@ -1,4 +1,4 @@
-# Proxa 0.10.0 | Build record
+# Proxa 0.11.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,14 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Image text in 0.11.0
+
+The picker accepts one local PNG or JPEG. It disables automatic iCloud downloads and alias resolution. The reader checks regular file identity, local storage, type, 16 MiB file size, 32 megapixels and 12,000 pixels per dimension. It generates a thumbnail up to 3,072 pixels across with orientation applied. Recognition runs on a serial background queue. Stop invalidates the operation before requesting Vision cancellation.
+
+The accurate mode took about 85 seconds on a cold run while macOS compiled its model. Fast mode passed ten synthetic image checks in under one second on this Mac. Those measurements include different cache states. They do not predict performance on unfamiliar images or devices. Cases cover mixed case, two lines, JPEG orientation, malformed and empty content, cancellation before reading, symlinks, unsupported formats and limits.
+
+The review uses literal, noninteractive text and a three minute deadline. A fresh request ID and an unchanged draft revision are required to append once. No recognised content is sent to the command parser, activity history, vocabulary, clipboard or desktop executor. The draft and its undo history last until quit.
 
 ## Switch access in 0.10.0
 

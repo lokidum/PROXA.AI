@@ -47,7 +47,7 @@ private struct RailStyle: ButtonStyle {
             Button(action:owner.logo) { WaveMark().frame(width:41,height:25) }
                 .accessibilityLabel(state.expanded ? "Collapse Proxa" : "Open Proxa")
                 .help(state.expanded ? "Collapse controls" : "Open Proxa")
-                .disabled(model.guided || state.phase == .approval)
+                .disabled(model.guided || state.phase == .approval || state.imageImport != nil)
             if state.expanded {
                 Button {
                     if model.ready || model.active || state.numbersID != nil { owner.toggle() }
@@ -59,12 +59,12 @@ private struct RailStyle: ButtonStyle {
                         .shadow(color:blue.opacity(0.23),radius:5,y:3)
                 }.accessibilityLabel(model.active ? "Finish listening" : model.ready ? "Talk to Proxa" : "Enable voice")
                     .help(model.active ? "Finish" : !model.ready ? "Enable voice" : model.failed.contains(1) ? "Talk" : "Talk · ⌥ Space")
-                    .disabled(model.guided || model.finishing || model.checking || state.phase == .approval)
+                    .disabled(model.guided || model.finishing || model.checking || state.phase == .approval || state.imageImport != nil)
                 Button(action:owner.inspect) {
                     Image(systemName:"waveform").font(.system(size:23,weight:.medium))
                         .foregroundStyle(state.page == .inspector || model.active ? blue : navy)
                 }.accessibilityLabel("Toggle activity details").help("Activity details")
-                    .disabled(model.guided || state.phase == .approval)
+                    .disabled(model.guided || state.phase == .approval || state.imageImport != nil)
                 Button(action:owner.show) {
                     Image(systemName:"bubble.left").font(.system(size:21,weight:.medium))
                 }.accessibilityLabel("Open command panel").help("Commands and draft").disabled(state.phase == .approval)
@@ -122,7 +122,10 @@ private struct Levels: View {
             switch state.phase {
             case .idle: Color.clear
             case .approval:
-                if let request = state.request { approval(request).id(request.id) }
+                if let request = state.request {
+                    if request.isImage { ImageReview(owner:owner,request:request).id(request.id) }
+                    else { approval(request).id(request.id) }
+                }
             case .working: working
             case .completed: completed
             default: live
@@ -133,9 +136,9 @@ private struct Levels: View {
         HStack(spacing:15) {
             WaveMark().frame(width:46,height:29)
             VStack(alignment:.leading,spacing:5) {
-                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? "Thinking" : "Listening")
+                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? (state.imageImport == nil ? "Thinking" : "Reading image") : "Listening")
                     .font(.system(size:22,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.78)
-                Label(state.phase == .held ? "Mic off" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
+                Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
                     .font(.system(size:14,weight:.medium)).foregroundStyle(navy.opacity(0.74))
             }
             Divider().frame(height:46)

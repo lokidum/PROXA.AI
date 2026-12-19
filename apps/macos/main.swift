@@ -29,6 +29,7 @@ final class Strip: NSPanel {
         DispatchQueue.main.async { self.position() }
     }
     func hide() { stop(); present(.idle) }
+    let imageQueue = DispatchQueue(label:"co.nunik.proxa.image",qos:.userInitiated)
     var numberVoice: Voice?
     var scanMonitor: Any?
     var switchKey = SwitchKey()
@@ -114,10 +115,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+14) {
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+15) {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+14)]))
+                    try await checkDictation(Array(arguments[(index+1)...(index+15)]))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -162,7 +163,7 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Show captions",#selector(show)),("Scan panels",#selector(openScan)),("Show draft",#selector(showDraft)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Show captions",#selector(show)),("Scan panels",#selector(openScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
@@ -386,6 +387,7 @@ final class Strip: NSPanel {
             checkWordFlow()
             checkNumbers()
             checkScan()
+            checkImageFlow()
             checkWindowNumbers()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
@@ -435,6 +437,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
+        if island.imageImport != nil { resetIsland(); report("Image reading cancelled") }
         endNumbers()
         if island.phase == .approval { panel.makeKeyAndOrderFront(nil); return }
         present(island.phase,page:.console)
@@ -471,6 +474,7 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func start(handsFree: Bool = false) {
+        guard island.imageImport == nil, island.phase != .approval else { return }
         if let id = island.numbersID {
             guard validNumbers(id), numberVoice == nil else { return }
             model.refresh()
@@ -537,6 +541,7 @@ final class Strip: NSPanel {
         switch command {
         case .numbers: openNumbers()
         case .scanPanels: openScan()
+        case .readImage: chooseImage()
         case .vocabulary(let action): requestWord(action)
         case .draft(let phrase):
             if fromVoice, phrase != "\n" {

@@ -52,6 +52,15 @@ import SwiftUI
         model.status = "Ready"
         show()
         _ = capture(card,"ready")
+        showDraft()
+        _ = capture(card,"image-draft")
+        let imageJob = ImageImport(revision:model.revision)
+        imageJob.deadline = ProcessInfo.processInfo.systemUptime + 90
+        island.imageImport = imageJob
+        present(.thinking)
+        finishImage(.success("Campaign review\nTuesday 10 am\n\nCheck the new product photos.\nConfirm the launch date with Mia."),job:imageJob)
+        _ = capture(card,"image-review")
+        stop()
         openNumbers()
         _ = capture(card,"numbers")
         stop()

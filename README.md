@@ -1,8 +1,16 @@
-# Proxa 0.10.0 | Voice control for Mac
+# Proxa 0.11.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
 Open Proxa in your personal Applications folder. The **wave logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
+
+[MVP readiness and remaining work](docs/Readiness.md)
+
+## Read text from an image
+
+Open **Draft** and choose **Read image**, or type or say **“read an image”**. Choose a downloaded PNG or JPEG. Proxa reads it on this Mac without capturing your screen. Check the [review card](docs/previews/ImageReview.png) for mistakes, especially names, numbers and reading order. Choose **Add to draft** or **Discard** within three minutes.
+
+The text goes into your temporary draft as one edit. Undo removes the whole addition. Words in the image never run as commands. Stop cancels reading or review. Complex layouts, small print and some languages may give poor results. Try a clearer crop if necessary.
 
 ## Floating controls
 
