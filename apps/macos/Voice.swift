@@ -205,8 +205,8 @@ final class Voice {
     #if DEBUG
     /// Feed generated PCM at real-time speed through the same converter, level
     /// meter and silence detector as the microphone. Never open an input node.
-    func streamTestAudio(_ file: AVAudioFile) async throws {
-        guard installed != nil, let sink = makeStream(handsFree:true,limit:15),
+    func streamTestAudio(_ file: AVAudioFile, handsFree:Bool = true) async throws {
+        guard installed != nil, let sink = makeStream(handsFree:handsFree,limit:15),
               let chunk = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024) else { return }
         while recording && file.framePosition < file.length {
             try file.read(into:chunk,frameCount:1024)

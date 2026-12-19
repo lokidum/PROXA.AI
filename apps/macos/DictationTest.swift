@@ -1,0 +1,52 @@
+#if DEBUG
+import AVFoundation
+
+@MainActor extension App {
+    /// Isolated callbacks count outcomes without forwarding or logging any speech.
+    func checkDictation(_ paths:[String]) async throws {
+        guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
+        var failures = [Int]()
+        for (index,path) in paths.enumerated() {
+            let audio = try AVAudioFile(forReading:URL(fileURLWithPath:path))
+            guard audio.processingFormat.sampleRate == 48000, audio.processingFormat.channelCount == 1 else {
+                throw TestFailure.unavailable
+            }
+            let capture = Voice()
+            capture.installed = locale
+            var results = 0, stops = 0, partials = 0, reviews = 0
+            var matched = false
+            capture.caption = { [weak capture] _ in if capture?.recording == true { partials += 1 } }
+            capture.execute = { phrase in
+                results += 1
+                if index == 0 {
+                    let normal = Command.normal(phrase)
+                    let spelled = "draft the meeting starts at nine tomorrow"
+                    let digit = "draft the meeting starts at 9 tomorrow"
+                    matched = normal == spelled || normal == digit
+                    if normal == digit { print("Time rendered as a digit") }
+                } else if index == 2 { matched = Command.parse(phrase) == .time }
+            }
+            capture.review = { _ in reviews += 1 }
+            capture.spokenStop = { [weak capture] in
+                stops += 1
+                capture?.cancel()
+            }
+            defer { capture.cancel() }
+            try await capture.streamTestAudio(audio,handsFree:index != 2)
+            if index == 2 {
+                guard results == 0, capture.active else { throw TestFailure.unexpectedAction }
+                capture.release()
+            }
+            for _ in 0..<100 where capture.active { try await Task.sleep(for:.milliseconds(100)) }
+            let success = index == 1 ? stops == 1 && results == 0 : stops == 0 && results == 1 && matched
+            guard success, capture.isClosed, reviews == 0, (index != 0 || partials > 0) else {
+                print("Case \(index) results \(results), interruptions \(stops), reviews \(reviews), captions \(partials), closed \(capture.isClosed)")
+                failures.append(index)
+                continue
+            }
+            print(["Draft transcription","Mid-command spoken Stop","Hold and release"][index] + " passed at 48 kHz")
+        }
+        if let first = failures.first { throw TestFailure.failedStep(first) }
+    }
+}
+#endif

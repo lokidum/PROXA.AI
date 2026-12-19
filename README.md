@@ -1,4 +1,4 @@
-# Proxa 0.6.0 | Voice control for Mac
+# Proxa 0.7.1 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -19,12 +19,13 @@ Review clipboard replacement and TextEdit insertion or undo in the confirmation 
 1. Start with **Settings > Check a sample**. Proxa recognises a generated “What time is it?” without opening the microphone or dispatching an action. On this Mac the installed Australian English model handles speech. When unavailable, the classic on-device path needs a separate Speech Recognition permission.
 2. Choose **Enable voice** if prompted. Microphone access is required for live capture. **Mic settings** opens the corresponding privacy pane if access was denied.
 3. Open **Settings > Check microphone and spoken Stop**. Choose **Start mic check**, wait for **Mic on** and say **“What time is it?”**. Pause. Once the phrase matches, choose **Start Stop check** and say **“Proxa stop”**. No command runs, and the check saves neither audio nor transcripts. Each recording has its own 15 second limit. Pressing Stop or Escape cancels the check without counting as spoken success. [See the panel](docs/previews/GuidedCheck.png).
-4. Turn off Practice mode to run commands. Choose **Talk**, speak and pause. You can also hold **Option Space** and release to run. A pedal should send matching key down and key up. Use the visible buttons when the shortcut is busy.
-5. If the meter stays flat, check System Settings > Sound > Input. Outside practice, check any recovered text before pressing **Run**. Stop discards an incomplete command. Typing is available without microphone access.
+4. To check the hardware without speaking, use **Test mic with spoken time sample** and then **Test mic with spoken Stop sample** in the guided check. Each button starts one brief microphone session and plays a local phrase through the current output. Use speakers in a quiet room. Headphones or muted speakers may prevent recognition. No system volume or routing settings change.
+5. Turn off Practice mode to run commands. Choose **Talk**, speak and pause. You can also hold **Option Space** and release to run. A pedal should send matching key down and key up. Use the visible buttons when the shortcut is busy.
+6. If the meter stays flat, check System Settings > Sound > Input. Outside practice, check any recovered text before pressing **Run**. Stop discards an incomplete command. Typing is available without microphone access.
 
 ## Stop
 
-**Option Escape** stops pending work globally when the shortcut is available. **Escape** works inside Proxa. The panel and menu both offer **Stop**. During recognition say **“stop”**, **“wait”** or **“cancel”**. To cancel after other words, say **“Proxa stop”** anywhere in the utterance. “Proxy stop” is also reserved in speech because of the Australian voice sample. A typed draft preserves it.
+**Option Escape** stops pending work globally when the shortcut is available. **Escape** works inside Proxa. The panel and menu both offer **Stop**. During recognition say **“stop”**, **“wait”** or **“cancel”**. To cancel after other words, say **“Proxa stop”** anywhere in the utterance. “Proxy stop” and “Proxes stop” are also reserved in speech because of the Australian voice samples. A typed draft preserves it.
 
 The microphone turns off after capture. Spoken Stop cannot interrupt playback or work after the microphone closes. Use the button or shortcut. Completed actions cannot be recalled. Stop hides your draft, discards recovered speech awaiting review and clears TextEdit undo. It preserves unsent typed text. Clear captions also clears the command field.
 

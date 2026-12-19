@@ -8,6 +8,10 @@ import Carbon
 
     func checkGuidedPipeline(_ paths: [String]) async throws {
         guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
+        for window in [panel,rail] {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+        }
         useEngine(locale)
         model.input = "unsent"
         openRehearsal()
@@ -37,31 +41,38 @@ import Carbon
             if key == 2 && down { self?.stop() }
         }
         for finishing in [false,true] {
-            openRehearsal()
-            guard let id = model.check.begin() else { throw TestFailure.unavailable }
-            let capture = prepareRehearsal(id)
-            let audio = try AVAudioFile(forReading:URL(fileURLWithPath:paths[0]))
-            let feed = Task { try await capture.streamTestAudio(audio) }
-            for _ in 0..<40 where !model.check.hasAudio { try await Task.sleep(for:.milliseconds(25)) }
-            guard capture.recording, model.check.hasAudio else { throw TestFailure.unavailable }
-            if finishing { capture.release() }
-            guard finishing ? capture.finishing : capture.recording,
-                  let escape = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:[],
-                    timestamp:ProcessInfo.processInfo.systemUptime, windowNumber:panel.windowNumber,
-                    context:nil, characters:"\u{1b}", charactersIgnoringModifiers:"\u{1b}",
-                    isARepeat:false, keyCode:UInt16(kVK_Escape)) else { throw TestFailure.unavailable }
-            let valid = desktop.cancellationProbe()
-            let previous = ticket
-            let start = DispatchTime.now().uptimeNanoseconds
-            NSApp.sendEvent(escape)
-            let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
-            guard elapsed < 200, ticket != previous, !valid(), capture.isClosed, rehearsal == nil,
-                  !model.guided, model.practice else { throw TestFailure.unexpectedAction }
-            try await feed.value
-            try await Task.sleep(for:.milliseconds(350))
-            guard capture.isClosed, !model.active, model.input == "unsent", draft.text.isEmpty,
-                  !island.canPause, island.request == nil else { throw TestFailure.unexpectedAction }
-            print(String(format:"Escape during %@ passed in %.2f ms with streamed audio",finishing ? "finalisation" : "capture",elapsed))
+            let trials = CommandLine.arguments.contains("--stress") ? 100 : 1
+            var times = [Double]()
+            for iteration in 0..<trials {
+                openRehearsal()
+                guard let id = model.check.begin() else { throw TestFailure.unavailable }
+                let capture = prepareRehearsal(id)
+                let audio = try AVAudioFile(forReading:URL(fileURLWithPath:paths[0]))
+                let feed = Task { try await capture.streamTestAudio(audio) }
+                for _ in 0..<40 where !model.check.hasAudio { try await Task.sleep(for:.milliseconds(25)) }
+                guard capture.recording, model.check.hasAudio else { throw TestFailure.unavailable }
+                if finishing { capture.release() }
+                guard finishing ? capture.finishing : capture.recording,
+                      let escape = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:[],
+                        timestamp:ProcessInfo.processInfo.systemUptime, windowNumber:panel.windowNumber,
+                        context:nil, characters:"\u{1b}", charactersIgnoringModifiers:"\u{1b}",
+                        isARepeat:false, keyCode:UInt16(kVK_Escape)) else { throw TestFailure.unavailable }
+                let valid = desktop.cancellationProbe()
+                let previous = ticket
+                let start = DispatchTime.now().uptimeNanoseconds
+                NSApp.sendEvent(escape)
+                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+                guard elapsed < 200, ticket != previous, !valid(), capture.isClosed, rehearsal == nil,
+                      !model.guided, model.practice else { throw TestFailure.unexpectedAction }
+                try await feed.value
+                if iteration == trials - 1 { try await Task.sleep(for:.milliseconds(350)) }
+                guard capture.isClosed, !model.active, model.input == "unsent", draft.text.isEmpty,
+                      !island.canPause, island.request == nil else { throw TestFailure.unexpectedAction }
+                times.append(elapsed)
+            }
+            let p95 = times.sorted()[Int(ceil(Double(trials) * 0.95)) - 1]
+            print(String(format:"Escape during %@ passed %d times, p95 %.2f ms, max %.2f ms with streamed audio",
+                         finishing ? "finalisation" : "capture",trials,p95,times.max()!))
         }
     }
 }

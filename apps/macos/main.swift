@@ -106,6 +106,15 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+3) {
+            Task {
+                do {
+                    try await checkDictation(Array(arguments[(index+1)...(index+3)]))
+                    exit(0)
+                } catch { print("Dictation check failed: \(error)"); exit(1) }
+            }
+            return
+        }
         if let index = arguments.firstIndex(of:"--rehearsal-test"), arguments.indices.contains(index+2) {
             Task {
                 do {

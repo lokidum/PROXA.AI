@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'find "$work" -type f -delete; rmdir "$work"' EXIT
+swiftc -D DEBUG -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift -o "$work/check"
+sample() {
+    say -v Karen -o "$work/$1.aiff" "$2" || say -v Samantha -o "$work/$1.aiff" "$2"
+    afconvert -f WAVE -d LEI16@48000 -c 1 "$work/$1.aiff" "$work/$1.wav"
+}
+sample draft 'Draft the meeting starts at nine tomorrow. [[slnc 4000]]'
+sample interrupt 'Draft the meeting starts [[slnc 200]] Proxa stop. [[slnc 4000]]'
+sample held 'What time is it? [[slnc 250]]'
+"$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav"

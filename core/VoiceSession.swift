@@ -46,9 +46,9 @@ struct VoiceSession {
         // Speech callbacks can contain the entire utterance, including
         // words after the interruption. Reserve this pair only for speech.
         let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
-        // The Australian English sample can transcribe Proxa as Proxy.
+        // Australian English rendered the name as Proxy alone and Proxes mid-command.
         let interrupted = zip(words, words.dropFirst()).contains { name, action in
-            (name == "proxa" || name == "proxy") && action == "stop"
+            (name == "proxa" || name == "proxy" || name == "proxes") && action == "stop"
         }
         if interrupted || Command.parse(text) == .stop {
             return complete(.stop)

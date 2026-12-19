@@ -1,6 +1,6 @@
-# Proxa 0.6.0 | Build record
+# Proxa 0.7.1 | Build record
 
-19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic phrase is generated locally using macOS say.
+19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
 ## Reproduce
 
@@ -15,7 +15,8 @@ codesign --verify --strict "$out"
 "$out/Contents/MacOS/Proxa" --smoke
 "$out/Contents/MacOS/Proxa" --stop-benchmark
 tools/check-speech.sh "$out"
-tools/check-rehearsal.sh
+tools/check-rehearsal.sh --stress
+tools/check-dictation.sh
 ```
 
 The optional command below checks recognition without capturing audio. A separate build may have a separate permission decision. Prefer the Settings button in the installed app.
@@ -24,6 +25,18 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Voice and Stop checks
+
+The 0.7.1 candidate passed 551 core checks and 14 document identity checks, native smoke, strict signature verification and four offline intent samples. At 48 kHz the draft had live intermediate captions and a final match with the number nine rendered as a digit. The mid-command Stop produced one interruption with no execution or review. Held input produced one result only after release. Repeating 100 Escape events per phase after the wake-word fix gave 16.71 ms and 14.57 ms at the 95th percentile for capture and finalisation.
+
+The Australian English recogniser returned “Proxes” for the wake word in a longer generated phrase. The initial interruption test reached the isolated result callback instead of Stop. The exact two-word variant now cancels speech only. A matching Stop callback now revokes a held final even before the key is released. A changed or failed result goes to review. In hands-free mode, sustained low background noise after louder speech can end the input stream after 2.2 seconds of steady levels and unchanged words. This still requires final recognition before dispatch.
+
+The guided check can play local time and Stop samples through the selected output. Both attempts need a separate start, fresh input and successful recognition. Manual Stop cannot award a pass. The test does not change system volume, store microphone recordings or execute the recognised command. A live Stop measurement starts at the recognition callback and ends after capture teardown. If capture had already finished, the result says so.
+
+On 19 December the installed app cancelled a queued Calculator launch with Option Escape. The panel showed Stopped and Calculator did not start. In the debug streaming test, 100 synthetic Escape events during capture and 100 during finalisation all succeeded. The 95th percentiles were 15.71 ms and 14.16 ms respectively. With a concurrent CPU worker the same 200 checks passed at 15.49 ms and 15.31 ms. These measure AppKit event delivery through synchronous cancellation using generated PCM. They exclude microphone hardware, acoustic onset, physical keys and asynchronous recognition teardown.
+
+Microphone permission remained pending during remote testing. The physical microphone, speaker path, human voice and pedal remain unverified. The active device reports a single 48 kHz input channel. The dictation check uses generated speech converted to that format. It does not open the microphone.
 
 ## Wave controls
 
