@@ -1,6 +1,18 @@
-# Proxa 0.65.0 | Build record
+# Proxa 0.66.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Audio gaps and interrupted commands
+
+Build 70 checks a returning audio buffer against the previous arrival time before updating it. After sound and a gap of at least 1.2 seconds in hands-free capture, Proxa drains input for Stop and routes ordinary text to review. A resumed buffer can no longer hide a dropout between watchdog checks. Continuous quiet audio is not a dropout.
+
+The optional general command monitor now checks individual recognition segments. A final “Proxa” can pair with an immediately following “Stop” separated by less than 1.2 seconds of audio time. An intervening final breaks the pair. Only an exact interruption leaves this monitor. The primary recogniser retains its broader emergency checks and supplies all ordinary command text.
+
+Silence, incomplete input, invalid audio and queue overflow no longer trigger the speech model fallback callback. The generated silence check requires a stream to start, consume the entire file and close. The same Voice controller must then recognise a time request. The first cancellation still wins even when it is a broad match.
+
+The local release checks used generated speech only. All 20 noisy Stop cases cancelled. Drive matched all ten phrases exactly. General commands matched eight exactly, with immediate release and lost input cancelling on a variant. The accelerated wake check returned code 10. The general Chrome sample reached review. Both Drive sequences and 700 synthetic Escape checks passed. No physical microphone latency is inferred from these results.
+
+All 14 Drive recognition cases and the fictional meeting suite passed. The general speech run passed 40 of 42 cases, including exact wake Stop. Both “Draft bus stop” samples still missed the exact text without triggering cancellation. The strict expectations remain in place.
 
 ## Visible Chrome results
 
