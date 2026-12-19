@@ -18,6 +18,7 @@ import SwiftUI
         watch = nil
         overlay.hide()
         if let owner {
+            owner.bubble.pointing = false
             owner.model.pointHint = ""
             owner.model.pointTitle = ""
             if narrated { owner.tutor.silence(resuming:owner) }
@@ -90,6 +91,7 @@ import SwiftUI
                 }
             }
         }
+        app.bubble.pointing = true
         let unclear = "I can’t identify that control. Hold the pointer over a toolbar button and ask again."
         var target:(LearningSnapshot,String,CGRect)?
         request.start(timeout:.seconds(8),operation:{
@@ -120,6 +122,7 @@ import SwiftUI
                 model.pointTitle = "Under your pointer"
                 model.pointHint = unclear
             }
+            app.bubble.pointing = false
             delivered = true
             self.narrated = true
             let spoken = model.pointTitle == "Stop" ? "This control usually ends playback or recording." : model.pointHint

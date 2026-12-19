@@ -108,7 +108,7 @@ struct ActivityItem: Identifiable {
             }
             note(.edited,reversible:true)
             report("Phrase corrected")
-            finish("Phrase corrected",undo:.undoDraft)
+            finish("Phrase corrected",undo:.undoDraft,outcome:.verified)
             return
         }
         if updated.entries.filter(\.saved) != model.vocabulary.entries.filter(\.saved) {
@@ -136,7 +136,7 @@ struct ActivityItem: Identifiable {
         model.drawer = .draft
         note(.added,reversible:true)
         report("Draft · \(draft.text.count) characters")
-        finish("Text added",undo:.undoDraft)
+        finish("Text added",undo:.undoDraft,outcome:.verified)
     }
 }
 

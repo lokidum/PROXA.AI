@@ -181,7 +181,7 @@ struct ImageReviewState {
             model.drawer = .draft
             note(.added,reversible:true)
             report("Image text added to draft")
-            finish("Text added",undo:.undoDraft)
+            finish("Text added",undo:.undoDraft,outcome:.verified)
         } catch {
             imageError("Draft changed. Choose the image again.")
         }

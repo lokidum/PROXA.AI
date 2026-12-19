@@ -1,6 +1,8 @@
-# Proxa 0.47.0 | Voice control for Mac
+# Proxa 0.48.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+The side bubble shows what Proxa is doing. Hold the pointer over it for a description. A ring responds to live sound, a writing wave indicates transcription and a question mark means Proxa needs an answer. A tick appears only for verified outcomes. The privacy bars indicate a pause or Stop. A slashed P means the network is unavailable. Local controls still work. Reduce Motion keeps the shapes still.
 
 Open Proxa in your personal Applications folder. The **Hurricane P logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 

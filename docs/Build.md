@@ -1,6 +1,19 @@
-# Proxa 0.47.0 | Build record
+# Proxa 0.48.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Status bubble
+
+The app keeps its direct Swift build. Include `apps/macos/DesignSystem/*.swift` in all native diagnostic builds. The mark adapts the supplied animation examples and the original Proxa Hurricane P contours. It draws vector art in SwiftUI Canvas. Its animation schedule requests up to 60 frames per second. Hardware performance needs profiling. The renderer observes motion preferences and keeps a different silhouette for each state.
+
+Use `--smoke` on the signed build to check all twelve states, interrupted confirmations and the priority of approvals. Use the following commands to check the shipped renderer at 46 pt and generate fixed time samples. No microphone or desktop access is needed.
+
+```sh
+swiftc -parse-as-library apps/macos/WaveMark.swift apps/macos/DesignSystem/*.swift tools/MarkProof.swift -o build.nosync/mark-proof
+build.nosync/mark-proof build.nosync/marks --movie
+```
+
+The preview uses synthetic input levels. A direct app launch can show Done after activation is verified. Sending a browser request alone cannot. A new activity can interrupt the 1.2 second confirmation. This never changes the Undo deadline.
 
 ## Pointer teaching checks
 

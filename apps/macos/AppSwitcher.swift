@@ -189,8 +189,8 @@ import Cocoa
                 }
                 island.route = nil
                 island.routeStep = 0
-                finish("\(next) switches verified")
-            } else { finish(name + " is in front") }
+                finish("\(next) switches verified",outcome:.verified)
+            } else { finish(name + " is in front",outcome:.verified) }
         } else if active == apps.origin || active == nil {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.08) { [weak self] in
                 self?.verifySwitch(session:session,id:id,until:limit)

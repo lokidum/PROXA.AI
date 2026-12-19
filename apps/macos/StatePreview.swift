@@ -55,7 +55,7 @@ import SwiftUI
         present(.approval)
         let approval = capture(card,"approval")
         resetIsland()
-        finish("Text added",undo:.undoDraft)
+        finish("Text added",undo:.undoDraft,outcome:.verified)
         let done = capture(card,"completed")
         stop()
         model.status = "Ready"

@@ -93,7 +93,7 @@ import Cocoa
                 self.island.searchPID = nil
                 if verified && self.front == pid {
                     self.report("Text selected")
-                    self.finish("Text selected")
+                    self.finish("Text selected",outcome:.verified)
                 } else { self.searchError("Couldn’t verify selection. Check TextEdit.") }
             }
         }

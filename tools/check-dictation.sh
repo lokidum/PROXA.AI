@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'find "$work" -type f -delete; rmdir "$work"' EXIT
-swiftc -D DEBUG -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift -o "$work/check"
+swiftc -D DEBUG -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift apps/macos/DesignSystem/*.swift -o "$work/check"
 sample() {
     say -v Karen -o "$work/$1.aiff" "$2" || say -v Samantha -o "$work/$1.aiff" "$2"
     afconvert -f WAVE -d LEI16@48000 -c 1 "$work/$1.aiff" "$work/$1.wav"

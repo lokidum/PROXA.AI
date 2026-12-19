@@ -354,7 +354,8 @@ import SwiftUI
         pointer?.hideLessonRing()
     }
     var reading = false
-    var thinking = false
+    private(set) var researching = false
+    var thinking = false { didSet { if !thinking { researching = false } } }
     var message:String {
         if library.loading { return "Reading on this Mac…" }
         if !library.answer.isEmpty { return library.answer }
@@ -808,6 +809,7 @@ import SwiftUI
 
     private func answer(_ text:String,owner:App,snapshot:LearningSnapshot,token:UUID,query:TutorContext,
                         appURL:URL?,publisher:PublisherChapter?,shouldCheck:Bool,selected:Bool) {
+        researching = shouldCheck
         let research = self.research
         let origin = snapshot.pid
         var offer:ChapterPrompt?
@@ -819,6 +821,7 @@ import SwiftUI
                         LearningScreen.resourceApp(origin) != nil && LearningScreen.isCurrent(snapshot) },
                     current:{ self?.revision == token && owner?.model.mode == .learn && LearningScreen.isCurrent(snapshot) })
                 guard !Task.isCancelled, self?.revision == token else { return .timedOut }
+                self?.researching = false
                 if let found {
                     if let issue = found.issue {
                         checked = found

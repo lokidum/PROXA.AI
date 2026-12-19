@@ -4,16 +4,51 @@ private let navy = Ink.base
 private let blue = Ink.accent
 private let sky = Ink.primary
 
+// Select the property wrapper on SDKs that also expose a State macro.
+private typealias HoverState = SwiftUI.State<Bool>
+
 private struct RailStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    var signal = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.frame(width:46,height:46).contentShape(.rect)
-            .background(.white.opacity(configuration.isPressed ? 0.85 : 0), in:.rect(cornerRadius:16))
-            .scaleEffect(configuration.isPressed && !reduced ? 0.93 : 1)
-            .animation(reduced ? nil : .snappy(duration:0.15),value:configuration.isPressed)
-            .opacity(enabled ? 1 : 0.46)
+        RailFace(configuration:configuration, signal:signal)
+    }
+
+    private struct RailFace: View {
+        let configuration: ButtonStyleConfiguration
+        let signal: Bool
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
+        @Environment(\.accessibilityReduceMotion) private var reduced
+        @Environment(\.colorSchemeContrast) private var contrast
+        @HoverState private var hovering = false
+
+        var body: some View {
+            let lifted = enabled && hovering && !configuration.isPressed
+            let pressed = enabled && configuration.isPressed
+            let motion: Animation = reduced ? .easeOut(duration:0.15) : .snappy(duration:0.2,extraBounce:0)
+            configuration.label
+                .frame(width:46,height:46)
+                .background {
+                    if lifted && !signal { Circle().fill(Ink.mist) }
+                }
+                .opacity(enabled || signal ? 1 : contrast == .increased ? 0.78 : 0.54)
+                .shadow(color:navy.opacity(lifted ? 0.10 : 0),radius:2,y:1)
+                .shadow(color:navy.opacity(lifted ? 0.06 : 0),radius:5,y:2)
+                .brightness(pressed ? -0.06 : lifted ? 0.025 : 0)
+                .scaleEffect(pressed && !reduced ? 0.97 : 1)
+                .overlay {
+                    if focused {
+                        Circle().stroke(Ink.mist,lineWidth:4).padding(-1)
+                        Circle().stroke(Ink.accent,lineWidth:2).padding(-1)
+                    }
+                }
+                .animation(motion,value:lifted)
+                .animation(motion,value:pressed)
+                .frame(width:46,height:46)
+                .contentShape(.rect)
+                .onHover { hovering = $0 }
+        }
     }
 }
 
@@ -32,25 +67,29 @@ private struct RailStyle: ButtonStyle {
         state.phase == .working || model.active || model.continuous
     }
     private var canDim:Bool {
-        !state.expanded && !model.railHovered && !solid && contrast != .increased && finish != .contrast
+        owner.bubbleState == .idle && !state.expanded && !model.railHovered && !solid &&
+        contrast != .increased && finish != .contrast
     }
-    private var badge:WaveMark.State {
-        if model.meetingLive { return .meeting }
-        if state.phase == .approval { return .attention }
-        if state.phase == .thinking { return .thinking }
-        if state.phase == .completed { return .completed }
-        if state.phase == .working { return model.plan.hasPrefix("Search") ? .researching : .driving }
-        if model.recording { return .listening }
-        if state.page == .drive && model.mode.teaching { return .teaching }
-        return model.status == "Stopped" ? .stopped : .idle
+    private var liveMic: Bool { model.recording || model.approvalListening || model.meetingLive }
+    private var micAction: String {
+        if model.meetingLive { return "Captions live" }
+        if model.approvalListening { return "Listening for approval" }
+        if model.continuous { return "End Drive" }
+        if model.active { return "Finish listening" }
+        return model.ready ? "Listen" : "Enable voice"
     }
     var body: some View {
+        let status = owner.bubbleState
         VStack(spacing:3) {
             Button(action:owner.logo) {
-                WaveMark(state:badge,level:Double(model.samples.last ?? 0)).frame(width:39,height:39)
+                ProxaMarkView(state:status,level:Double(model.samples.last ?? 0))
+                    .frame(width:46,height:46)
+                    .accessibilityHidden(true)
             }
+            .buttonStyle(RailStyle(signal:true))
             .accessibilityLabel(state.numbersID != nil ? "Stop numbered navigation" : state.expanded ? "Collapse Proxa" : "Open Proxa")
-            .help("Drag to either side of a display")
+            .accessibilityValue(status.label)
+            .help(status.label + " · Drag to either side of a display")
             .disabled(model.guided || state.phase == .approval || state.imageImport != nil || state.exclusive || (model.continuous && state.page == .compact))
             .simultaneousGesture(DragGesture(minimumDistance:8).onEnded { _ in
                 if !locked { owner.dockRail(at:NSEvent.mouseLocation) }
@@ -73,19 +112,23 @@ private struct RailStyle: ButtonStyle {
                         if model.ready { owner.beginDrive() } else { owner.enable() }
                     }
                 } label: {
-                    Image(systemName: model.recording || model.meetingLive ? "mic.fill" : "mic")
+                    Image(systemName: liveMic ? "mic.fill" : "mic")
                         .font(.system(size:20,weight:.medium))
-                        .foregroundStyle(model.recording || model.meetingLive ? navy : .white)
+                        .foregroundStyle(liveMic ? navy : .white)
                         .frame(width:42,height:42)
-                        .background(model.recording || model.meetingLive ? Ink.seaGlass : Ink.accent,in:Circle())
-                }.accessibilityLabel(model.meetingLive ? "Captions live" : model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Listen" : "Enable voice")
-                .help(model.recording ? "Listening" : "Listen continuously")
+                        .background(liveMic ? Ink.seaGlass : Ink.accent,in:Circle())
+                }
+                .buttonStyle(RailStyle(signal:liveMic))
+                .accessibilityLabel(micAction)
+                .accessibilityValue(liveMic ? "Microphone on" : "Microphone off")
+                .help(micAction)
                 .disabled(state.exclusive || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
                 Button(action:owner.stop) {
                     StopCross().stroke(navy,style:StrokeStyle(lineWidth:2.7,lineCap:.round,lineJoin:.round))
                         .frame(width:19,height:19).frame(width:42,height:42)
-                        .background(.white.opacity(0.55),in:Circle())
-                }.accessibilityLabel("Stop").help("Stop everything · ⌥ Esc")
+                        .background(Ink.mist,in:Circle())
+                        .overlay { Circle().strokeBorder(navy.opacity(contrast == .increased ? 1 : 0.12),lineWidth:1) }
+                }.accessibilityLabel("Stop").accessibilityHint("Stops everything immediately").help("Stop everything · ⌥ Esc")
                 if state.canPause {
                     tool(state.paused ? "play.fill" : "pause.fill",state.paused ? "Resume" : "Pause",active:state.paused,owner.pauseWork)
                 } else {
@@ -96,7 +139,11 @@ private struct RailStyle: ButtonStyle {
                 }
             }
         }
-        .buttonStyle(RailStyle()).frame(maxWidth:.infinity,maxHeight:.infinity).glass(35)
+        .buttonStyle(RailStyle())
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .background {
+            if state.expanded { Color.clear.glass(35).allowsHitTesting(false) }
+        }
         .onHover { model.railHovered = $0 }
         .task(id:canDim) {
             model.railDimmed = false
@@ -106,7 +153,8 @@ private struct RailStyle: ButtonStyle {
             model.railDimmed = true
         }
         .opacity(model.railDimmed && canDim ? 1-min(0.65,max(0,fade)) : 1)
-        .animation(reduced ? nil : .easeOut(duration:0.14),value:state.expanded)
+        .animation(.easeOut(duration:0.18),value:model.railDimmed)
+        .animation(reduced ? nil : .easeOut(duration:0.18),value:state.expanded)
     }
     func tool(_ symbol:String,_ label:String,active:Bool,_ action:@escaping ()->Void) -> some View {
         Button(action:action) {
@@ -206,11 +254,13 @@ private struct StopCross:Shape {
 
     var live:some View {
         HStack(spacing:15) {
-            WaveMark(state:model.recording ? .listening : .thinking,level:Double(model.samples.last ?? 0)).frame(width:43,height:43)
+            ProxaMarkView(state:owner.bubbleState,level:Double(model.samples.last ?? 0))
+                .frame(width:46,height:46)
+                .accessibilityHidden(true)
             VStack(alignment:.leading,spacing:5) {
-                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? (state.imageImport == nil ? "Thinking" : "Reading image") : model.continuous ? model.mode.shortTitle : "Listening")
+                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.imageImport != nil ? "Reading image" : model.continuous && model.recording ? model.mode.shortTitle : owner.bubbleState.label)
                     .font(.system(size:22,weight:.semibold)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.78)
-                Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.continuous && model.recording ? "Listening" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
+                Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.continuous && model.recording ? owner.bubbleState.label : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
                     .font(.system(size:14,weight:.medium)).foregroundStyle(navy.opacity(0.74))
             }
             Divider().frame(height:46)
@@ -244,8 +294,10 @@ private struct StopCross:Shape {
     }
     var completed:some View {
         HStack(spacing:14) {
-            Image(systemName:"checkmark").font(.system(size:15,weight:.bold)).foregroundStyle(.white)
-                .frame(width:31,height:31).background(sky,in:Circle())
+            Image(systemName:state.outcome == .verified ? "checkmark" : state.outcome == .failed ? "exclamationmark" : "info")
+                .font(.headline).foregroundStyle(state.outcome == .failed ? navy : .white)
+                .frame(width:31,height:31).background(state.outcome == .failed ? Ink.honey : sky,in:Circle())
+                .accessibilityHidden(true)
             Text(state.result).font(.system(size:18,weight:.semibold)).lineLimit(2).minimumScaleFactor(0.8)
             if let undo = state.undo {
                 Divider().frame(height:30).padding(.leading,10)

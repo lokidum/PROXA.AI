@@ -43,6 +43,8 @@ import AppKit
     var numbersDeadline: TimeInterval = 0
     var deadline: TimeInterval = 0
     var request: Request?
+    enum Outcome { case notice, verified, failed }
+    var outcome = Outcome.notice
     var result = ""
     var undo: Command?
     var paused = false
@@ -150,6 +152,11 @@ import AppKit
         position()
     }
     func present(_ phase:Island.Phase, page:Island.Page = .compact) {
+        bubble.stopped = false
+        if phase != .completed {
+            island.outcome = .notice
+            bubble.clearConfirmation()
+        }
         island.phase = phase
         island.page = page
         island.expanded = phase != .idle || page != .compact
@@ -175,6 +182,10 @@ import AppKit
         position()
     }
     func resetIsland(stopping:Bool = false) {
+        bubble.clearConfirmation()
+        bubble.partial = false
+        bubble.stopped = false
+        island.outcome = .notice
         subtitles.stop()
         if island.page == .video { video.cancel() }
         stopMeeting(discard:true)
@@ -208,7 +219,9 @@ import AppKit
         speech.stop()
         island.phase = .idle
     }
-    func finish(_ text:String, undo:Command? = nil) {
+    func finish(_ text:String, undo:Command? = nil, outcome:Island.Outcome = .notice) {
+        island.outcome = outcome
+        if outcome == .verified { bubble.confirm() } else { bubble.clearConfirmation() }
         island.result = text
         island.undo = undo
         island.reading = false
@@ -305,7 +318,7 @@ import AppKit
                 return
             }
             board.prepareForNewContents(with:.currentHostOnly)
-            if board.setString(text,forType:.string) { note(.copied); report("Copied to system clipboard"); finish("Draft copied") }
+            if board.setString(text,forType:.string) { note(.copied); report("Copied to system clipboard"); finish("Draft copied",outcome:.verified) }
             else { report("Copy failed"); present(.idle,page:.inspector) }
         case let .window(snapshot,choice): queueWindow(snapshot,choice)
         case let .transfer(transfer,pid):
@@ -341,8 +354,8 @@ import AppKit
                 self.desktop.execute(command,pid:pid) { message in
                     guard id == self.ticket else { return }
                     self.report(message)
-                    if message == "Inserted · text verified" { self.note(.inserted); self.finish("Text added",undo:.undo) }
-                    else if message == "Restored · text verified" { self.note(.reverted); self.finish("Text restored") }
+                    if message == "Inserted · text verified" { self.note(.inserted); self.finish("Text added",undo:.undo,outcome:.verified) }
+                    else if message == "Restored · text verified" { self.note(.reverted); self.finish("Text restored",outcome:.verified) }
                     else { self.present(.idle,page:.inspector) }
                 }
             }

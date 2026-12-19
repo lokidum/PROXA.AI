@@ -13,6 +13,7 @@ final class Strip: NSPanel {
     let model = ConsoleState()
     let speech = ReadAloud()
     let island = Island()
+    let bubble = BubbleFeedback()
     let pointer = ProxaPointer()
     let pointerDriver = PointerDriver()
     var pointerPoint = CGPoint.zero
@@ -199,6 +200,7 @@ final class Strip: NSPanel {
             }
         }
         if !diagnosticLaunch {
+            bubble.observeNetwork()
             let store = ActivityHistory(.standard)
             historyStore = store
             model.historyEnabled = store.enabled
@@ -260,6 +262,7 @@ final class Strip: NSPanel {
         }
         voice.caption = { [weak self] text in
             guard let self, self.island.page != .video else { return }
+            self.bubble.partial = !text.isEmpty
             if self.model.continuous {
                 if !text.isEmpty { self.bindSpeechTarget() }
             } else { self.model.heard = text }
@@ -345,6 +348,7 @@ final class Strip: NSPanel {
         }
         #endif
         if CommandLine.arguments.contains("--smoke") {
+            checkBubbleState()
             present(.idle)
             precondition(rail.isVisible && rail.frame.height == 70 && !panel.isVisible)
             logo()
@@ -671,7 +675,7 @@ final class Strip: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         model.focus += 1
     }
-    func applicationWillTerminate(_ notification:Notification) { subtitles.stop(); video.cancel(); tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
+    func applicationWillTerminate(_ notification:Notification) { bubble.close(); subtitles.stop(); video.cancel(); tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
     @objc func quit() { tutor.clear(); endDrive(); pointer.hide(); resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
@@ -724,6 +728,7 @@ final class Strip: NSPanel {
         model.plan = ""
         reportAfterStop(message)
         present(.idle)
+        bubble.stopped = message == "Stopped"
         if recordStop { note(.stopped) }
     }
     @objc func clear() { interrupt("Ready") }

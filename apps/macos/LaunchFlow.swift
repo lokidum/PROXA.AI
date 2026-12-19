@@ -106,7 +106,7 @@ struct LaunchPlan: Equatable {
         canvaFollowUp = nil
         resetIsland()
         report(message)
-        finish(message)
+        finish(message,outcome:.failed)
     }
 
     func queueLaunch(_ plan:LaunchPlan, immediate:Bool = false) {
@@ -155,6 +155,7 @@ struct LaunchPlan: Equatable {
         island.queued = nil
         report(message)
         present(.idle,page:.inspector)
+        island.outcome = .failed
     }
 
     private func dispatchLaunch(_ plan:LaunchPlan,session:UUID) {
@@ -299,7 +300,7 @@ struct LaunchPlan: Equatable {
         if guideAfterLaunch || model.continuous {
             advanceMatchingGuide(plan)
         }
-        finish(result)
+        finish(result,outcome:plan.browser == nil ? .verified : .notice)
     }
 
     func checkLaunchPlan() {
