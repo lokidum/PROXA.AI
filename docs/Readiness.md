@@ -127,3 +127,5 @@ Version 0.70.0 holds at 44%. Spoken wording choices support recovery by voice. F
 Version 0.74.0 holds at 44%. The welcome card, permission guidance and optional practice path are available. Independent first use remains open. Check a new installation with no prior permissions, a refused microphone request, recovery through Settings, both spoken checks and an unassisted switch from practice to Drive. Verify keyboard and VoiceOver navigation with a participant.
 
 Version 0.75.0 holds at 44%. The secondary local recogniser can now interrupt a pending command when the speaker ends it with “Proxa stop”. Repeat with people speaking at different speeds and in a noisy room. Confirm what reaches the target app, whether capture closes and how quickly it stops. A request already sent to macOS cannot be recalled.
+
+Version 0.76.0 holds at 44%. Local note dictation has separate command isolation and Stop checks. Verify it with a microphone, Voice Control and VoiceOver. Compare a natural pause within a note to an intentional spoken interruption. Test quitting, selection, undo and refusal of microphone access with a new user.

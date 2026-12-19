@@ -1,6 +1,16 @@
-# Proxa 0.75.0 | Build record
+# Proxa 0.76.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Literal notes
+
+Build 80 adds **Dictate note** in the Draft panel. Each capture has a local note handler, session ticket and draft revision. Its final text may append one undoable phrase of up to 1,000 UTF-16 units. Incomplete text appears for reading only. No command routing, desktop targets, automatic spelling changes or clipboard writes are used. Leaving the note cancels capture. A denied microphone requires a separate start after access is granted. No new package was added.
+
+A trial removing fast results from the general recogniser still missed both short draft phrases. General recognition remains unchanged. The note mode prefers local dictation where installed. It preserves standalone Stop aliases, the reserved wake phrase and timed interruptions. A connected phrase ending in “stop” stays literal. A long pause before the last word can still sound like a separate interruption.
+
+Run `tools/check-literal-notes.sh` to repeat seven generated Australian speech checks without opening the microphone. All seven passed twice, including “bus stop”, two phrases that resemble commands and three spoken cancellations. The signed app passed smoke checks for duplicates, invalid content, stale revisions, changed drawers, cancellation, incomplete speech and practice isolation. Offscreen panel renders used simulated microphone availability.
+
+All 7,622 core checks, 45 component tests, three continuous sequences and 700 simulated Escape trials passed. All six interrupted commands and 26 standalone interruptions cancelled, with 24 exact standalone matches. The accelerated general wake check still returned code 10. General Chrome reached review only. The separate command suite matched 40 of 42 cases. Both “Draft bus stop” cases supplied the right text as an alternative but missed it on the first transcription. No live microphone, physical switch, VoiceOver or external application was tested.
 
 ## Interrupting a pending command
 

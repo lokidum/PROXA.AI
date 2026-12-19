@@ -1,6 +1,10 @@
-# Proxa 0.75.0 | Voice control for Mac
+# Proxa 0.76.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+Open **Show draft** from the Proxa menu and choose **Dictate note**. If you see **Voice access**, check permissions first, then choose **Dictate note** to start. Speak one phrase without saying “Draft”. You can say “bus stop” or “open Chrome” as text. Pause or choose **Finish**. Use **Undo** to remove the last phrase. Notes clear on quit.
+
+Say **Proxa stop** to cancel, or use the X or Option Escape. **Talk once** and Option Space still listen for commands. Incomplete notes stay out of the draft and the command box.
 
 On your first full launch with voice setup, choose **Practise voice and Stop** or **Skip for now**. Both leave the microphone off. Reopen **Voice setup** from the Proxa menu when idle. Compact launch keeps the logo only. If a shortcut is unavailable, Proxa shows the shortcut warning first.
 
