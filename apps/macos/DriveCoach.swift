@@ -11,6 +11,7 @@ import AppKit
             "guide me through youtube":.youtube
         ]
         if let topic = starts[command] {
+            model.mode = .guide
             model.driveTopic = topic.rawValue
             model.driveStep = 0
         } else {
@@ -18,7 +19,7 @@ import AppKit
             switch command {
             case "next", "next step": model.driveStep = min(model.driveStep+1,topic.steps.count-1)
             case "back", "previous step": model.driveStep = max(0,model.driveStep-1)
-            case "repeat", "repeat step", "help": break
+            case "repeat", "repeat step", "help", "where was i", "simpler", "explain simply": break
             case "dismiss", "dismiss guide":
                 model.driveTopic = ""
                 model.driveStep = 0
@@ -26,18 +27,23 @@ import AppKit
             }
         }
         model.coachHelp = command == "help"
+        model.simpleGuide = ["simpler","explain simply"].contains(command)
         if command == "repeat" || command == "repeat step" { pointer.hideCoach() }
         refreshCoach()
         if let topic = DrivePanel.Topic(rawValue:model.driveTopic) {
-            let message = model.coachHelp ? coachingHelp : topic.steps[model.driveStep]
+            let message = model.coachHelp ? coachingHelp : instruction(topic,model.driveStep)
             NSAccessibility.post(element:panel,notification:.announcementRequested,
                                  userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
         }
         return true
     }
 
+    private func instruction(_ topic:DrivePanel.Topic,_ index:Int) -> String {
+        let full = model.mode == .learn ? topic.lessons[index] : topic.steps[index]
+        return model.simpleGuide ? String(full.prefix(while:{ $0 != "." })) + "." : full
+    }
     private var coachingHelp:String {
-        "Say “Proxa, next”, “Proxa, back”, “Proxa, repeat” or “Proxa, dismiss”. Say “Stop” to end Drive."
+        "Next · Back · Repeat · Simpler · Do it for me · Stop"
     }
 
     func refreshCoach() {
@@ -52,7 +58,7 @@ import AppKit
         let index = min(max(0,model.driveStep),topic.steps.count-1)
         let detail = model.coachHelp
             ? coachingHelp
-            : topic.steps[index]
+            : instruction(topic,index)
         pointer.coach(title:topic.title,step:"Step \(index+1) of \(topic.steps.count)",detail:detail,
                       avoiding:island.hasCard ? [rail.frame,panel.frame] : [rail.frame])
     }

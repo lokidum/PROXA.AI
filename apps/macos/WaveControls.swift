@@ -26,59 +26,77 @@ private struct RailStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
-    private var offerDrive: Bool {
-        !model.active && !model.continuous && !model.practice && !model.guided &&
-        state.numbersID == nil && (state.phase == .idle || state.phase == .completed) &&
-        model.input.isEmpty && !model.recovered
+    private var locked:Bool {
+        model.guided || model.checking || state.numbersID != nil || state.imageImport != nil ||
+        state.page == .meeting || state.page == .writing || state.phase == .approval ||
+        state.phase == .working || model.active || model.continuous
     }
-    private var voiceChoice: String {
-        if state.page == .drive { return model.ready ? "Start Drive" : "Enable voice" }
-        return "Choose continuous Drive or one command"
+    private var canDim:Bool {
+        !state.expanded && !model.railHovered && !solid && contrast != .increased && finish != .contrast
     }
-    private var canDim: Bool {
-        !state.expanded && state.phase == .idle && !model.railHovered && !model.active &&
-        !solid && contrast != .increased && finish != .contrast
+    private var badge:WaveMark.State {
+        if model.meetingLive { return .meeting }
+        if state.phase == .approval { return .attention }
+        if state.phase == .thinking { return .thinking }
+        if state.phase == .completed { return .completed }
+        if state.phase == .working { return model.plan.hasPrefix("Search") ? .researching : .driving }
+        if model.recording { return .listening }
+        if state.page == .drive && model.mode.teaching { return .teaching }
+        return model.status == "Stopped" ? .stopped : .idle
     }
-
     var body: some View {
-        VStack(spacing:8) {
-            Button(action:owner.logo) { WaveMark().frame(width:40,height:25).shadow(color:blue.opacity(0.13),radius:3,y:2) }
-                .accessibilityLabel(state.expanded ? "Collapse Proxa" : "Open Proxa")
-                .help(state.expanded ? "Collapse controls" : "Open Proxa")
-                .disabled(model.guided || state.phase == .approval || state.imageImport != nil)
-            if state.expanded {
-                VStack(spacing:8) {
-                Button {
-                    if state.page == .meeting || state.page == .writing { return }
-                    if offerDrive && state.page == .drive {
-                        if model.ready { owner.beginDrive() } else { owner.enable() }
-                    } else if offerDrive { owner.openDrive() }
-                    else if model.ready || model.active || state.numbersID != nil { owner.toggle() }
-                    else { owner.show(); owner.drawer(.settings); owner.enable() }
-                } label: {
-                    Image(systemName:model.active ? "mic.fill" : "mic")
-                        .font(.system(size:20,weight:.semibold)).foregroundStyle(.white)
-                        .frame(width:44,height:44).background(sky,in:Circle())
-                        .shadow(color:blue.opacity(0.23),radius:5,y:3)
-                }.accessibilityLabel(model.continuous ? "End Drive" : model.active ? "Finish listening" : offerDrive ? voiceChoice : model.ready ? "Talk once" : "Enable voice")
-                    .help(model.continuous ? "End Drive" : model.active ? "Finish" : offerDrive ? voiceChoice : !model.ready ? "Enable voice" : "Talk once")
-                    .disabled(state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.imageImport != nil)
-                Button(action:owner.inspect) {
-                    Image(systemName:"waveform").font(.system(size:23,weight:.medium))
-                        .foregroundStyle(state.page == .inspector || model.active ? blue : navy)
-                }.accessibilityLabel("Toggle activity details").help("Activity details")
-                    .disabled(model.guided || state.phase == .approval || state.imageImport != nil)
-                Button(action:owner.show) {
-                    Image(systemName:"bubble.left").font(.system(size:21,weight:.medium))
-                }.accessibilityLabel("Open command panel").help("Commands and draft").disabled(state.phase == .approval)
-                Rectangle().fill(navy.opacity(0.18)).frame(width:42,height:1).padding(.vertical,6)
-                control(state.paused ? "play.fill" : "pause.fill",state.paused ? "Resume" : "Pause",owner.pauseWork)
-                    .disabled(!state.canPause)
-                control("stop.fill","Stop",owner.stop)
-                }
-                .transition(reduced ? .identity : .asymmetric(insertion:.opacity.combined(with:.offset(y:6)),removal:.identity))
+        VStack(spacing:3) {
+            Button(action:owner.logo) {
+                WaveMark(state:badge,level:Double(model.samples.last ?? 0)).frame(width:39,height:39)
             }
-        }.buttonStyle(RailStyle()).frame(maxWidth:.infinity,maxHeight:.infinity).glass(35)
+            .accessibilityLabel(state.expanded ? "Collapse Proxa" : "Open Proxa")
+            .help("Drag to either side of a display")
+            .disabled(model.guided || state.phase == .approval || state.imageImport != nil)
+            .simultaneousGesture(DragGesture(minimumDistance:8).onEnded { _ in
+                if !locked { owner.dockRail(at:NSEvent.mouseLocation) }
+            })
+            if state.expanded {
+                tool("location.north.fill","Drive",active:!model.mode.teaching && (model.continuous || state.page == .drive)) {
+                    owner.chooseMode(.selfDrive)
+                }.disabled(locked)
+                tool("book.closed","Guide",active:model.mode.teaching && (model.continuous || state.page == .drive)) {
+                    owner.chooseMode(.guide)
+                }.disabled(locked)
+                tool("person.2","Meeting",active:state.page == .meeting) { owner.openMeeting() }
+                    .disabled(locked || model.practice || !model.input.isEmpty || model.recovered)
+                Capsule().fill(navy.opacity(0.13)).frame(width:28,height:1).padding(.vertical,3)
+                Button {
+                    if model.continuous { owner.stop() }
+                    else if model.active || model.practice || state.numbersID != nil { owner.toggle() }
+                    else {
+                        if state.page != .drive { owner.chooseMode(.selfDrive) }
+                        if model.ready { owner.beginDrive() } else { owner.enable() }
+                    }
+                } label: {
+                    Image(systemName: model.recording || model.meetingLive ? "mic.fill" : "mic")
+                        .font(.system(size:20,weight:.medium))
+                        .foregroundStyle(model.recording || model.meetingLive ? navy : .white)
+                        .frame(width:42,height:42)
+                        .background(model.recording || model.meetingLive ? Ink.seaGlass : Ink.accent,in:Circle())
+                }.accessibilityLabel(model.meetingLive ? "Captions live" : model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Listen" : "Enable voice")
+                .help(model.recording ? "Listening" : "Listen continuously")
+                .disabled(state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
+                Button(action:owner.stop) {
+                    StopCross().stroke(navy,style:StrokeStyle(lineWidth:2.7,lineCap:.round,lineJoin:.round))
+                        .frame(width:19,height:19).frame(width:42,height:42)
+                        .background(.white.opacity(0.55),in:Circle())
+                }.accessibilityLabel("Stop").help("Stop everything · ⌥ Esc")
+                if state.canPause {
+                    tool(state.paused ? "play.fill" : "pause.fill",state.paused ? "Resume" : "Pause",active:state.paused,owner.pauseWork)
+                } else {
+                    tool("gearshape","Settings",active:state.page == .preferences) {
+                        owner.present(.idle,page:.preferences)
+                        owner.panel.makeKeyAndOrderFront(nil)
+                    }.disabled(locked)
+                }
+            }
+        }
+        .buttonStyle(RailStyle()).frame(maxWidth:.infinity,maxHeight:.infinity).glass(35)
         .onHover { model.railHovered = $0 }
         .task(id:canDim) {
             model.railDimmed = false
@@ -87,17 +105,31 @@ private struct RailStyle: ButtonStyle {
             guard !Task.isCancelled, canDim else { return }
             model.railDimmed = true
         }
-        .opacity(model.railDimmed && canDim ? 1 - min(0.65,max(0,fade)) : 1)
-        .animation(reduced ? nil : .easeOut(duration:canDim ? 0.28 : 0.12),value:model.railDimmed && canDim)
-        .animation(reduced ? nil : .snappy(duration:0.19),value:state.expanded)
+        .opacity(model.railDimmed && canDim ? 1-min(0.65,max(0,fade)) : 1)
+        .animation(reduced ? nil : .easeOut(duration:0.14),value:state.expanded)
     }
-    func control(_ icon:String,_ name:String,_ action:@escaping ()->Void) -> some View {
+    func tool(_ symbol:String,_ label:String,active:Bool,_ action:@escaping ()->Void) -> some View {
         Button(action:action) {
-            Image(systemName:icon).font(.system(size:16,weight:.bold)).frame(width:42,height:42)
-                .background(.white.opacity(0.64),in:.rect(cornerRadius:14))
-                .overlay(RoundedRectangle(cornerRadius:13).strokeBorder(.white.opacity(0.85)))
-                .shadow(color:navy.opacity(0.07),radius:3,y:2)
-        }.accessibilityLabel(name).help(name)
+            Image(systemName:symbol).font(.system(size:19,weight:.medium))
+                .foregroundStyle(active ? Ink.accent : navy)
+                .frame(width:42,height:42)
+                .background(active ? Ink.haze.opacity(0.33) : .clear,in:Circle())
+                .overlay(alignment:.leading) {
+                    if active { Capsule().fill(Ink.accent).frame(width:3,height:13) }
+                }
+        }.help(label).accessibilityLabel(label).accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+private struct StopCross:Shape {
+    func path(in r:CGRect) -> Path {
+        var p = Path()
+        for flip in [false,true] {
+            func pt(_ x:CGFloat,_ y:CGFloat)->CGPoint { .init(x:r.width*(flip ? 1-x : x),y:r.height*y) }
+            p.move(to:pt(0.06,0.06))
+            p.addCurve(to:pt(0.94,0.94),control1:pt(0.33,0.22),control2:pt(0.67,0.78))
+        }
+        return p
     }
 }
 
@@ -124,6 +156,7 @@ private struct RailStyle: ButtonStyle {
         case .meeting: MeetingPanel(owner:owner)
         case .writing: WritePanel(owner:owner)
         case .drive: DrivePanel(owner:owner)
+        case .preferences: ProxaSettings(owner:owner)
         case .console: Console(model:model,owner:owner)
         case .inspector: inspector
         case .compact:
@@ -156,9 +189,9 @@ private struct RailStyle: ButtonStyle {
 
     var live:some View {
         HStack(spacing:15) {
-            WaveMark().frame(width:46,height:29)
+            WaveMark(state:model.recording ? .listening : .thinking,level:Double(model.samples.last ?? 0)).frame(width:43,height:43)
             VStack(alignment:.leading,spacing:5) {
-                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? (state.imageImport == nil ? "Thinking" : "Reading image") : model.continuous ? "Drive on" : "Listening")
+                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? (state.imageImport == nil ? "Thinking" : "Reading image") : model.continuous ? model.mode.shortTitle : "Listening")
                     .font(.system(size:22,weight:.semibold)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.78)
                 Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.continuous && model.recording ? "Listening" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
                     .font(.system(size:14,weight:.medium)).foregroundStyle(navy.opacity(0.74))

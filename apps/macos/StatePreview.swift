@@ -53,11 +53,21 @@ import SwiftUI
         show()
         _ = capture(card,"ready")
         openDrive()
+        model.ready = true
+        model.probing = false
         _ = capture(card,"drive")
+        _ = capture(rail.contentView!,"toolbar")
+        model.mode = .guide
+        _ = capture(card,"teaching")
+        model.mode = .selfDrive
+        present(.idle,page:.preferences)
+        _ = capture(card,"preferences")
+        openDrive()
         openMeeting()
         _ = capture(card,"meeting")
         stop()
         openDrive()
+        model.mode = .guide
         model.driveTopic = "photos"
         model.driveStep = 1
         _ = capture(card,"coach")

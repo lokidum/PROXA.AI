@@ -3,7 +3,7 @@ import AppKit
 
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
-    enum Page { case meeting, writing, drive, compact, inspector, console, words, history, numbers }
+    enum Page { case preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
     enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
@@ -54,6 +54,7 @@ import AppKit
     var hasCard: Bool { phase != .idle || page != .compact }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
+        case .preferences: return .init(width:400,height:530)
         case .numbers:
             if let apps { return .init(width:344,height:CGFloat(min(5,apps.choices.count)*54+160)) }
             if scan != nil { return .init(width:340,height:windowNumbers == nil ? 462 : 300) }
@@ -113,11 +114,14 @@ import AppKit
     func position() {
         defer { refreshCoach() }
         let area = (rail.isVisible ? rail.screen : NSScreen.main)?.visibleFrame ?? NSScreen.main?.visibleFrame ?? rail.frame
-        let rect = Self.railFrame(in:area,expanded:island.expanded)
+        var rect = Self.railFrame(in:area,expanded:island.expanded)
+        if model.dockLeft { rect.origin.x = area.minX+14 }
+        rect.origin.y = min(area.maxY-rect.height,max(area.minY,area.minY+area.height*model.dockHeight-rect.height/2)).rounded()
         if rail.frame != rect { rail.setFrame(rect,display:true) }
         guard island.hasCard else { panel.orderOut(nil); return }
         let size = island.size(model)
-        let frame = NSRect(x:max(area.minX,rect.minX-18-size.width),y:max(area.minY,(area.midY-size.height/2).rounded()),width:size.width,height:min(area.height,size.height))
+        let preferredX = model.dockLeft ? rect.maxX+14 : rect.minX-14-size.width
+        let frame = NSRect(x:max(area.minX,min(area.maxX-size.width,preferredX)),y:max(area.minY,min(area.maxY-size.height,(rect.midY-size.height/2).rounded())),width:size.width,height:min(area.height,size.height))
         if panel.frame != frame { panel.setFrame(frame,display:true) }
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }

@@ -571,6 +571,8 @@ final class Strip: NSPanel {
         endDrive()
         guideAfterLaunch = false
         model.coachHelp = false
+        model.simpleGuide = false
+        model.mode = .selfDrive
         model.driveTopic = ""
         model.driveStep = 0
         pointer.hideCoach()

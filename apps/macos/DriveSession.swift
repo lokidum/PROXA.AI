@@ -131,11 +131,33 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
-        if navigateCoach(Command.normal(command)) {
+        let phrase = Command.normal(command)
+        if model.mode.teaching && phrase == "do it for me" {
+            guard let topic = DrivePanel.Topic(rawValue:model.driveTopic) else { finish("Choose a lesson"); return }
+            model.mode = .assisted
+            if model.driveStep == 0, let action = ActionPolicy.navigation(topic == .chrome || topic == .youtube ? "Open Chrome" : topic.launch) {
+                executeNavigation(action)
+            } else { finish("Drive on. Say a command") }
+            return
+        }
+        if navigateCoach(phrase) {
             if let topic = DrivePanel.Topic(rawValue:model.driveTopic) {
                 let feedback = model.coachHelp ? "Next, back, repeat or dismiss" : topic.title + " · Step " + String(model.driveStep + 1)
                 finish(feedback)
             } else { finish("Guide closed") }
+            return
+        }
+        if model.mode.teaching {
+            finish("Next, back or repeat")
+            return
+        }
+        if model.mode == .assisted, let topic = DrivePanel.Topic.goal(phrase) {
+            model.driveTopic = topic.rawValue
+            model.driveStep = 0
+            model.coachHelp = false
+            if let action = ActionPolicy.navigation(topic == .chrome || topic == .youtube ? "Open Chrome" : topic.launch) {
+                executeNavigation(action)
+            } else { finish(topic.title) }
             return
         }
         if let navigation = ActionPolicy.navigation(command) {
@@ -321,6 +343,15 @@ import Cocoa
         stop()
         precondition(!model.continuous && driveTask == nil && !pointerDriver.active && !voice.active)
         model.continuous = true
+        model.mode = .learn
+        model.driveTopic = "chrome"
+        driveHeard("Proxa open Chrome")
+        precondition(island.launchPlan == nil && island.request == nil && island.result == "Next, back or repeat")
+        driveHeard("Proxa next")
+        precondition(model.driveStep == 1 && model.mode.teaching)
+        precondition(DrivePanel.Topic.goal("help me edit a photo") == .photos)
+        for topic in DrivePanel.Topic.allCases { precondition(topic.lessons.count == topic.steps.count) }
+        model.mode = .selfDrive
         driveHeard("Proxa stop")
         precondition(!model.continuous && model.status == "Stopped")
         model.practice = true

@@ -44,7 +44,7 @@ import SwiftUI
         var steps: [String] {
             switch self {
             case .chrome: [
-                "Say “Proxa, search for coastal walks”. Check the words before confirming the search.",
+                "Open Chrome and enter “coastal walks” in the address bar. Press Return.",
                 "Check the results in Chrome. Say “Proxa, show grid” and choose the area with the result.",
                 "Move the pointer onto the link. Say “Proxa, click” and review the target before clicking."
             ]
@@ -59,7 +59,7 @@ import SwiftUI
                 "Try Adjust or Crop. Compare the result with the original and choose Done to keep it."
             ]
             case .news: [
-                "Open the headlines in Chrome. Review the destination before continuing.",
+                "Open the headlines in Chrome. Look for a topic you want to read.",
                 "Pick a headline. Try “Proxa, show grid”, then “Proxa, grid five” for the centre of the screen.",
                 "Move the pointer onto the headline with “Proxa, move right 20”. Say “Proxa, click” and review."
             ]
@@ -73,81 +73,91 @@ import SwiftUI
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                WaveMark().frame(width: 35, height: 21)
-                Text("Proxa").font(.system(size: 21, weight: .semibold)).tracking(-0.7)
-                Text("Drive").font(.system(size: 20)).foregroundStyle(Ink.accent)
+        VStack(alignment:.leading,spacing:14) {
+            HStack(spacing:12) {
+                ProxaWordmark(size:30)
                 Spacer()
-                Menu {
-                    Toggle("Show coaching hints", isOn: $enabled)
-                    Toggle("Keep hint in one place", isOn: $fixed)
-                    Toggle("Reduce pointer motion", isOn: $reduceMotion)
-                    Picker("Hint size", selection: $size) {
-                        ForEach([14,16,18,20,22], id: \.self) { Text("\($0) pt").tag(Double($0)) }
-                    }
-                } label: {
-                    Image(systemName: "slider.horizontal.3").frame(width:32,height:36)
-                }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Coaching settings")
-                Button(action:owner.openMeeting) {
-                    Label("Meeting",systemImage:"waveform").font(.system(size:14,weight:.medium))
-                        .foregroundStyle(Ink.accent).padding(.horizontal,12).frame(height:36)
-                        .background(.white.opacity(0.65),in:Capsule())
-                }.disabled(model.practice || !model.input.isEmpty || model.recovered)
-                Button(action: owner.hide) {
-                    Image(systemName: "xmark").frame(width: 40, height: 40).contentShape(.rect)
-                }.accessibilityLabel("Close Drive and stop")
+                Button { owner.show() } label: {
+                    Image(systemName:"keyboard").frame(width:44,height:44)
+                }.accessibilityLabel("Type a command").help("Commands and draft")
+                Button(action:owner.hide) {
+                    Image(systemName:"xmark").frame(width:44,height:44)
+                }.accessibilityLabel("Close and stop")
+            }.font(.system(size:18,weight:.medium))
+            Text(model.mode.teaching ? "How would you like to learn?" : "Who’s driving?")
+                .font(.system(size:27,weight:.semibold)).tracking(-0.75)
+            HStack(spacing:10) {
+                ForEach(ProxaMode.allCases.filter { $0.teaching == model.mode.teaching },id:\.self) { mode in
+                    Button {
+                        model.mode = mode
+                        model.driveTopic = ""
+                        model.driveStep = 0
+                        model.coachHelp = false
+                    } label: {
+                        VStack(alignment:.leading,spacing:6) {
+                            HStack {
+                                Image(systemName:mode.icon).font(.system(size:19,weight:.medium))
+                                Spacer()
+                                if mode == model.mode { Image(systemName:"checkmark.circle.fill") }
+                            }.foregroundStyle(Ink.accent).frame(height:22)
+                            Text(mode.rawValue).font(.system(size:16,weight:.semibold))
+                            Text(mode.detail).font(.system(size:13)).foregroundStyle(Ink.soft).lineLimit(2)
+                        }.padding(14).frame(maxWidth:.infinity,minHeight:108,alignment:.topLeading)
+                        .background(mode == model.mode ? Ink.haze.opacity(0.26) : .white.opacity(0.53),in:.rect(cornerRadius:18))
+                        .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(mode == model.mode ? Ink.accent : .white.opacity(0.7),lineWidth:1.3))
+                        .contentShape(.rect)
+                    }.accessibilityAddTraits(mode == model.mode ? .isSelected : [])
+                }
             }
-            Text("What would you like to do?")
-                .font(.system(size: 28, weight: .semibold)).tracking(-0.9)
-                .lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: .leading)
             Group {
-                if let topic = Topic(rawValue: model.driveTopic) {
-                    guide(topic)
+                if model.mode == .selfDrive {
+                    VStack(alignment:.leading,spacing:12) {
+                        Text("Try saying").font(.system(size:14,weight:.medium)).foregroundStyle(Ink.soft)
+                        ForEach(["Open Chrome","New tab","Search for coastal walks"],id:\.self) { example in
+                            HStack(spacing:12) {
+                                Image(systemName:"waveform").foregroundStyle(Ink.accent).frame(width:22)
+                                Text("“" + (model.requireWake ? "Proxa, " : "") + example + "”").font(.system(size:16,weight:.medium))
+                            }
+                        }
+                    }.padding(.horizontal,18)
+                } else if let topic = Topic(rawValue:model.driveTopic) {
+                    ScrollView { guide(topic) }
                 } else {
-                    topics
+                    VStack(alignment:.leading,spacing:0) {
+                        Text(model.mode.teaching ? "Choose a lesson" : "What would you like to do?")
+                            .font(.system(size:15,weight:.semibold)).padding(.horizontal,16).padding(.vertical,10)
+                        ScrollView { topics }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.white.opacity(0.52), in: .rect(cornerRadius: 19))
-            .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(.white.opacity(0.8)))
-            .animation(reduced ? nil : .easeOut(duration: 0.16), value: model.driveTopic)
-            HStack(spacing: 6) {
-                utility(model.pointerVisible ? "Hide pointer" : "Show pointer", "cursorarrow") {
-                    run(model.pointerVisible ? "Hide pointer" : "Show pointer")
-                }
-                utility("Show grid", "square.grid.3x3") { run("Show grid") }
-                utility("Type", "keyboard") { owner.show() }
-            }
-            HStack(spacing: 8) {
-                if model.ready {
-                    Button { owner.start(handsFree:true) } label: {
-                        Text("Talk once").font(.system(size:15,weight:.medium))
-                            .frame(width:108,height:48).background(.white.opacity(0.6),in:.rect(cornerRadius:15))
-                    }.accessibilityHint("The microphone closes after one command.")
-                }
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+            .background(.white.opacity(0.52),in:.rect(cornerRadius:19))
+            HStack(spacing:10) {
                 Button {
                     if model.ready { owner.beginDrive() } else { owner.enable() }
                 } label: {
-                    Label(model.ready ? "Start Drive" : "Enable voice", systemImage: "mic.fill")
-                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(Ink.primary, in: .rect(cornerRadius: 15))
-                }
-                .accessibilityHint("Drive listens again after each command. Say Stop to end Drive.")
-            }
-            .disabled(model.practice || model.recovered || !model.input.isEmpty || model.probing)
-            Text(footer).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.soft)
-                .lineLimit(1).minimumScaleFactor(0.8)
+                    Label(model.ready ? (model.mode.teaching ? "Start lesson" : "Start Drive") : "Enable voice",systemImage:"mic.fill")
+                        .font(.system(size:17,weight:.semibold)).foregroundStyle(.white)
+                        .frame(maxWidth:.infinity,minHeight:48).background(Ink.primary,in:.rect(cornerRadius:15))
+                }.disabled(model.mode.teaching && model.driveTopic.isEmpty && model.ready)
+                .accessibilityHint("Listen until Stop. Ordinary commands run immediately in Drive.")
+                Button { run(model.pointerVisible ? "Hide pointer" : "Show pointer") } label: {
+                    Image(systemName:model.pointerVisible ? "cursorarrow.slash" : "cursorarrow")
+                        .font(.system(size:19)).frame(width:48,height:48).background(.white.opacity(0.6),in:.rect(cornerRadius:15))
+                }.accessibilityLabel(model.pointerVisible ? "Hide pointer" : "Show pointer")
+            }.disabled(model.practice || model.recovered || !model.input.isEmpty || model.probing)
+            Text(footer).font(.system(size:13,weight:.medium)).foregroundStyle(Ink.soft)
+                .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth:.infinity)
         }
         .onChange(of: [model.driveTopic, String(model.driveStep), String(fixed), String(size), String(enabled)]) { _, _ in owner.refreshCoach() }
-        .buttonStyle(.plain).padding(20).frame(width: 460, height: 530).glass(29)
+        .buttonStyle(.plain).padding(22).frame(width:460,height:530).glass(29)
     }
 
     private var footer: String {
         if !model.ready && model.status != "Ready" { return model.status }
         if model.practice { return "Exit practice in the command panel to use Drive." }
         if model.recovered || !model.input.isEmpty { return "Choose Type to review your pending command." }
+        if model.mode.teaching { return "Next · Back · Repeat · Stop" }
         return "Apps and searches run directly · Say Stop or press ⌥ Esc"
     }
 
@@ -166,7 +176,7 @@ import SwiftUI
                         Text(topic.title).font(.system(size: 16, weight: .medium))
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(Ink.soft)
-                    }.padding(.horizontal, 16).frame(maxHeight: .infinity).contentShape(.rect)
+                    }.padding(.horizontal, 16).frame(minHeight:44).contentShape(.rect)
                 }
             }
         }
@@ -189,15 +199,15 @@ import SwiftUI
                 Text("Step \(step + 1) of \(topic.steps.count)").monospacedDigit().foregroundStyle(Ink.soft)
             }.font(.system(size: 13, weight: .medium))
             Label(topic.title, systemImage: topic.icon).font(.system(size: 19, weight: .semibold))
-            Text(topic.steps[step]).font(.system(size: 15)).foregroundStyle(Ink.soft)
+            Text(model.mode == .learn ? topic.lessons[step] : topic.steps[step]).font(.system(size: 15)).foregroundStyle(Ink.soft)
                 .fixedSize(horizontal: false, vertical: true)
-            if hasSearch && step == 0 {
+            if hasSearch && step == 0 && !model.mode.teaching {
                 TextField(topic == .chrome ? "Search terms" : "Song, artist or video", text: $entry.query)
                     .textFieldStyle(.roundedBorder).controlSize(.large)
             }
             Spacer(minLength: 0)
             HStack {
-                if step == 0 {
+                if step == 0 && !model.mode.teaching {
                     Button {
                         run(hasSearch ? (topic == .chrome ? "Search for " : "Search YouTube for ") + search : topic.launch)
                     } label: {
@@ -206,7 +216,7 @@ import SwiftUI
                             .padding(.horizontal, 16).frame(height: 38)
                             .background(Ink.primary, in: .rect(cornerRadius: 12))
                     }.disabled(model.practice || (hasSearch && (search.isEmpty || search.count > 120)))
-                } else {
+                } else if step > 0 {
                     Button("Back") { owner.navigateCoach("back") }.frame(height: 38)
                 }
                 Spacer()
@@ -220,11 +230,4 @@ import SwiftUI
 
     private func run(_ text: String) { owner.run(text, pid: owner.front) }
 
-    private func utility(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol).font(.system(size: 13, weight: .medium))
-                .frame(maxWidth: .infinity, minHeight: 40).lineLimit(1).minimumScaleFactor(0.8)
-                .background(.white.opacity(0.6), in: .rect(cornerRadius: 12))
-        }
-    }
 }

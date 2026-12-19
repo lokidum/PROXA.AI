@@ -4,8 +4,8 @@
 <key>CFBundleExecutable</key><string>Proxa</string>
 <key>CFBundleIdentifier</key><string>co.nunik.proxa.local</string>
 <key>CFBundleIconFile</key><string>Proxa.icns</string>
-<key>CFBundleVersion</key><string>30</string>
-<key>CFBundleShortVersionString</key><string>0.28.0</string>
+<key>CFBundleVersion</key><string>31</string>
+<key>CFBundleShortVersionString</key><string>0.29.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 <key>NSAudioCaptureUsageDescription</key><string>Transcribe audio from the call app you choose, on this Mac, while meeting captions are active.</string>
