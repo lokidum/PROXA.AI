@@ -6,6 +6,8 @@ import AVFoundation
 @Observable final class ConsoleState {
     enum Drawer: String, CaseIterable { case draft = "Draft", guide = "Commands", settings = "Settings" }
     var drawer: Drawer?
+    var railHovered = false
+    var railDimmed = false
     var vocabulary = Vocabulary()
     var wordSource = ""
     var wordSpelling = ""
@@ -56,53 +58,34 @@ import AVFoundation
     }
 }
 
-private enum Ink {
-    static let accent = Color(red: 0, green: 0.32, blue: 0.71)
-    static let blue = Color(red: 0, green: 0.61, blue: 1)
-    static let rose = Color(red: 0.65, green: 0.08, blue: 0.17)
-    static let soft = Color(red: 0.21, green: 0.31, blue: 0.43)
-    static let base = Color(red: 0.025, green: 0.105, blue: 0.23)
-}
-
 private struct Surface: ButtonStyle {
-    var fill = Color.white.opacity(0.54)
+    var fill = Color.white.opacity(0.66)
     var ink = Ink.base
     @Environment(\.isEnabled) var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorSchemeContrast) var contrast
+    @AppStorage(ProxaFinish.key) private var finish = ProxaFinish.liquid
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(fill.gradient, in: .rect(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(
-                contrast == .increased ? Ink.base : Color.white.opacity(0.82)))
-            .shadow(color: Ink.accent.opacity(0.08), radius: 4, y: 2)
+            .background {
+                if ink == .white {
+                    RoundedRectangle(cornerRadius:15).fill(Ink.primary)
+                } else {
+                    RoundedRectangle(cornerRadius:15).fill(fill)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(
+                contrast == .increased || finish == .contrast ? Ink.base : Color.white.opacity(0.82)))
+            .shadow(color: Ink.accent.opacity(ink == .white ? 0.2 : 0.055), radius: 5, y: 2)
+            .scaleEffect(configuration.isPressed && !reduced ? 0.975 : 1)
+            .animation(reduced ? nil : .snappy(duration:0.15),value:configuration.isPressed)
             .brightness(configuration.isPressed ? -0.12 : 0)
             .opacity(enabled ? 1 : 0.56)
             .contentShape(.rect)
-    }
-}
-
-private struct Signal: View {
-    let state: ConsoleState
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
-    var body: some View {
-        Canvas { context, size in
-            let values = state.samples
-            let step = size.width / Double(values.count)
-            for i in values.indices {
-                let level = reduceMotion ? ((values.max() ?? 0) > 0.18 ? 0.52 : 0.04) : values[i]
-                let h = max(3,level * size.height)
-                let rect = CGRect(x:Double(i)*step + 0.8,y:(size.height-h)*0.5,width:step-1.6,height:h)
-                context.fill(Path(roundedRect:rect,cornerRadius:2),with:.linearGradient(
-                    Gradient(colors:[Ink.blue,Ink.accent,Ink.blue]),
-                    startPoint:.zero,endPoint:CGPoint(x:size.width,y:0)))
-            }
-        }
-        .frame(width:190,height:36)
-        .accessibilityHidden(true)
     }
 }
 
@@ -110,6 +93,7 @@ struct Console: View {
     @Bindable var model: ConsoleState
     let owner: App
     @FocusState private var editing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorSchemeContrast) private var contrast
     private var primary: String {
         if model.finishing { return "Finishing…" }
@@ -121,12 +105,19 @@ struct Console: View {
     }
     var body: some View {
         VStack(spacing:12) {
-            HStack(spacing:10) {
+            HStack(spacing:6) {
                 WaveMark().frame(width: 36, height: 21)
-                Text("Proxa").font(.system(size: 21, weight: .semibold)).tracking(-0.6)
+                Text("Proxa").font(.system(size: 22, weight: .semibold)).tracking(-0.85)
                 Spacer()
+                if model.practice && !model.guided && !model.active && !model.checking {
+                    Button("Exit practice") {
+                        model.practice = false
+                        if model.drawer != .settings { owner.practiceChanged() }
+                    }.buttonStyle(.bordered).controlSize(.small)
+                } else {
                 Label(model.recording ? (model.practice ? "Practice · mic on" : "Mic on") : (model.practice ? "Practice" : "On device"), systemImage:model.recording ? "mic.fill" : "lock.fill")
                     .font(.system(size:12,weight:.medium)).foregroundStyle(model.recording ? Ink.accent : Ink.soft)
+                }
                 if !model.guided {
                     Button(action:owner.openScan) {
                         Image(systemName:"switch.2").font(.system(size:19)).frame(width:44,height:44).contentShape(.rect)
@@ -147,15 +138,19 @@ struct Console: View {
             } else {
             VStack(spacing:6) {
                 if model.heard.isEmpty {
-                    if model.recording { Signal(state:model) }
+                    if model.recording {
+                        VoiceRibbon(mode:.listening,model:model).frame(width:210,height:36)
+                    } else if model.status == "Ready" {
+                        VoiceRibbon(mode:.ready,model:model).frame(width:176,height:40)
+                    }
                     Text(model.status == "Ready" ? "Ready when you are" : model.status)
-                        .font(.system(size:model.size,weight:.semibold)).multilineTextAlignment(.center)
+                        .font(.system(size:model.status == "Ready" ? min(32, model.size+4) : model.size,weight:.semibold)).tracking(-0.75).multilineTextAlignment(.center)
                         .lineLimit(3).minimumScaleFactor(0.68)
                     if model.status == "Ready" {
-                        Text(model.practice ? "Practice mode · actions off" : "Try “Draft my first idea”").font(.system(size:14)).foregroundStyle(Ink.soft)
+                        Text(model.practice ? "Practice mode · actions off" : "Try “Open Chrome” or type a command.").font(.system(size:14)).foregroundStyle(Ink.soft)
                     }
                 } else {
-                    if model.recording { Signal(state:model).frame(height:25).scaleEffect(0.65) }
+                    if model.recording { VoiceRibbon(mode:.listening,model:model).frame(width:170,height:25) }
                     ScrollViewReader { proxy in
                         ScrollView {
                             Text(model.heard).font(.system(size:model.size,weight:.medium))
@@ -180,14 +175,14 @@ struct Console: View {
                 }.buttonStyle(Surface(fill:Ink.accent,ink:.white)).disabled(model.finishing || model.checking || model.probing)
                 Button { owner.stop() } label: {
                     HStack(spacing:7) {
-                        Image(systemName:"stop.fill")
+                        Image(systemName:"stop.fill").foregroundStyle(Ink.rose)
                         Text("Stop")
                         Text(model.failed.contains(2) ? "" : "⌥ Esc").font(.system(size:12))
                     }
                 }.buttonStyle(Surface()).frame(width:154)
             }
             HStack(spacing:8) {
-                Image(systemName:"text.cursor").foregroundStyle(Ink.soft)
+                Image(systemName:"text.cursor").foregroundStyle(editing ? Ink.accent : Ink.soft).accessibilityHidden(true)
                 TextField("Type a command",text:$model.input,prompt:Text("Type a command").foregroundStyle(Ink.soft))
                     .font(.system(size:16)).textFieldStyle(.plain).focused($editing).onSubmit { owner.submit() }
                     .disabled(model.active).accessibilityLabel("Command").onChange(of:model.focus) { editing = true }
@@ -201,8 +196,8 @@ struct Console: View {
                 }.buttonStyle(.plain).foregroundStyle(Ink.accent).disabled(model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal,13).frame(height:48)
-            .background(.white.opacity(0.65),in:.rect(cornerRadius:13))
-            .overlay(RoundedRectangle(cornerRadius:13).stroke(editing ? Ink.accent : Ink.soft.opacity(contrast == .increased ? 0.85 : 0.15)))
+            .background(.white.opacity(editing ? 0.86 : 0.56),in:.rect(cornerRadius:15))
+            .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(editing ? Ink.accent : Ink.soft.opacity(contrast == .increased ? 0.85 : 0.18),lineWidth:editing ? 1.4 : 1))
             }
             if !model.failed.isEmpty {
                 Text("Shortcut busy: " + model.failed.map { $0 == 1 ? "⌥ Space" : "⌥ Esc" }.joined(separator:", ") + ". Use the panel.")
@@ -219,7 +214,7 @@ struct Console: View {
                         .font(.system(size:14,weight:.medium)).foregroundStyle(Ink.soft).frame(height:44)
                 }
             } else {
-            HStack(spacing:4) {
+            HStack(spacing:0) {
                 tab(.draft,"doc.text")
                 Button { owner.openWords() } label: {
                     Label("Words",systemImage:"character.book.closed").font(.system(size:13,weight:.medium))
@@ -227,16 +222,18 @@ struct Console: View {
                 }.buttonStyle(.plain).foregroundStyle(Ink.soft).disabled(model.active || model.checking)
                 tab(.guide,"command")
                 tab(.settings,"slider.horizontal.3")
-            }
+            }.background(.white.opacity(0.28),in:.rect(cornerRadius:15))
             if let drawer = model.drawer {
                 Divider()
                 detail(drawer).frame(height:190)
+                    .transition(reduced ? .identity : .asymmetric(insertion:.opacity.combined(with:.offset(y:-5)),removal:.identity))
             }
             }
         }
         .padding(.horizontal,20).padding(.top,10).padding(.bottom,12)
         .frame(width:460)
-        .glass(24)
+        .glass(29)
+        .animation(reduced ? nil : .easeOut(duration:0.16),value:model.drawer)
         .foregroundStyle(Ink.base).tint(Ink.accent).environment(\.colorScheme, .light)
     }
 
@@ -255,7 +252,7 @@ struct Console: View {
             }.font(.system(size:14,weight:.semibold)).frame(height:24)
             VStack(spacing:6) {
                 if model.recording {
-                    Signal(state:model).scaleEffect(0.75).frame(height:26)
+                    VoiceRibbon(mode:.listening,model:model).frame(width:170,height:26)
                 }
                 Text(passed ? "Both checks passed" : model.speakerTest && model.recording ? "Testing the microphone" : model.recording ? "Say “" + phrase + "”" : first ? "Microphone check" : "Spoken Stop check")
                     .font(.system(size:min(32,model.size+3),weight:.semibold))
@@ -324,6 +321,7 @@ struct Console: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                     section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
+                    section("Chrome", "Open Chrome · Chrome open new tab search Canva open link. Review each web step before it runs.")
                     section("Draft plans", "Create a plan draft good morning then new line then draft welcome back. Review the steps before running. One Undo removes the whole addition.")
                     section("Draft", "Read image · Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")
                     section("Switch in order", "Switch to Preview then Finder. Use two to four running apps. Review each switch separately.")
@@ -339,6 +337,7 @@ struct Console: View {
         case .settings:
             ScrollView {
                 VStack(spacing:10) {
+                    AppearanceSettings()
                     HStack {
                         Label(model.engineName,systemImage:"waveform").font(.headline)
                         Spacer()

@@ -52,6 +52,12 @@ import SwiftUI
         model.status = "Ready"
         show()
         _ = capture(card,"ready")
+        if let chrome = LaunchTarget.resolve("Chrome") {
+            reviewLaunch(LaunchPlan(target:chrome,browser:.search("Canva",openCanva:true),
+                                    deadline:ProcessInfo.processInfo.systemUptime+90,previousChrome:nil))
+            _ = capture(card,"browser")
+            stop()
+        }
         showDraft()
         _ = capture(card,"image-draft")
         _ = draft.append("Hi Mia,\nThe first samples are ready. Can we meet on Tuesday?")

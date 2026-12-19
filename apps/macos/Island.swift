@@ -19,6 +19,7 @@ import AppKit
             return nil
         }
         var isImage:Bool { imageSession != nil }
+        var isLaunch:Bool { if case .launchPlan = action { return true }; return false }
         var isWord:Bool { if case .word = action { return true }; return false }
     }
     var phase = Phase.idle
@@ -63,6 +64,7 @@ import AppKit
         case .compact:
             switch phase {
             case .approval:
+                if request?.isLaunch == true { return .init(width:400,height:324) }
                 if let route { return .init(width:380,height:CGFloat(220+route.names.count*46)) }
                 if case .search = request?.action { return .init(width:440,height:390) }
                 if case .plan = request?.action { return .init(width:460,height:520) }
@@ -256,10 +258,19 @@ import AppKit
     }
     func queue(_ command:Command,pid:pid_t,transfer:DraftTransfer? = nil) {
         let id = ticket
+        let launchDeadline = ProcessInfo.processInfo.systemUptime + 60
+        if case .launch = command {
+            DispatchQueue.main.asyncAfter(deadline:.now()+60) { [weak self] in
+                guard let self, self.ticket == id, self.island.phase == .working else { return }
+                self.expireRequest()
+            }
+        }
         island.queued = { [weak self] in
             guard let self, self.ticket == id else { return }
             if let transfer, !self.validateTransfer(transfer) { return }
-            if case .launch = command { /* No document lease. */ }
+            if case .launch = command {
+                guard ProcessInfo.processInfo.systemUptime < launchDeadline else { self.expireRequest(); return }
+            }
             else if ProcessInfo.processInfo.systemUptime - self.capturedAt >= 24.8 {
                 self.expireRequest()
                 return
@@ -267,7 +278,7 @@ import AppKit
             self.island.progress = 0.67
             self.report("Step 2 of 2")
             if case .launch(let name) = command {
-                self.resolveLaunch(name,review:false)
+                self.resolveLaunch(name,review:false,deadline:launchDeadline)
             } else {
                 self.desktop.execute(command,pid:pid) { message in
                     guard id == self.ticket else { return }
@@ -280,13 +291,13 @@ import AppKit
         }
         island.progress = 0.33
         present(.working)
-        schedule()
+        if case .launch = command { schedule(delay:0.55) } else { schedule() }
     }
-    func schedule() {
+    func schedule(delay:TimeInterval = 1.5) {
         let timer = UUID()
         island.timer = timer
         report(island.launchPlan?.progressLabel ?? island.routeStatus ?? "Step 1 of 2")
-        DispatchQueue.main.asyncAfter(deadline:.now()+1.5) {
+        DispatchQueue.main.asyncAfter(deadline:.now()+delay) {
             guard timer == self.island.timer, !self.island.paused, let work = self.island.queued else { return }
             self.island.queued = nil
             work()

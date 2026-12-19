@@ -36,12 +36,14 @@ final class Strip: NSPanel {
     var scanSpeed = 2
     var scanTick = UUID()
     var highlightedSince:TimeInterval = 0
+    var canvaFollowUp: LaunchPlan?
     var rehearsal: Voice?
     var samplePlayer: AVAudioPlayer?
     var sampleStarted: TimeInterval?
     var sampleAdvanced = false
     private var diagnostic: Task<Void,Never>?
     func practiceChanged() {
+        canvaFollowUp = nil
         guard !model.guided else { return }
         ticket = UUID()
         desktop.cancel()
@@ -401,6 +403,15 @@ final class Strip: NSPanel {
         }
     }
     @objc private func windowAppChanged(_ notification: Notification) {
+        if let previous = canvaFollowUp?.previousChrome,
+           (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication).flatMap(MacWorkspace.identity) != previous {
+            canvaFollowUp = nil
+        }
+        if let previous = island.launchPlan?.previousChrome {
+            guard let active = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  MacWorkspace.identity(active) == previous else { stop(); return }
+            return
+        }
         if let apps = island.apps {
             guard let active = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   let identity = MacWorkspace.identity(active), identity == (island.destination ?? apps.origin)
@@ -469,6 +480,7 @@ final class Strip: NSPanel {
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }
     private func interrupt(_ message: String) {
+        canvaFollowUp = nil
         if model.guided { closeRehearsal(); return }
         if message == "Stopped" && (voice.active || island.phase == .working || island.phase == .approval) { note(.stopped) }
         revokeWork()
@@ -540,6 +552,24 @@ final class Strip: NSPanel {
         ticket = id
         present(.idle,page:.inspector)
         model.heard = text
+        let followUp = canvaFollowUp
+        canvaFollowUp = nil
+        if fromVoice, let suggestion = ChromeSuggestion.recognise(text) {
+            desktop.cancel()
+            guard !model.practice else { report("Practice is on. No app opened."); return }
+            resolveLaunch("Chrome",review:true,browser:suggestion == .searchCanva ? .search("Canva",openCanva:true) : nil)
+            return
+        }
+        if ["open link","open the link"].contains(Command.normal(text)) {
+            desktop.cancel()
+            guard !model.practice, let followUp, let previous = followUp.previousChrome,
+                  previous == appWorkspace.active, ProcessInfo.processInfo.systemUptime < followUp.deadline else {
+                report("Search Canva first or say “Open Canva”.")
+                return
+            }
+            reviewLaunch(followUp)
+            return
+        }
         guard let command = Command.parse(text) else {
             if let name = InstalledAppRequest.name(text) {
                 desktop.cancel()

@@ -1,39 +1,18 @@
 import SwiftUI
 
-private let navy = Color(red:0.025,green:0.12,blue:0.25)
-private let blue = Color(red:0,green:0.35,blue:0.83)
-private let sky = LinearGradient(colors:[Color(red:0,green:0.66,blue:1),blue],startPoint:.topLeading,endPoint:.bottomTrailing)
-
-private struct Frost: ViewModifier {
-    let radius: CGFloat
-    @Environment(\.accessibilityReduceTransparency) var solid
-    @Environment(\.colorSchemeContrast) var contrast
-    func body(content:Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius:radius,style:.circular)
-        let opaque = solid || contrast == .increased
-        content
-            .foregroundStyle(navy)
-            .background {
-                ZStack {
-                    if !opaque { Rectangle().fill(.ultraThinMaterial) }
-                    LinearGradient(colors:[Color(red:0.96,green:0.985,blue:1),Color(red:0.75,green:0.89,blue:1),Color(red:0.9,green:0.96,blue:1)],startPoint:.topLeading,endPoint:.bottomTrailing)
-                        .opacity(opaque ? 1 : 0.73)
-                }
-            }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(contrast == .increased ? navy : .white.opacity(0.92),lineWidth:1.2).allowsHitTesting(false))
-            .environment(\.colorScheme,.light)
-    }
-}
-extension View {
-    func glass(_ radius:CGFloat) -> some View { modifier(Frost(radius:radius)) }
-}
+private let navy = Ink.base
+private let blue = Ink.accent
+private let sky = Ink.primary
 
 private struct RailStyle: ButtonStyle {
-    @Environment(\.isEnabled) var enabled
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.frame(width:46,height:46).contentShape(.rect)
-            .background(.white.opacity(configuration.isPressed ? 0.8 : 0),in:.rect(cornerRadius:15))
+            .background(.white.opacity(configuration.isPressed ? 0.85 : 0), in:.rect(cornerRadius:16))
+            .scaleEffect(configuration.isPressed && !reduced ? 0.93 : 1)
+            .animation(reduced ? nil : .snappy(duration:0.15),value:configuration.isPressed)
             .opacity(enabled ? 1 : 0.46)
     }
 }
@@ -42,13 +21,24 @@ private struct RailStyle: ButtonStyle {
     let owner: App
     var state:Island { owner.island }
     var model:ConsoleState { owner.model }
+    @AppStorage(ProxaFinish.fadeKey) private var fade = ProxaFinish.defaultFade
+    @AppStorage(ProxaFinish.key) private var finish = ProxaFinish.liquid
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var canDim: Bool {
+        !state.expanded && state.phase == .idle && !model.railHovered && !model.active &&
+        !solid && contrast != .increased && finish != .contrast
+    }
+
     var body: some View {
         VStack(spacing:8) {
-            Button(action:owner.logo) { WaveMark().frame(width:41,height:25) }
+            Button(action:owner.logo) { WaveMark().frame(width:40,height:25).shadow(color:blue.opacity(0.13),radius:3,y:2) }
                 .accessibilityLabel(state.expanded ? "Collapse Proxa" : "Open Proxa")
                 .help(state.expanded ? "Collapse controls" : "Open Proxa")
                 .disabled(model.guided || state.phase == .approval || state.imageImport != nil)
             if state.expanded {
+                VStack(spacing:8) {
                 Button {
                     if model.ready || model.active || state.numbersID != nil { owner.toggle() }
                     else { owner.show(); owner.drawer(.settings); owner.enable() }
@@ -72,35 +62,29 @@ private struct RailStyle: ButtonStyle {
                 control(state.paused ? "play.fill" : "pause.fill",state.paused ? "Resume" : "Pause",owner.pauseWork)
                     .disabled(!state.canPause)
                 control("stop.fill","Stop",owner.stop)
+                }
+                .transition(reduced ? .identity : .asymmetric(insertion:.opacity.combined(with:.offset(y:6)),removal:.identity))
             }
         }.buttonStyle(RailStyle()).frame(maxWidth:.infinity,maxHeight:.infinity).glass(35)
+        .onHover { model.railHovered = $0 }
+        .task(id:canDim) {
+            model.railDimmed = false
+            guard canDim else { return }
+            do { try await Task.sleep(for:.seconds(2)) } catch { return }
+            guard !Task.isCancelled, canDim else { return }
+            model.railDimmed = true
+        }
+        .opacity(model.railDimmed && canDim ? 1 - min(0.65,max(0,fade)) : 1)
+        .animation(reduced ? nil : .easeOut(duration:canDim ? 0.28 : 0.12),value:model.railDimmed && canDim)
+        .animation(reduced ? nil : .snappy(duration:0.19),value:state.expanded)
     }
     func control(_ icon:String,_ name:String,_ action:@escaping ()->Void) -> some View {
         Button(action:action) {
             Image(systemName:icon).font(.system(size:16,weight:.bold)).frame(width:42,height:42)
-                .background(.white.opacity(0.5),in:.rect(cornerRadius:13))
+                .background(.white.opacity(0.64),in:.rect(cornerRadius:14))
                 .overlay(RoundedRectangle(cornerRadius:13).strokeBorder(.white.opacity(0.85)))
-                .shadow(color:navy.opacity(0.12),radius:4,y:3)
+                .shadow(color:navy.opacity(0.07),radius:3,y:2)
         }.accessibilityLabel(name).help(name)
-    }
-}
-
-private struct Levels: View {
-    let values:[Double]
-    let flowing:Bool
-    @Environment(\.accessibilityReduceMotion) var reduce
-    var body:some View {
-        TimelineView(.animation(minimumInterval:1/30,paused:reduce || !flowing)) { context in
-            let time = reduce ? 0 : context.date.timeIntervalSinceReferenceDate * 3
-            HStack(spacing:4.5) {
-                ForEach(0..<11,id:\.self) { i in
-                    let envelope = 1 - abs(Double(i-5)) * 0.15
-                    let energy = flowing ? (0.5 + 0.28 * sin(time - Double(i)*0.68)) : values[values.count-11+i]
-                    Capsule().fill(sky).frame(width:3.4,height:5 + 41 * energy * envelope)
-                        .opacity(0.45 + envelope * 0.55)
-                }
-            }
-        }.frame(width:84,height:48).accessibilityHidden(true)
     }
 }
 
@@ -109,7 +93,14 @@ private struct Levels: View {
     @FocusState private var cancelFocused: Bool
     var state:Island { owner.island }
     var model:ConsoleState { owner.model }
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
+        card
+            .transition(.identity)
+            .animation(reduced ? nil : .easeOut(duration:0.17),value:state.phase)
+    }
+
+    @ViewBuilder private var card: some View {
         switch state.page {
         case .numbers:
             if let apps = state.apps { RunningAppsView(owner:owner,apps:apps,scan:state.scan).id(apps.id) }
@@ -137,23 +128,28 @@ private struct Levels: View {
                     else if request.isImage || request.isTransfer { TextReview(owner:owner,request:request).id(request.id) }
                     else { approval(request).id(request.id) }
                 }
-            case .working: working
-            case .completed: completed
-            default: live
+            case .working: working.transition(entrance)
+            case .completed: completed.transition(entrance)
+            default: live.transition(entrance)
             }
         }
     }
+    private var entrance: AnyTransition {
+        reduced ? .identity : .asymmetric(insertion:.opacity.combined(with:.scale(scale:0.97,anchor:.trailing)),removal:.identity)
+    }
+
     var live:some View {
         HStack(spacing:15) {
             WaveMark().frame(width:46,height:29)
             VStack(alignment:.leading,spacing:5) {
                 Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? (state.imageImport == nil ? "Thinking" : "Reading image") : "Listening")
-                    .font(.system(size:22,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.78)
+                    .font(.system(size:22,weight:.semibold)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.78)
                 Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
                     .font(.system(size:14,weight:.medium)).foregroundStyle(navy.opacity(0.74))
             }
             Divider().frame(height:46)
-            Levels(values:model.samples,flowing:state.phase == .thinking)
+            VoiceRibbon(mode:state.phase == .thinking ? .thinking : state.phase == .held ? .held : .listening,model:model)
+                .frame(width:90,height:48)
         }.frame(maxWidth:.infinity,maxHeight:.infinity).glass(44)
     }
     var working:some View {
@@ -169,7 +165,7 @@ private struct Levels: View {
             GeometryReader { proxy in
                 Capsule().fill(.white.opacity(0.72))
                     .overlay(alignment:.leading) { Capsule().fill(sky).frame(width:proxy.size.width*state.progress) }
-            }.frame(height:9).accessibilityLabel("Progress").accessibilityValue(state.progress.formatted(.percent))
+            }.frame(height:7).animation(reduced ? nil : .easeOut(duration:0.18),value:state.progress).accessibilityLabel("Progress").accessibilityValue(state.progress.formatted(.percent))
             if let run = state.planRun {
                 Button { owner.revisitPlan(run.id) } label: {
                     Label("Review steps",systemImage:"list.number")
@@ -199,9 +195,9 @@ private struct Levels: View {
     func approval(_ request:Island.Request) -> some View {
         VStack(spacing:12) {
             WaveMark().frame(width:40,height:25)
-            Text(request.title).font(.system(size:25,weight:.bold)).minimumScaleFactor(0.8).lineLimit(1)
+            Text(request.title).font(.system(size:24,weight:.semibold)).tracking(-0.6).minimumScaleFactor(0.76).lineLimit(2).multilineTextAlignment(.center)
             ScrollView { Label(request.detail,systemImage:request.symbol).font(.system(size:16,weight:.medium)).fixedSize(horizontal:false,vertical:true) }
-                .frame(height:request.isWord ? 132 : 52).multilineTextAlignment(.center)
+                .frame(height:request.isWord ? 132 : request.isLaunch ? 105 : 56).multilineTextAlignment(.center)
             Text("Waiting for you").font(.system(size:14)).foregroundStyle(navy.opacity(0.78))
             HStack(spacing:14) {
                 Button {
@@ -224,7 +220,7 @@ private struct Levels: View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:7) {
                 WaveMark().frame(width:35,height:23)
-                Text("Proxa").font(.system(size:20,weight:.semibold))
+                Text("Proxa").font(.system(size:20,weight:.semibold)).tracking(-0.6)
             }.frame(height:49)
             Divider()
             ScrollView {

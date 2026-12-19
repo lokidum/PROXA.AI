@@ -11,6 +11,7 @@ enum BrowserCommand: Equatable {
         case .search(let query,_):
             var url = URLComponents(string:"https://www.google.com/search")!
             url.queryItems = [URLQueryItem(name:"q",value:query)]
+            url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
             return url.url!
         }
     }
@@ -87,5 +88,19 @@ enum InstalledAppRequest {
         guard !name.isEmpty, name.unicodeScalars.allSatisfy(allowed.contains),
               !name.lowercased().split(separator:" ").contains("then") else { return nil }
         return name
+    }
+}
+
+/// Only voice input may suggest these corrections. Both require explicit review.
+enum ChromeSuggestion: Equatable {
+    case openChrome, searchCanva
+
+    static func recognise(_ text:String) -> Self? {
+        let words = Command.normal(text).split(whereSeparator: { $0.isWhitespace || ",.!?".contains($0) })
+        if words == ["open","crime"] { return .openChrome }
+        guard words.count == 8, words.prefix(5).elementsEqual(["chrome","open","new","tab","search"]),
+              ["canver","canva"].contains(words[5]), words[6] == "open",
+              ["ling","link"].contains(words[7]) else { return nil }
+        return .searchCanva
     }
 }

@@ -230,7 +230,7 @@ final class Voice {
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
-        request.contextualStrings = ["TextEdit", "Proxa stop", "scroll down", "Nunik"]
+        request.contextualStrings = ["TextEdit", "Proxa stop", "scroll down", "Nunik", "Google Chrome", "Open Chrome", "Canva", "open link"]
         recogniser = speech
         task = speech.recognitionTask(with:request) { result,error in
             let text = result?.bestTranscription.formattedString ?? ""

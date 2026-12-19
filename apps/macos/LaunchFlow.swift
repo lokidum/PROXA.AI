@@ -16,17 +16,18 @@ struct LaunchPlan: Equatable {
 }
 
 @MainActor extension App {
-    func resolveLaunch(_ name:String, review:Bool, browser:BrowserCommand? = nil) {
+    func resolveLaunch(_ name:String, review:Bool, browser:BrowserCommand? = nil,
+                       deadline:TimeInterval = ProcessInfo.processInfo.systemUptime + 90) {
         desktop.cancel()
         let session = ticket
-        let deadline = ProcessInfo.processInfo.systemUptime + 90
         model.plan = browser?.title ?? "Open " + name
         if review { present(.thinking) }
-        DispatchQueue.global(qos:.userInitiated).async {
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let target = LaunchTarget.resolve(name)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.ticket == session, self.island.phase == (review ? .thinking : .working),
                       !self.model.practice, !self.model.guided else { return }
+                guard ProcessInfo.processInfo.systemUptime < deadline else { self.expireRequest(); return }
                 guard let target else {
                     self.launchError("Can’t verify " + name + ". Check the app name and installation.")
                     return
@@ -60,7 +61,7 @@ struct LaunchPlan: Equatable {
         island.queued = { [weak self] in
             guard let self, self.launchCurrent(plan,session:session) else { return }
             self.island.progress = plan.previousChrome == nil ? 0.35 : 0.8
-            DispatchQueue.global(qos:.userInitiated).async {
+            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                 let valid = plan.target.valid()
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.launchCurrent(plan,session:session) else { return }
@@ -71,7 +72,7 @@ struct LaunchPlan: Equatable {
         }
         island.progress = plan.previousChrome == nil ? 0.12 : 0.6
         present(.working)
-        schedule()
+        schedule(delay:0.55)
     }
 
     private func launchCurrent(_ plan:LaunchPlan,session:UUID) -> Bool {
@@ -133,6 +134,10 @@ struct LaunchPlan: Equatable {
         }
         island.launchPlan = nil
         note(.opened)
+        if case .search("Canva",false) = plan.browser, let identity = MacWorkspace.identity(app) {
+            canvaFollowUp = LaunchPlan(target:plan.target,browser:.canva,
+                deadline:min(plan.deadline,ProcessInfo.processInfo.systemUptime+30),previousChrome:identity)
+        }
         if case .search(_,true) = plan.browser {
             guard let identity = MacWorkspace.identity(app) else { launchError("Check Chrome before continuing."); return }
             reviewLaunch(LaunchPlan(target:plan.target,browser:.canva,deadline:plan.deadline,previousChrome:identity))
@@ -171,6 +176,18 @@ struct LaunchPlan: Equatable {
         reviewLaunch(LaunchPlan(target:target,browser:nil,deadline:now-1,previousChrome:nil))
         precondition(island.launchPlan == nil && island.request == nil)
         stop()
+        if let origin = appWorkspace.active {
+            let link = LaunchPlan(target:target,browser:.canva,deadline:now+30,previousChrome:origin)
+            canvaFollowUp = link
+            run("Open the link",pid:front)
+            precondition(island.launchPlan == link && canvaFollowUp == nil)
+            stop()
+            canvaFollowUp = link
+            stop()
+            run("Open link",pid:front)
+            precondition(island.launchPlan == nil && island.request == nil)
+            stop()
+        }
         print("App review, stale requests, pause, Stop, practice and expiry passed")
     }
 }
