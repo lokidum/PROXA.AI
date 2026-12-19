@@ -79,3 +79,5 @@ Version 0.46.0 retains 43 out of 100. Cancellation now precedes interface and hi
 Version 0.47.0 retains 43 out of 100. Pointer questions, synthetic display geometry, cancellation and four local model examples passed. Live placement, speech and focus across different apps and displays remain open.
 
 Version 0.48.0 retains 43 out of 100. Twelve activity states, continuous Drive feedback, reduced motion and rail appearance now have synthetic checks. Verify sustained frame pacing, live speech, VoiceOver, Switch Control and the physical Stop shortcut before raising the field score. Other panels still need adaptive appearance.
+
+Version 0.49.0 retains 43 out of 100. The toolbar now has a reproducible two-appearance capture harness and an isolated state explorer. Simulated animation and accessibility checks do not establish live field readiness.

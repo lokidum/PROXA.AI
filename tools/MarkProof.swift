@@ -15,7 +15,7 @@ import AppKit
         var stills = Set<Data>()
         for state in ProxaState.allCases {
             func frame(_ time:Double, _ still:Bool, _ level:Double) -> Data {
-                image(MarkFrame(state:state,seconds:time,level:level,still:still).frame(width:46,height:46))
+                image(MarkFrame(state:state,seconds:time,level:level,still:still).frame(width:52,height:52))
             }
             let still = frame(0,true,0)
             precondition(still == frame(0.38,true,1),state.rawValue)
@@ -23,7 +23,7 @@ import AppKit
             precondition(frame(0.02,false,0.3) != frame(0.39,false,0.8),state.rawValue)
             if state == .listening { precondition(frame(0,false,0) != frame(0,false,1)) }
         }
-        print("12 distinct 46 pt marks, motion, reduced motion and microphone response passed")
+        print("12 distinct 52 pt marks, motion, reduced motion and microphone response passed")
         let total = CommandLine.arguments.contains("--movie") ? 240 : 1
         for frame in 0..<total {
             try autoreleasepool {

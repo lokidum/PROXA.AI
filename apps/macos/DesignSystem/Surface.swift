@@ -27,6 +27,12 @@ struct SurfaceTokens {
     var warning: Color { Ink.honey }
     var danger: Color { .red }
 
+    // Protect the tint even where an AppKit backdrop is white or unavailable.
+    func railOpacity(_ setting:Double) -> Double {
+        let amount = setting.isFinite ? min(1,max(0,setting)) : 0.55
+        return dark ? 0.98 - 0.08 * amount : 0.96 - 0.13 * amount
+    }
+
     static func press(reduced: Bool) -> Animation {
         reduced ? .easeOut(duration:0.15) : .snappy(duration:0.2,extraBounce:0)
     }
@@ -46,7 +52,9 @@ struct RailSurface: View {
                 shell.strokeBorder(palette.textPrimary,lineWidth:1.5)
             } else {
                 material
-                shell.fill(palette.surface.opacity(0.92-0.40*min(1,max(0,transparency))))
+                shell.fill(palette.surface.opacity(palette.railOpacity(transparency)))
+                shell.fill(LinearGradient(colors:[palette.accent.opacity(0.09),.clear,.clear],
+                                          startPoint:.topLeading,endPoint:.bottomTrailing))
                 shell.strokeBorder(
                     LinearGradient(colors:[.white.opacity(0.25),.white.opacity(0.05)],
                                    startPoint:.top,endPoint:.bottom),lineWidth:1)

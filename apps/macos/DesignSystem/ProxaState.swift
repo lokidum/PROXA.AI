@@ -44,3 +44,15 @@ enum MarkPalette {
     static let aqua = Color(.sRGB, red:45/255, green:212/255, blue:191/255)
     static let slate = Color(.sRGB, red:158/255, green:172/255, blue:193/255)
 }
+
+extension ProxaState {
+    var edge: Color {
+        switch self {
+        case .idle, .driving, .thinking, .working: MarkPalette.cyan
+        case .listening, .researching, .done: MarkPalette.aqua
+        case .transcribing, .paused: .proxaBlue
+        case .waiting, .stuck: .proxaDarkHoney
+        case .offline: MarkPalette.slate
+        }
+    }
+}

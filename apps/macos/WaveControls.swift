@@ -34,7 +34,7 @@ private struct RailStyle: ButtonStyle {
                 .background {
                     if lifted && !signal { Circle().fill(palette.surfaceRaised) }
                 }
-                .opacity(enabled || signal ? 1 : contrast == .increased ? 0.78 : 0.54)
+                .opacity(enabled || signal ? 1 : contrast == .increased ? 0.94 : 0.80)
                 .shadow(color:navy.opacity(lifted ? 0.10 : 0),radius:2,y:1)
                 .shadow(color:navy.opacity(lifted ? 0.06 : 0),radius:5,y:2)
                 .brightness(pressed ? -0.06 : lifted ? 0.025 : 0)
@@ -89,7 +89,7 @@ private struct RailStyle: ButtonStyle {
         VStack(spacing:4) {
             Button(action:owner.logo) {
                 ProxaMarkView(state:status,level:status == .listening && !reduced ? model.samples.last ?? 0 : 0)
-                    .frame(width:46,height:46)
+                    .frame(width:52,height:52)
                     .overlay(alignment:.bottomTrailing) {
                         if result != .notice {
                             Image(systemName:result == .verified ? "checkmark" : "exclamationmark")
@@ -179,13 +179,16 @@ private struct RailStyle: ButtonStyle {
     func tool(_ symbol:String,_ label:String,active:Bool,_ action:@escaping ()->Void) -> some View {
         Button(action:action) {
             Image(systemName:symbol).font(.system(size:19,weight:.medium))
-                .foregroundStyle(active ? palette.accent : palette.textPrimary)
-                .frame(width:42,height:42)
-                .background(active ? palette.accent.opacity(0.15) : .clear,in:Circle())
+                .foregroundStyle(active ? (palette.dark ? Ink.base : Color.white) : palette.textPrimary)
+                .frame(width:40,height:40)
+                .background(active ? palette.accent : .clear,in:Circle())
                 .overlay(alignment:.leading) {
-                    if active { Capsule().fill(palette.accent).frame(width:3,height:13) }
+                    if active {
+                        Capsule().fill(palette.textPrimary).frame(width:3,height:12)
+                            .offset(x:-7).allowsHitTesting(false)
+                    }
                 }
-        }.help(label).accessibilityLabel(label).accessibilityAddTraits(active ? .isSelected : [])
+        }.buttonStyle(RailStyle(signal:active)).help(label).accessibilityLabel(label).accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 

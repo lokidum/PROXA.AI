@@ -157,6 +157,18 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
+        // Exit before permissions, shortcut handlers, history and network observation.
+        if let index = arguments.firstIndex(of:"--rail-preview") {
+            guard arguments.indices.contains(index+1) else { exit(64) }
+            let destination = URL(fileURLWithPath:arguments[index+1],isDirectory:true)
+            do {
+                try renderRailPreview(in:destination)
+                exit(0)
+            } catch {
+                print("Rail preview failed",error)
+                exit(1)
+            }
+        }
         if let index = arguments.firstIndex(of:"--noisy-stop-test"), arguments.indices.contains(index+1) {
             let directory = URL(fileURLWithPath:arguments[index+1],isDirectory:true)
             Task {
