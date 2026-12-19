@@ -301,7 +301,11 @@ final class Strip: NSPanel {
                 if self.wordingCapture != nil { self.model.wordings = nil }
                 self.endDrive()
             }
-            self.report(message)
+            if self.model.continuous && self.voice.active {
+                self.reportCaptureStatus(message)
+            } else {
+                self.report(message)
+            }
             if self.voice.active {
                 let keepDetails = self.island.page == .inspector && self.island.phase != .idle
                 self.present(self.voice.recording ? .listening : self.voice.finishing ? .thinking : .held,

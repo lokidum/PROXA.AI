@@ -26,7 +26,7 @@ struct LaunchPlan: Equatable {
         driveTask?.cancel()
         ticket = UUID()
         resetIsland()
-        report("Working")
+        reportCaptureStatus("Working")
         present(.working)
         #if DEBUG
         if let driveSequence {

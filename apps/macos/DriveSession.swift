@@ -50,7 +50,7 @@ import Cocoa
         #if DEBUG
         if driveSequence != nil { return true }
         #endif
-        model.refresh()
+        model.refreshVoiceAccess()
         return model.ready
     }
 

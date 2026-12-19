@@ -110,7 +110,7 @@ import SwiftUI
             draft = updated
             if model.continuous { driveDraftHistory = (model.revision,false) }
             note(.edited,reversible:true)
-            report("Wording updated")
+            reportCaptureStatus("Wording updated")
             finish("Wording updated",undo:model.continuous ? nil : .undoDraft,outcome:.verified)
         case .invalid:
             reply("Kept your wording")

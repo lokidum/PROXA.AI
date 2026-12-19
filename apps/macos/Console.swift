@@ -83,10 +83,14 @@ import AVFoundation
     var size = 22.0
     var pause = VoiceSession.Pause.standard
     func refresh() {
+        refreshVoiceAccess()
+        accessibility = AXIsProcessTrusted()
+    }
+
+    func refreshVoiceAccess() {
         mic = AVCaptureDevice.authorizationStatus(for:.audio)
         classicSpeech = SFSpeechRecognizer.authorizationStatus()
         ready = !probing && mic == .authorized && (usesAnalyzer || classicSpeech == .authorized)
-        accessibility = AXIsProcessTrusted()
     }
 }
 

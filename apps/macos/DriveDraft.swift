@@ -12,7 +12,7 @@ import Foundation
         func feedback(_ message:String, success:Bool = false) {
             model.heard = ""
             model.plan = ""
-            report(message)
+            reportCaptureStatus(message)
             bubble.showRetryCue(message)
             finish(message,outcome:success ? .verified : .failed)
         }
