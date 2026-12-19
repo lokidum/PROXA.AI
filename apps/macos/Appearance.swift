@@ -13,13 +13,17 @@ enum ProxaFinish: String, CaseIterable {
 }
 
 enum Ink {
-    static let base = Color(red: 0.035, green: 0.095, blue: 0.19)
-    static let accent = Color(red: 0.015, green: 0.285, blue: 0.695)
-    static let blue = Color(red: 0, green: 0.54, blue: 1)
-    static let rose = Color(red: 0.70, green: 0.055, blue: 0.17)
-    static let soft = Color(red: 0.18, green: 0.27, blue: 0.40)
-    static let primary = LinearGradient(colors: [Color(red: 0, green: 0.43, blue: 0.89), accent],
-                                        startPoint: .top, endPoint: .bottom)
+    static let base = Color.proxaInk
+    static let accent = Color(.sRGB, red: 62/255, green: 95/255, blue: 201/255)
+    static let blue = Color.proxaBlue
+    static let mist = Color(.sRGB, red: 245/255, green: 247/255, blue: 251/255)
+    static let haze = Color(.sRGB, red: 155/255, green: 184/255, blue: 245/255)
+    static let seaGlass = Color.proxaSeaGlass
+    static let honey = Color(.sRGB, red: 230/255, green: 164/255, blue: 71/255)
+    static let darkHoney = Color.proxaDarkHoney
+    static let rose = Color.proxaInk
+    static let soft = Color(.sRGB, red: 74/255, green: 85/255, blue: 104/255)
+    static let primary = accent
 }
 
 private struct Frost: ViewModifier {
@@ -41,8 +45,7 @@ private struct Frost: ViewModifier {
                 } else {
                     material(shape)
                     // Bound the clear end of the slider so dark desktops cannot swallow the type.
-                    shape.fill(LinearGradient(colors: [.white, Color(red: 0.80, green: 0.91, blue: 1),
-                                                        Color(red: 0.95, green: 0.975, blue: 1)],
+                    shape.fill(LinearGradient(colors: [.white, Ink.mist, Ink.mist],
                                               startPoint: .topLeading, endPoint: .bottomTrailing))
                         .opacity(0.96 - min(1, max(0, transparency)) * 0.52)
                 }
@@ -97,8 +100,8 @@ struct AppearanceSettings: View {
                 ForEach(ProxaFinish.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.labelsHidden().pickerStyle(.segmented)
             if forced || finish == .contrast {
-                Text(finish == .contrast ? "Contrast keeps surfaces solid and the wave fully visible." :
-                     "Your Mac’s accessibility settings keep surfaces solid and the wave fully visible.")
+                Text(finish == .contrast ? "Contrast keeps surfaces solid and the logo fully visible." :
+                     "Your Mac’s accessibility settings keep surfaces solid and the logo fully visible.")
                     .foregroundStyle(Ink.soft).frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             } else {

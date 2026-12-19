@@ -11,7 +11,7 @@ import SwiftUI
     private var pinned = false
     private var card: CoachHint?
     var coaching: Bool { hint.isVisible }
-    private let glyph = PointerGlyph(frame: NSRect(x: 0, y: 0, width: 106, height: 70))
+    private let glyph = PointerGlyph(frame: NSRect(x: 0, y: 0, width: 56, height: 56))
     private var motion: Task<Void, Never>?
     private var location: CGPoint?
 
@@ -125,8 +125,8 @@ import SwiftUI
         let size = glyph.frame.size
         glyph.left = point.x + size.width > screen.frame.maxX
         glyph.above = point.y - size.height < screen.frame.minY
-        let origin = CGPoint(x: point.x - (glyph.left ? size.width - 8 : 8),
-                             y: point.y - (glyph.above ? 8 : size.height - 8))
+        let tip = glyph.tip
+        let origin = CGPoint(x: point.x - tip.x, y: point.y - (size.height - tip.y))
         cursor.setFrame(CGRect(origin: origin, size: size), display: true)
         if !cursor.isVisible { cursor.orderFrontRegardless() }
         positionHint(at: point, screen: screen)
@@ -162,7 +162,7 @@ private struct CoachHint: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                WaveMark().frame(width: 26, height: 17).accessibilityHidden(true)
+                WaveMark(state: .teaching).frame(width: 24, height: 24).accessibilityHidden(true)
                 Text(title).font(.system(size: size, weight: .semibold))
                 Spacer(minLength: 4)
                 Text(step).font(.system(size: max(13, size - 3), weight: .medium))
@@ -197,12 +197,13 @@ private final class PointerPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
-private let pointerBlue = NSColor(srgbRed: 0.01, green: 0.34, blue: 0.86, alpha: 1)
+private let pointerBlue = NSColor(Color.proxaBlue)
+private let gridBlue = NSColor(Ink.accent)
 
 private func drawPointerLabel(_ text: String, centre: CGPoint, width: CGFloat) {
     let rect = CGRect(x: centre.x - width / 2, y: centre.y - 13, width: width, height: 26)
     let badge = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
-    pointerBlue.setFill()
+    gridBlue.setFill()
     badge.fill()
     NSColor.white.setStroke()
     badge.lineWidth = 1.4
@@ -219,30 +220,46 @@ private final class PointerGlyph: NSView {
     var left = false { didSet { if left != oldValue { needsDisplay = true } } }
     var above = false { didSet { if above != oldValue { needsDisplay = true } } }
 
+    // The panel and the artwork use the same hotspot in flipped view coordinates.
+    var tip: CGPoint {
+        CGPoint(x: left ? bounds.width - 8 : 8, y: above ? bounds.height - 8 : 8)
+    }
+
+    private static let storm: CGPath = {
+        // Use the designer’s grid so the end of the stem sits exactly at the origin.
+        let mark = WaveRibbons().path(in: CGRect(x: 16.5, y: 11.5, width: 30.9, height: 48.9))
+        let origin = CGAffineTransform(rotationAngle: 112 * .pi / 180)
+            .translatedBy(x: -18.75, y: -60.4)
+        var pointer = Path()
+        pointer.addPath(mark, transform: origin)
+        // A small arrowhead keeps the hotspot legible at normal desktop scale.
+        pointer.move(to: .zero)
+        pointer.addLine(to: CGPoint(x: 6, y: 13))
+        pointer.addLine(to: CGPoint(x: 8, y: 8))
+        pointer.addLine(to: CGPoint(x: 13, y: 6))
+        pointer.closeSubpath()
+        return pointer.cgPath
+    }()
+
     override func draw(_ dirtyRect: NSRect) {
-        func position(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: left ? bounds.width - x : x, y: above ? bounds.height - y : y)
-        }
-        let arrow = NSBezierPath()
-        arrow.move(to: position(8, 8))
-        arrow.line(to: position(36, 28))
-        arrow.line(to: position(22, 29))
-        arrow.line(to: position(14, 41))
-        arrow.close()
-        arrow.lineJoinStyle = .round
-        arrow.lineWidth = 2.3
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowBlurRadius = 5
-        shadow.shadowOffset = NSSize(width: 0, height: -2)
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.32)
-        shadow.set()
-        NSColor.white.setStroke()
-        arrow.stroke()
-        NSGraphicsContext.restoreGraphicsState()
-        pointerBlue.setFill()
-        arrow.fill()
-        drawPointerLabel("Proxa", centre: position(62, 47), width: 62)
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: tip.x, y: tip.y)
+        // Rotate instead of mirroring so the cyclone keeps its handedness at edges.
+        let turns: CGFloat = above ? (left ? 2 : -1) : (left ? 1 : 0)
+        context.rotate(by: turns * .pi / 2)
+        context.setLineJoin(.round)
+        context.setLineWidth(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 4 : 3)
+        context.setStrokeColor(NSColor.white.cgColor)
+        context.setShadow(offset: CGSize(width: 0, height: -1), blur: 3,
+                          color: NSColor(Color.proxaInk).withAlphaComponent(0.36).cgColor)
+        context.addPath(Self.storm)
+        context.strokePath()
+        context.setShadow(offset: .zero, blur: 0, color: nil)
+        context.setFillColor(pointerBlue.cgColor)
+        context.addPath(Self.storm)
+        context.fillPath()
     }
 }
 
