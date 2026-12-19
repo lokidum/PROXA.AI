@@ -44,7 +44,12 @@ sample news 'Proxa, browse news. [[slnc 5000]]'
 sample coach 'Proxa, guide me through Chrome. [[slnc 5000]]'
 sample coastal 'Proxa, search for coastal walks. [[slnc 5000]]'
 sample next 'Proxa, next. [[slnc 5000]]'
+sample wake-stop 'Proxa stop. [[slnc 4000]]'
+sample literal-draft 'Draft bus stop. [[slnc 4000]]'
+sample paused-draft 'Draft [[slnc 150]] bus stop. [[slnc 4000]]'
+sample literal-search 'Search for bus stop. [[slnc 4000]]'
 "$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav" "$work/one.wav" "$work/two.wav" "$work/three.wav" "$work/four.wav" "$work/five.wav" \
     "$work/window-controls.wav" "$work/window-one.wav" "$work/window-two.wav" "$work/scan-panels.wav" "$work/image.wav" "$work/plan.wav" "$work/paused.wav" "$work/transfer.wav" "$work/scan-window.wav" "$work/choose-zoom.wav" "$work/choose-minimise.wav" "$work/find.wav" \
     "$work/running-apps.wav" "$work/scan-apps.wav" "$work/app-route.wav" \
-    "$work/open-chrome.wav" "$work/chrome-canva.wav" "$work/standalone-stop.wav" "$work/open-canva.wav" "$work/posters.wav" "$work/presentations.wav" "$work/grid.wav" "$work/move.wav" "$work/tab.wav" "$work/news.wav" "$work/coach.wav" "$work/coastal.wav" "$work/next.wav"
+    "$work/open-chrome.wav" "$work/chrome-canva.wav" "$work/standalone-stop.wav" "$work/open-canva.wav" "$work/posters.wav" "$work/presentations.wav" "$work/grid.wav" "$work/move.wav" "$work/tab.wav" "$work/news.wav" "$work/coach.wav" "$work/coastal.wav" "$work/next.wav" \
+    "$work/wake-stop.wav" "$work/literal-draft.wav" "$work/literal-search.wav" "$work/paused-draft.wav"

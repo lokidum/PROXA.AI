@@ -3,6 +3,11 @@ import Foundation
 func runVoiceTests() {
     var session = VoiceSession()
     func start(_ tap: Bool = false) -> UUID { session.start(handsFree: tap, now: 0) }
+    check(Command.parse("Draft, bus stop.") == .draft("bus stop."), "pause after Draft keeps local payload")
+    check(Command.parse("Draft, open Chrome") == .draft("open Chrome"), "paused draft cannot launch")
+    check(Command.parse("Type, open Chrome") == nil, "do not widen insertion commands")
+    check(!VoiceSession.interrupts("Draft, bus stop."), "literal stop after a pause")
+    check(VoiceSession.interrupts("Draft, Proxa stop."), "wake interrupts a paused draft")
     var id = start()
     for manualRelease in [false,true] {
         id = start(true)

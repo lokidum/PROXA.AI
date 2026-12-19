@@ -21,11 +21,13 @@ enum Command: Equatable {
         let s = normal(input)
         let stopWords = s.split(whereSeparator: { $0.isPunctuation || $0.isWhitespace }).joined(separator: " ")
         if stops.contains(stopWords) || stopWords == "stop please" { return .stop }
-        for prefix in ["type ", "dictate ", "draft "] where input.lowercased().hasPrefix(prefix) {
+        // The local recogniser can insert a comma when someone pauses
+        // after Draft. Accept it only for the local, unsent draft.
+        for prefix in ["type ", "dictate ", "draft ", "draft, "] where input.lowercased().hasPrefix(prefix) {
             let payload = String(input.dropFirst(prefix.count))
             guard !payload.isEmpty, payload.utf16.count <= 1000,
                   payload.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
-            return prefix == "draft " ? .draft(payload) : .write(payload)
+            return prefix.hasPrefix("draft") ? .draft(payload) : .write(payload)
         }
         if ["chrome","open chrome","open google chrome","launch chrome","launch google chrome","google chrome"].contains(s) {
             return .launch("Chrome")

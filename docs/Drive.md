@@ -8,6 +8,12 @@ Wait for the microphone to show Listening. You can speak while the reminder is s
 
 Drive, the microphone check and Mac captions use the matching local dictation model when available. No new model download is required. General commands and meeting captions keep the standard speech model. During a meeting, a standalone “Stop” from your microphone ends capture, even after a sentence without punctuation. A brief pause after “Stop” may end capture before you finish a longer sentence. The other app’s audio cannot issue commands.
 
+## General voice commands
+
+On a Mac with the matching local dictation model, a second recogniser listens for the exact phrase “Proxa stop” during an ordinary command. It uses the same microphone input and cannot launch an app, approve an action or supply a draft. Both recognisers close together. The usual Stop rules still apply if the second model is unavailable.
+
+If you pause after saying “Draft”, Proxa accepts a comma after the command and keeps the rest as local draft text. Check short phrases before using them.
+
 ## Saying Stop while writing
 
 Say “Write bus stop” or “Proxa, search stop” to use the word as content. Say “Proxa stop” to interrupt, even partway through a draft. That phrase is reserved. Option Escape remains available if the microphone misses you.

@@ -4,8 +4,8 @@
 <key>CFBundleExecutable</key><string>Proxa</string>
 <key>CFBundleIdentifier</key><string>co.nunik.proxa.local</string>
 <key>CFBundleIconFile</key><string>Proxa.icns</string>
-<key>CFBundleVersion</key><string>66</string>
-<key>CFBundleShortVersionString</key><string>0.62.0</string>
+<key>CFBundleVersion</key><string>67</string>
+<key>CFBundleShortVersionString</key><string>0.63.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 <key>NSAudioCaptureUsageDescription</key><string>Transcribe the selected meeting app or, when you start live captions, all Mac audio including calls and notifications. Speech stays on this Mac.</string>

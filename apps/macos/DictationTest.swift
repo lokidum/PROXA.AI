@@ -11,7 +11,8 @@ import AVFoundation
             "Show window controls", "Window choice 1", "Window choice 2", "Scan panels", "Read image", "Three-step draft plan", "Paused plan prefix", "Insert draft",
             "Scan window controls", "Choose the Zoom button", "Choose Minimise", "Find in TextEdit",
             "Show running apps", "Scan running apps", "Switch to Preview then Finder",
-            "Open Chrome", "Search Canva and review the official link", "Standalone Stop", "Open Canva", "Canva poster templates", "Canva presentation templates", "Drive grid", "Drive move", "Drive new tab", "Drive news", "Chrome guide", "Guided Chrome search", "Coach next"
+            "Open Chrome", "Search Canva and review the official link", "Standalone Stop", "Open Canva", "Canva poster templates", "Canva presentation templates", "Drive grid", "Drive move", "Drive new tab", "Drive news", "Chrome guide", "Guided Chrome search", "Coach next",
+            "Exact wake Stop", "Literal Stop in a draft", "Literal Stop in a search", "Literal Stop after a draft pause"
         ]
         guard paths.count == labels.count else { throw TestFailure.unavailable }
         guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
@@ -25,6 +26,8 @@ import AVFoundation
             capture.installed = locale
             if index == 3 { capture.pause = .longer }
             var results = 0, stops = 0, partials = 0, reviews = 0
+            var evidence:GuidedCheck.StopEvidence?
+            capture.stopEvidence = { evidence = $0 }
             var matched = false
             capture.caption = { [weak capture] _ in if capture?.recording == true { partials += 1 } }
             capture.execute = { phrase in
@@ -65,6 +68,11 @@ import AVFoundation
                 else if index == 36, case .browser(.search(let query)) = Drive.addressed(phrase).flatMap(Command.parse) {
                     matched = Command.normal(query) == "coastal walks"
                 } else if index == 37 { matched = Drive.addressed(phrase).map(Command.normal) == "next" }
+                else if index == 39 || index == 41, case .draft(let text) = Command.parse(phrase) {
+                    matched = Command.normal(text) == "bus stop"
+                } else if index == 40, case .browser(.search(let query)) = Command.parse(phrase) {
+                    matched = Command.normal(query) == "bus stop"
+                }
                 else if (15...16).contains(index), case .draftPlan(let plan) = Command.parse(phrase) {
                     matched = plan.steps.count == 3 && plan.steps[0].lowercased().trimmingCharacters(in:.punctuationCharacters) == (index == 15 ? "good morning" : "hello") &&
                         plan.steps[1] == "\n" && Command.normal(plan.steps[2]) == (index == 15 ? "welcome back" : "world")
@@ -76,14 +84,21 @@ import AVFoundation
                 capture?.cancel()
             }
             defer { capture.cancel() }
-            try await capture.streamTestAudio(audio,handsFree:index != 2)
+            try await capture.streamTestAudio(audio,handsFree:index != 2,monitorWake:true)
             if index == 2 {
                 guard results == 0, capture.active else { throw TestFailure.unexpectedAction }
                 capture.release()
             }
             for _ in 0..<100 where capture.active { try await Task.sleep(for:.milliseconds(100)) }
-            let expectStop = index == 1 || index == 27
-            let success = expectStop ? stops == 1 && results == 0 : stops == 0 && results == 1 && matched
+            let expectedEvidence:GuidedCheck.StopEvidence? = index == 27 ? .bare : index == 38 ? .wake : nil
+            let success:Bool
+            if let expectedEvidence {
+                success = stops == 1 && results == 0 && evidence == expectedEvidence
+            } else if index == 1 {
+                success = stops == 1 && results == 0
+            } else {
+                success = stops == 0 && evidence == nil && results == 1 && matched
+            }
             guard success, capture.isClosed, reviews == 0, (index != 0 || partials > 0) else {
                 print("Case \(index) results \(results), interruptions \(stops), reviews \(reviews), captions \(partials), closed \(capture.isClosed)")
                 failures.append(index)

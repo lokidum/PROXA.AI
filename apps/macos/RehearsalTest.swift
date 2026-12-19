@@ -78,7 +78,8 @@ import Carbon
             }
             printTiming(times, mode:"Guided", finishing:finishing)
         }
-        try await checkDriveCancellation(URL(fileURLWithPath:paths[0]))
+        try await checkCommandCancellation(URL(fileURLWithPath:paths[0]),drive:true)
+        try await checkCommandCancellation(URL(fileURLWithPath:paths[0]),drive:false)
     }
 
     private struct StopTiming {
@@ -119,7 +120,7 @@ import Carbon
 
     /// The debug entry runs before command handlers or persistent stores are installed.
     /// Observe the primary recogniser without ever routing a transcript or opening an input device.
-    private func checkDriveCancellation(_ source: URL) async throws {
+    private func checkCommandCancellation(_ source: URL,drive:Bool) async throws {
         guard historyStore == nil, model.activity.isEmpty, rehearsal == nil,
               !model.guided, voice.isClosed, model.input == "unsent" else { throw TestFailure.unexpectedAction }
         let trials = CommandLine.arguments.contains("--stress") ? 100 : 1
@@ -141,11 +142,11 @@ import Carbon
             for iteration in 0..<trials {
                 let audio = try AVAudioFile(forReading:source)
                 received = false
-                model.continuous = true
-                voice.directSpeech = true
+                model.continuous = drive
+                voice.directSpeech = drive
                 voice.renewSilence = { unexpected = true }
                 voice.recoverEmptyDrive = { unexpected = true; return false }
-                let feed = Task { try await voice.streamTestAudio(audio) }
+                let feed = Task { try await voice.streamTestAudio(audio,monitorWake:!drive) }
                 for _ in 0..<40 where !received { try await Task.sleep(for:.milliseconds(25)) }
                 guard received, voice.recording, !voice.inputRunning else { throw TestFailure.unavailable }
                 if finishing { voice.release() }
@@ -156,18 +157,19 @@ import Carbon
                 model.finishing = voice.finishing
                 // Arm the real delayed re-listen path without yielding before Escape.
                 // The unsent input independently prevents microphone access on failure.
-                rearmDrive()
-                guard let queued = driveTask, !queued.isCancelled else { throw TestFailure.unavailable }
+                if drive { rearmDrive() }
+                let queued = driveTask
+                guard drive ? queued?.isCancelled == false : queued == nil else { throw TestFailure.unavailable }
                 let timing = try timedEscape()
                 let stoppedTicket = ticket
                 let callbackCount = callbacks
-                guard queued.isCancelled, driveTask == nil, !model.continuous, voice.isClosed,
+                guard queued?.isCancelled != false, driveTask == nil, !model.continuous, voice.isClosed,
                       !voice.directSpeech, voice.renewSilence == nil, voice.recoverEmptyDrive == nil,
                       !unexpected, model.activity.count == 1, model.activity.first?.event == .stopped else {
                     throw TestFailure.unexpectedAction
                 }
                 try await feed.value
-                await queued.value
+                await queued?.value
                 if iteration == trials-1 { try await Task.sleep(for:.milliseconds(350)) }
                 guard callbacks == callbackCount, !unexpected, ticket == stoppedTicket,
                       !model.continuous, driveTask == nil, pendingDriveLaunch == nil,
@@ -179,7 +181,7 @@ import Carbon
                 model.activity.removeAll()
                 times.append(timing)
             }
-            printTiming(times, mode:"Drive", finishing:finishing)
+            printTiming(times, mode:drive ? "Drive" : "General command", finishing:finishing)
         }
     }
 }

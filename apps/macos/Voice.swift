@@ -145,7 +145,7 @@ final class Voice {
         report("Allow access in Privacy & Security")
     }
 
-    func begin(handsFree: Bool = false, limit: TimeInterval = VoiceSession.captureLimit) {
+    func begin(handsFree: Bool = false, limit: TimeInterval = VoiceSession.captureLimit, monitorWake:Bool = false) {
         guard !active else { return }
         permission?.cancel()
         guard AVCaptureDevice.authorizationStatus(for:.audio) == .authorized else {
@@ -161,7 +161,7 @@ final class Voice {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { emptyFailure("Check your input device"); return }
 
-        guard let sink = makeStream(handsFree:handsFree,limit:limit) else { return }
+        guard let sink = makeStream(handsFree:handsFree,limit:limit,monitorWake:monitorWake) else { return }
         do {
             try sink.install(on: input)
             self.engine = engine
@@ -174,7 +174,7 @@ final class Voice {
         report(handsFree ? (pause == .manual ? "Listening. Choose Finish." : "Listening. Pause to finish.") : "Listening. Release to finish.")
     }
 
-    private func makeStream(handsFree:Bool,limit:TimeInterval) -> AudioSink? {
+    private func makeStream(handsFree:Bool,limit:TimeInterval,monitorWake:Bool) -> AudioSink? {
         overlapsLesson = teacherSpeaking()
         delivery = SpeechDelivery()
         let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime, drive:directSpeech)
@@ -202,7 +202,7 @@ final class Voice {
         if #available(macOS 26, *), let installed {
             let mode:LocalTranscriber.Mode = directSpeech ? .drive : practiceRecognition ? .practice : .command
             let usingDictation = mode.prefersDictation && LocalTranscriber.supportsDictation(installed)
-            let pipeline = LocalTranscriber(locale:installed,mode:mode) { [weak self] text,final,failed in
+            let pipeline = LocalTranscriber(locale:installed,mode:mode,monitorWake:monitorWake) { [weak self] text,final,failed in
                 guard let self, self.session.id == id else { return }
                 if failed && !usingDictation { self.localFailure() }
                 receive(text,final,failed)
@@ -247,8 +247,8 @@ final class Voice {
     #if DEBUG
     /// Feed generated PCM at real-time speed through the same converter, level
     /// meter and silence detector as the microphone. Never open an input node.
-    func streamTestAudio(_ file: AVAudioFile, handsFree:Bool = true, started:(() -> Void)? = nil) async throws {
-        guard installed != nil, let sink = makeStream(handsFree:handsFree,limit:15),
+    func streamTestAudio(_ file: AVAudioFile, handsFree:Bool = true, monitorWake:Bool = false, started:(() -> Void)? = nil) async throws {
+        guard installed != nil, let sink = makeStream(handsFree:handsFree,limit:15,monitorWake:monitorWake),
               let chunk = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024) else { return }
         started?()
         while self.sink === sink && recording && file.framePosition < file.length {

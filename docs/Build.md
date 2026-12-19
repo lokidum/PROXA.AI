@@ -1,6 +1,14 @@
-# Proxa 0.62.0 | Build record
+# Proxa 0.63.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## General command interruption
+
+The main command microphone opts into a local, cancellation-only dictation monitor on supported Macs. Both analysers consume the same immutable audio chunks. Each has its own bounded input and conversion work. Only a literal wake Stop from the monitor reaches the normal cancellation check. The standard speech model remains the only source of command text. An unavailable or failed monitor cannot disable Drive. Approvals, numbered navigation, lessons, meetings and video input do not opt in.
+
+The first cancellation wins. The accelerated file fixture can still report code 10 when the primary recogniser cancels before a literal match. Do not add a wait for exact evidence. Compare against real-time playback with `tools/check-dictation.sh` and `tools/check-noisy-stop.sh`. The latter distinguishes exact speech from safe cancellation and reports a Chrome review suggestion separately. The extra analyser costs processing time and memory during general commands. Energy consumption and physical microphone release are unmeasured.
+
+The local 0.63.0 run passed 40 of 42 real-time speech cases. Both short “Draft bus stop” samples, with and without a pause, produced one result and no interruption, but missed the exact payload. They remain strict failures. Comma handling passed parser tests. All 20 noisy interruptions cancelled, with 10 exact matches in Drive and 8 in general commands. Immediate release and lost input cancelled without exact wake evidence. The general Chrome control reached the existing review suggestion. All 600 streamed Escape checks and 100 working-state checks passed. The accelerated general wake fixture returned code 10.
 
 ## Continuous Drive
 

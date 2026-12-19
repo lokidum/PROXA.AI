@@ -81,6 +81,7 @@ final class LocalTranscriber {
     }
 
     private nonisolated let continuation: AsyncThrowingStream<Chunk, Error>.Continuation
+    private nonisolated let wakeMonitor: LocalTranscriber?
     private let analyzer: SpeechAnalyzer
     private var task: Task<Void, Never>?
     private var released = false
@@ -147,7 +148,7 @@ final class LocalTranscriber {
         }
     }
 
-    convenience init(locale: Locale, mode:Mode,
+    convenience init(locale: Locale, mode:Mode, monitorWake:Bool = false,
          interruptSegment: (@MainActor (String) -> Bool)? = nil,
          receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
         let drive = mode == .drive
@@ -165,15 +166,35 @@ final class LocalTranscriber {
                 ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[])
                 : SpeechTranscriber(locale:locale,preset:.progressiveTranscription)
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
+                      role:monitorWake && mode == .command && Self.supportsDictation(locale) ? .monitoredCommand : .standard,
                       interruptSegment:microphoneInterrupt,receive:receive)
         }
     }
 
+    private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor }
+
     private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,
+        role:RecognitionRole = .standard,
         interruptSegment: (@MainActor (String) -> Bool)?,
         receive: @escaping @MainActor (String, Bool, Bool) -> Void) where Module.Result: LocalSpeechResult {
         let (buffers, writer) = AsyncThrowingStream<Chunk, Error>.makeStream(bufferingPolicy: .bufferingOldest(96))
         continuation = writer
+        // A separate, optional short-form recogniser can only interrupt. It
+        // shares immutable PCM and never supplies text for a regular command.
+        if role == .monitoredCommand {
+            let helper = DictationTranscriber(locale:locale,contentHints:[.shortForm],
+                transcriptionOptions:[.punctuation],reportingOptions:[.volatileResults,.frequentFinalization],
+                attributeOptions:[])
+            var delivered = false
+            wakeMonitor = LocalTranscriber(module:helper,locale:locale,drive:false,rollingCaptions:false,
+                                          role:.wakeMonitor,interruptSegment:nil) { text,_,failed in
+                guard !failed, !delivered, GuidedCheck.StopEvidence(text) == .wake else { return }
+                delivered = true
+                receive(text,false,false)
+            }
+        } else {
+            wakeMonitor = nil
+        }
         let analyzer = SpeechAnalyzer(modules: [module])
         self.analyzer = analyzer
         task = Task { [weak self] in
@@ -244,6 +265,7 @@ final class LocalTranscriber {
                 try await analyzer.finalizeAndFinish(through: end)
                 let transcript = try await reader.value
                 guard !Task.isCancelled, self?.cancelled == false else { return }
+                self?.wakeMonitor?.cancel()
                 receive(transcript, true, false)
             } catch {
                 reader.cancel()
@@ -251,7 +273,8 @@ final class LocalTranscriber {
                 guard !Task.isCancelled, self?.cancelled == false else { return }
                 // Never submit failed or partial audio to another engine.
                 // Silence, buffer loss and invalid input are not model failures.
-                if module is DictationTranscriber {
+                self?.wakeMonitor?.cancel()
+                if role != .wakeMonitor && module is DictationTranscriber {
                     switch error {
                     case Failure.incomplete, Failure.invalidAudio, Failure.overflow: break
                     default: Self.failedLocales.insert(locale)
@@ -264,11 +287,18 @@ final class LocalTranscriber {
 
     nonisolated func append(_ buffer: AVAudioPCMBuffer) {
         do {
-            if case .dropped = continuation.yield(try Chunk(buffer)) {
-                continuation.finish(throwing: Failure.overflow)
-            }
+            let chunk = try Chunk(buffer)
+            enqueue(chunk)
+            wakeMonitor?.enqueue(chunk)
         } catch {
             continuation.finish(throwing: error)
+            wakeMonitor?.continuation.finish(throwing: error)
+        }
+    }
+
+    private nonisolated func enqueue(_ chunk:Chunk) {
+        if case .dropped = continuation.yield(chunk) {
+            continuation.finish(throwing: Failure.overflow)
         }
     }
 
@@ -276,11 +306,13 @@ final class LocalTranscriber {
         guard !released, !cancelled else { return }
         released = true
         continuation.finish()
+        wakeMonitor?.finish()
     }
 
     func cancel() {
         guard !cancelled else { return }
         cancelled = true
+        wakeMonitor?.cancel()
         continuation.finish()
         task?.cancel()
         Task { [analyzer] in await analyzer.cancelAndFinishNow() }

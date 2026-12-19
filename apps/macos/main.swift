@@ -184,7 +184,10 @@ final class Strip: NSPanel {
             let directory = URL(fileURLWithPath:arguments[index+1],isDirectory:true)
             Task {
                 do {
+                    print("Drive and confirmation controls")
                     try await checkNoisyStop(in:directory)
+                    print("General commands")
+                    try await checkNoisyStop(in:directory,general:true)
                     exit(0)
                 } catch { print("Noisy Stop check failed"); exit(1) }
             }
@@ -798,7 +801,7 @@ final class Strip: NSPanel {
         model.plan = handsFree ? (model.pause == .manual ? "Choose Finish" : "Pause or choose Finish") : "Release to run"
         model.samples = Array(repeating:0,count:53)
         voice.pause = model.continuous && model.pause == .manual ? .standard : model.pause
-        voice.begin(handsFree:handsFree)
+        voice.begin(handsFree:handsFree,monitorWake:!model.continuous)
     }
     @objc func toggle() { if model.continuous { stop(); return }; if let numberVoice { numberVoice.release() } else if voice.active { voice.release() } else { start(handsFree:true) } }
     @objc func submit() {

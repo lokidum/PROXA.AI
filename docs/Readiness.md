@@ -107,3 +107,5 @@ Version 0.60.0 retains 44 out of 100. A new Ready and Listening silhouette and m
 Version 0.61.0 retains 44 out of 100. The local Drive recogniser has improved on generated Australian speech, including wake interruption after silence. The microphone segment check addresses a meeting interruption gap. Neither substitutes for testing with a person, physical audio hardware and a live call.
 
 Version 0.62.0 retains 44 out of 100. Generated speech crossed several Drive restarts and a silence renewal. The test simulates navigation and does not establish physical microphone or browser reliability.
+
+Version 0.63.0 retains 44 out of 100. Generated input now tests a separate wake detector on ordinary commands. Physical noise, microphone release, short draft accuracy and live desktop workflows remain acceptance gaps.
