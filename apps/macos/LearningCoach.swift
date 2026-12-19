@@ -53,9 +53,35 @@ import SwiftUI
     @ObservationIgnored private let request = TutorRequest()
     var stages:[String] = []
 
+    private(set) var pages = LessonPages()
+    private var finalStages: [String] = []
+
+    func showLesson(_ answer: String, stages: [String]) {
+        pages = LessonPages(answer)
+        finalStages = stages
+        displayPart()
+    }
+
+    private func displayPart() {
+        reply = pages.current.trimmingCharacters(in: .whitespacesAndNewlines)
+        stages = pages.canGoForward ? [] : finalStages
+    }
+
+    private func rememberPart() {
+        let labels = stages.isEmpty ? "" : " Diagram " + stages.joined(separator:", ")
+        remember(.teacher,String(reply.prefix(450 - labels.count)) + labels)
+    }
+
+    private func resetParts() {
+        if pages.count > 0 { reply = "" }
+        pages = LessonPages()
+        finalStages = []
+        stages = []
+    }
+
     func prepareForPicker() {
         endHint()
-        context = nil
+        if pages.count == 0 { context = nil }
         revision = UUID()
         pending?.cancel()
         pending = nil
@@ -69,7 +95,7 @@ import SwiftUI
         endHint(resuming:owner)
         revision = UUID()
         request.cancel()
-        stages = []
+        resetParts()
         pending?.cancel()
         pending = nil
         reading = false
@@ -88,7 +114,7 @@ import SwiftUI
         self.context = nil
         revision = UUID()
         request.cancel()
-        stages = []
+        resetParts()
         pending?.cancel()
         reading = false
         thinking = false
@@ -96,7 +122,7 @@ import SwiftUI
         reply = "You changed apps. Say “look again” for the next step."
         source = "Screen changed"
     }
-    func respond(_ raw:String,owner:App) {
+    func respond(_ raw:String,owner:App,submitted:Bool = false) {
         let text = String(raw.trimmingCharacters(in:.whitespacesAndNewlines).prefix(500))
         guard !owner.model.practice, !owner.model.guided, owner.model.mode == .learn,
               owner.island.page != .meeting, owner.island.page != .writing else { return }
@@ -104,6 +130,7 @@ import SwiftUI
         guard !library.busy else { return }
         endHint(resuming:owner)
         pointer = owner.pointer
+        let draft = input
         input = ""
         audioNotice = ""
         let key = Command.normal(text)
@@ -125,6 +152,26 @@ import SwiftUI
             } else { library.ask(text) }
             return
         }
+        if pages.count > 1 {
+            if let context, !LearningScreen.isCurrent(context) {
+                changedApp(owner)
+                return
+            }
+            let previous = pages.index
+            if pages.handle(key) {
+                if !submitted { input = draft }
+                if previous == pages.index {
+                    audioNotice = pages.canGoBack ? "That’s the last part." : "This is the first part."
+                    announce(owner,wordsOverride:audioNotice)
+                } else {
+                    displayPart()
+                    if recent.last?.role == .teacher { recent.removeLast() }
+                    rememberPart()
+                    announce(owner)
+                }
+                return
+            }
+        }
         if TeacherPace.playRequest(text) {
             playExample(owner)
             return
@@ -134,7 +181,7 @@ import SwiftUI
             return
         }
         request.cancel()
-        stages = []
+        resetParts()
         pending?.cancel()
         let token = UUID()
         revision = token
@@ -203,9 +250,8 @@ import SwiftUI
                 switch result {
                 case .lesson(let answer,let nodes):
                     self.source = "On-device AI" + (query.controls.isEmpty ? "" : " · " + query.app)
-                    self.reply = answer
-                    self.stages = nodes
-                    self.remember(.teacher,([answer] + nodes).joined(separator:" "))
+                    self.showLesson(answer,stages:nodes)
+                    self.rememberPart()
                 case .referenced:
                     self.reply = "Please ask again."
                 case .unavailable(let reason):
@@ -275,7 +321,11 @@ import SwiftUI
     func announce(_ owner:App,force:Bool = false,wordsOverride:String? = nil) {
         guard owner.model.mode == .learn, owner.island.page == .drive ||
               (owner.model.continuous && owner.island.page == .compact) else { return }
-        let diagram = session.diagram.map { " " + $0.description } ?? ""
+        if pages.count > 0, let context, !LearningScreen.isCurrent(context) {
+            changedApp(owner)
+            return
+        }
+        let diagram = pages.count > 0 ? "" : session.diagram.map { " " + $0.description } ?? ""
         let words = wordsOverride ?? (library.attached ? library.spokenText : message + diagram + (stages.isEmpty ? "" : ". " + stages.joined(separator:", then ")))
         if NSWorkspace.shared.isVoiceOverEnabled && !owner.model.continuous && !library.attached {
             NSAccessibility.post(element:owner.panel,notification:.announcementRequested,
@@ -302,7 +352,7 @@ import SwiftUI
             HStack(spacing:8) {
                 Image(systemName:owner.model.recording ? "mic.fill" : "book")
                     .foregroundStyle(Ink.accent)
-                Text(tutor.library.attached ? tutor.library.name : tutor.session.heading).font(.system(size:16,weight:.semibold)).lineLimit(1)
+                Text(tutor.library.attached ? tutor.library.name : tutor.pages.count > 1 ? tutor.session.goal : tutor.session.heading).font(.system(size:16,weight:.semibold)).lineLimit(1)
                 Spacer()
                 if tutor.reading || tutor.thinking || tutor.library.loading || tutor.library.answering { ProgressView().controlSize(.small) }
                 if !compact || tutor.library.attached {
@@ -316,7 +366,7 @@ import SwiftUI
                         .accessibilityLabel(tutor.library.attached ? "Remove file and clear lesson" : "Learn from a file")
                         .help(tutor.library.attached ? "Remove file and clear lesson" : "Choose a local PDF, TXT or Markdown file")
                 }
-                if let diagram = tutor.session.diagram, MusicExample(diagram:diagram) != nil {
+                if tutor.pages.count == 0, let diagram = tutor.session.diagram, MusicExample(diagram:diagram) != nil {
                     Button {
                         if tutor.playingExample { tutor.silence(resuming:owner) }
                         else { tutor.playExample(owner) }
@@ -341,6 +391,8 @@ import SwiftUI
             if tutor.library.attached {
                 Label(tutor.library.truncated ? "Part of file only · On this Mac" : "File only · Read aloud on request",systemImage:"lock.fill")
                     .foregroundStyle(Ink.soft).font(.caption)
+            } else if tutor.pages.count > 1 && !compact {
+                partControls
             } else if !tutor.session.goal.isEmpty || tutor.reading || !tutor.audioNotice.isEmpty {
                 Text(tutor.reading ? "Checking the front app…" : !tutor.audioNotice.isEmpty ? tutor.audioNotice : tutor.source)
                     .foregroundStyle(Ink.soft).font(.caption).lineLimit(2)
@@ -357,18 +409,20 @@ import SwiftUI
                     }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Ink.mist,in:.rect(cornerRadius:12))
                 } else if !tutor.stages.isEmpty {
                     ConceptDiagram(stages:tutor.stages)
-                } else if let diagram = tutor.session.diagram {
+                } else if tutor.pages.count == 0, let diagram = tutor.session.diagram {
                     LessonDiagram(diagram:diagram,slot:tutor.slot)
                 }
                 }
-            }.id(tutor.message)
+            }.id(String(tutor.pages.index) + tutor.message)
             if !compact {
                 HStack {
-                    TextField(tutor.library.attached ? "Ask about this file" : "I want to learn music",text:$tutor.input)
+                    TextField(tutor.library.attached ? "Ask about this file" : tutor.pages.count > 0 ? "Ask a follow-up question" : "I want to learn music",text:$tutor.input)
                         .textFieldStyle(.plain).onSubmit { send() }
                     Button(action:send) { Image(systemName:"arrow.up.circle.fill").font(.system(size:25)).foregroundStyle(Ink.accent).frame(width:40,height:42) }
                         .accessibilityLabel("Ask Proxa").disabled(tutor.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }.disabled(tutor.library.busy).padding(.leading,12).background(.white.opacity(0.86),in:.rect(cornerRadius:13))
+            } else if tutor.pages.count > 1 {
+                partControls
             } else {
                 HStack {
                     ForEach(tutor.library.attached ? ["Back","Read aloud","Next","Show source"] : ["Back","Repeat","Next","Look again"],id:\.self) { label in
@@ -379,8 +433,27 @@ import SwiftUI
             }
         }.padding(15)
     }
+    private var partControls: some View {
+        let pages = owner.tutor.pages
+        return HStack(spacing: 6) {
+            Button { turn("previous part") } label: {
+                Label("Back", systemImage: "chevron.left")
+                    .frame(minWidth: 70, minHeight: 40).contentShape(.rect)
+            }.disabled(!pages.canGoBack).accessibilityLabel("Previous part")
+            Spacer(minLength: 0)
+            Text("Part \(pages.index + 1) of \(pages.count)").monospacedDigit().foregroundStyle(Ink.soft)
+            Spacer(minLength: 0)
+            Button { turn("more") } label: {
+                HStack(spacing: 4) { Text("More"); Image(systemName: "chevron.right") }
+                    .frame(minWidth: 70, minHeight: 40).contentShape(.rect)
+            }.disabled(!pages.canGoForward).accessibilityLabel("More").accessibilityHint("Read the next part")
+        }.buttonStyle(.plain).foregroundStyle(Ink.accent).font(.system(size: 14, weight: .medium))
+    }
+    private func turn(_ command: String) {
+        owner.tutor.respond(command, owner: owner)
+    }
     private func send() {
         guard !owner.tutor.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
-        owner.tutor.respond(owner.tutor.input,owner:owner)
+        owner.tutor.respond(owner.tutor.input,owner:owner,submitted:true)
     }
 }

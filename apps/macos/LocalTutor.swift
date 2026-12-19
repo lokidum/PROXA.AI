@@ -96,9 +96,12 @@ enum LocalTutor {
     static func validated(_ text:String,stages:[String]) -> TutorResult {
         let answer = text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !answer.isEmpty else { return .unavailable("I didn’t get an answer. Try asking another way.") }
+        guard answer.count <= 2400, answer.utf8.count <= 12000 else {
+            return .unavailable("That answer was too long. Try asking about one part at a time.")
+        }
         let nodes = stages.map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }
         let valid = nodes.count == 3 && Set(nodes.map { $0.lowercased() }).count == 3 &&
             nodes.allSatisfy { !$0.isEmpty && $0.count <= 40 && $0.rangeOfCharacter(from:.controlCharacters) == nil }
-        return .lesson(String(answer.prefix(600)),valid ? nodes : [])
+        return .lesson(answer,valid ? nodes : [])
     }
 }

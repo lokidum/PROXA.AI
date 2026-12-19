@@ -108,3 +108,9 @@ Confirm everyone agrees before starting captions. The Compact button alternates 
 The number next to each cue identifies its source sentence in the latest revision. The same number appears next to the quoted wording. References may change during transcription. Owners require an explicit phrase such as “Owner is Mia”. Unknown owners and dates need confirmation. The notes can miss nuance. Suggested replies are prompts for clarification and cannot verify facts.
 
 **Summary** and **Draft email** end capture and open a temporary editable preview. Switch formats before editing because switching rebuilds from the original words. **Add to draft** is a separate local action. Nothing is sent. During capture, use the Stop button or Option Escape to withdraw consent immediately and discard the session. Saying “Proxa stop” anywhere in a caption also discards it, including if someone quotes those words.
+
+### Spoken lesson sections in 0.34.2
+
+In Learning mode, generated answers over 45 words or 450 characters pause between sections. Navigate by saying “More”, “Next part”, “Keep reading”, “Previous part” or “Back”. “Repeat” reads the current section. The counter and buttons appear for longer answers only. Narration includes generated diagram labels on the last section. An unusually long answer over 2,400 characters or 12,000 UTF-8 bytes is declined rather than presented as a complete answer. Document answers use their existing separate source controls.
+
+Speech output remains interruptible with Stop. During narration the microphone accepts emergency interruptions only. Wait for listening to resume before giving navigation commands. Cancelling document selection preserves the lesson. Selecting a document, changing mode or stopping clears it. Returning to a different window invalidates guidance when checked. No pages are saved between sessions.

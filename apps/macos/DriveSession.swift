@@ -390,6 +390,24 @@ import Cocoa
             start()
             precondition(!voice.active && model.status == "Use the lesson microphone")
             if mode == .learn {
+                let fullLesson = String(repeating:"Tap four steady beats. ",count:11) + "Now add a snare."
+                tutor.showLesson(fullLesson, stages:["Count","Tap","Add snare"])
+                precondition(tutor.pages.count == 2 && tutor.pages.index == 0 && tutor.stages.isEmpty)
+                let firstPart = tutor.message
+                tutor.prepareForPicker()
+                precondition(tutor.pages.count == 2 && tutor.message == firstPart)
+                // Keep synthetic navigation silent while exercising the normal command router.
+                island.page = .compact
+                tutor.input = "Keep my question"
+                tutor.respond("more",owner:self)
+                precondition(tutor.input == "Keep my question" && tutor.pages.index == 1 && tutor.stages.count == 3)
+                tutor.input = "previous part"
+                tutor.respond(tutor.input,owner:self,submitted:true)
+                precondition(tutor.input.isEmpty && tutor.message == firstPart && tutor.stages.isEmpty)
+                stop()
+                precondition(tutor.pages.count == 0 && tutor.reply.isEmpty && !tutor.speaking)
+                model.mode = mode
+                present(.idle,page:.drive)
                 tutor.input = "Keep this question"
                 tutor.prepareForPicker()
                 precondition(tutor.input == "Keep this question")

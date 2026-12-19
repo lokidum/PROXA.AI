@@ -144,7 +144,7 @@ import SwiftUI
                 Button {
                     if model.ready {
                         if model.mode == .learn && !owner.tutor.input.isEmpty {
-                            owner.tutor.respond(owner.tutor.input,owner:owner)
+                            owner.tutor.respond(owner.tutor.input,owner:owner,submitted:true)
                         }
                         owner.beginDrive()
                     } else { owner.enable() }
@@ -172,6 +172,7 @@ import SwiftUI
         if model.recovered || !model.input.isEmpty { return "Choose Type to review your pending command." }
         if model.mode == .learn {
             if owner.tutor.library.attached { return "“Show source” · “Read aloud” · “Remove file”" }
+            if owner.tutor.pages.count > 1 { return "Say “More”, “Previous part” or “Repeat”" }
             if let diagram = owner.tutor.session.diagram, MusicExample(diagram:diagram) != nil {
                 return "Try “Play the example” or “Speak slower”"
             }

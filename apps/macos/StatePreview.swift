@@ -84,6 +84,11 @@ import SwiftUI
         tutor.stages = ["Pedals turn","Chain moves","Rear wheel turns"]
         _ = capture(card,"concept")
         tutor.clear()
+        tutor.session.respond("How do I make a beat?",app:"",labels:[])
+        tutor.source = "On-device AI"
+        tutor.showLesson("Start by tapping four steady beats on the table. Count one, two, three, four. That steady pulse is the foundation of your rhythm. Now try making beats two and four a little louder. Listen for the difference between the steady pulse and the accents. When you are ready, add a quiet tap between each pair of beats.", stages:[])
+        _ = capture(card,"parts")
+        tutor.clear()
         let manual = LessonReference(pages:["A bar has four beats in common time.","For a simple backbeat, place the snare on beats two and four."],pdf:true)!
         tutor.library.attach(manual,name:"Rhythm basics.pdf")
         tutor.library.ask("next")

@@ -8,6 +8,9 @@ import Foundation
         precondition(bounded.history.count == 6 && bounded.history.first?.text == "14" && bounded.controls.count == 20 && bounded.asksForDiagram)
         guard case .lesson(_,[]) = LocalTutor.validated("Example",stages:["A","A","B"]) else { fatalError() }
         guard case .unavailable = LocalTutor.validated(" ",stages:[]) else { fatalError() }
+        let longReply = String(repeating:"Listen for the beat. ", count:40) + "Try it now."
+        guard case .lesson(let full,[]) = LocalTutor.validated(longReply,stages:[]), full == longReply,
+              case .unavailable = LocalTutor.validated(String(repeating:"A",count:2401),stages:[]) else { fatalError() }
         for question in ["What does map do in Swift?", "How do I draw a portrait?"] {
             precondition(!TutorContext(goal:"",question:question,history:[],app:"",controls:[]).asksForDiagram)
         }

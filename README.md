@@ -1,4 +1,4 @@
-# Proxa 0.34.1 | Voice control for Mac
+# Proxa 0.34.2 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -7,6 +7,10 @@ Open Proxa in your personal Applications folder. The **Hurricane P logo** in the
 [MVP readiness and remaining work](docs/Readiness.md)
 
 [Local AI plan, provider options and automated tests](docs/Intelligence.md)
+
+## Take a lesson one part at a time
+
+Longer on-device tutor answers pause after each section. Say **More** or **Previous part**, or use the buttons beside the part number. Say **Repeat** to hear the current section again. Proxa uses the current section for follow-up questions and shows generated diagrams with the last section. Say **Stop** to clear the lesson.
 
 ## Learn from a document
 
