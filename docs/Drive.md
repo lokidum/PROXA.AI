@@ -20,6 +20,19 @@ Always say Proxa for these commands. They require visible English controls expos
 
 Stop or Option Escape cancels pending Proxa work and ends Drive. It cannot reverse a press already sent. To pause a playing video, use the appropriate playback command before ending Drive.
 
+## Move between cuts in Premiere Pro
+
+Say “Proxa, teach me to navigate cuts in Premiere Pro” for a three-step lesson. Use “next”, “back” or “repeat” to move through it. Proxa can circle a matching label when it can identify one location on screen. The lesson never presses a button.
+
+For hands-free navigation, open a sequence and target the tracks you want to review. Keep the Program Monitor visible and close the Source Monitor. If the edit buttons are missing, use the + button in the Program Monitor to open Button Editor. Add Go To Next Edit Point and Go To Previous Edit Point, then choose OK and close the editor. [Adobe’s monitor guide](https://helpx.adobe.com/premiere/desktop/get-started/source-and-program-monitor-adjustments/set-in-and-out-points-in-the-source-monitor.html) explains which tracks these controls use.
+
+Switch to Self Drive. Keep the editor in front, with no text field selected.
+
+* Say “Proxa, next cut” or “Proxa, previous cut” to move the playhead to a neighbouring edit.
+* Say “Proxa, go to In point” or “Proxa, go to Out point” to revisit an existing mark. Leave out “the” for more reliable recognition.
+
+These commands do not create marks, split clips or trim footage. They require an English Program Monitor and a visible, enabled button with the exact control name exposed to macOS Accessibility. Proxa will not guess a keyboard shortcut. Check where the playhead landed before repeating a request.
+
 ## Choose a visible search result
 
 1. Start Self Drive with Accessibility access. Focus a regular Google Chrome window on Google Search or YouTube results. Leave the results visible.

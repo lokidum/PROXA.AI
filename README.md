@@ -1,6 +1,8 @@
-# Proxa 0.72.0 | Voice control for Mac
+# Proxa 0.73.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+Say “Proxa, teach me to navigate cuts in Premiere Pro” to learn where the controls are. In Self Drive, try [moving between cuts](docs/Drive.md#move-between-cuts-in-premiere-pro) with “Proxa, next cut”.
 
 In Chrome, say “Proxa, show results”, then “Proxa, open result about coastal walks” if those words appear in one [visible title](docs/Drive.md#choose-a-visible-search-result). You can also choose a number.
 

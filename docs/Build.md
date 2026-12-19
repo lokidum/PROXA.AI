@@ -1,6 +1,16 @@
-# Proxa 0.72.0 | Build record
+# Proxa 0.73.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Premiere navigation and teaching
+
+Build 77 adds a local lesson on finding a cut, adding the navigation buttons and targeting tracks. A unique screen label can anchor a teaching circle. The label list grants no action authority. In Self Drive, four addressed requests use the existing signed editor path and single press limit. The Program Monitor must be explicit. A Source Monitor, nested named panel, unlabelled toolbar or competing player cannot supply the target. The normal anonymous playback strip still works with extra edit buttons.
+
+The [Adobe monitor guide](https://helpx.adobe.com/premiere/desktop/get-started/source-and-program-monitor-adjustments/set-in-and-out-points-in-the-source-monitor.html) and installed Premiere 2027 English resources informed the control names. The local resolver verified Premiere and CapCut without opening either app. Live control availability, press results and screen guidance remain unverified.
+
+The initial generated Drive run matched 30 of 32 requests. With the new local vocabulary and both shorter variants, 33 of 34 matched. The long request “Proxa, go to the In point” became “Proxa go to the employment” in an isolated probe. It is deliberately rejected. “Proxa, go to In point” passed. The full speech suite continues to report the long request as a failure.
+
+All 6,115 core checks and 42 component tests passed. All three continuous sequences passed. All 26 generated interruptions cancelled with 24 exact matches, and all 700 simulated Escape trials passed. The accelerated general wake check still returned code 10. The general Chrome control reached review only. No user audio, project or live editor action was involved.
 
 ## Continuous Drive restarts
 
