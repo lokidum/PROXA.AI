@@ -22,6 +22,7 @@ struct VoiceSession {
     private(set) var transcript = ""
     private var guidedTime = false
     private var driveInput = false
+    private var literalNote = false
     private var fastEndpoint = false
     private var requiresReview = false
     private var handsFree = false
@@ -35,11 +36,12 @@ struct VoiceSession {
     static let captureLimit: TimeInterval = 35
     static let finalLimit: TimeInterval = 8
 
-    mutating func start(handsFree: Bool, now: TimeInterval, limit: TimeInterval = Self.captureLimit, pause: Pause = .standard, guidedTime: Bool = false, drive: Bool = false) -> UUID {
+    mutating func start(handsFree: Bool, now: TimeInterval, limit: TimeInterval = Self.captureLimit, pause: Pause = .standard, guidedTime: Bool = false, drive: Bool = false, literalNote: Bool = false) -> UUID {
         self = VoiceSession()
         phase = .capturing
         self.guidedTime = guidedTime && handsFree && pause != .manual
         driveInput = drive
+        self.literalNote = literalNote && !drive
         fastEndpoint = drive && handsFree && pause == .standard
         self.handsFree = handsFree
         self.pause = pause
@@ -85,7 +87,7 @@ struct VoiceSession {
         }
     }
 
-    static func interrupts(_ text: String, driveInput:Bool = false) -> Bool {
+    static func interrupts(_ text: String, driveInput:Bool = false, literalNote:Bool = false) -> Bool {
         let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
         if containsWakeStop(words) || (driveInput && driveCancellation(words)) { return true }
         // ASCII tokens already match the command parser. Foundation can trim
@@ -96,6 +98,9 @@ struct VoiceSession {
             let normalised = Command.normal(text.trimmingCharacters(in: .whitespacesAndNewlines))
             if Command.isStop(normalised: normalised) { return true }
         }
+        // A note has no command prefix. Preserve literal endings like “bus stop”
+        // while keeping explicit Stop aliases and reserved wake phrases above.
+        if literalNote && !driveInput { return false }
         guard (2...3).contains(words.count), words.last == "stop",
               Command.parse(text) == nil else { return false }
         // Only the fallback needs payload context. Keep the original utterance
@@ -114,7 +119,7 @@ struct VoiceSession {
 
     mutating func receive(_ text: String, final: Bool, failed: Bool, id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase != .idle else { return .none }
-        if Self.interrupts(text,driveInput:driveInput) { return complete(.stop) }
+        if Self.interrupts(text,driveInput:driveInput,literalNote:literalNote) { return complete(.stop) }
         if inputStalled(now) { requiresReview = true }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // A recogniser can queue another callback before the tap closes.

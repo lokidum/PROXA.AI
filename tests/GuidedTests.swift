@@ -56,6 +56,12 @@ private func checkSegmentTiming() {
     _ = utterance.interruption(words:[search],combined:"Search",final:true)
     _ = utterance.interruption(words:[],combined:"Search",final:true)
     check(utterance.interruption(words:[stop],combined:"Search for coastal walks Stop",final:false) == "Stop","empty final cannot erase an interruption")
+    for gap in [0.1, 0.6] {
+        var note = GuidedCheck.SegmentStop()
+        let bus = Word(text:"bus",start:0,end:stop.start - gap)
+        let result = note.interruption(words:[bus,stop],combined:"bus stop",final:false,literalNote:true)
+        check(result == (gap > 0.35 ? "Stop" : nil), "literal notes distinguish a paused interruption from adjacent words")
+    }
     var wakeWords = GuidedCheck.SegmentStop()
     check(wakeWords.interruption(words:[Word(text:"Proxa",start:0,end:0.6),stop],combined:"Proxa Stop",final:true) == "Proxa Stop","retain exact wake evidence across a pause")
     var revised = GuidedCheck.SegmentStop()

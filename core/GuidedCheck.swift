@@ -33,9 +33,9 @@ struct GuidedCheck {
 
         // Only the trailing word can be an isolated interruption. Inspect
         // volatile timing on a copy so later revisions replace it completely.
-        mutating func interruption(words:[Word], combined:String, final:Bool) -> String? {
+        mutating func interruption(words:[Word], combined:String, final:Bool, literalNote:Bool = false) -> String? {
             guard let last = words.last else { return nil }
-            if StopEvidence(last.text) == .bare && VoiceSession.interrupts(combined) {
+            if StopEvidence(last.text) == .bare && VoiceSession.interrupts(combined,literalNote:literalNote) {
                 return combined
             }
             var trial = self

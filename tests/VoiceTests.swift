@@ -1,6 +1,35 @@
 import Foundation
 
+private func checkLiteralNotes() {
+    var session = VoiceSession()
+    for phrase in ["bus stop", "Next stop!", "The last stop", "Open Chrome", "Wait for me", "New tab"] {
+        let id = session.start(handsFree:true, now:0, literalNote:true)
+        check(session.receive(phrase,final:false,failed:false,id:id,now:1) == .none, "note partial stays open")
+        check(session.receive(phrase,final:true,failed:false,id:id,now:2) == .run(phrase), "deliver literal words to the note recipient")
+        check(session.receive(phrase,final:true,failed:false,id:id,now:3) == .none, "deliver each note once")
+    }
+    for phrase in ["Stop!", "Please stop", "Stop now", "Stop please", "Cancel", "Wait", "Proxa, stop",
+                   "Note proxy stop here", "Open Chrome Prox a stop", "Note pro is stop", "Bus stop Proxa stop"] {
+        for final in [true,false] {
+            let id = session.start(handsFree:true, now:0, literalNote:true)
+            check(session.receive(phrase,final:final,failed:false,id:id,now:1) == .stop, "reserved note cancellation")
+            check(session.receive("late text",final:true,failed:false,id:id,now:2) == .none, "cancelled note cannot finish")
+        }
+    }
+    let failed = session.start(handsFree:true, now:0, literalNote:true)
+    _ = session.receive("bus stop",final:false,failed:false,id:failed,now:1)
+    check(session.receive("",final:false,failed:true,id:failed,now:2) == .review("bus stop"), "failed note never commits")
+    let cancelled = session.start(handsFree:true, now:0, literalNote:true)
+    session.cancel()
+    let regular = session.start(handsFree:true, now:0)
+    check(session.receive("Proxa stop",final:false,failed:false,id:cancelled,now:1) == .none, "stale note cannot interrupt a later command")
+    check(session.receive("Open Chrome",final:true,failed:false,id:cancelled,now:1) == .none, "stale note cannot become a command")
+    check(session.receive("bus stop",final:false,failed:false,id:regular,now:1) == .stop, "ordinary cancellation fallback restored")
+    check(VoiceSession.interrupts("bus stop",driveInput:true,literalNote:true), "literal note flag cannot weaken Drive")
+}
+
 func runVoiceTests() {
+    checkLiteralNotes()
     // Compare the partial and final paths with the original alias rules.
     // Keep this list independent of Command.stops so omissions are caught.
     let stopAliases = ["stop", "cancel", "wait", "stop now", "please stop", "proxa stop", "stop please"]
@@ -14,6 +43,7 @@ func runVoiceTests() {
                 check((Command.parse(text) == .stop) == expected, "command alias normalisation")
                 if expected {
                     check(VoiceSession.interrupts(text), "command alias interrupts speech")
+                    check(VoiceSession.interrupts(text,literalNote:true), "command alias interrupts notes")
                     check(VoiceSession.interrupts(text, driveInput: true), "command alias interrupts Drive")
                 }
             }
