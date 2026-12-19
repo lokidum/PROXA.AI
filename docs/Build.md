@@ -1,6 +1,14 @@
-# Proxa 0.71.0 | Build record
+# Proxa 0.72.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Continuous Drive restarts
+
+Build 76 removes the normal 15 ms sleep. A queued main actor task lets the previous callback finish and checks cancellation, the session ticket and continuous mode before restarting. Failed captures retain the 500 ms and 1,500 ms recovery delays. Permission checks still run before recording and where desktop access is required. Routine status updates avoid querying Accessibility between commands.
+
+Run `tools/check-drive-sequence.sh` for three simulated sessions. The clock starts on entry to the final command callback or the silence renewal handler and ends after the next file stream starts and reports listening. In this run all 21 command restarts were below 32 ms. Median was 4.400 ms, p95 was 6.674 ms and maximum was 9.507 ms. The three silence renewals took 2.440 to 3.871 ms. The 32 ms target is reported separately from the 800 ms stall check. These measurements exclude physical input, permission checks at capture start, endpoint detection, real app dispatch and window drawing. Learn mode has a separate path.
+
+The retry test replaces a queued restart under the same ticket. It requires exactly one new listener and an expanded rail with the mic off in the gap. Smoke checks cancel a replacement before it can run. All 600 streamed Escape trials and 100 simulated desktop revocations passed. All 26 simulated interruptions cancelled, with 24 exact phrases. The accelerated general wake sample still returned code 10. The separate general Chrome control reached review only. No live microphone or browser was used.
 
 ## Spoken search results
 

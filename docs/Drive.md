@@ -2,6 +2,8 @@
 
 ## Interrupt a command
 
+During continuous Drive, the X stays in place between commands. A filled microphone means capture is active. An outlined microphone means capture is off. You can still select the X to cancel a pending restart.
+
 Say “Proxa stop” to interrupt a longer request. Option Escape is the keyboard fallback. A stop cannot undo an action already sent to another app.
 
 When the Mac supplies word times, Drive can also recognise a separate “Stop” after a pause of at least 350 ms at the end of a command. Say phrases such as “bus stop” together. A long pause before the last word can cancel the request. The pause rule does not apply to meeting audio or video captions.
