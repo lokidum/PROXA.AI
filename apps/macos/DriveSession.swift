@@ -2,6 +2,7 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive() {
+        pendingDriveLaunch = nil
         closeApprovalVoice()
         driveTask?.cancel()
         driveTask = nil
@@ -128,6 +129,7 @@ import Cocoa
             retryDriveSpeech(raw,incomplete:false)
             return
         }
+        pendingDriveLaunch = nil
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         if navigateCoach(Command.normal(command)) {

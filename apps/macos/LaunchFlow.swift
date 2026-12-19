@@ -165,9 +165,15 @@ struct LaunchPlan: Equatable {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         let limit = min(plan.deadline,ProcessInfo.processInfo.systemUptime + 12)
+        let direct = model.continuous
         let callback: @Sendable (NSRunningApplication?,Error?) -> Void = { [weak self] app,error in
             DispatchQueue.main.async {
-                guard let self, self.launchCurrent(plan,session:session) else { return }
+                guard let self else { return }
+                if direct {
+                    self.observeDriveLaunch(error == nil ? app : nil,plan:plan,limit:limit)
+                    return
+                }
+                guard self.launchCurrent(plan,session:session) else { return }
                 guard error == nil, let app else {
                     self.launchError("macOS couldn’t open " + plan.target.name + ".")
                     return
@@ -182,9 +188,67 @@ struct LaunchPlan: Equatable {
         } else {
             NSWorkspace.shared.openApplication(at:plan.target.url,configuration:configuration,completionHandler:callback)
         }
+        if direct {
+            resumeAfterDispatch(plan)
+            DispatchQueue.main.asyncAfter(deadline:.now()+max(0,limit-ProcessInfo.processInfo.systemUptime)) { [weak self] in
+                guard let self, self.pendingDriveLaunch == plan.id else { return }
+                self.pendingDriveLaunch = nil
+                self.report("Check the app. No retry sent.")
+            }
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline:.now()+max(0,limit-ProcessInfo.processInfo.systemUptime)) { [weak self] in
             guard let self, self.launchCurrent(plan,session:session) else { return }
             self.launchError("Could not verify " + plan.target.name + ". Check the app.")
+        }
+    }
+
+    // A launch callback can take seconds. Resume recognition immediately and
+    // observe the result independently. Never reopen the mic from a callback.
+    private func resumeAfterDispatch(_ plan:LaunchPlan) {
+        pendingDriveLaunch = plan.id
+        island.launchPlan = nil
+        finish("Request sent")
+    }
+
+    private func observeDriveLaunch(_ app:NSRunningApplication?,plan:LaunchPlan,limit:TimeInterval) {
+        guard model.continuous, pendingDriveLaunch == plan.id, !model.guided, !model.practice else { return }
+        guard let app, !app.isTerminated, ProcessInfo.processInfo.systemUptime < limit else {
+            pendingDriveLaunch = nil
+            report("Check the app. No retry sent.")
+            return
+        }
+        guard plan.target.matches(app), front == app.processIdentifier else {
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.10) { [weak self] in
+                self?.observeDriveLaunch(app,plan:plan,limit:limit)
+            }
+            return
+        }
+        pendingDriveLaunch = nil
+        note(.opened)
+        voiceTarget = app.processIdentifier
+        advanceMatchingGuide(plan)
+        if case .searchCanva(let page,let follow) = plan.browser,
+           let identity = MacWorkspace.identity(app), identity == appWorkspace.active {
+            let link = LaunchPlan(target:plan.target,browser:.canva(page),
+                deadline:min(plan.deadline,ProcessInfo.processInfo.systemUptime+30),previousChrome:identity)
+            canvaFollowUp = link
+            if follow {
+                let token = UUID()
+                pendingDriveLaunch = token
+                DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                    let valid = link.target.valid()
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.pendingDriveLaunch == token, self.model.continuous else { return }
+                        self.pendingDriveLaunch = nil
+                        guard valid, self.canvaFollowUp == link, self.appWorkspace.active == identity,
+                              ProcessInfo.processInfo.systemUptime < link.deadline else { return }
+                        self.canvaFollowUp = nil
+                        NSWorkspace.shared.open([BrowserCommand.canva(page).destination],withApplicationAt:link.target.url,
+                            configuration:NSWorkspace.OpenConfiguration(),completionHandler:nil)
+                    }
+                }
+            }
         }
     }
 
@@ -273,6 +337,13 @@ struct LaunchPlan: Equatable {
         precondition(island.launchPlan == nil && island.request == nil)
         stop()
         precondition(!model.continuous && driveTask == nil)
+        model.continuous = true
+        island.launchPlan = opening
+        resumeAfterDispatch(opening)
+        precondition(driveTask != nil && pendingDriveLaunch == opening.id && island.launchPlan == nil)
+        stop()
+        observeDriveLaunch(nil,plan:opening,limit:now+10)
+        precondition(driveTask == nil && pendingDriveLaunch == nil && model.status == "Stopped")
         model.continuous = true
         launchError("Test verification timeout")
         precondition(model.continuous && driveTask != nil && island.launchPlan == nil)

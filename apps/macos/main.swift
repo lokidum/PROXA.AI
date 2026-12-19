@@ -50,6 +50,7 @@ final class Strip: NSPanel {
     var scanSpeed = 2
     var scanTick = UUID()
     var highlightedSince:TimeInterval = 0
+    var pendingDriveLaunch: UUID?
     var canvaFollowUp: LaunchPlan?
     var rehearsal: Voice?
     var samplePlayer: AVAudioPlayer?

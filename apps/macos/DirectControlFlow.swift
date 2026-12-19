@@ -51,6 +51,20 @@ private enum ControlLookup {
             .filter { !$0.isEmpty }
         return Match(frame:frame,role:role,labels:labels)
     }
+    // A page can describe an arbitrary button as "Back". Only native chrome
+    // can qualify for a direct AX press based on its navigation label alone.
+    static func nativeContainer(_ element:AXUIElement, window:AXUIElement) -> Bool {
+        var node = element
+        for _ in 0..<12 {
+            guard let parent:AXUIElement = attribute(node,"AXParent") else { return false }
+            if CFEqual(parent,window) { return true }
+            AXUIElementSetMessagingTimeout(parent,0.015)
+            guard let role:String = attribute(parent,"AXRole"),
+                  !["AXWebArea","AXDialog","AXSheet","AXMenu","AXSystemDialog"].contains(role) else { return false }
+            node = parent
+        }
+        return false
+    }
     static func find(_ target:DirectControl.Target, pid:pid_t) -> Match? {
         let app = AXUIElementCreateApplication(pid)
         let deadline = ProcessInfo.processInfo.systemUptime + 0.65
@@ -229,14 +243,21 @@ private enum ControlLookup {
         model.pointerVisible = true
         pointer.hideGrid()
         pointer.show(at:point,animated:false)
-        guard let info, DirectControl.canPress(role:info.role,labels:info.labels),
-              let latest = ControlLookup.describe(fresh), latest.labels == info.labels, latest.role == info.role,
-              latest.frame == info.frame, canDirect(origin) else {
+        let ordinary = info.map { DirectControl.canPress(role:$0.role,labels:$0.labels) } == true &&
+            ControlLookup.nativeContainer(fresh,window:window)
+        guard canDirect(origin), let activeWindow = ControlLookup.window(app), CFEqual(window,activeWindow) else {
+            pointerDriver.cancel()
+            finish("Target changed")
+            return
+        }
+        guard ordinary, let info else {
             ask(.init(action:.pointer(plan),title:"Click in "+plan.name+"?",detail:"At the blue pointer",
                       symbol:"cursorarrow",confirm:"Click"))
             return
         }
         pointerDriver.cancel()
+        guard let latest = ControlLookup.describe(fresh), latest.labels == info.labels, latest.role == info.role,
+              latest.frame == info.frame, canDirect(origin) else { finish("Target changed"); return }
         let result = AXUIElementPerformAction(fresh,"AXPress" as CFString)
         finish(result == .success ? "Press sent" : "Check the control")
     }
