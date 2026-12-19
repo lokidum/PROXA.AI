@@ -40,6 +40,47 @@ func runVoiceTests() {
     check(session.release(now: 2) == .none, "ignore repeated release")
     check(session.receive("open Notes", final: true, failed: false, id: id, now: 3) == .none, "no duplicate command")
 
+    for final in [false,true] {
+        for phrase in ["Stop", "type hello Proxa stop!", "Proxy stop"] {
+            id = start()
+            _ = session.receive("open Notes",final:true,failed:false,id:id,now:1)
+            check(session.receive(phrase,final:final,failed:true,id:id,now:1.1) == .stop,"late Stop outranks errors and held speech")
+            check(session.release(now:1.2) == .none,"no release after late Stop")
+        }
+        id = start()
+        _ = session.receive("open Notes",final:true,failed:false,id:id,now:1)
+        check(session.receive("open Finder",final:final,failed:false,id:id,now:1.1) == .review("open Finder"),"review conflicting held result")
+        check(session.release(now:1.2) == .none,"never release a corrected command")
+    }
+    id = start()
+    _ = session.receive("open Notes",final:true,failed:false,id:id,now:1)
+    check(session.receive("",final:false,failed:true,id:id,now:1.1) == .review("open Notes"),"late failure revokes held result")
+    check(session.release(now:1.2) == .none,"no release after recogniser failure")
+    id = start()
+    _ = session.receive("open Notes",final:true,failed:false,id:id,now:1)
+    check(session.receive("open Notes",final:true,failed:false,id:id,now:8) == .none,"ignore duplicate held callback")
+    check(session.release(now:9.1) == .review("open Notes"),"duplicate does not extend deadline")
+
+    for mode in ["steady", "varying", "click", "no contrast", "loud", "held key", "revised"] {
+        id = start(mode != "held key")
+        _ = session.audio(mode == "no contrast" ? 0.006 : 0.05,duration:mode == "click" ? 0.02 : 0.1,id:id,now:0.5)
+        _ = session.receive("open Notes",final:false,failed:false,id:id,now:1)
+        var effects = [VoiceSession.Effect]()
+        for n in 1...25 {
+            let now = 1 + Double(n) * 0.1
+            if mode == "revised" && n == 18 {
+                _ = session.receive("open Finder",final:false,failed:false,id:id,now:now)
+            }
+            let level = mode == "loud" ? 0.018 : (n.isMultiple(of:2) ? 0.006 : (mode == "varying" ? 0.009 : 0.0065))
+            let effect = session.audio(level,duration:0.1,id:id,now:now)
+            if effect != .none { effects.append(effect) }
+        }
+        check(effects == (mode == "steady" ? [.finishInput] : []),"noise endpoint: \(mode)")
+        if mode == "steady" {
+            check(session.tick(id:id,now:12) == .review("open Notes"),"noise endpoint never authorises a partial")
+        }
+    }
+
     id = start()
     check(session.receive("draft early", final: true, failed: false, id: id, now: 1) == .hold, "early draft held")
     check(session.tick(id: id, now: 10) == .review("draft early"), "unreleased final becomes review only")

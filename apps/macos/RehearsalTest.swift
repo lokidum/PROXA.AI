@@ -1,5 +1,7 @@
 #if DEBUG
 import AVFoundation
+import AppKit
+import Carbon
 
 @MainActor extension App {
     enum TestFailure: Error { case unavailable, failedStep(Int), unexpectedAction }
@@ -29,6 +31,38 @@ import AVFoundation
             print("Guided step \(index+1) passed with generated audio and no manual finish")
         }
         closeRehearsal()
+        // Exercise the production Escape monitor with the recogniser running.
+        // No global shortcut registration, microphone or desktop dispatch.
+        _ = installKeys(global:false) { [weak self] key, down in
+            if key == 2 && down { self?.stop() }
+        }
+        for finishing in [false,true] {
+            openRehearsal()
+            guard let id = model.check.begin() else { throw TestFailure.unavailable }
+            let capture = prepareRehearsal(id)
+            let audio = try AVAudioFile(forReading:URL(fileURLWithPath:paths[0]))
+            let feed = Task { try await capture.streamTestAudio(audio) }
+            for _ in 0..<40 where !model.check.hasAudio { try await Task.sleep(for:.milliseconds(25)) }
+            guard capture.recording, model.check.hasAudio else { throw TestFailure.unavailable }
+            if finishing { capture.release() }
+            guard finishing ? capture.finishing : capture.recording,
+                  let escape = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:[],
+                    timestamp:ProcessInfo.processInfo.systemUptime, windowNumber:panel.windowNumber,
+                    context:nil, characters:"\u{1b}", charactersIgnoringModifiers:"\u{1b}",
+                    isARepeat:false, keyCode:UInt16(kVK_Escape)) else { throw TestFailure.unavailable }
+            let valid = desktop.cancellationProbe()
+            let previous = ticket
+            let start = DispatchTime.now().uptimeNanoseconds
+            NSApp.sendEvent(escape)
+            let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+            guard elapsed < 200, ticket != previous, !valid(), capture.isClosed, rehearsal == nil,
+                  !model.guided, model.practice else { throw TestFailure.unexpectedAction }
+            try await feed.value
+            try await Task.sleep(for:.milliseconds(350))
+            guard capture.isClosed, !model.active, model.input == "unsent", draft.text.isEmpty,
+                  !island.canPause, island.request == nil else { throw TestFailure.unexpectedAction }
+            print(String(format:"Escape during %@ passed in %.2f ms with streamed audio",finishing ? "finalisation" : "capture",elapsed))
+        }
     }
 }
 #endif
