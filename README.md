@@ -1,4 +1,4 @@
-# Proxa 0.39.0 | Voice control for Mac
+# Proxa 0.40.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -11,6 +11,8 @@ Open Proxa in your personal Applications folder. The **Hurricane P logo** in the
 ## Learn the app in front of you
 
 Ask **“How do I split a strip in Blender?”** or **“How do I make a beat in FL Studio?”**. Proxa chooses the lesson, explains the first step and shows its source. Say **Next**, **Back** or **Repeat**. A recognised front app can supply the product name.
+
+Midway through a lesson, try **“Simpler”**, **“Why do I do that?”** or **“What is a playhead?”**. Say **“Resume lesson”** to return to the step. Proxa uses the current step or supporting passage as context. This is temporary memory. It does not retrain the model.
 
 For other questions Proxa can look through the active app’s own local help and check the answer against an excerpt. This happens during the lesson. You do not need to search for the manual. If a matching source is unavailable, the local tutor can still provide general guidance, labelled separately.
 

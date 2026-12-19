@@ -5,6 +5,21 @@ import Foundation
         let config = PublisherManual.configuration()
         precondition(config.httpCookieStorage == nil && config.urlCache == nil && config.urlCredentialStorage == nil)
         precondition(!config.httpShouldSetCookies && config.timeoutIntervalForResource <= 15)
+        let queries: [PublisherGuide:String] = [
+            .iMovie: "How do I shorten a clip in iMovie?",
+            .finalCut: "What is a ripple edit in Final Cut Pro?",
+            .ableton: "How do I arm a track in Ableton Live 12?",
+            .audacity: "How do I export audio in Audacity?",
+            .calc: "What is the SUM function in LibreOffice Calc?",
+            .blender: "How do I move a strip in Blender 5.0?",
+            .flStudio: "What is the Channel Rack in FL Studio?",
+            .vsCode: "What is the minimap in VS Code?"
+        ]
+        let longArticle = "# User interface\n" + String(repeating:"Navigation and unrelated editor controls.\n", count: 3100) +
+            "The Command Palette provides access to editor commands."
+        let indexed = try PublisherManual.parse(Data(longArticle.utf8), for: .vsCode)
+        precondition(!indexed.truncated && indexed.supportingPassages("What is the command palette in VS Code?").first?.location == "Line 3102")
+        precondition(indexed.supportingPassages("What is the purple command palette in VS Code?").isEmpty)
         var failures = 0
         for guide in PublisherGuide.allCases {
             let url = guide.url
@@ -31,7 +46,13 @@ import Foundation
                 do {
                     let live = try await PublisherManual.fetch(guide)
                     precondition(!live.matches(guide.marker).isEmpty)
-                    print(guide.rawValue,live.passages.count,"passages",live.truncated ? "partial" : "indexed")
+                    let support = live.supportingPassages(queries[guide]!)
+                    let grounded = !support.isEmpty && support.allSatisfy { evidence in
+                        live.passages.contains { $0.location == evidence.location && $0.text.range(of: evidence.text, options: .literal) != nil }
+                    }
+                    print(guide.rawValue,live.passages.count,"passages",live.truncated ? "partial" : "indexed",
+                          grounded ? "matched" : "no match", support.first?.location ?? "none")
+                    if live.truncated || !grounded { failures += 1 }
                 } catch {
                     print(guide.rawValue,"unavailable",error)
                     failures += 1

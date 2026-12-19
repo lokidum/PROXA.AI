@@ -58,10 +58,21 @@ enum PublisherManual {
     static func parse(_ data:Data, for guide: PublisherGuide) throws -> LessonReference {
         try Task.checkCancellation()
         guard data.count <= limit, !data.contains(0), let html = String(data:data,encoding:.utf8) else { throw Failure.unreadable }
+        // Remove only the article's own product name when ranking a learner's question.
+        let names: [String] = switch guide {
+        case .iMovie: ["imovie", "i movie"]
+        case .finalCut: ["final cut pro", "final cut"]
+        case .ableton: ["ableton live 12", "ableton live", "ableton"]
+        case .audacity: ["audacity"]
+        case .calc: ["libreoffice calc", "libre office calc"]
+        case .blender: ["blender 5 0", "blender"]
+        case .flStudio: ["fl studio", "f l studio"]
+        case .vsCode: ["visual studio code", "vs code", "vscode"]
+        }
         // Prefer the article over site navigation. Never instantiate a web view or follow links.
         if guide == .vsCode {
             guard let start = html.range(of:"# User interface"),
-                  let reference = LessonReference(pages:[String(html[start.lowerBound...])],pdf:false),
+                  let reference = LessonReference(publisherText:String(html[start.lowerBound...]),names:names),
                   !reference.matches(guide.marker).isEmpty else { throw Failure.unreadable }
             return reference
         }
@@ -84,7 +95,7 @@ enum PublisherManual {
         }
         guard let text = try BundledManual.inertText(body), text.count >= 240,
               text.localizedCaseInsensitiveContains(guide.marker),
-              let reference = LessonReference(pages:[text],pdf:false), !reference.matches(guide.marker).isEmpty else { throw Failure.unreadable }
+              let reference = LessonReference(publisherText:text,names:names), !reference.matches(guide.marker).isEmpty else { throw Failure.unreadable }
         try Task.checkCancellation()
         return reference
     }

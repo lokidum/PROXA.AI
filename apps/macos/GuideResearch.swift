@@ -19,6 +19,10 @@ import Foundation
         let token = UUID()
         revision = token
         func valid() -> Bool { !Task.isCancelled && revision == token && current() }
+        func rank(_ reference:LessonReference) async -> [LessonReference.Passage] {
+            let worker = Task.detached(priority:.userInitiated) { reference.supportingPassages(question) }
+            return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+        }
         guard valid() else { return nil }
         if let url = appURL {
             let id = url.path
@@ -29,7 +33,8 @@ import Foundation
                 if let result { cache = (id,result.name,result.reference) }
             }
             if let cache, cache.key == id {
-                let passages = cache.reference.supportingPassages(question)
+                let passages = await rank(cache.reference)
+                guard valid() else { return nil }
                 if !passages.isEmpty {
                     return Evidence(title:"App help · Unverified",source:cache.name,passages:passages)
                 }
@@ -42,7 +47,8 @@ import Foundation
             cache = (id,publisher.title,reference)
         }
         guard let cache, cache.key == id, valid(), authorised() else { return nil }
-        let passages = cache.reference.supportingPassages(question)
+        let passages = await rank(cache.reference)
+        guard valid(), authorised() else { return nil }
         guard !passages.isEmpty else { return nil }
         return Evidence(title:publisher.title,source:id,passages:passages)
     }

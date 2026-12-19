@@ -24,6 +24,32 @@ func checkLessonReference() {
     let split = LessonReference(pages:[String(repeating:"phrase ",count:70)+"unbroken\nnext topic"],pdf:false)!
     check(split.matches("unbroken").first?.location == "Line 1" && split.matches("topic").first?.location == "Line 2","split at word without losing citation")
     check(!split.truncated && split.passages.count == 3,"ordinary splitting preserves text")
+    let openControl = LessonReference(pages:["Type a question mark inside the Command Palette to see commands.\nWhen the Command Palette is open, select a command.\nChoose Open Command Palette from the View menu."],pdf:false)!
+    check(openControl.supportingPassages("How do I open the Command Palette?").map(\.location) == ["Line 3"],"require the opening action, not later use")
+    let macro = LessonReference(pages:["Press kb(workbench.action.showCommands) to open the Command Palette."],pdf:false)!
+    check(macro.supportingPassages("How do I open the Command Palette?").isEmpty,"unresolved keyboard macros are not shortcuts")
     let rare = LessonReference(pages:["Drum kit\nDrum pedal\nKick pattern"],pdf:false)!
     check(rare.matches("drum kick").first?.location == "Line 3","rare terms break ties")
+    let articles = LessonReference(pages:["Magnetic timeline", "Drag the audio clip into an empty lane."], pdf:false)!
+    check(articles.supportingPassages("How do I use the magnetic timeline?").isEmpty, "never join separate topics")
+    let unrelated = LessonReference(pages:["The magnetic field is strong. The timeline displays an image."], pdf:false)!
+    check(unrelated.supportingPassages("What is a magnetic timeline?").isEmpty, "shared words must occur in one sentence")
+    let navigation = (1...9).map { "Command Palette links and shortcuts \($0)" }.joined(separator:"\n")
+    let answer = "The Command Palette provides access to editor commands."
+    let guide = LessonReference(pages:[navigation+"\n"+answer+" Choose a different font."],pdf:false)!
+    let evidence = guide.supportingPassages("What is the command palette?")
+    check(evidence.first == .init(location:"Line 10",text:answer),"rank a complete definition above earlier navigation")
+    check(guide.supportingPassages("Why is the command palette broken?").isEmpty, "do not discard unmatched detail")
+    let complete = LessonReference(pages:["Select the recording input before you start.\nThe recording input is a source of audio."],pdf:false)!
+    check(complete.supportingPassages("How do I select the recording input?").first?.location == "Line 1","prefer actionable steps")
+    check(complete.supportingPassages("What is a recording input?").first?.location == "Line 2","prefer definitions")
+    let longText = String(repeating:"Navigation for other sections.\n",count:4096) + answer
+    let bounded = LessonReference(publisherText:longText,names:["vs code"])!
+    check(bounded.truncated && bounded.passages.count == 4096 && bounded.matches("palette").isEmpty,"bounded publisher index")
+    check(LessonReference(publisherText:String(repeating:"b",count:1_048_577),names:["vs code"]) == nil,"publisher byte budget")
+    let page = LessonReference(pages:["A page without a match.","",answer],pdf:true)!
+    check(page.supportingPassages("What is a command palette?").first?.location == "Page 3","retain original PDF page")
+    let calc = LessonReference(publisherText:"SUM\nAdds a set of numbers.\n=SUM(B2:B4) calculates the sum of three cells.",names:["libreoffice calc"])!
+    check(calc.supportingPassages("What is the SUM function in LibreOffice Calc?").first?.location == "Line 3","prefer exact cited formula over disconnected heading")
+    check(calc.supportingPassages("What is the SUM function limit in LibreOffice Calc?").isEmpty,"formula cannot prove a limit")
 }

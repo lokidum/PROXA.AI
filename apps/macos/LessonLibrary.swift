@@ -119,7 +119,7 @@ import UniformTypeIdentifiers
         location = ""
         quote = ""
         let phrase = Command.normal(text)
-        let follow = ["simpler","make it simpler","explain that","what does that mean","tell me more","explain this"].contains(phrase)
+        let follow = LessonContinuity.turn(phrase) != nil
         if ["next","next passage","back","previous passage","show source","show the source"].contains(phrase) {
             guard !noMatches else { answer = ReferenceTutor.missing; return }
             if candidates.isEmpty {
@@ -147,7 +147,7 @@ import UniformTypeIdentifiers
         }
         noMatches = pool.isEmpty
         guard !pool.isEmpty else { answer = ReferenceTutor.missing; return }
-        let question = follow ? "Explain this passage simply, in your own words." : text
+        let question = follow ? "Explain this passage simply. The learner asks " + String(text.prefix(300)) : text
         answer = "Checking the document…"
         answering = true
         let token = revision

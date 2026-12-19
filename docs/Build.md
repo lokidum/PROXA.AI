@@ -1,4 +1,4 @@
-# Proxa 0.39.0 | Build record
+# Proxa 0.40.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -316,3 +316,9 @@ build.nosync/unfamiliar
 ```
 
 A separate exploratory check of raw publisher passages in 0.38 found four matches per question, but the model returned an attributed answer for only one of the three questions. The Calc and VS Code questions had no verified generated answer. The reviewed steps in 0.39 cover common tasks without relying on generation. Wider answer quality, live app behaviour and screen targets still require acceptance tests.
+
+## Follow-up questions in 0.40.0
+
+The native smoke check moves to the second Blender instruction, simplifies it, interrupts an explanation, pages through a sample answer, returns to the earlier step and switches tasks and products. Offline fixtures check dismissal, source boundaries, long guides, a cancelled 4,096 passage lookup, keyboard placeholders and instructions that apply only after opening a control.
+
+All eight publisher articles indexed without truncation and returned literal excerpts for the eight questions in the live publisher check. Ableton supplied 1,017 passages. The fictional app check returned two correct answers with matching lines. A separate direct model probe with three real articles produced a supported Calc answer. Blender had insufficient evidence and VS Code had no eligible opening instructions after filtering unresolved keyboard placeholders and actions inside an already open control. The reviewed offline lessons cover splitting strips and opening the Command Palette. Retrieval alone does not establish generated answer accuracy.

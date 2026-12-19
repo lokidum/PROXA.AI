@@ -7,6 +7,114 @@ import SwiftUI
     let library = LessonLibrary()
     @ObservationIgnored private let research = GuideResearch()
     private(set) var guidedTask:GuideLesson?
+    private(set) var thread = LessonContinuity()
+    private(set) var explainingStep = false
+    @ObservationIgnored private var expiry:Task<Void,Never>?
+
+    private func renewThread() {
+        expiry?.cancel()
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(900)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.clear()
+            self.reply = "The lesson has expired. Ask again to start a new one."
+        }
+    }
+
+    private func dropThread() {
+        expiry?.cancel()
+        expiry = nil
+        thread = LessonContinuity()
+        research.clear()
+        forgetGuide()
+        session = LearningSession()
+        recent = []
+    }
+
+    private func interruptExplanation() {
+        request.cancel()
+        pending?.cancel()
+        pending = nil
+        revision = UUID()
+        thinking = false
+        explainingStep = false
+        resetParts()
+    }
+
+    private func clarify(_ text:String,owner:App) -> Bool {
+        guard guidedTask != nil || thread.citation != nil else { return false }
+        if let context, !LearningScreen.isCurrent(context) { changedApp(owner); return true }
+        let step = guidedTask.map { $0.steps[stepIndex] } ?? thread.citation?.quote ?? ""
+        let turn = LessonContinuity.turn(text)
+        if turn == nil {
+            if let linked = thread.lesson(text,front:context?.app ?? ""),
+               linked.section != guidedTask?.section || linked.guide != guidedTask?.guide { return false }
+            guard LessonContinuity.aboutCurrentStep(text,step:step) else { return false }
+        }
+        let citation = thread.citation
+        if citation?.publisher == true && !UserDefaults.standard.bool(forKey:GuideResearch.key) {
+            clear(resuming:owner)
+            reply = "Publisher lookup is off. Ask a new question to continue offline."
+            return true
+        }
+        interruptExplanation()
+        renewThread()
+        showingEvidence = false
+        if turn == .recap || turn == .simpler {
+            if let lesson = guidedTask { displayGuide(lesson) }
+            else { reply = step }
+            if turn == .simpler {
+                if let end = step.range(of:". "), !step[end.upperBound...].isEmpty {
+                    reply = String(step[...end.lowerBound])
+                } else {
+                    return explain(text,step:step,owner:owner)
+                }
+            }
+            announce(owner,wordsOverride:reply)
+            return true
+        }
+        return explain(text,step:step,owner:owner)
+    }
+
+    private func explain(_ text:String,step:String,owner:App) -> Bool {
+        let token = revision
+        let citation = thread.citation
+        let title = guidedTask?.guide.title ?? citation?.title ?? source
+        let question = LessonContinuity.turn(text) == .diagram ? "Draw a diagram of this step" : text
+        let query = TutorContext(goal:title,question:question,history:[.init(role:.teacher,text:step)],app:title,controls:[])
+        thinking = true
+        explainingStep = true
+        reply = "Checking this step…"
+        request.start(operation:{
+            if let citation {
+                let question = "Explain the following statement in relation to the learner’s question. " + text + " Statement: " + citation.quote
+                return await ReferenceTutor.answer(question,passages:[citation.passage])
+            }
+            return await LocalTutor.answer(query)
+        },deliver:{ [weak self,weak owner] result in
+            guard let self, let owner, self.revision == token, owner.model.mode == .learn else { return }
+            self.thinking = false
+            if let context = self.context, !LearningScreen.isCurrent(context) { self.changedApp(owner); return }
+            if citation?.publisher == true && !UserDefaults.standard.bool(forKey:GuideResearch.key) {
+                self.clear(resuming:owner)
+                return
+            }
+            switch result {
+            case .lesson(let words,let nodes) where citation == nil:
+                self.showLesson(words,stages:nodes)
+                self.audioNotice = "On-device explanation · Say “Resume lesson” to return"
+            case .referenced(let words,0,let quote) where citation?.passage.text.contains(quote) == true:
+                guard let citation else { return }
+                self.evidence = citation.source + " · " + citation.passage.location + "\n" + quote
+                self.showLesson(words,stages:[])
+            default:
+                self.reply = step
+                self.audioNotice = "I couldn’t verify more detail. Here’s the original step."
+            }
+            self.announce(owner,wordsOverride:self.reply)
+        })
+        return true
+    }
     private(set) var stepIndex = 0
     private(set) var evidence = ""
     var showingEvidence = false
@@ -25,6 +133,7 @@ import SwiftUI
         _ = owner.pointer.circleLesson(at:point)
     }
     private func forgetGuide() {
+        explainingStep = false
         guidedTask = nil
         stepIndex = 0
         evidence = ""
@@ -33,6 +142,8 @@ import SwiftUI
 
     func displayGuide(_ lesson:GuideLesson) {
         guidedTask = lesson
+        thread.begin(lesson.guide)
+        renewThread()
         stepIndex = min(max(0,stepIndex),lesson.steps.count-1)
         reply = lesson.steps[stepIndex]
         source = lesson.guide.title + " · Step " + String(stepIndex+1) + " of " + String(lesson.steps.count)
@@ -41,18 +152,26 @@ import SwiftUI
 
     private func continueGuide(_ key:String,owner:App) -> Bool {
         if !evidence.isEmpty && ["show source","show the source","where did you get that"].contains(key) {
+            if let context, !LearningScreen.isCurrent(context) { changedApp(owner); return true }
             showingEvidence = true
             return true
         }
         guard let lesson = guidedTask else { return false }
+        if pages.count > 1 && ["next","back"].contains(key) { return false }
         if let context, !LearningScreen.isCurrent(context) { changedApp(owner); return true }
         switch key {
         case "next","next step","continue","go on","done": stepIndex += 1
         case "back","previous","previous step": stepIndex -= 1
-        case "repeat","repeat step","read aloud": break
+        case "repeat","repeat step","read aloud":
+            if explainingStep { announce(owner,force:true,wordsOverride:reply); return true }
+        case "repeat that","read that aloud","say that again":
+            announce(owner,force:true,wordsOverride:reply)
+            return true
         default: return false
         }
+        interruptExplanation()
         displayGuide(lesson)
+        showingEvidence = false
         if recent.last?.role == .teacher { recent.removeLast() }
         remember(.teacher,reply)
         announce(owner,force:["read aloud","repeat","repeat step"].contains(key),wordsOverride:reply)
@@ -268,8 +387,7 @@ import SwiftUI
         thinking = false
     }
     func clear(resuming owner:App? = nil) {
-        research.clear()
-        forgetGuide()
+        dropThread()
         manualQuery = nil
         offeredGuide = nil
         readingGuide = ""
@@ -294,8 +412,7 @@ import SwiftUI
     func changedApp(_ owner:App) {
         guard let context, !LearningScreen.isCurrent(context) else { return }
         endHint(resuming:owner)
-        research.clear()
-        forgetGuide()
+        dropThread()
         self.context = nil
         revision = UUID()
         request.cancel()
@@ -363,7 +480,15 @@ import SwiftUI
             } else { library.ask(text) }
             return
         }
-        if continueGuide(key,owner:owner) {
+        if ["new topic","new goal","start over","change goal"].contains(key) {
+            clear(resuming:owner)
+            return
+        }
+        if let explicit = GuideLesson.product(in:text), explicit != thread.product {
+            dropThread()
+            thread.begin(explicit)
+        }
+        if continueGuide(key,owner:owner) || clarify(text,owner:owner) {
             if !submitted { input = draft }
             return
         }
@@ -397,6 +522,9 @@ import SwiftUI
         }
         let priorLesson = guidedTask
         let priorStep = stepIndex
+        expiry?.cancel()
+        expiry = nil
+        thread.begin(thread.product)
         forgetGuide()
         request.cancel()
         resetParts()
@@ -427,6 +555,10 @@ import SwiftUI
             self.reply = ""
             let pointAgain = ["circle it","circle that","show me where","where do i click","point to it","point it out"].contains(Command.normal(text))
             let refresh = pointAgain || ["look again","read my screen","look at my screen","what do you see","check my screen"].contains(Command.normal(text))
+            let linked = refresh ? priorLesson : self.thread.lesson(text,front:snapshot.app)
+            if !refresh, linked == nil, GuideLesson.product(in:text) == nil {
+                self.thread.begin(nil)
+            }
             self.session.respond(refresh ? "" : text,app:snapshot.app,labels:snapshot.labels)
             let query = TutorContext(goal:self.session.goal,question:text,history:self.recent,
                 app:snapshot.app,controls:snapshot.labels)
@@ -440,7 +572,7 @@ import SwiftUI
                     self.announce(owner)
                 }
             }
-            if let lesson = refresh ? priorLesson : query.asksForDiagram ? nil : GuideLesson.match(text,app:snapshot.app) {
+            if let lesson = query.asksForDiagram ? nil : linked {
                 if refresh { self.stepIndex = priorStep }
                 self.displayGuide(lesson)
                 self.pointToStep(lesson,snapshot:snapshot,owner:owner)
@@ -510,6 +642,10 @@ import SwiftUI
                 case .referenced(let answer,let index,let quote):
                     guard let checked, checked.passages.indices.contains(index),
                           checked.passages[index].text.contains(quote) else { self.changedWindow(); return }
+                    let web = checked.source.hasPrefix("https://")
+                    guard !web || UserDefaults.standard.bool(forKey:GuideResearch.key) else { self.clear(resuming:owner); return }
+                    self.thread.cite(.init(title:checked.title,source:checked.source,passage:checked.passages[index],quote:quote,publisher:web))
+                    self.renewThread()
                     self.source = checked.title
                     self.evidence = checked.source + " · " + checked.passages[index].location + "\n" + quote
                     self.showLesson(answer,stages:[])
@@ -527,6 +663,7 @@ import SwiftUI
     }
 
     private func changedWindow() {
+        dropThread()
         reading = false
         thinking = false
         source = "Screen changed"
@@ -669,8 +806,11 @@ import SwiftUI
                 VStack(alignment:.leading,spacing:10) {
                 Text(verbatim:tutor.message).font(.system(size:17)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                     .frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
+                if tutor.explainingStep && tutor.guidedTask != nil {
+                    Button("Resume lesson") { turn("resume lesson") }.buttonStyle(.bordered)
+                }
                 if !tutor.evidence.isEmpty {
-                    DisclosureGroup("Source",isExpanded:$tutor.showingEvidence) {
+                    DisclosureGroup(tutor.explainingStep && tutor.guidedTask != nil ? "Source for the original step" : "Source",isExpanded:$tutor.showingEvidence) {
                         Text(verbatim:tutor.evidence).font(.caption).textSelection(.enabled)
                             .frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
                     }.foregroundStyle(Ink.accent)

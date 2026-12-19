@@ -25,6 +25,16 @@ import Foundation
             current:{ true },download:{ _ in fatalError("Repeated download") })
         precondition(cached != nil)
         research.clear()
+        let large = LessonReference(publisherText:(0..<4096).map { "The magnetic timeline aligns clip " + String($0) + "." }.joined(separator:"\n"),names:["test"])!
+        let interrupted = Task { @MainActor in
+            await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ true },
+                current:{ true },download:{ _ in large })
+        }
+        await Task.yield()
+        interrupted.cancel()
+        let discarded = await interrupted.value
+        precondition(discarded == nil)
+        research.clear()
         var allowed = true
         let revoked = await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ allowed },
             current:{ true },download:{ _ in await MainActor.run { allowed = false }; return doc })

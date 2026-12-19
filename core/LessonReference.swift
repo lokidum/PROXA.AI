@@ -11,9 +11,23 @@ struct LessonReference:Sendable {
     private let terms:[Set<String>]
     private let frequency:[String:Int]
 
+    private let publisherNames: [String]
+
     init?(pages:[String],pdf:Bool) {
+        self.init(pages: pages, pdf: pdf, publisherNames: [])
+    }
+
+    /// PublisherManual has already verified the catalogue response and a strict 1 MiB byte limit.
+    init?(publisherText: String, names: [String]) {
+        guard !names.isEmpty, publisherText.utf8.count <= 1_048_576 else { return nil }
+        self.init(pages: [publisherText], pdf: false, publisherNames: names)
+    }
+
+    private init?(pages: [String], pdf: Bool, publisherNames: [String]) {
+        self.publisherNames = publisherNames
+        let limit = publisherNames.isEmpty ? 512 : 4096
         var output = [Passage]()
-        var remaining = 120_000
+        var remaining = publisherNames.isEmpty ? 120_000 : 480_000
         var clipped = false
         var line = 0
         func append(_ source:Substring,at location:String) {
@@ -21,7 +35,7 @@ struct LessonReference:Sendable {
             while !rest.isEmpty {
                 rest = rest.drop(while: \.isWhitespace)
                 guard !rest.isEmpty else { return }
-                guard output.count < 512 else { clipped = true; return }
+                guard output.count < limit else { clipped = true; return }
                 let start = rest.startIndex
                 var end = rest.index(start,offsetBy:450,limitedBy:rest.endIndex) ?? rest.endIndex
                 if end != rest.endIndex, !rest[end].isWhitespace,
@@ -36,6 +50,7 @@ struct LessonReference:Sendable {
 
         // Bound both the number of empty pages and pathological combining-character input.
         for (offset,page) in pages.enumerated() {
+            if Task.isCancelled { return nil }
             guard offset < 4096, remaining > 0 else { clipped = true; break }
             let bytes = page.utf8.prefix(remaining*4 + 4)
             let bounded = String(decoding:bytes,as:UTF8.self)
@@ -60,9 +75,15 @@ struct LessonReference:Sendable {
         guard !output.isEmpty else { return nil }
         passages = output
         truncated = clipped
-        terms = output.map { Self.tokens($0.text) }
+        var index = [Set<String>]()
         var counts = [String:Int]()
-        for set in terms { for word in set { counts[word,default:0] += 1 } }
+        for passage in output {
+            guard !Task.isCancelled else { return nil }
+            let words = Self.tokens(passage.text)
+            index.append(words)
+            for word in words { counts[word,default:0] += 1 }
+        }
+        terms = index
         frequency = counts
     }
 
@@ -108,25 +129,74 @@ struct LessonReference:Sendable {
 }
 
 extension LessonReference {
-    /// Require more than incidental overlap. Preserve nearby definitions and split headings.
-    func supportingPassages(_ question:String) -> [Passage] {
-        let generic:Set<String> = ["open","create","make","use","start","using","change","app","work","learn","guide","software","new","please","does","find","set"]
-        let terms = Self.tokens(question).subtracting(generic)
-        guard !terms.isEmpty else { return [] }
-        let ranked = matches(question)
-        var result = [Passage]()
-        for hit in ranked {
-            guard let offset = passages.firstIndex(of:hit) else { continue }
-            var text = hit.text
-            var location = hit.location
-            if text.count < 100, passages.indices.contains(offset+1), passages[offset+1].text.count + text.count < 445 {
-                text += "\n" + passages[offset+1].text
-                location += " + " + passages[offset+1].location
-            }
-            let shared = terms.intersection(Self.tokens(text))
-            guard text.count >= 24, shared.count >= 2 || (terms.count == 1 && (shared.first?.count ?? 0) >= 5) else { continue }
-            result.append(Passage(location:location,text:text))
+    /// A citation must stand on its own. Never join a heading to a neighbouring document,
+    /// infer missing details from another line, or relax the query to fit the first four hits.
+    func supportingPassages(_ question: String) -> [Passage] {
+        guard question.utf8.count <= 2048, question.count <= 500 else { return [] }
+        let generic: Set<String> = ["open","create","make","use","start","using","change","app","work","works",
+                                    "guide","software","new","find","set","manual","mean","means","used","purpose"]
+        var phrase = " " + question.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") + " "
+        for name in publisherNames {
+            phrase = phrase.replacingOccurrences(of: " " + name + " ", with: " ")
         }
-        return result
+        var query = Self.tokens(phrase).subtracting(generic)
+        let sumFunction = publisherNames.contains("libreoffice calc") && query.contains("sum")
+        if sumFunction { query.remove("function") }
+        guard !query.isEmpty, query.count > 1 || (query.first?.count ?? 0) >= 5 ||
+                (query == ["sum"] && sumFunction) else { return [] }
+        let wantsAction = [" how ", " where ", " steps "].contains(where: phrase.contains)
+        let asksToOpen = wantsAction && phrase.contains(" open ")
+        let verbs: Set<String> = ["click","choose","select","press","drag","open","type","enter","activate",
+                                  "enable","disable","switch","hold","move","turn","check","record","double"]
+        let definitions: Set<String> = ["is","are","shows","displays","allows","provides","gives","contains",
+                                        "holds","means","lets","returns","adds","calculates","enables","controls"]
+        var candidates: [(score: Int, index: Int, passage: Passage)] = []
+        var seen = Set<String>()
+        for index in terms.indices where query.isSubset(of: terms[index]) {
+            if Task.isCancelled { return [] }
+            let passage = passages[index]
+            var remainder = passage.text[...]
+            while !remainder.isEmpty {
+                var boundary = remainder.endIndex
+                for i in remainder.indices {
+                    let next = remainder.index(after: i)
+                    if remainder[i].isNewline || (".!?".contains(remainder[i]) &&
+                        (next == remainder.endIndex || remainder[next].isWhitespace)) {
+                        boundary = next
+                        break
+                    }
+                }
+                let line = remainder[..<boundary].trimmingCharacters(in: .whitespacesAndNewlines)
+                remainder = remainder[boundary...]
+                guard line.count >= 24, !line.hasPrefix("#"), !line.hasPrefix("!["),
+                      !line.hasPrefix("[!["), !line.lowercased().contains("kb("), !line.hasSuffix("?"), !line.hasSuffix(":"),
+                      query.isSubset(of: Self.tokens(line)), seen.insert(line).inserted else { continue }
+                let words = line.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+                let vocabulary = Set(words)
+                if asksToOpen {
+                    // A control that is already open is not evidence for how to open it.
+                    guard let opening = words.firstIndex(of:"open"),
+                          !query.isDisjoint(with:words.dropFirst(opening + 1).prefix(8)),
+                          Set(["already","once","when","after","while","is","was","currently"]).isDisjoint(with:words.prefix(opening).suffix(3))
+                    else { continue }
+                }
+                let definition = !definitions.isDisjoint(with: vocabulary)
+                let action = !verbs.isDisjoint(with: vocabulary)
+                let complete = line.last.map { ".!".contains($0) } == true
+                guard words.count >= 4, definition || action || complete else { continue }
+                var score = (complete ? 4 : 0) + (words.count <= 48 ? 2 : 0)
+                if definition { score += wantsAction ? 2 : 9 }
+                if action { score += wantsAction ? 9 : 2 }
+                if let first = words.first, verbs.contains(first), wantsAction { score += 3 }
+                if !query.isDisjoint(with: words.prefix(5)) { score += 3 }
+                if line.contains("](") || line.contains("https://") { score -= 4 }
+                candidates.append((score, index, Passage(location: passage.location, text: line)))
+            }
+        }
+        candidates.sort {
+            if $0.score != $1.score { return $0.score > $1.score }
+            return $0.index < $1.index
+        }
+        return candidates.prefix(4).map(\.passage)
     }
 }

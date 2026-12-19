@@ -165,9 +165,9 @@ Only use the browser command on pages you are comfortable sharing with the on-de
 | Visual Studio Code | [User interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface.md) |
 | LibreOffice Calc | [SUM](https://help.libreoffice.org/latest/en-GB/text/scalc/01/func_sum.html?DbPAR=CALC) |
 
-Each direct source covers one topic. Check the software version before following a step. Up to 512 passages or 120,000 characters are indexed. Long articles such as the Ableton chapter can be partial. A blocked page or redirect never triggers an automatic search. For [Premiere trimming](https://helpx.adobe.com/premiere/desktop/edit-projects/trim-clips/trim-a-clip.html), open Adobe Help in your browser. The direct request was declined during testing.
+Each direct source covers one topic. Check the software version before following a step. Publisher articles are limited to 1 MiB and indexed up to 4,096 passages or 480,000 characters. Longer sources can be partial. Personal files keep their smaller limits. A blocked page or redirect never triggers an automatic search. For [Premiere trimming](https://helpx.adobe.com/premiere/desktop/edit-projects/trim-clips/trim-a-clip.html), open Adobe Help in your browser. The direct request was declined during testing.
 
-## Automatic teaching in 0.39.0
+## Automatic teaching in 0.40.0
 
 Start with a question. For example, ask “How do I open the Command Palette in VS Code?” or, with iMovie in front, “How do I trim a clip?” Say “Next”, “Back” or “Repeat” to work at your own pace. “Show source” reveals the relevant guide section. The earlier manual controls are optional.
 
@@ -178,3 +178,9 @@ Start with a question. For example, ask “How do I open the Command Palette in 
 5. If no answer can be verified, the on-device tutor may give general help without a manual citation. It can be wrong. A cited passage shows the evidence used and does not guarantee the answer applies to every version.
 
 The session keeps a single retrieved source in memory. Stop clears it. This is retrieval during a conversation. Proxa does not retrain model weights, download whole websites or grant a manual permission to run commands.
+
+### Following up during a lesson
+
+Say “Simpler” or “Why do I do that?” for the current step. If the explanation spans several parts, use “Next” and “Back” to read them. “Next step” and “Previous step” move through the original task. “Resume lesson” restores the current instruction. A generated explanation can add context beyond the original instruction. For a cited AI answer, Proxa checks the follow-up against the same passage and falls back to the quotation if it cannot support more detail.
+
+A new question clears the previous quotation. A different recognised product also resets the conversation. Stop clears the lesson. A guided step or cited answer expires after 15 minutes without renewal. No manual becomes a source of desktop commands.
