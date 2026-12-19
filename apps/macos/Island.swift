@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case compact, inspector, console, words, history, numbers }
-    enum Action { case image(ImageText), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Action { case plan(PlanReviewState), image(ImageText), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -19,6 +19,7 @@ import AppKit
     var phase = Phase.idle
     var page = Page.compact
     var expanded = false
+    var planRun: PlanRun?
     var imageImport: ImageImport?
     var scan: SwitchScan?
     var numbersID: UUID?
@@ -33,7 +34,7 @@ import AppKit
     var progress = 0.0
     var queued: (() -> Void)?
     var timer = UUID()
-    var canPause: Bool { reading || queued != nil }
+    var canPause: Bool { reading || queued != nil || planRun != nil }
     var hasCard: Bool { phase != .idle || page != .compact }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
@@ -46,9 +47,10 @@ import AppKit
         case .compact:
             switch phase {
             case .approval:
+                if case .plan = request?.action { return .init(width:460,height:520) }
                 if request?.isImage == true { return .init(width:440,height:410) }
                 return .init(width:request?.isWord == true ? 410 : 352,height:request?.isWord == true ? 356 : 270)
-            case .working: return .init(width:264,height:118)
+            case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
             default: return .init(width:348,height:88)
             }
@@ -118,6 +120,7 @@ import AppKit
         position()
     }
     func resetIsland() {
+        island.planRun = nil
         cancelImage()
         if island.windowNumbers != nil, island.numbersID == nil {
             windowBadges.hide()
@@ -156,6 +159,7 @@ import AppKit
         switch request.action {
         case .window(let snapshot,_): island.deadline = snapshot.deadline - 1.6
         case .desktop: island.deadline = capturedAt + 23
+        case .plan(let review): island.deadline = review.deadline
         case .image: island.deadline = now + 180
         case .word: island.deadline = now + 60
         case .copy: island.deadline = now + 24
@@ -181,6 +185,7 @@ import AppKit
         guard ProcessInfo.processInfo.systemUptime < island.deadline else { expireRequest(); return }
         island.request = nil
         switch request.action {
+        case .plan(let review): beginPlan(review,id:id)
         case .image(let proposal): addImage(proposal)
         case let .word(proposal):
             island.phase = .idle
@@ -255,7 +260,9 @@ import AppKit
         } else {
             island.timer = UUID()
             island.paused.toggle()
-            if island.paused { report("Paused") } else { schedule() }
+            if island.paused { report("Paused") }
+            else if island.planRun != nil { schedulePlan() }
+            else { schedule() }
         }
     }
 }

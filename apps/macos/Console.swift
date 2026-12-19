@@ -319,6 +319,7 @@ struct Console: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                     section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
+                    section("Draft plans", "Plan draft Hi Mia then new line then draft The photos are ready. Review the steps before running. One Undo removes the whole addition.")
                     section("Draft", "Read image · Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")
                     section("Navigation", "Scan panels · Space selects the highlighted row. Show numbers · choose two · hide numbers. For TextEdit, say “show window controls”, then “choose number one” and review the action.")
                     section("Words", "Teach new nick as Nunik · save spelling new nick as Nunik · change Tuesday to Thursday · forget new nick · show vocabulary · show activity")

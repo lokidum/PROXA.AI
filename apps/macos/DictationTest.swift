@@ -8,7 +8,7 @@ import AVFoundation
             "Draft transcription", "Mid-command spoken Stop", "Hold and release",
             "Longer pause correction", "Vocabulary command",
             "Number choice 1", "Number choice 2", "Number choice 3", "Number choice 4", "Number choice 5",
-            "Show window controls", "Window choice 1", "Window choice 2", "Scan panels", "Read image"
+            "Show window controls", "Window choice 1", "Window choice 2", "Scan panels", "Read image", "Three-step draft plan"
         ]
         guard paths.count == labels.count else { throw TestFailure.unavailable }
         guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
@@ -41,6 +41,10 @@ import AVFoundation
                 else if index == 11 || index == 12 { matched = WindowChoice.parse(phrase)?.rawValue == index - 10 }
                 else if index == 13 { matched = Command.parse(phrase) == .scanPanels }
                 else if index == 14 { matched = Command.parse(phrase) == .readImage }
+                else if index == 15, case .draftPlan(let plan) = Command.parse(phrase) {
+                    matched = plan.steps.count == 3 && plan.steps[0].lowercased() == "hello" &&
+                        plan.steps[1] == "\n" && Command.normal(plan.steps[2]) == "world"
+                }
             }
             capture.review = { _ in reviews += 1 }
             capture.spokenStop = { [weak capture] in

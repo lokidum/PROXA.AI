@@ -1,6 +1,7 @@
 import Foundation
 
 enum Command: Equatable {
+    case draftPlan(DraftPlan)
     case readImage, numbers, scanPanels, windowNumbers, vocabulary(WordCommand)
     case draft(String), showDraft, hideDraft, undoDraft, redoDraft, readDraft
     case stop, help, front, time, undo, clear
@@ -25,6 +26,7 @@ enum Command: Equatable {
                   payload.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
             return prefix == "draft " ? .draft(payload) : .write(payload)
         }
+        if s.hasPrefix("plan ") { return DraftPlan.parse(raw).map(Command.draftPlan) }
         if let word = WordCommand.parse(raw) { return .vocabulary(word) }
         if s == "open the text editor" || s == "open text editor" { return .launch("TextEdit") }
         let key = s.replacingOccurrences(of:"text edit",with:"textedit")
@@ -56,6 +58,7 @@ enum Command: Equatable {
     }
     var plan: String {
         switch self {
+        case .draftPlan: return "Review a local draft plan"
         case .windowNumbers: return "Find TextEdit window controls"
         case .scanPanels: return "Scan Proxa panels"
         case .readImage: return "Choose an image to read locally"

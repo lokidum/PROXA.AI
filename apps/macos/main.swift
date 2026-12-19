@@ -115,10 +115,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+15) {
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+16) {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+15)]))
+                    try await checkDictation(Array(arguments[(index+1)...(index+16)]))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -388,6 +388,7 @@ final class Strip: NSPanel {
             checkNumbers()
             checkScan()
             checkImageFlow()
+            checkPlanFlow()
             checkWindowNumbers()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
@@ -529,7 +530,7 @@ final class Strip: NSPanel {
         model.heard = text
         guard let command = Command.parse(text) else {
             model.plan = "No action"
-            report("Unknown command · try Commands")
+            report(Command.normal(text).hasPrefix("plan ") ? "Use 2 to 6 steps. Try “plan draft Hello then draft world”." : "Unknown command · try Commands")
             return
         }
         model.plan = command.plan
@@ -539,6 +540,7 @@ final class Strip: NSPanel {
             return
         }
         switch command {
+        case .draftPlan(let plan): reviewPlan(plan)
         case .numbers: openNumbers()
         case .scanPanels: openScan()
         case .readImage: chooseImage()

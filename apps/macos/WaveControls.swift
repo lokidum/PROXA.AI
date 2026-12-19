@@ -123,7 +123,8 @@ private struct Levels: View {
             case .idle: Color.clear
             case .approval:
                 if let request = state.request {
-                    if request.isImage { ImageReview(owner:owner,request:request).id(request.id) }
+                    if case .plan(let review) = request.action { PlanReview(owner:owner,request:request,review:review) }
+                    else if request.isImage { ImageReview(owner:owner,request:request).id(request.id) }
                     else { approval(request).id(request.id) }
                 }
             case .working: working
@@ -159,6 +160,14 @@ private struct Levels: View {
                 Capsule().fill(.white.opacity(0.72))
                     .overlay(alignment:.leading) { Capsule().fill(sky).frame(width:proxy.size.width*state.progress) }
             }.frame(height:9).accessibilityLabel("Progress").accessibilityValue(state.progress.formatted(.percent))
+            if let run = state.planRun {
+                Button { owner.revisitPlan(run.id) } label: {
+                    Label("Review steps",systemImage:"list.number")
+                        .frame(maxWidth:.infinity,minHeight:44)
+                        .background(.white.opacity(0.65),in:.rect(cornerRadius:12))
+                        .contentShape(.rect)
+                }.buttonStyle(.plain).font(.headline)
+            }
         }.padding(.horizontal,21).frame(maxWidth:.infinity,maxHeight:.infinity).glass(23)
     }
     var completed:some View {
