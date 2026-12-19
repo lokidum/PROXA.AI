@@ -410,3 +410,7 @@ Run the signed app with `--stop-benchmark` to check 100 idle and 100 working-sta
 Run `tools/check-rehearsal.sh --stress` for 100 capture and 100 finalisation cancellations in each of practice and continuous Drive. In Drive, a pending re-listen task must be cancelled and no late callback may change the draft or start an action. The test feeds generated speech and bypasses the real microphone, persistent history and accessibility announcements. Input detachment means the local speech callbacks have been disconnected and cancellation requested. The system speech analyser can finish its internal cleanup asynchronously.
 
 These timings start at local event dispatch. They exclude hardware key delivery, audio recognition time, physical microphone shutdown and any operation that a different app already accepted. A successful cancellation cannot undo an action already completed.
+
+### Component tests
+
+Run `tools/check-bubble.sh` with Swift 6.2 or later. This test-only SwiftPM package pins [ViewInspector 0.10.5](https://github.com/nalexn/ViewInspector/tree/0.10.5) under the [MIT licence](https://github.com/nalexn/ViewInspector/blob/0.10.5/LICENSE). SwiftPM checks out the licence alongside the dependency. No third-party binary ships with Proxa. The script explicitly supplies the Swift Testing plug-in directory when present because the standalone command line tools can omit it. The tests inspect status labels and compare the real Canvas output at different timestamps, input levels and contrast settings.

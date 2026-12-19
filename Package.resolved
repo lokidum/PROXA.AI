@@ -1,0 +1,15 @@
+{
+  "originHash" : "ef55c2b2e2a6b52eec8ee5b73c14574c73bfa6f0edc55a8ae3def813794c1df0",
+  "pins" : [
+    {
+      "identity" : "viewinspector",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/nalexn/ViewInspector.git",
+      "state" : {
+        "revision" : "2dacb6e514be19379c605a5a11564d0f3fea89d9",
+        "version" : "0.10.5"
+      }
+    }
+  ],
+  "version" : 3
+}
