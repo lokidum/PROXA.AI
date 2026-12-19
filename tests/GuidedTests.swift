@@ -1,6 +1,60 @@
 import Foundation
 
+private func checkSegmentTiming() {
+    let invalid: [(TimeInterval,TimeInterval)] = [
+        (-0.1,0.8), (-.infinity,0.8), (.nan,0.8), (.infinity,.infinity),
+        (1.4,1.3), (1.4,.nan), (1.4,.infinity), (1.4,-.infinity)
+    ]
+    for (start,end) in invalid {
+        var wake = GuidedCheck.WakeGate()
+        var bare = GuidedCheck.SegmentStop()
+        _ = wake.interruption("Proxa",final:true,start:0,end:0.8)
+        _ = bare.interruption("Draft bus",final:true,start:0,end:0.8)
+        check(wake.interruption("Stop",final:false,start:start,end:end) == nil,"invalid Stop interval cannot complete wake pair")
+        check(bare.interruption("Stop",final:true,start:start,end:end) == nil,"invalid Stop interval cannot interrupt dictation")
+        var badWake = GuidedCheck.WakeGate()
+        var badBare = GuidedCheck.SegmentStop()
+        _ = badWake.interruption("Proxa",final:true,start:start,end:end)
+        _ = badBare.interruption("Draft bus",final:true,start:start,end:end)
+        check(badWake.interruption("Stop",final:true,start:1.7,end:2) == nil,"invalid first interval cannot supply wake evidence")
+        check(badBare.interruption("Stop",final:false,start:1.7,end:2) == nil,"invalid first interval cannot establish a pause")
+    }
+    for start in [(0.8).nextDown, 0.8, (2.0).nextDown, 2.0] {
+        var wake = GuidedCheck.WakeGate()
+        _ = wake.interruption("Proxa",final:true,start:0,end:0.8)
+        let expected = start >= 0.8 && start < 2 ? "Proxa Stop" : nil
+        check(wake.interruption("Stop",final:false,start:start,end:start) == expected,"split wake requires a non-overlapping gap below 1.2 seconds")
+    }
+    for final in [false,true] {
+        for start in [0.6, 0.65, 0.75, (1.0).nextDown, 1.0, 3.0] {
+            var gate = GuidedCheck.SegmentStop()
+            _ = gate.interruption("Draft bus",final:true,start:0,end:0.65)
+            let expected = start >= 1 ? "STOP!" : nil
+            check(gate.interruption("STOP!",final:final,start:start,end:start+0.1) == expected,"keep bus stop together unless speech resumed after 350 ms")
+            if expected != nil {
+                check(gate.interruption("Stop",final:true,start:4,end:5) == nil,"a bare interruption is delivered once per capture")
+            }
+        }
+    }
+    for (first,final) in [("",true), ("   ",true), ("Draft bus",false)] {
+        var gate = GuidedCheck.SegmentStop()
+        _ = gate.interruption(first,final:final,start:0,end:1)
+        check(gate.interruption("Stop",final:false,start:2,end:3) == nil,"only a nonempty final establishes a new speech boundary")
+    }
+    for phrase in ["Proxa stop", "Please stop", "Stop tomorrow", "bus stop", "Open Chrome"] {
+        var gate = GuidedCheck.SegmentStop()
+        _ = gate.interruption("Earlier speech",final:true,start:0,end:1)
+        check(gate.interruption(phrase,final:true,start:2,end:3) == nil,"segment interruption accepts bare Stop only")
+    }
+    var revised = GuidedCheck.SegmentStop()
+    check(revised.interruption("Stop",final:false,start:0,end:0.3) == nil,"the initial Stop belongs to normal recognition")
+    _ = revised.interruption("Draft",final:true,start:0,end:0.5)
+    _ = revised.interruption("bus",final:true,start:1,end:1.5)
+    check(revised.interruption("stop",final:true,start:1.6,end:2) == nil,"measure the pause from the latest final")
+}
+
 func runGuidedTests() {
+    checkSegmentTiming()
     for split in [true,false] {
         var gate = GuidedCheck.WakeGate()
         for text in ["Draft bus stop", "Proxy stop", "Stop", "Open Chrome", "Proxa stop tomorrow"] {

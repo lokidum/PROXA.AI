@@ -18,6 +18,30 @@ struct GuidedCheck {
         }
     }
 
+    private static func validRange(_ start:TimeInterval, _ end:TimeInterval) -> Bool {
+        start.isFinite && end.isFinite && start >= 0 && end >= start
+    }
+
+    // A separate utterance must not become the tail of an earlier command.
+    // Leave adjacent word fragments such as “draft bus” + “stop” intact.
+    struct SegmentStop {
+        private var lastEnd: TimeInterval?
+        private var delivered = false
+
+        mutating func interruption(_ segment:String, final:Bool, start:TimeInterval, end:TimeInterval) -> String? {
+            guard !delivered else { return nil }
+            let valid = validRange(start,end)
+            if valid, let lastEnd, start >= lastEnd + 0.35, StopEvidence(segment) == .bare {
+                delivered = true
+                return segment
+            }
+            if final {
+                lastEnd = valid && !segment.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? end : nil
+            }
+            return nil
+        }
+    }
+
     /// The secondary recogniser has no command authority. Only an exact
     /// wake interruption may leave it, once per capture.
     struct WakeGate {
@@ -27,8 +51,8 @@ struct GuidedCheck {
 
         mutating func interruption(_ segment:String, final:Bool, start:TimeInterval, end:TimeInterval) -> String? {
             guard !delivered else { return nil }
-            let candidate = if let previousWake, start >= previousWake.end,
-                               start - previousWake.end < 1.2, StopEvidence(segment) == .bare {
+            let candidate = if let previousWake, validRange(start,end), start >= previousWake.end,
+                               start < previousWake.end + 1.2, StopEvidence(segment) == .bare {
                 previousWake.text + " " + segment
             } else { segment }
             if StopEvidence(candidate) == .wake {
@@ -37,7 +61,7 @@ struct GuidedCheck {
             }
             if final {
                 let words = segment.lowercased().split { $0.isWhitespace || $0.isPunctuation }
-                previousWake = words == ["proxa"] && end.isFinite && end >= start ? (segment,end) : nil
+                previousWake = words == ["proxa"] && validRange(start,end) ? (segment,end) : nil
             }
             return nil
         }
