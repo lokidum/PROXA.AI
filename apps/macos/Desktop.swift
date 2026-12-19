@@ -50,6 +50,13 @@ final class Desktop {
         var write: WriteIdentity?
     }
     private var target: Target?
+    private struct WindowLease {
+        let saved: Target
+        let snapshot: WindowNumbers
+        let frame: CGRect
+        let buttons: [WindowChoice:AXUIElement]
+    }
+    private var windowLease: WindowLease?
     private let gate = CancellationGate()
     func cancellationProbe() -> () -> Bool {
         let token = gate.renew()
@@ -59,6 +66,7 @@ final class Desktop {
         gate.renew()
         queue.async {
             self.target = nil
+            self.windowLease = nil
             if clearUndo { self.undo = nil }
         }
     }
@@ -78,6 +86,7 @@ final class Desktop {
         let started = ProcessInfo.processInfo.systemUptime
         queue.async {
             self.target = nil
+            self.windowLease = nil
             guard self.gate.accepts(token), self.current(pid), AXIsProcessTrusted() else { return }
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app,0.08)
@@ -219,6 +228,149 @@ final class Desktop {
             guard let restored: String = attribute(field,"AXValue"), restored.utf16.elementsEqual(edit.before.utf16) else { return "Check undo in TextEdit" }
             return "Restored · text verified"
         default: return refused
+        }
+    }
+}
+
+// Numbered window controls never re-resolve a choice against another target.
+// AX references remain on the desktop queue. Only geometry leaves that queue.
+extension Desktop {
+    private func frame(of element: AXUIElement) -> CGRect? {
+        var point = CGPoint.zero
+        var size = CGSize.zero
+        guard let position: AXValue = attribute(element,"AXPosition"),
+              let dimensions: AXValue = attribute(element,"AXSize"),
+              AXValueGetValue(position,.cgPoint,&point), AXValueGetValue(dimensions,.cgSize,&size),
+              point.x.isFinite, point.y.isFinite, (1...100_000).contains(size.width),
+              (1...100_000).contains(size.height) else { return nil }
+        return CGRect(origin:point,size:size)
+    }
+
+    private func noSheet(_ window:AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(window,"AXSheets" as CFString,&value) {
+        case .success: return (value as? [AXUIElement])?.isEmpty == true
+        case .noValue, .attributeUnsupported:
+            // A standard window need not publish AXSheets. Require the focused
+            // text field to belong to the exact original window as well.
+            return true
+        default: return false
+        }
+    }
+
+    private func available(_ saved:Target, frame expected:CGRect, deadline:TimeInterval) -> Bool {
+        guard gate.accepts(saved.token), ProcessInfo.processInfo.systemUptime < deadline,
+              AXIsProcessTrusted(), isFocused(saved),
+              let owner:AXUIElement = attribute(saved.field,"AXWindow"), CFEqual(owner,saved.window),
+              attribute(saved.window,"AXSubrole") as String? == "AXStandardWindow",
+              attribute(saved.window,"AXMinimized") as Bool? == false,
+              noSheet(saved.window), frame(of:saved.window) == expected,
+              current(saved.pid), ProcessInfo.processInfo.systemUptime < deadline else { return false }
+        return gate.accepts(saved.token)
+    }
+
+    private func control(_ choice:WindowChoice, window:AXUIElement, frame bounds:CGRect) -> (AXUIElement,CGRect)? {
+        var names: CFArray?
+        guard let button: AXUIElement = attribute(window,choice.key),
+              attribute(button,"AXRole") as String? == "AXButton",
+              attribute(button,"AXSubrole") as String? == choice.key,
+              attribute(button,"AXEnabled") as Bool? == true,
+              AXUIElementCopyActionNames(button,&names) == .success,
+              (names as? [String])?.contains("AXPress") == true,
+              let rect = frame(of:button), bounds.contains(rect),
+              WindowNumbers.validFrame(rect) else { return nil }
+        return (button,rect)
+    }
+
+    func prepareNumbers(pid:pid_t, completion:@escaping (WindowNumbers?) -> Void) {
+        queue.async { [self] in
+            let lease = makeWindowLease(pid)
+            windowLease = lease
+            let snapshot = lease?.snapshot
+            let token = lease?.saved.token
+            DispatchQueue.main.async { [gate] in
+                guard let snapshot, let token, gate.accepts(token),
+                      ProcessInfo.processInfo.systemUptime < snapshot.deadline else { completion(nil); return }
+                completion(snapshot)
+            }
+        }
+    }
+
+    private func makeWindowLease(_ pid:pid_t) -> WindowLease? {
+        guard let saved = target else { return nil }
+        target = nil
+        let deadline = min(saved.started + 25,ProcessInfo.processInfo.systemUptime + 15)
+        guard saved.pid == pid, saved.write == nil, gate.accepts(saved.token),
+              let bounds = frame(of:saved.window), available(saved,frame:bounds,deadline:deadline) else { return nil }
+        var buttons = [WindowChoice:AXUIElement]()
+        var frames = [WindowChoice:CGRect]()
+        for choice in [WindowChoice.zoom,.minimise] {
+            guard gate.accepts(saved.token) else { return nil }
+            guard let (button,rect) = control(choice,window:saved.window,frame:bounds) else { continue }
+            buttons[choice] = button
+            frames[choice] = rect
+        }
+        guard !buttons.isEmpty, available(saved,frame:bounds,deadline:deadline) else { return nil }
+        let snapshot = WindowNumbers(id:UUID(),pid:pid,deadline:deadline,frames:frames)
+        guard snapshot.hasValidGeometry else { return nil }
+        return WindowLease(saved:saved,snapshot:snapshot,frame:bounds,buttons:buttons)
+    }
+
+    private func valid(_ lease:WindowLease) -> Bool {
+        let saved = lease.saved
+        guard gate.accepts(saved.token), ProcessInfo.processInfo.systemUptime < lease.snapshot.deadline else { return false }
+        for (choice,original) in lease.buttons {
+            guard gate.accepts(saved.token),
+                  let (now,rect) = control(choice,window:saved.window,frame:lease.frame),
+                  CFEqual(now,original), rect == lease.snapshot.frames[choice] else { return false }
+        }
+        return available(saved,frame:lease.frame,deadline:lease.snapshot.deadline)
+    }
+
+    func validateNumbers(id:UUID, completion:@escaping (Bool) -> Void) {
+        queue.async { [self] in
+            guard let lease = windowLease, lease.snapshot.id == id else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            let allowed = valid(lease)
+            if !allowed { windowLease = nil }
+            let token = lease.saved.token
+            let deadline = lease.snapshot.deadline
+            DispatchQueue.main.async { [gate] in
+                completion(allowed && gate.accepts(token) && ProcessInfo.processInfo.systemUptime < deadline)
+            }
+        }
+    }
+
+    func performNumber(id:UUID, choice:WindowChoice, completion:@escaping (String) -> Void) {
+        queue.async { [self] in
+            guard let lease = windowLease, lease.snapshot.id == id else {
+                DispatchQueue.main.async { completion("Window controls expired") }
+                return
+            }
+            windowLease = nil
+            guard let button = lease.buttons[choice], valid(lease),
+                  let (latest,rect) = control(choice,window:lease.saved.window,frame:lease.frame),
+                  CFEqual(latest,button), rect == lease.snapshot.frames[choice], current(lease.saved.pid),
+                  lease.snapshot.accepts(choice,id:id,pid:lease.saved.pid,now:ProcessInfo.processInfo.systemUptime),
+                  gate.accepts(lease.saved.token) else {
+                DispatchQueue.main.async { completion("Window changed or unavailable") }
+                return
+            }
+            // A timeout may mean the press already took effect. Never retry.
+            let pressed = AXUIElementPerformAction(button,"AXPress" as CFString) == .success
+            queue.asyncAfter(deadline:.now()+0.4) { [self] in
+                let window = lease.saved.window
+                let message: String
+                if !gate.accepts(lease.saved.token) { message = "Stopped" }
+                else if pressed, choice == .minimise, attribute(window,"AXMinimized") as Bool? == true {
+                    message = "TextEdit minimised"
+                } else if pressed, choice == .zoom, let after = frame(of:window), after.size != lease.frame.size {
+                    message = "TextEdit resized"
+                } else { message = "Could not verify the change. Check TextEdit." }
+                DispatchQueue.main.async { completion(message) }
+            }
         }
     }
 }
