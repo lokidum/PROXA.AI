@@ -3,7 +3,45 @@ import Foundation
 /// The caller checks the wake word and binds these one-based choices to a
 /// current browser snapshot. A malformed choice must not become an app name.
 enum ResultCommand: Equatable {
-    case show, open(Int), single, dismiss, invalid
+    case show, open(Int), about([String]), single, dismiss, invalid
+
+    private static let reserved: Set<String> = [
+        "and", "then", "or", "also", "next", "after", "before", "instead", "please",
+        "proxa", "proxy", "proxes", "peroxa", "stop", "cancel", "confirm", "approve",
+        "open", "launch", "click", "press", "select", "choose", "run", "execute", "type",
+        "delete", "send", "share", "post", "publish", "download", "install", "upload",
+        "search", "navigate", "go", "play", "pause", "close", "quit", "save", "copy",
+        "paste", "move", "drag", "scroll", "show", "hide", "dismiss", "switch", "draft",
+        "use", "keep", "replace", "undo", "redo", "toggle", "result", "results", "link", "links",
+        "http", "https", "www", "dot", "slash", "ftp", "file", "javascript"
+    ]
+
+    private static func validTopic(_ words:[String]) -> Bool {
+        (2...8).contains(words.count) && words.allSatisfy { word in
+            !word.isEmpty && word.utf8.count <= 100 && !reserved.contains(word) &&
+            word.allSatisfy { $0.isLetter || $0.isNumber } &&
+            !word.unicodeScalars.contains { $0.properties.isDefaultIgnorableCodePoint }
+        }
+    }
+
+    /// Return every matching row. An exact title has no priority over another
+    /// visible title containing the same phrase. Only a unique row may be used.
+    static func titleMatches(_ words:[String], titles:[String]) -> [Int] {
+        let topic = words.map { $0.lowercased() }
+        guard validTopic(topic), (1...3).contains(titles.count) else { return [] }
+        var matches = [Int]()
+        for (index,title) in titles.enumerated() {
+            guard title.utf8.count <= 1024, title.count <= 240,
+                  title.rangeOfCharacter(from:.controlCharacters.union(.newlines)) == nil,
+                  !title.unicodeScalars.contains(where:{ $0.properties.isDefaultIgnorableCodePoint })
+            else { return [] }
+            let tokens = title.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            if tokens.indices.contains(where:{ tokens[$0...].starts(with:topic) }) {
+                matches.append(index)
+            }
+        }
+        return matches
+    }
 
     static func parse(_ raw: String) -> Self? {
         let lower = raw.lowercased()
@@ -35,6 +73,10 @@ enum ResultCommand: Equatable {
         guard words.first == "open" || words.first == "click" else { return .invalid }
         var choice = words.dropFirst()
         if choice.first == "the" { choice = choice.dropFirst() }
+        if words.first == "open", choice.starts(with:["result","about"]) {
+            let topic = choice.dropFirst(2).map(String.init)
+            return validTopic(topic) ? .about(topic) : .invalid
+        }
         guard choice.count == 2, let a = choice.first, let b = choice.last else { return .invalid }
         if a == "result" || a == "link" {
             switch b {

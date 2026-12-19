@@ -1,6 +1,14 @@
 import Foundation
 
 enum Drive {
+    // Drive.addressed checks the recognised name. Only allow a speech
+    // recogniser's single separator after it, never leading punctuation.
+    static func validWake(_ raw:String) -> Bool {
+        guard let wake = raw.split(separator:" ").first, let last = wake.last,
+              wake.dropLast().allSatisfy(\.isLetter) else { return false }
+        return last.isLetter || ",.:".contains(last)
+    }
+
     static func addressed(_ raw:String) -> String? {
         let words = raw.split(whereSeparator: \.isWhitespace)
         guard let first = words.first, ["proxa","proxy","proxes","peroxa"].contains(first.lowercased().trimmingCharacters(in:.punctuationCharacters)), words.count > 1 else { return nil }

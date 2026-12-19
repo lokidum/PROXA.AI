@@ -12,7 +12,7 @@ enum WordingCommand: Equatable {
               let noun = words.dropFirst().first,
               noun.hasPrefix("wording") || noun.hasPrefix("alternative") else { return nil }
         guard raw.utf8.count <= 100, raw.utf8.allSatisfy({ (32...126).contains($0) }),
-              validWake(raw) else { return .invalid }
+              Drive.validWake(raw) else { return .invalid }
 
         var phrase = command.lowercased()
         if let last = phrase.last, ".!?".contains(last) { phrase.removeLast() }
@@ -25,13 +25,5 @@ enum WordingCommand: Equatable {
         case "keep wording": return .keep
         default: return .invalid
         }
-    }
-
-    // Drive.addressed checks the recognised name. Only allow a speech
-    // recogniser's single separator after it, never leading punctuation.
-    static func validWake(_ raw:String) -> Bool {
-        guard let wake = raw.split(separator:" ").first, let last = wake.last,
-              wake.dropLast().allSatisfy(\.isLetter) else { return false }
-        return last.isLetter || ",.:".contains(last)
     }
 }

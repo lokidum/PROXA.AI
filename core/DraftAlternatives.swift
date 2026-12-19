@@ -16,7 +16,7 @@ struct DraftAlternatives: Equatable {
                   !VoiceSession.interrupts(raw,driveInput:drive) else { return nil }
             if drive {
                 let text = raw.trimmingCharacters(in:.whitespaces)
-                guard Drive.addressed(text) != nil, WordingCommand.validWake(text),
+                guard Drive.addressed(text) != nil, Drive.validWake(text),
                       let separator = text.firstIndex(of:" "),
                       case .add(let body) = DriveDraftEdit.parse(String(text[separator...])),
                       body.contains(where:{ $0.isLetter || $0.isNumber }) else { return nil }

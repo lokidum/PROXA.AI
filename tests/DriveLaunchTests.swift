@@ -1,6 +1,41 @@
 import Foundation
 
+private func checkResultTitles() {
+    let topic = ["coastal","walks"]
+    for phrase in ["Open result about coastal walks", "open the result about Coastal Walks!"] {
+        check(ResultCommand.parse(phrase) == .about(topic), "parse an addressed result topic after wake removal")
+        check(ActionPolicy.navigation(phrase) == nil, "title selection cannot launch an app")
+    }
+    let eight = "best coastal walks near sydney in summer 2026"
+    check(ResultCommand.parse("open result about " + eight) == .about(eight.components(separatedBy:" ")), "eight topic words allowed")
+    for tail in ["", "coastal", eight + " guide", "https://example.org", "example.com walks", "www example dot com",
+                 "coastal walks then send", "coastal walks or three", "coastal walks and open Chrome",
+                 "coastal walks click here", "coastal walks Proxa stop", "coastal walks delete draft",
+                 "coastal walks result three", "coastal walks use wording one",
+                 "coastal walks; run", "coastal walks!!", "coastal\nwalks", "coastal \u{202E}walks", "coastal\u{200B} walks"] {
+        let phrase = "open result about " + tail
+        check(ResultCommand.parse(phrase) == .invalid, "reject malformed result topic")
+        check(ActionPolicy.navigation(phrase) == nil, "malformed title commands cannot reach the generic launcher")
+    }
+    for phrase in ["click result about coastal walks", "open results about coastal walks", "open link about coastal walks"] {
+        check(ResultCommand.parse(phrase) == .invalid, "only the singular open result form selects by title")
+    }
+    check(ResultCommand.titleMatches(topic,titles:["Coastal walks", "Best COASTAL: walks!", "Coastal-walks guide"]) == [0,1,2],
+          "an exact match does not override ambiguity")
+    check(ResultCommand.titleMatches(topic,titles:["Walks coastal", "Coastal ocean walks", "Coastal walks and coastal walks"]) == [2],
+          "match adjacent whole words in order and count a repeated phrase once")
+    check(ResultCommand.titleMatches(topic,titles:["Intercoastal walks", "Coastal walk", "Coastal walkshed"]).isEmpty,
+          "no partial or fuzzy title matches")
+    check(ResultCommand.titleMatches(["café","walks"],titles:["Cafe walks", "Café, walks"]) == [1],"keep diacritics")
+    for unsafe in ["Coastal\nwalks", "Coastal\u{202E} walks", "Coastal walks\u{200B}"] {
+        check(ResultCommand.titleMatches(topic,titles:[unsafe,"Coastal walks"]).isEmpty, "invalid titles cannot hide ambiguity")
+    }
+    check(ResultCommand.titleMatches(topic,titles:Array(repeating:"Coastal walks",count:4)).isEmpty, "only a bounded snapshot may be matched")
+    check(ResultCommand.titleMatches(["coastal"],titles:["Coastal walks"]).isEmpty, "single word cannot select a title")
+}
+
 func checkDriveLaunch() {
+    checkResultTitles()
     for phrase in ["open result two", "open result four", "open result 01", "open the second link"] {
         check(ActionPolicy.navigation(phrase) == nil, "never launch a result phrase as an app")
     }
