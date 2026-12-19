@@ -8,7 +8,11 @@ import Observation
 @MainActor @Observable final class BubbleFeedback {
     @ObservationIgnored private var path: NWPathMonitor?
     var offline = false
-    var partial = false
+    var partial = false {
+        didSet { if partial && retryCue != nil { clearRetryCue() } }
+    }
+    private(set) var retryCue: String?
+    @ObservationIgnored private var retryExpiry: Task<Void, Never>?
     var stopped = false
     var pointing = false
     private(set) var recent: Island.Outcome = .notice
@@ -32,7 +36,24 @@ import Observation
     func close() {
         path?.cancel()
         path = nil
+        clearRetryCue()
         clearConfirmation()
+    }
+
+    func clearRetryCue() {
+        retryExpiry?.cancel()
+        retryExpiry = nil
+        retryCue = nil
+    }
+
+    func showRetryCue(_ text: String) {
+        clearRetryCue()
+        retryCue = text
+        retryExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.clearRetryCue()
+        }
     }
 
     func clearConfirmation() {
@@ -79,6 +100,11 @@ import Observation
             (!model.usesAnalyzer && !model.probing &&
              (model.classicSpeech == .denied || model.classicSpeech == .restricted)) { return .stuck }
         return bubble.offline ? .offline : .idle
+    }
+
+    var listeningRetryCue: String? {
+        guard model.continuous, model.recording, island.phase == .listening, !bubble.partial else { return nil }
+        return bubble.retryCue
     }
 
     var driveBadge: Island.Outcome {

@@ -2,6 +2,7 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
+        bubble.clearRetryCue()
         if model.continuous {
             bubble.clearConfirmation()
             canvaFollowUp = nil
@@ -38,12 +39,19 @@ import Cocoa
         tutor.library.choose(self)
     }
 
+    private var driveReady:Bool {
+        #if DEBUG
+        if driveSequence != nil { return true }
+        #endif
+        model.refresh()
+        return model.ready
+    }
+
     func beginDrive() {
         guard !tutor.library.busy else { return }
         guard !model.practice, !model.guided, !model.checking, !voice.active, !model.recovered,
               model.input.isEmpty, island.phase == .idle, island.page == .drive else { return }
-        model.refresh()
-        guard model.ready else { enable(); return }
+        guard driveReady else { enable(); return }
         endDrive()
         model.continuous = true
         voice.directSpeech = model.mode != .learn
@@ -60,8 +68,7 @@ import Cocoa
               model.input.isEmpty, !model.checking, island.numbersID == nil, island.imageImport == nil,
               !island.paused, !island.reading, island.undo == nil,
               island.phase == .idle || island.phase == .completed else { endDrive(); return }
-        model.refresh()
-        guard model.ready else { endDrive(); report("Check voice access"); show(); return }
+        guard driveReady else { endDrive(); report("Check voice access"); show(); return }
         start(handsFree:true)
     }
 
@@ -111,9 +118,10 @@ import Cocoa
         model.plan = ""
         let cue = incomplete && (addressed || !model.requireWake) ? "Unclear. Please repeat" : "Start with “Proxa”"
         report(cue)
-        island.result = cue
-        present(.completed)
-        rearmDrive(after:900)
+        // Keep the prompt visible while the next command is already being heard.
+        bubble.showRetryCue(cue)
+        present(.idle)
+        rearmDrive()
     }
 
     func recoverDrive() -> Bool {
@@ -124,6 +132,7 @@ import Cocoa
               let delay = driveRecovery.nextDelay() else { return false }
         desktop.cancel()
         model.heard = ""
+        bubble.clearRetryCue()
         report("Mic off. Retrying Drive…")
         island.result = "Mic off. Retrying Drive…"
         present(.completed)
@@ -147,6 +156,7 @@ import Cocoa
         driveRecovery = DriveRecovery()
         guard model.continuous, !model.practice, !model.guided, !model.recovered,
               island.request == nil, !island.exclusive else { return }
+        bubble.clearRetryCue()
         let addressed = Drive.addressed(raw)
         guard let command = addressed ?? (model.requireWake ? nil : raw) else {
             retryDriveSpeech(raw,incomplete:false)
@@ -374,6 +384,16 @@ import Cocoa
             preconditionFailure("Noisy search must not run")
         }
         voice.review(incomplete)
+        precondition(island.phase == .idle && bubble.retryCue == "Unclear. Please repeat")
+        precondition(listeningRetryCue == nil)
+        model.recording = true
+        present(.listening)
+        precondition(listeningRetryCue == "Unclear. Please repeat" && bubbleState == .listening)
+        bubble.partial = true
+        precondition(bubble.retryCue == nil && listeningRetryCue == nil)
+        bubble.partial = false
+        model.recording = false
+        present(.idle)
         precondition(model.continuous && driveTask != nil && model.input.isEmpty && !model.recovered)
         precondition(model.heard.isEmpty && island.request == nil && island.launchPlan == nil && draft.text == before)
         voice.execute("Proxa guide me through Chrome")
@@ -396,8 +416,9 @@ import Cocoa
         driveHeard("Open Mail")
         model.requireWake = savedWake
         precondition(island.launchPlan == nil && island.request == nil && driveTask != nil)
-        precondition(island.result == "Start with “Proxa”")
+        precondition(island.phase == .idle && bubble.retryCue == "Start with “Proxa”")
         stop()
+        precondition(bubble.retryCue == nil)
         precondition(!model.continuous && driveTask == nil && !voice.active)
         model.continuous = true
         driveHeard("Proxa open link")

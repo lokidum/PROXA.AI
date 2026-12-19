@@ -85,7 +85,8 @@ private struct RailStyle: ButtonStyle {
     var body: some View {
         let status = owner.bubbleState
         let result = owner.driveBadge
-        let description = result == .notice ? status.label : result == .verified ? "Done. Listening" : "Needs help. Listening"
+        let statusDescription = result == .notice ? status.label : result == .verified ? "Done. Listening" : "Needs help. Listening"
+        let description = owner.listeningRetryCue.map { "Listening. " + $0 } ?? statusDescription
         VStack(spacing:4) {
             Button(action:owner.logo) {
                 ProxaMarkView(state:status,level:status == .listening && !reduced ? model.samples.last ?? 0 : 0)
@@ -253,7 +254,18 @@ private struct StopCross:Shape {
             case .working: working.transition(entrance)
             case .completed: completed.transition(entrance)
             default:
-                if !model.pointHint.isEmpty && model.continuous {
+                if let cue = owner.listeningRetryCue {
+                    HStack(spacing:12) {
+                        ProxaMarkView(state:.listening,level:reduced ? 0 : model.samples.last ?? 0)
+                            .frame(width:46,height:46).accessibilityHidden(true)
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(cue).font(.headline)
+                            Text("Listening").font(.subheadline)
+                        }
+                    }
+                    .accessibilityElement(children:.combine)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity).glass(44)
+                } else if !model.pointHint.isEmpty && model.continuous {
                     PointLessonCard(owner:owner)
                         .background {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)

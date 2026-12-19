@@ -185,6 +185,9 @@ import AppKit
         island.phase = phase
         island.page = page
         island.expanded = phase != .idle || page != .compact
+        #if DEBUG
+        if driveSequence != nil { return }
+        #endif
         position()
         if !rail.isVisible { rail.orderFrontRegardless() }
         if island.hasCard && !panel.isVisible { panel.orderFrontRegardless() }

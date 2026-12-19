@@ -1,0 +1,102 @@
+#if DEBUG
+import Cocoa
+import AVFoundation
+
+/// File input only. Only fixed, validated commands enter the router.
+/// executeNavigation intercepts dispatch before any workspace lookup.
+@MainActor final class DriveSequenceTest {
+    private let directory:URL
+    private let commands = ["Open Chrome", "Open Chrome", "New tab", "Search for Canva", "Open the link"]
+    private var index = 0
+    private var starts = 0
+    private var actions = 0
+    private var quiet:AVAudioFile?
+    private var wakeStop = false
+    private var stopped = false
+    private var lastFinal:TimeInterval?
+    private var now:TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    init(directory:URL) { self.directory = directory }
+
+    private func fail(_ reason:String) -> Never {
+        print("Drive sequence failed at step",index,reason)
+        exit(1)
+    }
+
+    func run(_ app:App) async -> Never {
+        guard let locale = await Voice.preferredLocale() else { fail("local speech unavailable") }
+        app.useEngine(locale)
+        app.model.mode = .selfDrive
+        app.model.practice = false
+        app.model.requireWake = true
+        app.present(.idle,page:.drive)
+        app.voice.report = { message in
+            app.reportAfterStop(message)
+            if app.voice.active { app.present(app.voice.recording ? .listening : .thinking) }
+        }
+        app.voice.review = { _ in self.fail("incomplete") }
+        app.voice.localFailure = { self.fail("recogniser") }
+        app.voice.stopEvidence = { self.wakeStop = $0 == .wake }
+        app.voice.execute = { raw in
+            guard app.model.continuous else { self.fail("inactive") }
+            if self.index == self.commands.count {
+                guard self.wakeStop, Command.parse(raw) == .stop else { self.fail("Stop evidence") }
+                app.routeVoiceFinal("stop")
+                self.stopped = true
+                return
+            }
+            let fixed = self.commands[self.index]
+            guard let action = ActionPolicy.navigation(raw), action == ActionPolicy.navigation(fixed)
+            else { self.fail("unexpected command") }
+            self.lastFinal = self.now
+            app.routeVoiceFinal(fixed)
+            guard self.actions == self.index, app.driveTask != nil else { self.fail("dispatch count") }
+            self.index += 1
+        }
+        let deadline = now + 55
+        app.beginDrive()
+        while !stopped && now < deadline { try? await Task.sleep(for:.milliseconds(50)) }
+        try? await Task.sleep(for:.milliseconds(550))
+        guard stopped, starts == commands.count + 2, actions == 4, app.voice.isClosed,
+              !app.model.recording, !app.model.continuous, app.driveTask == nil else { fail("closure or rollover") }
+        print("Passed. One retry, four simulated actions, silence renewal and exact wake Stop. Listener closed.")
+        exit(0)
+    }
+
+    func dispatched(_ action:ActionPolicy.Navigation) {
+        guard index > 0, index < commands.count, actions == index - 1,
+              action == ActionPolicy.navigation(commands[index]) else { fail("unexpected dispatch") }
+        actions += 1
+    }
+
+    func feed(_ app:App) {
+        guard !stopped, starts == index || (index == commands.count && starts == index + 1)
+        else { fail("extra restart") }
+        starts += 1
+        app.model.requireWake = index == 0
+        let file:AVAudioFile
+        do {
+            if let quiet { file = quiet }
+            else {
+                let name = index < commands.count ? commands[index] : "quiet-lead"
+                file = try AVAudioFile(forReading:directory.appendingPathComponent(name+".wav"))
+                if index == commands.count { quiet = file }
+            }
+        } catch { fail("fixture") }
+        Task {
+            do {
+                try await app.voice.streamTestAudio(file) {
+                    app.reportAfterStop("Listening")
+                    app.present(.listening)
+                    if let previous = self.lastFinal {
+                        let elapsed = self.now - previous
+                        print("Restart in",Int(elapsed*1000),"ms")
+                        guard elapsed < 0.8 else { self.fail("slow restart") }
+                        self.lastFinal = nil
+                    }
+                }
+            } catch { fail("audio stream") }
+        }
+    }
+}
+#endif

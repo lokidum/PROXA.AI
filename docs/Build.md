@@ -1,6 +1,12 @@
-# Proxa 0.61.0 | Build record
+# Proxa 0.62.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Continuous Drive
+
+Run `tools/check-drive-sequence.sh` on a Mac with installed local English speech and Karen. The debug app feeds generated files in real time. The first unaddressed command must prompt a retry. The test then disables the wake requirement for this process and checks four recognised navigation intents against fixed commands. Only the fixed phrases reach the router. Dispatch is simulated before workspace lookup. Twelve seconds of silence must span a listener renewal before exact “Proxa stop” ends the sequence. The restart timings measure final callback to new file stream. They exclude endpoint detection, physical microphone startup and browser latency.
+
+Separate native smoke checks cover an expired app lookup, stale callbacks and cancellation. Live audio, browser behaviour and verified link opening still need a real session.
 
 ## On-device recognition by mode
 

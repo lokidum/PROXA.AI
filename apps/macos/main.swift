@@ -127,6 +127,7 @@ final class Strip: NSPanel {
     var lastRevocation: UInt64?
     #if DEBUG
     var lastSpeechCancellation: UInt64?
+    var driveSequence: DriveSequenceTest?
     private let rehearsalTest = CommandLine.arguments.contains("--rehearsal-test")
     #endif
     var ticket = UUID()
@@ -160,6 +161,14 @@ final class Strip: NSPanel {
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
         // Exit before permissions, shortcut handlers, history and network observation.
+        if let index = arguments.firstIndex(of:"--drive-sequence-test") {
+            guard arguments.indices.contains(index+1) else { exit(64) }
+            item.isVisible = false
+            let test = DriveSequenceTest(directory:URL(fileURLWithPath:arguments[index+1]))
+            driveSequence = test
+            Task { await test.run(self) }
+            return
+        }
         if let index = arguments.firstIndex(of:"--rail-preview") {
             guard arguments.indices.contains(index+1) else { exit(64) }
             let destination = URL(fileURLWithPath:arguments[index+1],isDirectory:true)
@@ -304,12 +313,7 @@ final class Strip: NSPanel {
             self.model.plan = "Check text before running"
             self.show()
         }
-        voice.execute = { [weak self] text in
-            guard let self else { return }
-            if Command.parse(text) == .stop { self.stop(); return }
-            if self.model.continuous { self.driveHeard(text); return }
-            self.run(text,pid:self.voiceTarget,fromVoice:true)
-        }
+        voice.execute = { [weak self] text in self?.routeVoiceFinal(text) }
         installSwitchInput()
         let failed = installKeys(global:!diagnosticLaunch) { [weak self] id,down in
             guard let self else { return }
@@ -672,7 +676,7 @@ final class Strip: NSPanel {
         if refreshPermissions { model.refresh() }
         item.button?.image = current.recording ? NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"Listening") : WaveMark.menuImage()
         #if DEBUG
-        if rehearsalTest { return }
+        if rehearsalTest || driveSequence != nil { return }
         #endif
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
@@ -746,6 +750,12 @@ final class Strip: NSPanel {
     }
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
+    func routeVoiceFinal(_ text:String) {
+        if Command.parse(text) == .stop { stop(); return }
+        if model.continuous { driveHeard(text); return }
+        run(text,pid:voiceTarget,fromVoice:true)
+    }
+
     func start(handsFree: Bool = false) {
         if island.page == .video { listenForCaption(held:!handsFree); return }
         if island.page == .drive && model.mode.teaching && !model.continuous {
@@ -773,6 +783,9 @@ final class Strip: NSPanel {
         guard !model.probing else { show(); report("Checking local speech. Try again shortly."); return }
         ticket = UUID()
         resetIsland(resumingDrive:model.continuous)
+        #if DEBUG
+        if let driveSequence { driveSequence.feed(self); return }
+        #endif
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         hasSpeechTarget = false

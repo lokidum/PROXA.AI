@@ -1,5 +1,9 @@
 # Proxa Drive
 
+## When Drive asks you to repeat
+
+Wait for the microphone to show Listening. You can speak while the reminder is still on screen. If a direct app check takes eight seconds, Drive abandons the check and starts listening again. It never automatically repeats the command. While the microphone is off, use the X or Option Escape to stop.
+
 ## Listening on your Mac
 
 Drive, the microphone check and Mac captions use the matching local dictation model when available. No new model download is required. General commands and meeting captions keep the standard speech model. During a meeting, a standalone “Stop” from your microphone ends capture, even after a sentence without punctuation. A brief pause after “Stop” may end capture before you finish a longer sentence. The other app’s audio cannot issue commands.

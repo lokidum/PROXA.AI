@@ -28,6 +28,13 @@ struct LaunchPlan: Equatable {
         resetIsland()
         report("Working")
         present(.working)
+        #if DEBUG
+        if let driveSequence {
+            driveSequence.dispatched(action)
+            resumeAfterDispatch()
+            return
+        }
+        #endif
         switch action {
         case .launch(let name): resolveLaunch(name,review:false)
         case .browser(let browser): resolveLaunch("Chrome",review:false,browser:browser)
@@ -42,6 +49,23 @@ struct LaunchPlan: Equatable {
         }
     }
 
+    // The workspace callback deadline starts only after dispatch. Bound the
+    // preceding lookup separately, without shortening a subsequent review.
+    private func armDriveLookup(session:UUID, planID:UUID? = nil) -> TimeInterval {
+        let deadline = ProcessInfo.processInfo.systemUptime + 8
+        DispatchQueue.main.asyncAfter(deadline:.now()+8) { [weak self] in
+            self?.expireDriveLookup(session:session,planID:planID)
+        }
+        return deadline
+    }
+
+    private func expireDriveLookup(session:UUID, planID:UUID?) {
+        guard ticket == session, model.continuous, !model.practice, !model.guided,
+              island.phase == .working, !island.paused, !voice.active, !model.active,
+              island.request == nil, island.launchPlan?.id == planID, pendingDriveLaunch == nil else { return }
+        returnToDrive("App check timed out. Try again.")
+    }
+
     func resolveLaunch(_ name:String, review:Bool, browser:BrowserCommand? = nil,
                        deadline:TimeInterval = ProcessInfo.processInfo.systemUptime + 90) {
         desktop.cancel()
@@ -49,11 +73,16 @@ struct LaunchPlan: Equatable {
         model.plan = browser?.title ?? "Open " + name
         guard browser == nil || review || model.continuous else { stop(); return }
         if review { present(.thinking) }
+        let lookup = !review && model.continuous ? armDriveLookup(session:session) : nil
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let target = LaunchTarget.resolve(name)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.ticket == session, self.island.phase == (review ? .thinking : .working),
                       !self.model.practice, !self.model.guided else { return }
+                if let lookup, ProcessInfo.processInfo.systemUptime >= lookup {
+                    self.expireDriveLookup(session:session,planID:nil)
+                    return
+                }
                 guard ProcessInfo.processInfo.systemUptime < deadline else {
                     if self.model.continuous { self.returnToDrive("Request expired. Nothing opened.") }
                     else { self.expireRequest() }
@@ -116,10 +145,15 @@ struct LaunchPlan: Equatable {
         island.queued = { [weak self] in
             guard let self, self.launchCurrent(plan,session:session) else { return }
             self.island.progress = plan.previousChrome == nil ? 0.35 : 0.8
+            let lookup = immediate && self.model.continuous ? self.armDriveLookup(session:session,planID:plan.id) : nil
             DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                 let valid = plan.target.valid()
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.launchCurrent(plan,session:session) else { return }
+                    if let lookup, ProcessInfo.processInfo.systemUptime >= lookup {
+                        self.expireDriveLookup(session:session,planID:plan.id)
+                        return
+                    }
                     guard valid else { self.launchError("The app changed. Try again."); return }
                     self.dispatchLaunch(plan,session:session)
                 }
@@ -431,6 +465,23 @@ struct LaunchPlan: Equatable {
         reviewLaunch(LaunchPlan(target:target,browser:nil,deadline:now-1,previousChrome:nil))
         precondition(island.launchPlan == nil && island.request == nil)
         stop()
+        model.continuous = true
+        for id in [nil,first.id] {
+            model.continuous = true
+            present(.working)
+            island.launchPlan = id == nil ? nil : first
+            let original = ticket
+            expireDriveLookup(session:UUID(),planID:id)
+            expireDriveLookup(session:original,planID:UUID())
+            precondition(ticket == original && island.phase == .working)
+            expireDriveLookup(session:original,planID:id)
+            let replacement = ticket
+            precondition(original != replacement && island.phase == .completed && driveTask != nil)
+            expireDriveLookup(session:original,planID:id)
+            precondition(ticket == replacement && !launchCurrent(first,session:original))
+            stop()
+            precondition(driveTask == nil && !model.continuous)
+        }
         model.continuous = true
         // Exercise the actual post-launch transition without opening an app.
         let chrome = LaunchTarget.resolve("Chrome") ?? target

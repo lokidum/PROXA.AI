@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -f "$work"/drive "$work"/*.aiff "$work"/*.wav; rmdir "$work"' EXIT
+swiftc -D DEBUG -j 6 -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift apps/macos/DesignSystem/*.swift -o "$work/drive"
+cd "$work"
+for phrase in "Open Chrome" "New tab" "Search for Canva" "Open the link" "Proxa stop"; do
+    say -v Karen -o "$phrase.aiff" "$phrase [[slnc 5000]]"
+    afconvert -f WAVE -d LEI16@48000 -c 1 "$phrase.aiff" "$phrase.wav"
+done
+python3 - <<'AUDIO'
+import wave
+with wave.open("Proxa stop.wav", "rb") as source, wave.open("quiet-lead.wav", "wb") as target:
+    assert source.getparams()[:3] == (1, 2, 48000)
+    target.setparams(source.getparams())
+    target.writeframes(bytes(12 * 48000 * 2) + source.readframes(source.getnframes()))
+AUDIO
+./drive --drive-sequence-test "$work"
