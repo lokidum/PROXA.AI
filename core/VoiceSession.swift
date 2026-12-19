@@ -19,13 +19,13 @@ struct VoiceSession {
     static let captureLimit: TimeInterval = 35
     static let finalLimit: TimeInterval = 8
 
-    mutating func start(handsFree: Bool, now: TimeInterval) -> UUID {
+    mutating func start(handsFree: Bool, now: TimeInterval, limit: TimeInterval = Self.captureLimit) -> UUID {
         self = VoiceSession()
         phase = .capturing
         self.handsFree = handsFree
         started = now
         lastChange = now
-        deadline = now + Self.captureLimit
+        deadline = now + limit
         return id
     }
 

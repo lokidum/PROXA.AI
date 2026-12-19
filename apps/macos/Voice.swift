@@ -78,6 +78,9 @@ final class Voice {
     private var permission: Task<Void, Never>?
     private var session = VoiceSession()
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    var bufferReceived: () -> Void = {}
+    var spokenStop: (() -> Void)?
+    var isClosed: Bool { !active && engine == nil && sink == nil && task == nil && cancelLocal == nil }
     var active: Bool { session.phase != .idle }
     var finishing: Bool { session.phase == .finishing }
     var recording: Bool { session.phase == .capturing }
@@ -123,7 +126,7 @@ final class Voice {
         report("Allow access in Privacy & Security")
     }
 
-    func begin(handsFree: Bool = false) {
+    func begin(handsFree: Bool = false, limit: TimeInterval = VoiceSession.captureLimit) {
         guard !active else { return }
         permission?.cancel()
         guard AVCaptureDevice.authorizationStatus(for:.audio) == .authorized else {
@@ -139,7 +142,7 @@ final class Voice {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { report("Check your input device"); return }
 
-        let id = session.start(handsFree: handsFree, now: now)
+        let id = session.start(handsFree: handsFree, now: now, limit: limit)
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)
@@ -165,6 +168,7 @@ final class Voice {
         let sink = AudioSink(consume:consume) { [weak self] rms, duration in
             DispatchQueue.main.async {
                 guard let self, self.session.id == id, self.recording else { return }
+                self.bufferReceived()
                 self.level(min(1, sqrt(max(0, rms) * 8)))
                 let effect = self.session.audio(rms, duration: duration, id: id, now: self.now)
                 self.apply(effect)
@@ -244,7 +248,7 @@ final class Voice {
             report(reason)
         case .stop:
             // The controller revokes desktop work before tearing down audio.
-            execute("stop")
+            if let spokenStop { spokenStop() } else { execute("stop") }
             if engine != nil { cancel() }
         }
     }

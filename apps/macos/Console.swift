@@ -10,6 +10,7 @@ import AVFoundation
     var heard = ""
     var plan = ""
     var input = ""
+    var recovered = false
     var active = false
     var recording = false
     var finishing = false
@@ -20,6 +21,9 @@ import AVFoundation
     var classicSpeech = SFSpeechRecognizerAuthorizationStatus.notDetermined
     var ready = false
     var practice = false
+    var guided = false
+    var check = GuidedCheck()
+    var signalDetected = false
     var micLabel: String {
         switch mic {
         case .authorized: return "Mic allowed"
@@ -120,6 +124,9 @@ struct Console: View {
                 }.accessibilityLabel("Hide Proxa and stop").buttonStyle(.plain).help("Hide Proxa and stop")
             }
             .padding(.trailing,-10)
+            if model.guided {
+                rehearsalView
+            } else {
             VStack(spacing:6) {
                 if model.heard.isEmpty {
                     Signal(state:model)
@@ -166,17 +173,27 @@ struct Console: View {
                 TextField("Type a command",text:$model.input,prompt:Text("Type a command").foregroundStyle(Ink.soft))
                     .font(.system(size:16)).textFieldStyle(.plain).focused($editing).onSubmit { owner.submit() }
                     .disabled(model.active).accessibilityLabel("Command").onChange(of:model.focus) { editing = true }
+                if !model.input.isEmpty {
+                    Button { model.input = ""; model.recovered = false; editing = true } label: {
+                        Image(systemName:"xmark.circle.fill").frame(width:44,height:44).contentShape(.rect)
+                    }.buttonStyle(.plain).accessibilityLabel("Clear command").disabled(model.active)
+                }
                 Button { owner.submit() } label: {
                     Label("Run",systemImage:"return").frame(minWidth:58,minHeight:44).contentShape(.rect)
-                }.buttonStyle(.plain).foregroundStyle(Ink.teal).disabled(model.input.isEmpty)
+                }.buttonStyle(.plain).foregroundStyle(Ink.teal).disabled(model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal,13).frame(height:48)
             .background(.black.opacity(0.22),in:.rect(cornerRadius:13))
             .overlay(RoundedRectangle(cornerRadius:13).stroke(editing ? Ink.teal.opacity(0.72) : Color.white.opacity(0.16)))
+            }
             if !model.failed.isEmpty {
                 Text("Shortcut busy: " + model.failed.map { $0 == 1 ? "⌥ Space" : "⌥ Esc" }.joined(separator:", ") + ". Use the panel.")
                     .font(.callout).foregroundStyle(Ink.rose)
             }
+            if model.guided {
+                Text("Practice only. Commands won’t run.")
+                    .font(.system(size:14,weight:.medium)).foregroundStyle(Ink.soft).frame(height:44)
+            } else {
             HStack(spacing:4) {
                 tab(.draft,"doc.text")
                 tab(.guide,"command")
@@ -186,6 +203,7 @@ struct Console: View {
                 Divider()
                 detail(drawer).frame(height:190)
             }
+            }
         }
         .padding(.horizontal,20).padding(.top,10).padding(.bottom,12)
         .frame(width:460)
@@ -193,6 +211,46 @@ struct Console: View {
         .clipShape(.rect(cornerRadius:24))
         .overlay(RoundedRectangle(cornerRadius:24).strokeBorder(.white.opacity(contrast == .increased ? 0.8 : 0.19),lineWidth:1))
         .foregroundStyle(.white).preferredColorScheme(.dark).environment(\.colorScheme,.dark)
+    }
+
+    private var rehearsalView: some View {
+        let passed = model.check.step == .passed
+        let first = model.check.step == .time
+        let phrase = first ? "What time is it?" : "Proxa stop"
+        let action = passed ? "Done" : model.active ? "Finish" : model.ready ? (first ? "Start mic check" : "Start Stop check") : "Enable voice"
+        return VStack(spacing:12) {
+            HStack(spacing:10) {
+                Label("1   Microphone",systemImage:first ? "mic.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(Ink.teal)
+                Rectangle().fill(Ink.soft.opacity(0.3)).frame(height:1)
+                Label("2   Spoken Stop",systemImage:passed ? "checkmark.circle.fill" : "stop.circle")
+                    .foregroundStyle(first ? Ink.soft : Ink.teal)
+            }.font(.system(size:14,weight:.semibold)).frame(height:24)
+            VStack(spacing:6) {
+                if model.recording {
+                    Signal(state:model).scaleEffect(0.75).frame(height:26)
+                }
+                Text(passed ? "Both checks passed" : model.recording ? "Say “" + phrase + "”" : first ? "Microphone check" : "Spoken Stop check")
+                    .font(.system(size:min(32,model.size+3),weight:.semibold))
+                    .multilineTextAlignment(.center)
+                Text(model.status).foregroundStyle(Ink.soft)
+                    .font(.system(size:15)).multilineTextAlignment(.center)
+            }.frame(height:112)
+            HStack(spacing:10) {
+                Button {
+                    if model.active { owner.rehearsal?.release() }
+                    else { owner.beginRehearsal() }
+                } label: {
+                    Label(action,systemImage:passed || model.active ? "checkmark" : "mic.fill")
+                }.buttonStyle(Surface(fill:Ink.teal,ink:Ink.base)).disabled(model.finishing)
+                Button(action:owner.stop) {
+                    Label("Stop",systemImage:"stop.fill")
+                }.buttonStyle(Surface(fill:Ink.rose.opacity(0.13),ink:Ink.rose)).frame(width:140)
+            }
+            Text(model.recording ? "Mic on · up to 15 seconds" : "Mic off · no recording saved")
+                .font(.system(size:13,weight:.medium)).foregroundStyle(model.recording ? Ink.teal : Ink.soft)
+                .frame(height:24)
+        }.frame(height:240)
     }
 
     private func tab(_ drawer: ConsoleState.Drawer, _ icon:String) -> some View {
@@ -249,6 +307,9 @@ struct Console: View {
                                action:owner.enableClassic)
                             .buttonStyle(Surface()).disabled(model.classicSpeech == .authorized || model.active)
                     }
+                    Button("Check microphone and spoken Stop",systemImage:"mic.badge.plus",action:owner.openRehearsal)
+                        .buttonStyle(Surface(fill:Ink.teal.opacity(0.12),ink:Ink.teal))
+                        .disabled(model.checking || model.active || model.probing)
                     Button(model.checking ? "Checking…" : "Check a sample · microphone off",action:owner.checkSpeech)
                         .buttonStyle(Surface()).disabled(model.checking || model.active || model.probing)
                     Toggle("Practice mode · no command actions",isOn:$model.practice)

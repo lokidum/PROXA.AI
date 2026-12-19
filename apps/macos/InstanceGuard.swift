@@ -9,7 +9,7 @@ enum InstanceGuard {
     private static let identifier = "co.nunik.proxa.local"
 
     static func acquire() -> Bool {
-        if owner != nil { return true }
+        guard reserve() else { return false }
         // Earlier builds do not take the lock. Check live processes rather
         // than the installed bundle version, which may already have changed.
         let copies = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
@@ -17,6 +17,12 @@ enum InstanceGuard {
             $0.processIdentifier != getpid() && !$0.isTerminated
         }) else { return false }
 
+        return true
+    }
+
+    // Only the lock holder can wait for copies from before the guard existed.
+    static func reserve() -> Bool {
+        if owner != nil { return true }
         let files = FileManager.default
         guard let support = try? files.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                            appropriateFor: nil, create: true) else { return false }

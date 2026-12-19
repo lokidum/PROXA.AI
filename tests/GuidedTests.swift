@@ -1,6 +1,14 @@
 import Foundation
 
 func runGuidedTests() {
+    var voice = VoiceSession()
+    let recording = voice.start(handsFree:true,now:0,limit:15)
+    check(voice.release(now:14.9) == .finishInput, "finish just before rehearsal deadline")
+    check(voice.tick(id:recording,now:15.1) == .none, "recording limit cannot cancel finalisation")
+    check(voice.receive("What time is it?",final:true,failed:false,id:recording,now:16) == .run("What time is it?"),"late rehearsal final")
+    let timed = voice.start(handsFree:true,now:0,limit:15)
+    _ = voice.receive("open Notes",final:false,failed:false,id:timed,now:14)
+    check(voice.tick(id:timed,now:15) == .review("open Notes"),"unfinished rehearsal never executes")
     var practice = GuidedCheck()
     check(practice.step == .time && !practice.active && !practice.hasAudio, "practice starts idle")
     let first = practice.begin()!

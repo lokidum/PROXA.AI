@@ -31,8 +31,10 @@ final class Strip: NSPanel {
         DispatchQueue.main.async { self.position() }
     }
     func hide() { stop(); panel.orderOut(nil) }
+    var rehearsal: Voice?
     private var diagnostic: Task<Void,Never>?
     func practiceChanged() {
+        guard !model.guided else { return }
         ticket = UUID()
         desktop.cancel()
         speech.stopSpeaking(at:.immediate)
@@ -50,7 +52,7 @@ final class Strip: NSPanel {
     func enableMic() { voice.enable(micOnly:true) }
     func enableClassic() { voice.enable(speechOnly:true) }
     func checkSpeech() {
-        guard diagnostic == nil, !voice.active else { return }
+        guard !model.guided, diagnostic == nil, !voice.active else { return }
         guard let url = Bundle.main.url(forResource:"VoiceCheck",withExtension:"aiff") else {
             report("Voice check missing. Reinstall Proxa.")
             return
@@ -80,7 +82,7 @@ final class Strip: NSPanel {
             }
         }
     }
-    private func cancelCheck() {
+    func cancelCheck() {
         diagnostic?.cancel()
         diagnostic = nil
         model.checking = false
@@ -109,6 +111,7 @@ final class Strip: NSPanel {
         #endif
         if arguments.contains("--instance-check") { exit(InstanceGuard.acquire() ? 0 : 10) }
         if !diagnosticLaunch {
+            guard InstanceGuard.reserve() else { exit(10) }
             while !InstanceGuard.acquire() {
                 let alert = NSAlert()
                 alert.messageText = "Proxa couldn’t take control of the shortcuts"
@@ -162,6 +165,7 @@ final class Strip: NSPanel {
                 self.report("Incomplete speech. Nothing ran.")
                 return
             }
+            self.model.recovered = true
             self.model.input = text
             self.report("Review the transcript, then press Run")
             self.model.plan = "Check text before running"
@@ -175,7 +179,8 @@ final class Strip: NSPanel {
         let failed = installKeys(global:!diagnosticLaunch) { [weak self] id,down in
             guard let self else { return }
             if id == 2 { if down { self.stop() } }
-            else if down { self.start() } else if self.startedByKey { self.voice.release() }
+            else if down { self.start() }
+            else if self.startedByKey { (self.rehearsal ?? self.voice).release() }
         }
         model.failed = failed
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
@@ -228,6 +233,9 @@ final class Strip: NSPanel {
             snapshot("draft")
             drawer(.settings)
             snapshot("settings")
+            openRehearsal()
+            snapshot("guide")
+            closeRehearsal()
             quit()
         }
         #endif
@@ -281,6 +289,32 @@ final class Strip: NSPanel {
             precondition(model.status == "Stopped" && !voice.active)
             precondition(model.drawer == nil && draft.text == "Hello Nunik\npress send")
             model.input = "draft not yet sent"
+            openRehearsal()
+            precondition(model.practice && model.guided && !voice.active)
+            let saved = draft.text
+            submit()
+            run("draft must not run",pid:front)
+            precondition(model.input == "draft not yet sent" && draft.text == saved)
+            let first = model.check.begin()!
+            let initialCapture = prepareRehearsal(first)
+            initialCapture.bufferReceived()
+            initialCapture.execute("What time is it?")
+            precondition(model.check.step == .stop && rehearsal == nil)
+            let second = model.check.begin()!
+            let stopCapture = prepareRehearsal(second)
+            stopCapture.bufferReceived()
+            initialCapture.spokenStop?()
+            precondition(model.check.active)
+            stopCapture.spokenStop?()
+            precondition(model.check.step == .passed && rehearsal == nil)
+            closeRehearsal()
+            openRehearsal()
+            let stale = prepareRehearsal(model.check.begin()!)
+            stop()
+            stop()
+            stale.spokenStop?()
+            precondition(!model.guided && model.practice && model.input == "draft not yet sent")
+            precondition(model.check.step == .time && draft.text == saved)
             sessionBoundary(Notification(name:NSWorkspace.willSleepNotification))
             precondition(!panel.isVisible && !voice.active && model.input == "draft not yet sent")
             print("Strip, draft, undo, redo and stop passed")
@@ -288,11 +322,9 @@ final class Strip: NSPanel {
         }
     }
     @objc private func sessionBoundary(_ notification: Notification) {
-        let unsent = model.input
         stop()
         resetShortcutState()
         startedByKey = false
-        model.input = unsent
         panel.orderOut(nil)
     }
     @objc private func retryKeys(_ notification: Notification) {
@@ -300,7 +332,7 @@ final class Strip: NSPanel {
         model.failed = registerShortcuts(model.failed)
         position()
     }
-    @objc func showDraft() { drawer(.draft); panel.orderFrontRegardless() }
+    @objc func showDraft() { guard !model.guided else { return }; drawer(.draft); panel.orderFrontRegardless() }
     @objc func undoPhrase() { run("undo draft",pid:front) }
     @objc func redoPhrase() { run("redo draft",pid:front) }
     @objc func readPhrase() { run("read draft",pid:front) }
@@ -311,30 +343,36 @@ final class Strip: NSPanel {
     }
     func report(_ message:String) {
         model.status = message
-        model.active = voice.active
-        model.recording = voice.recording
-        model.finishing = voice.finishing
+        let current = rehearsal ?? voice
+        model.active = current.active
+        model.recording = current.recording
+        model.finishing = current.finishing
         model.refresh()
-        item.button?.image = NSImage(systemSymbolName:voice.recording ? "mic.fill" : message == "Stopped" ? "stop.circle" : "waveform.circle.fill",accessibilityDescription:"Proxa")
+        item.button?.image = NSImage(systemSymbolName:current.recording ? "mic.fill" : message == "Stopped" ? "stop.circle" : "waveform.circle.fill",accessibilityDescription:"Proxa")
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() { panel.makeKeyAndOrderFront(nil); model.focus += 1 }
-    @objc func quit() { desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
+    @objc func quit() { cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
         let ok = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
         report(ok ? "Accessibility enabled" : "Allow Proxa in System Settings")
     }
-    private func interrupt(_ message: String) {
+    func revokeWork() {
         ticket = UUID()
         desktop.cancel(clearUndo:true)
         lastRevocation = DispatchTime.now().uptimeNanoseconds
+    }
+    private func interrupt(_ message: String) {
+        if model.guided { closeRehearsal(); return }
+        revokeWork()
         stopHeldShortcut()
         cancelCheck()
         speech.stopSpeaking(at:.immediate)
         voice.cancel()
         drawer(nil)
-        model.input = ""
+        if model.recovered || message == "Ready" { model.input = "" }
+        model.recovered = false
         model.heard = ""
         model.plan = ""
         report(message)
@@ -342,8 +380,9 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func start(handsFree: Bool = false) {
+        if model.guided { beginRehearsal(held:!handsFree); return }
         guard !voice.active, !model.checking else { return }
-        guard model.input.isEmpty else {
+        guard model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
             show()
             report("Run or clear your typed command first")
             return
@@ -363,14 +402,16 @@ final class Strip: NSPanel {
     }
     @objc func toggle() { if voice.active { voice.release() } else { start(handsFree:true) } }
     @objc func submit() {
-        guard !model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
+        guard !model.guided, !model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
         let text = model.input
+        model.recovered = false
         model.input = ""
         run(text,pid:front)
     }
-    @objc func help() { show(); drawer(.guide) }
+    @objc func help() { guard !model.guided else { return }; show(); drawer(.guide) }
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
+        guard !model.guided else { return }
         speech.stopSpeaking(at:.immediate)
         cancelCheck()
         if !fromVoice { desktop.cancel() }
