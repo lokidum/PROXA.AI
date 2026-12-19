@@ -408,6 +408,7 @@ struct Console: View {
                     section("Explore", "Open Mail · Open Photos · Browse news · Search YouTube for ocean waves")
                     section("Canva", "Open Canva templates · Open Canva poster templates · Open Canva presentation templates · Open Canva Instagram post templates")
                     section("Canva choices", "Show templates · Open template two · Proxa, open template about art exhibition · Hide templates")
+                    section("Canva editing", "Proxa, customise this template · Proxa, show Canva text · Proxa, add a heading · Proxa, add a text box")
                     section("Premiere Pro", "Proxa, next cut · Proxa, previous cut · Proxa, go to In point · Proxa, go to Out point. To find the controls, say “Proxa, teach me to navigate cuts in Premiere Pro”.")
                     section("Chrome", "Open Chrome · Chrome open new tab search Canva open link. Drive sends searches directly.")
                     section("Draft plans", "Create a plan draft good morning then new line then draft welcome back. Review the steps before running. One Undo removes the whole addition.")

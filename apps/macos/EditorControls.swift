@@ -65,7 +65,7 @@ enum EditorControls {
     }
 
     /// A different document or a floating window covering the button invalidates the request.
-    private static func windowFrame(pid: pid_t, id: CGWindowID, point: CGPoint? = nil) -> CGRect? {
+    static func windowFrame(pid: pid_t, id: CGWindowID, point: CGPoint? = nil) -> CGRect? {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],
                                                        kCGNullWindowID) as? [[String:Any]] else { return nil }
         for row in windows where (row[kCGWindowAlpha as String] as? Double ?? 1) > 0 {

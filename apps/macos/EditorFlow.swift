@@ -1,8 +1,12 @@
 import Cocoa
+import Carbon
 
 /// Speech rearming changes App.ticket. An editor press survives that change
 /// only until another utterance, interruption or focus change.
 @MainActor final class EditorSession {
+    var captureID: UUID?
+    var lookup: Task<Void,Never>?
+    var binding: BrowserManual.CanvaPageBinding?
     var origin: AppIdentity?
     var token: UUID?
     var press: Task<Void,Never>?
@@ -13,8 +17,16 @@ import Cocoa
             !Task.isCancelled && ProcessInfo.processInfo.systemUptime < deadline
     }
 
-    func cancel() {
+    func clearCapture() {
+        captureID = nil
+        lookup?.cancel()
+        lookup = nil
+        binding = nil
         origin = nil
+    }
+
+    func cancel() {
+        clearCapture()
         token = nil
         press?.cancel()
         press = nil
@@ -36,8 +48,64 @@ import Cocoa
 
     func bindEditorOrigin() {
         guard editorEnabled, speechWindowID != nil, let app = appWorkspace.active,
-              app.pid == voiceTarget, EditorTransport.editor(bundle:app.bundle) != nil else { return }
-        editorSession.origin = app
+              app.pid == voiceTarget else { return }
+        if EditorTransport.editor(bundle:app.bundle) != nil {
+            editorSession.origin = app
+            return
+        }
+        guard app.bundle == "com.google.Chrome", app.path == "/Applications/Google Chrome.app",
+              let window = speechWindowID else { return }
+        let id = UUID()
+        editorSession.captureID = id
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.65
+        editorSession.lookup = Task { [weak self] in
+            guard let binding = await BrowserManual.bindCanva(pid:app.pid), let self, editorEnabled,
+                  !Task.isCancelled, editorSession.captureID == id, appWorkspace.active == app,
+                  LearningScreen.frontWindowID(app.pid) == window,
+                  ProcessInfo.processInfo.systemUptime < deadline else { return }
+            editorSession.origin = app
+            editorSession.binding = binding
+        }
+    }
+
+    func runCanvaControl(_ action: CanvaControl) {
+        let origin = editorSession.origin
+        let binding = editorSession.binding
+        let window = speechWindowID
+        editorSession.cancel()
+        guard canResumeAfterPlayback else { endDrive(); return }
+        let enabled = editorEnabled
+        draftCapture = nil
+        driveRecovery = DriveRecovery()
+        clearResults()
+        pendingDriveLaunch = nil
+        canvaFollowUp = nil
+        pointLesson.cancel()
+        model.editorPrompt = ""
+        bubble.clearRetryCue()
+        waitForDrive()
+        guard enabled, let origin, let window, let binding, origin.pid == voiceTarget,
+              origin.bundle == "com.google.Chrome", appWorkspace.active == origin else {
+            bubble.showRetryCue("Focus Canva in Chrome and try again")
+            return
+        }
+        let id = UUID()
+        editorSession.token = id
+        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        let authorised: @MainActor (CGPoint,CGRect) -> Bool = { [weak self] point,frame in
+            guard let self, editorEnabled, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+                  NSEvent.pressedMouseButtons == 0,
+                  NSEvent.modifierFlags.intersection([.command,.option,.shift,.control]).isEmpty,
+                  EditorControls.windowFrame(pid:origin.pid,id:window,point:point) == frame else { return false }
+            return editorSession.permits(id,origin:origin,active:appWorkspace.active,window:window,
+                                         current:LearningScreen.frontWindowID(origin.pid),deadline:deadline)
+        }
+        editorSession.press = Task { [weak self] in
+            let pressed = await BrowserManual.pressCanva(action,binding:binding,pid:origin.pid,authorised:authorised)
+            guard let self, editorSession.token == id, !Task.isCancelled else { return }
+            editorSession.cancel()
+            if editorEnabled { bubble.showRetryCue(pressed ? "Sent to Canva" : "Check Canva before repeating") }
+        }
     }
 
     func runEditorTransport(_ action:EditorTransport) {
@@ -102,6 +170,13 @@ import Cocoa
         present(.listening)
         island.results = Self.sampleResults()
         resultSession.token = UUID()
+        for phrase in ["Proxa customise this template", "Proxa show Canva text", "Proxa add a heading", "Proxa add a text box"] {
+            routeVoiceFinal(phrase)
+            precondition(model.continuous && driveTask != nil && editorSession.token == nil &&
+                         editorSession.press == nil && bubble.retryCue == "Focus Canva in Chrome and try again")
+        }
+        island.results = Self.sampleResults()
+        resultSession.token = UUID()
         routeVoiceFinal("Proxa next frame")
         precondition(model.continuous && driveTask != nil && island.results == nil && resultSession.token == nil)
         precondition(editorSession.press == nil && bubble.retryCue == "Focus the editor and try again")
@@ -130,6 +205,12 @@ import Cocoa
         precondition(!session.permits(id,origin:origin,active:nil,window:33,current:33,deadline:.infinity))
         let pending = Task { @MainActor in precondition(Task.isCancelled) }
         session.press = pending
+        let lookup = Task { @MainActor in precondition(Task.isCancelled) }
+        session.lookup = lookup
+        session.captureID = UUID()
+        session.clearCapture()
+        precondition(lookup.isCancelled && session.captureID == nil && session.lookup == nil &&
+                     !pending.isCancelled && session.token == id)
         routeVoiceFinal("Proxa stop")
         precondition(!canPress() && !model.continuous && driveTask == nil)
         precondition(session.token == nil && session.origin == nil && session.press == nil && pending.isCancelled)

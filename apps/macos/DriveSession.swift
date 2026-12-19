@@ -106,6 +106,7 @@ import Cocoa
     }
 
     func retryDriveSpeech(_ raw:String, incomplete:Bool) {
+        editorSession.clearCapture()
         if incomplete { model.wordings = nil; wordingCapture = nil }
         guard model.continuous, !voice.active, !model.practice, !model.guided,
               !island.exclusive, island.request == nil else { return }

@@ -838,6 +838,10 @@ final class Strip: NSPanel {
         }
         model.wordings = nil
         wordingCapture = nil
+        if model.continuous, model.mode == .selfDrive, let action = CanvaControl.parse(text) {
+            runCanvaControl(action)
+            return
+        }
         if model.continuous, let action = EditorTransport.parse(text) {
             runEditorTransport(action)
             return
@@ -885,7 +889,7 @@ final class Strip: NSPanel {
         #endif
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
-        editorSession.origin = nil
+        editorSession.clearCapture()
         hasSpeechTarget = false
         resultSession.spokenList = nil
         speechPoint = NSEvent.mouseLocation
