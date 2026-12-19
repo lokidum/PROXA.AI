@@ -1,4 +1,4 @@
-# Proxa 0.9.0 | Build record
+# Proxa 0.10.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,12 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Switch access in 0.10.0
+
+The AppKit event monitor handles Space locally. It checks the window, focused editor, modifier flags, menu identity and highlight timestamp. Repeat events and the matching release are consumed after a selection. A delayed timer moves just one row. Each speed change, pause, resume or new menu invalidates earlier callbacks. Losing focus dismisses the scan without discarding a transcript awaiting review.
+
+The switch menu uses internal navigation targets only. A physical switch configured to send Space, actual VoiceOver speech and microphone input still require live acceptance testing. No system permission or input settings were changed.
 
 ## TextEdit controls in 0.9.0
 

@@ -30,6 +30,11 @@ final class Strip: NSPanel {
     }
     func hide() { stop(); present(.idle) }
     var numberVoice: Voice?
+    var scanMonitor: Any?
+    var switchKey = SwitchKey()
+    var scanSpeed = 2
+    var scanTick = UUID()
+    var highlightedSince:TimeInterval = 0
     var rehearsal: Voice?
     var samplePlayer: AVAudioPlayer?
     var sampleStarted: TimeInterval?
@@ -109,10 +114,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+13) {
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+14) {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+13)]))
+                    try await checkDictation(Array(arguments[(index+1)...(index+14)]))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -157,7 +162,7 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Show captions",#selector(show)),("Show draft",#selector(showDraft)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Show captions",#selector(show)),("Scan panels",#selector(openScan)),("Show draft",#selector(showDraft)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
@@ -206,6 +211,7 @@ final class Strip: NSPanel {
             if Command.parse(text) == .stop { self.stop(); return }
             self.run(text,pid:self.voiceTarget,fromVoice:true)
         }
+        installSwitchInput()
         let failed = installKeys(global:!diagnosticLaunch) { [weak self] id,down in
             guard let self else { return }
             if id == 2 { if down { self.stop() } }
@@ -379,6 +385,7 @@ final class Strip: NSPanel {
             precondition(island.request == nil && model.status.contains("expired"))
             checkWordFlow()
             checkNumbers()
+            checkScan()
             checkWindowNumbers()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
@@ -469,6 +476,7 @@ final class Strip: NSPanel {
             model.refresh()
             guard model.ready else { report(island.windowNumbers == nil ? "Voice unavailable. Select a panel or press 1 to 5." : "Voice unavailable. Select a control."); return }
             startedByKey = !handsFree
+            if island.scan != nil { endScan(); position() }
             numberCapture(id).begin(handsFree:handsFree,limit:15)
             return
         }
@@ -528,6 +536,7 @@ final class Strip: NSPanel {
         }
         switch command {
         case .numbers: openNumbers()
+        case .scanPanels: openScan()
         case .vocabulary(let action): requestWord(action)
         case .draft(let phrase):
             if fromVoice, phrase != "\n" {

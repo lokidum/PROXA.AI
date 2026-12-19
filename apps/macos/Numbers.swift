@@ -1,8 +1,11 @@
 import SwiftUI
 
 @MainActor extension App {
-    func openNumbers() {
-        guard !model.practice, !model.guided, !model.checking, !model.active,
+    func openNumbers() { openPanels(scanning:false) }
+    @objc func openScan() { openPanels(scanning:true) }
+
+    private func openPanels(scanning:Bool) {
+        guard island.numbersID == nil, !model.practice, !model.guided, !model.checking, !model.active,
               island.phase != .approval, island.phase != .working else { return }
         ticket = UUID()
         desktop.cancel()
@@ -10,13 +13,17 @@ import SwiftUI
         resetIsland()
         let id = UUID()
         island.numbersID = id
-        island.numbersDeadline = ProcessInfo.processInfo.systemUptime + 60
+        let duration:TimeInterval = scanning ? 300 : 60
+        island.numbersDeadline = ProcessInfo.processInfo.systemUptime + duration
+        if scanning { island.scan = SwitchScan(speed:scanSpeed) }
         report("Choose a Proxa panel")
         present(.idle,page:.numbers)
         panel.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.asyncAfter(deadline:.now()+60) { [weak self] in
+        if scanning { scheduleScan(id) }
+        DispatchQueue.main.asyncAfter(deadline:.now()+duration) { [weak self] in
             guard let self, self.island.numbersID == id else { return }
-            self.stop()
+            if self.island.scan != nil { self.dismissScan() }
+            else { self.stop() }
         }
     }
 
@@ -28,6 +35,7 @@ import SwiftUI
 
     func endNumbers(keepingWindow:Bool = false) {
         guard island.numbersID != nil else { return }
+        endScan()
         island.numbersID = nil
         if !keepingWindow, island.windowNumbers != nil {
             island.windowNumbers = nil

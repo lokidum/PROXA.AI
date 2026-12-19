@@ -19,5 +19,6 @@ done
 sample window-controls 'Show window controls. [[slnc 5000]]'
 sample window-one 'Choose number one. [[slnc 5000]]'
 sample window-two 'Choose number two. [[slnc 5000]]'
+sample scan-panels 'Scan panels. [[slnc 5000]]'
 "$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav" "$work/one.wav" "$work/two.wav" "$work/three.wav" "$work/four.wav" "$work/five.wav" \
-    "$work/window-controls.wav" "$work/window-one.wav" "$work/window-two.wav"
+    "$work/window-controls.wav" "$work/window-one.wav" "$work/window-two.wav" "$work/scan-panels.wav"

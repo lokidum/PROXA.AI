@@ -1,7 +1,7 @@
 import Foundation
 
 enum Command: Equatable {
-    case numbers, windowNumbers, vocabulary(WordCommand)
+    case numbers, scanPanels, windowNumbers, vocabulary(WordCommand)
     case draft(String), showDraft, hideDraft, undoDraft, redoDraft, readDraft
     case stop, help, front, time, undo, clear
     case launch(String), scroll(String), button(String), write(String), select(String)
@@ -33,6 +33,7 @@ enum Command: Equatable {
         }
         switch s {
         case "show window controls", "show textedit numbers", "show text edit numbers": return .windowNumbers
+        case "scan panels", "start scanning": return .scanPanels
         case "show numbers": return .numbers
         case "show draft", "open draft": return .showDraft
         case "hide draft": return .hideDraft
@@ -55,6 +56,7 @@ enum Command: Equatable {
     var plan: String {
         switch self {
         case .windowNumbers: return "Find TextEdit window controls"
+        case .scanPanels: return "Scan Proxa panels"
         case .numbers: return "Show numbered panels"
         case .vocabulary(let word): return word.plan
         case .draft: return "Add to local draft"

@@ -18,6 +18,7 @@ import AppKit
     var phase = Phase.idle
     var page = Page.compact
     var expanded = false
+    var scan: SwitchScan?
     var numbersID: UUID?
     var windowNumbers: WindowNumbers?
     var numbersDeadline: TimeInterval = 0
@@ -34,7 +35,9 @@ import AppKit
     var hasCard: Bool { phase != .idle || page != .compact }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
-        case .numbers: return .init(width:310,height:windowNumbers == nil ? 414 : 254)
+        case .numbers:
+            if scan != nil { return .init(width:340,height:462) }
+            return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
         case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
         case .inspector: return .init(width:256,height:278)

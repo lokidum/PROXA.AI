@@ -1,4 +1,4 @@
-# Proxa 0.9.0 | Voice control for Mac
+# Proxa 0.10.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -13,6 +13,14 @@ The listening capsule uses live microphone levels. Thinking means Proxa is finis
 Review clipboard replacement and TextEdit insertion or undo in the confirmation card. Use Stop to cancel. A verified single-line insertion can show a short blue location cue when TextEdit supplies its position. This never moves the system pointer. Undo on a draft addition removes the last phrase. Undo on a verified insertion requires fresh approval and a matching TextEdit document.
 
 [View the six states and activity panel](docs/previews/States.png)
+
+## Single-switch navigation
+
+Choose **Scan panels** from the menu bar, use the switch icon beside **#**, or type or say **“scan panels”**. The [switch menu](docs/previews/SwitchScan.png) highlights Draft, Words, Activity, Commands and Settings in turn. Press **Space** or use a switch mapped to Space to open the highlighted panel. Holding the switch makes one selection.
+
+The highlight also visits **Speed**, **Pause** and **Exit**. Speed cycles through 1, 2, 3 and 5 seconds per item. It starts at 2 seconds and lasts until quit. While paused, press Space to resume from Draft. Escape stops scanning. Leaving the menu or switching apps ends the scan, as does the five minute limit.
+
+Scanning only works in the focused switch menu. It cannot confirm requests or control TextEdit. Starting Talk while scanning moves to the regular numbered menu when voice is available. Practice mode keeps both menus off.
 
 ## Numbered navigation
 
