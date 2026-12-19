@@ -19,11 +19,11 @@ import AVFoundation
         playback.synth.speak(Self.utterance(text,teaching:teaching))
     }
 
-    static func utterance(_ text:String,teaching:Bool) -> AVSpeechUtterance {
+    static func utterance(_ text:String,teaching:Bool,pace:TeacherPace = .load()) -> AVSpeechUtterance {
         let line = AVSpeechUtterance(string:text)
         if teaching {
             line.voice = AVSpeechSynthesisVoice(language:"en-AU") ?? AVSpeechSynthesisVoice(language:"en-GB")
-            line.rate = AVSpeechUtteranceDefaultSpeechRate * 0.91
+            line.rate = AVSpeechUtteranceDefaultSpeechRate * pace.factor
             line.pitchMultiplier = 1.025
         }
         return line

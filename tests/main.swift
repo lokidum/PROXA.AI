@@ -1,6 +1,16 @@
 import Foundation
 var checks = 0
 checkLearning()
+checkMusicExamples()
+check(TeacherPace.requested("Speak more slowly.") == .gentle,"spoken gentle pace")
+check(TeacherPace.requested("speed up") == .quick,"brisk pace")
+check(TeacherPace.requested("normal speed") == .natural,"reset pace")
+check(TeacherPace.requested("play the music faster") == nil,"do not confuse tempo and speech")
+check(TeacherPace.playRequest("What does it sound like?"),"playback request")
+check(!TeacherPace.playRequest("Play the example in Chrome"),"exact example request only")
+var tuneLesson = LearningSession()
+tuneLesson.respond("teach me a tune",app:"Finder",labels:[])
+check(tuneLesson.diagram == .firstNote,"tune maps to a pitched lesson")
 func check(_ result: Bool, _ name:String) {
     precondition(result,name)
     checks += 1

@@ -12,7 +12,13 @@ Proxa speaks lesson replies by default, including replies to typed questions. Fo
 
 Say “draw a diagram” for the current exercise. The 16 built-in illustrations cover counting, kick and snare patterns, pitch, clip trimming and a first program. Other topics can receive text guidance without a diagram. Try “where do I click?” or “circle it”. With the pointer enabled, Proxa briefly circles a uniquely matched control in a supported window. You make the click. If the view has changed, say “look again”.
 
-[Beat example](previews/Rhythm.png) · [Video timeline](previews/Timeline.png)
+### Hear the beat or melody
+
+Say “Teach me a tune” or “I want to learn music”, then choose a beat or a melody. On a musical step, say “Play the example” or select the blue play button. Nine examples play locally at 80 beats per minute. The diagram follows the playback clock unless Reduce Motion is on. The empty Channel rack is for orientation. Say “Next” to reach its first playable pattern.
+
+During an example you can say “Stop” to end the session. To end only the example use the square in the lesson card. Wait for Listening before asking another question. “Speak slower”, “Normal speed” and “Speak faster” change the teacher’s voice for future lessons. Settings also offers these three speeds under Teacher pace. Neither control changes the music tempo or draft narration.
+
+[Melody example](previews/Melody.png) · [Beat example](previews/Rhythm.png) · [Video timeline](previews/Timeline.png)
 
 [Learning panel](previews/Learning.png) · [Example music conversation](previews/Music.png)
 

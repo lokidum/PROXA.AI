@@ -3,6 +3,14 @@ import SwiftUI
 /// A local illustration of the exercise, never a claim about the user's window.
 struct LessonDiagram:View {
     let diagram:LearningSession.Diagram
+    var slot:Int? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private func marker(_ index:Int) -> some View {
+        RoundedRectangle(cornerRadius:5)
+            .strokeBorder(Ink.base,lineWidth:2)
+            .opacity(!reduced && slot == index ? 1 : 0)
+            .allowsHitTesting(false)
+    }
 
     var body:some View {
         visual
@@ -29,6 +37,7 @@ struct LessonDiagram:View {
                     }
                     .frame(maxWidth:.infinity,minHeight:49)
                     .background(tap || diagram == .pulse ? Ink.seaGlass.opacity(0.55) : .white,in:.rect(cornerRadius:9))
+                    .overlay(marker(i))
                 }
             }
         case .rack,.kick,.snare:
@@ -47,6 +56,7 @@ struct LessonDiagram:View {
                                 let count = diagram == .firstNote ? 1 : diagram == .higherNote ? 2 : 3
                                 Capsule().fill(column < count && row == note ? Ink.accent : Ink.base.opacity(0.10))
                                     .frame(height:10)
+                                    .overlay { if row == note && column < count { marker(column) } }
                             }
                         }
                     }
@@ -87,6 +97,7 @@ struct LessonDiagram:View {
                         RoundedRectangle(cornerRadius:3).fill(active ? Ink.accent : .white)
                             .overlay(RoundedRectangle(cornerRadius:3).strokeBorder(Ink.soft,lineWidth:0.7))
                             .frame(height:19)
+                            .overlay(marker(beat*4+offset))
                     }
                 }
             }

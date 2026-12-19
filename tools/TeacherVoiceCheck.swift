@@ -3,8 +3,18 @@ import AVFoundation
 // Render a fictional instruction to memory only. No speaker output or microphone.
 @main struct TeacherVoiceCheck {
     @MainActor static func main() {
-        let line = ReadAloud.utterance("Take your time. Let's try four evenly spaced beats.",teaching:true)
+        let line = ReadAloud.utterance("Take your time. Let's try four evenly spaced beats.",teaching:true,pace:.natural)
+        let rates = TeacherPace.allCases.map { ReadAloud.utterance("Practice",teaching:true,pace:$0).rate }
+        precondition(rates[0] < rates[1] && rates[1] < rates[2])
+        precondition(ReadAloud.utterance("Draft",teaching:false,pace:.gentle).rate == AVSpeechUtteranceDefaultSpeechRate)
         precondition(line.rate < AVSpeechUtteranceDefaultSpeechRate)
+        for diagram in [LearningSession.Diagram.pulse,.taps,.claps,.kick,.snare,.firstNote,.higherNote,.returnNote,.pianoRoll] {
+            guard let sample = MusicExample(diagram:diagram),
+                  let player = try? AVAudioPlayer(data:sample.wave(),fileTypeHint:AVFileType.wav.rawValue)
+            else { preconditionFailure("Music decoding failed") }
+            precondition(!player.isPlaying && player.numberOfChannels == 1 && abs(player.duration-sample.duration) < 0.001)
+        }
+        print("All nine music examples decoded without playback")
         let synth = AVSpeechSynthesizer()
         let samples = Samples()
         synth.write(line) { buffer in

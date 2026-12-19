@@ -170,7 +170,12 @@ import SwiftUI
         if !model.ready && model.status != "Ready" { return model.status }
         if model.practice { return "Exit practice in the command panel to use Drive." }
         if model.recovered || !model.input.isEmpty { return "Choose Type to review your pending command." }
-        if model.mode == .learn { return "Ask about any topic · Read-only app hints · Say Stop to end" }
+        if model.mode == .learn {
+            if let diagram = owner.tutor.session.diagram, MusicExample(diagram:diagram) != nil {
+                return "Try “Play the example” or “Speak slower”"
+            }
+            return "Ask about any topic · Read-only app hints · Say Stop to end"
+        }
         if model.mode.teaching { return "Next · Back · Repeat · Stop" }
         return "Apps and searches run directly · Say Stop or press ⌥ Esc"
     }

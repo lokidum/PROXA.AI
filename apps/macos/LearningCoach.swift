@@ -12,6 +12,10 @@ import FoundationModels
     var source = "Use the front app for context"
     var reply = ""
     private(set) var speaking = false
+    private(set) var playingExample = false
+    private(set) var slot:Int?
+    private(set) var audioNotice = ""
+    @ObservationIgnored private let examplePlayer = ExamplePlayer()
     @ObservationIgnored private let narrator = ReadAloud()
     @ObservationIgnored private weak var pointer:ProxaPointer?
     @ObservationIgnored private var narration = UUID()
@@ -23,9 +27,15 @@ import FoundationModels
     }
     func silence(resuming owner:App? = nil) {
         narration = UUID()
+        examplePlayer.stop()
+        playingExample = false
+        slot = nil
         narrator.stop()
-        speaking = false
-        if let owner { retireAudio(owner) }
+        if speaking, let owner, owner.model.continuous {
+            finishOutput(owner,token:narration)
+        } else {
+            speaking = false
+        }
     }
     private func endHint(resuming owner:App? = nil) {
         silence(resuming:owner)
@@ -49,6 +59,7 @@ import FoundationModels
         context = nil
         session = LearningSession()
         recent = []
+        audioNotice = ""
         input = ""
         reply = ""
         source = "Use the front app for context"
@@ -61,6 +72,7 @@ import FoundationModels
         pending?.cancel()
         reading = false
         thinking = false
+        audioNotice = ""
         reply = "You changed apps. Say “look again” for the next step."
         source = "Screen changed"
     }
@@ -72,6 +84,17 @@ import FoundationModels
         endHint(resuming:owner)
         pointer = owner.pointer
         input = ""
+        audioNotice = ""
+        if let pace = TeacherPace.requested(text) {
+            UserDefaults.standard.set(pace.rawValue,forKey:TeacherPace.key)
+            audioNotice = "Teacher pace · " + pace.rawValue
+            announce(owner,wordsOverride:audioNotice)
+            return
+        }
+        if TeacherPace.playRequest(text) {
+            playExample(owner)
+            return
+        }
         if ["repeat","repeat that","repeat step","say that again","read aloud","read that aloud","read this step"].contains(Command.normal(text)) {
             announce(owner,force:true)
             return
@@ -149,29 +172,62 @@ import FoundationModels
             #endif
         }
     }
-    func announce(_ owner:App,force:Bool = false) {
+    func playExample(_ owner:App) {
+        guard owner.model.mode == .learn, !owner.model.practice, !owner.model.guided,
+              owner.island.page == .drive || (owner.model.continuous && owner.island.page == .compact),
+              !reading && !thinking else { return }
+        guard let diagram = session.diagram, let example = MusicExample(diagram:diagram) else {
+            audioNotice = "Choose a beat or melody step to hear an example."
+            announce(owner,wordsOverride:audioNotice)
+            return
+        }
+        audioNotice = ""
+        let token = beginOutput(owner)
+        playingExample = true
+        examplePlayer.play(example,slot:{ [weak self] slot in
+            guard let self, self.narration == token else { return }
+            self.slot = slot
+        },finished:{ [weak self, weak owner] ok in
+            guard let self, let owner, self.narration == token else { return }
+            self.slot = nil
+            self.playingExample = false
+            if !ok {
+                self.audioNotice = "Couldn’t play the example. Check your sound output."
+                NSAccessibility.post(element:owner.panel,notification:.announcementRequested,
+                    userInfo:[.announcement:self.audioNotice,.priority:NSAccessibilityPriorityLevel.medium.rawValue])
+            }
+            self.finishOutput(owner,token:token)
+        })
+    }
+    private func beginOutput(_ owner:App) -> UUID {
+        silence()
+        speaking = true
+        if owner.model.continuous { owner.voice.markLessonAudio() }
+        return narration
+    }
+    private func finishOutput(_ owner:App,token:UUID) {
+        Task { @MainActor [weak self, weak owner] in
+            try? await Task.sleep(for:.milliseconds(180))
+            guard let self, self.narration == token else { return }
+            self.speaking = false
+            if let owner { self.retireAudio(owner) }
+        }
+    }
+    func announce(_ owner:App,force:Bool = false,wordsOverride:String? = nil) {
         guard owner.model.mode == .learn, owner.island.page == .drive ||
               (owner.model.continuous && owner.island.page == .compact) else { return }
         let diagram = session.diagram.map { " " + $0.description } ?? ""
-        let words = message + diagram
+        let words = wordsOverride ?? (message + diagram)
         if NSWorkspace.shared.isVoiceOverEnabled && !owner.model.continuous {
             NSAccessibility.post(element:owner.panel,notification:.announcementRequested,
                 userInfo:[.announcement:words,.priority:NSAccessibilityPriorityLevel.medium.rawValue])
             return
         }
         guard force || UserDefaults.standard.object(forKey:"proxa.learning.voice") as? Bool != false else { return }
-        silence()
-        speaking = true
-        if owner.model.continuous { owner.voice.markLessonAudio() }
-        let token = narration
+        let token = beginOutput(owner)
         let done:() -> Void = { [weak self, weak owner] in
-            Task { @MainActor in
-                try? await Task.sleep(for:.milliseconds(180))
-                guard let self, self.narration == token else { return }
-                self.speaking = false
-                // Retire only an existing overlapping capture. Never restart a stopped microphone.
-                if let owner { self.retireAudio(owner) }
-            }
+            guard let owner else { return }
+            self?.finishOutput(owner,token:token)
         }
         narrator.cancelled = done
         narrator.start(LessonAudio.line(words),teaching:true,progress:{ _ in },finished:done)
@@ -190,18 +246,30 @@ import FoundationModels
                 Text(tutor.session.heading).font(.system(size:16,weight:.semibold)).lineLimit(1)
                 Spacer()
                 if tutor.reading || tutor.thinking { ProgressView().controlSize(.small) }
+                if let diagram = tutor.session.diagram, MusicExample(diagram:diagram) != nil {
+                    Button {
+                        if tutor.playingExample { tutor.silence(resuming:owner) }
+                        else { tutor.playExample(owner) }
+                    } label: {
+                        Image(systemName:tutor.playingExample ? "stop.fill" : "play.fill")
+                            .foregroundStyle(.white).frame(width:36,height:36).background(Ink.accent,in:Circle())
+                            .frame(width:44,height:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(tutor.reading || tutor.thinking)
+                        .accessibilityLabel(tutor.playingExample ? "End music example" : "Play example")
+                        .help(tutor.playingExample ? "End music example" : "Play example at 80 beats per minute")
+                }
                 Button {
                     if tutor.speaking { tutor.silence(resuming:owner) } else { tutor.announce(owner,force:true) }
                 } label: {
                     Image(systemName:tutor.speaking ? "speaker.slash.fill" : "speaker.wave.2")
-                        .foregroundStyle(Ink.accent).frame(width:40,height:40)
+                        .foregroundStyle(Ink.accent).frame(width:44,height:44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(tutor.speaking ? "Silence lesson" : "Read lesson aloud")
                 if compact {
                     Text(tutor.speaking && owner.model.recording ? "Stop only" : owner.model.recording ? "Listening" : "Mic off").font(.caption).foregroundStyle(Ink.soft)
                 }
             }
-            if !tutor.session.goal.isEmpty || tutor.reading {
-                Text(tutor.reading ? "Checking the front app…" : tutor.source)
+            if !tutor.session.goal.isEmpty || tutor.reading || !tutor.audioNotice.isEmpty {
+                Text(tutor.reading ? "Checking the front app…" : !tutor.audioNotice.isEmpty ? tutor.audioNotice : tutor.source)
                     .foregroundStyle(Ink.soft).font(.caption).lineLimit(2)
             }
             ScrollView {
@@ -209,7 +277,7 @@ import FoundationModels
                 Text(tutor.message).font(.system(size:17)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                     .frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
                 if let diagram = tutor.session.diagram {
-                    LessonDiagram(diagram:diagram)
+                    LessonDiagram(diagram:diagram,slot:tutor.slot)
                 }
                 }
             }.id(tutor.message)

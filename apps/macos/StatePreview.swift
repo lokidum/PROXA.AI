@@ -68,6 +68,11 @@ import SwiftUI
         tutor.session.respond("beat",app:"FL Studio",labels:[])
         tutor.session.respond("next",app:"FL Studio",labels:["Kick"])
         _ = capture(card,"rhythm")
+        tutor.session.respond("teach me a tune",app:"Finder",labels:[])
+        tutor.session.respond("next",app:"Finder",labels:[])
+        tutor.session.respond("next",app:"Finder",labels:[])
+        tutor.source = "Example melody"
+        _ = capture(card,"melody")
         tutor.session.respond("teach me to trim a video",app:"iMovie",labels:[])
         tutor.session.respond("next",app:"iMovie",labels:["Timeline"])
         tutor.source = "iMovie · Example lesson"

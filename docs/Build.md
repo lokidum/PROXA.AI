@@ -1,4 +1,4 @@
-# Proxa 0.31.0 | Build record
+# Proxa 0.32.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -248,6 +248,10 @@ The native smoke check simulates a display change and the verified launch callba
 
 ## Teaching checks for 0.31
 
-Build the local voice check with `swiftc -parse-as-library apps/macos/ReadAloud.swift tools/TeacherVoiceCheck.swift -o /tmp/proxa-teacher-check`. Run `/tmp/proxa-teacher-check` to synthesise one fictional line into memory. This checks local voice availability and audio frames. It cannot assess warmth or microphone echo.
+Build the local voice check with `swiftc -parse-as-library core/*.swift apps/macos/ReadAloud.swift tools/TeacherVoiceCheck.swift -o /tmp/proxa-teacher-check`. Run `/tmp/proxa-teacher-check` to synthesise one fictional line into memory. This checks local voice availability and audio frames. It cannot assess warmth or microphone echo.
 
 The native smoke suite exercises target placement, click-through behaviour, focus isolation, replacement, dismissal and expiry. Core checks cover diagram choices, label ambiguity, narration overlap and emergency words. Use an empty practice project for live checks. Ask to learn music, choose a beat, say “next”, then “circle it”. Verify the ring follows the actual control, then try Stop during speech and silence the teacher before asking another question. Confirm no desktop command runs.
+
+## Music checks for 0.32
+
+The teacher check now decodes nine examples in AVAudioPlayer without playing them. It also compares all three speech rates and confirms the draft rate stays unchanged. Core tests inspect WAV lengths, amplitude, rests and pitched intervals. The smoke test cancels a lesson example before audio output starts, verifies the mic stays off and exercises stale progress and completion callbacks. Live speaker, microphone and VoiceOver checks are still required.

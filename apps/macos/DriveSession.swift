@@ -313,6 +313,7 @@ import Cocoa
     func checkDrive() {
         checkApprovalRenewal()
         stop()
+        ExamplePlayer.check()
         if let area = NSScreen.main?.visibleFrame { pointer.checkOverlay(in:area) }
         openDrive()
         precondition(island.page == .drive && panel.frame.width == 460 && !voice.active)
@@ -376,6 +377,15 @@ import Cocoa
             present(.idle,page:.drive)
             start()
             precondition(!voice.active && model.status == "Use the lesson microphone")
+            if mode == .learn {
+                tutor.session.respond("teach me a tune",app:"Finder",labels:[])
+                tutor.respond("play the example",owner:self)
+                precondition(tutor.playingExample && tutor.speaking && !voice.active)
+                tutor.respond("stop",owner:self)
+                precondition(!tutor.playingExample && !tutor.speaking && tutor.slot == nil && !model.continuous && !voice.active)
+                model.mode = mode
+                present(.idle,page:.drive)
+            }
             tutor.input = "temporary"
             present(.idle)
             if mode == .learn { precondition(tutor.input.isEmpty) }

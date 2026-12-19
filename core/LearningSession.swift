@@ -167,7 +167,7 @@ struct LearningSession {
     private static func classify(_ value:String) -> Topic {
         let words = Set(value.lowercased().split { !$0.isLetter }.map(String.init))
         if !words.isDisjoint(with:["video","timeline","clip","footage","film","premiere"]) { return .video }
-        if !words.isDisjoint(with:["music","beat","beats","melody","song","piano","drum","drums","rhythm"]) { return .music }
+        if !words.isDisjoint(with:["music","beat","beats","melody","tune","tunes","song","piano","drum","drums","rhythm"]) { return .music }
         if !words.isDisjoint(with:["code","coding","swift","python","programming","developer","ide"]) { return .code }
         return appTopic(value)
     }
@@ -222,7 +222,7 @@ struct LearningSession {
                 Step("Look for the Channel rack.", "It holds the sounds in a pattern. Choose a sound in a practice project.",["Channel rack","View channel rack"]),
                 melody ? Step("Look for Piano roll for that sound.", "It places pitch vertically and time horizontally.",["Piano roll","View piano roll"]) :
                     Step("Try four evenly spaced kick hits.", "In a 16-step pattern, use steps 1, 5, 9 and 13 on the kick row.",["Kick"]),
-                melody ? Step("Try three notes in the Piano roll.", "Place them at different heights and listen for the pitch changes.",["Piano roll"]) :
+                melody ? Step("Try three notes in the Piano roll.", "Try a low note, a higher note, then the first note again.",["Piano roll"]) :
                     Step("Play the pattern and count along.", "Try adding a snare on beats two and four.",["Play"])
             ]
         case .music:
