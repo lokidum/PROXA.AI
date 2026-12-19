@@ -208,7 +208,6 @@ private struct StopCross:Shape {
 @MainActor struct ActivityCard: View {
     @Environment(\.colorScheme) private var scheme
     let owner:App
-    @FocusState private var cancelFocused: Bool
     var state:Island { owner.island }
     var model:ConsoleState { owner.model }
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -340,53 +339,63 @@ private struct StopCross:Shape {
             }
         }.padding(.horizontal,15).frame(maxWidth:.infinity,maxHeight:.infinity).glass(29)
     }
-    func approval(_ request:Island.Request) -> some View {
-        VStack(spacing:12) {
-            WaveMark().frame(width:40,height:25)
-            Text(request.title).font(.system(size:24,weight:.semibold)).tracking(-0.6).minimumScaleFactor(0.76).lineLimit(2).multilineTextAlignment(.center)
-            ScrollView { Label(request.detail,systemImage:request.symbol).font(.system(size:16,weight:.medium)).fixedSize(horizontal:false,vertical:true) }
-                .frame(height:request.isWord ? 132 : request.isLaunch ? 105 : 56).multilineTextAlignment(.center)
+    func approval(_ request: Island.Request) -> some View {
+        let palette = SurfaceTokens(scheme: scheme)
+        let alternate = request.canKeepOriginal ? "Use original" : request.confirm == "Copy" ? "Keep draft" : "Cancel"
+        return VStack(spacing: 12) {
+            ScrollView {
+                VStack(spacing: 12) {
+                    WaveMark().frame(width: 40, height: 24).accessibilityHidden(true)
+                    Text(verbatim: request.title)
+                        .font(.title.weight(.semibold)).tracking(-0.4)
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                    Label {
+                        Text(verbatim: request.detail).font(.body)
+                    } icon: {
+                        Image(systemName: request.symbol).foregroundStyle(palette.accent)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
             if request.isLaunch && model.continuous {
-                VStack(spacing:4) {
+                VStack(spacing: 4) {
                     if model.approvalListening {
-                        Label("Say “Confirm " + request.confirm.lowercased() + " now”",systemImage:"mic.fill")
-                            .font(.system(size:16,weight:.semibold)).foregroundStyle(blue)
-                        Text("Or say “Proxa cancel” to keep driving.")
-                            .font(.system(size:14)).foregroundStyle(navy)
+                        Label("Say “Confirm " + request.confirm.lowercased() + " now”", systemImage: "mic.fill")
+                            .font(.headline).foregroundStyle(palette.accent)
+                        Text("Or say “Proxa cancel” to keep driving.").font(.callout)
                     } else {
                         Label(model.approvalStatus.isEmpty ? "Mic off. Choose a button." : model.approvalStatus,
-                              systemImage:"mic.slash")
-                            .font(.system(size:15,weight:.medium)).foregroundStyle(navy)
+                              systemImage: "mic.slash").font(.headline)
                     }
-                }.multilineTextAlignment(.center).frame(minHeight:46)
-                    .accessibilityElement(children:.combine)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
             } else if case .launchPlan(let plan) = request.action, plan.progressLabel != "Checking app" {
-                HStack(spacing:8) {
+                HStack(spacing: 8) {
                     ForEach(0..<2, id: \.self) { index in
-                        Capsule().fill(index == 0 || plan.previousChrome != nil ? blue : navy.opacity(0.15))
-                            .frame(width:28,height:4)
+                        Capsule().fill(index == 0 || plan.previousChrome != nil ? palette.accent : palette.separator)
+                            .frame(width: 28, height: 4).accessibilityHidden(true)
                     }
-                    Text(plan.progressLabel).font(.system(size:13,weight:.medium)).monospacedDigit()
-                }.accessibilityElement(children:.combine)
+                    Text(plan.progressLabel).font(.callout.weight(.medium)).monospacedDigit()
+                }.accessibilityElement(children: .combine)
             } else {
-                Text("Waiting for you").font(.system(size:14)).foregroundStyle(navy.opacity(0.78))
+                Text("Waiting for you").font(.callout).foregroundStyle(palette.textSecondary)
             }
-            HStack(spacing:14) {
-                Button {
-                    guard state.request?.id == request.id else { return }
-                    if request.canKeepOriginal { owner.approve(request.id,original:true) }
-                    else { owner.dismissDriveRequest() }
-                } label: {
-                    Text(request.canKeepOriginal ? "Use original" : request.confirm == "Copy" ? "Keep draft" : "Cancel").frame(maxWidth:.infinity,minHeight:44)
-                        .background(.white.opacity(0.55),in:.rect(cornerRadius:12))
-                        .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(blue))
-                }
-                .focused($cancelFocused).onAppear { cancelFocused = !request.canKeepOriginal }
-                Button { owner.approve(request.id) } label: {
-                    Text(request.confirm).foregroundStyle(.white).frame(maxWidth:.infinity,minHeight:44).background(sky,in:.rect(cornerRadius:12))
-                }
-            }.buttonStyle(.plain).font(.system(size:16,weight:.semibold))
-        }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity).glass(26)
+            ApprovalActions(alternate: alternate, confirm: request.confirm, isCancellation: !request.canKeepOriginal,
+                            onAlternate: {
+                guard state.request?.id == request.id else { return }
+                if request.canKeepOriginal { owner.approve(request.id, original: true) }
+                else { owner.dismissDriveRequest() }
+            }, onConfirm: { owner.approve(request.id) })
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .glass(24, adaptive: true)
     }
     var inspector:some View {
         VStack(alignment:.leading,spacing:0) {

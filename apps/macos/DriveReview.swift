@@ -86,11 +86,15 @@ struct DrivePreference:View {
         capture.begin(handsFree:true,limit:15)
     }
 
+    private var approvalUnavailableMessage: String {
+        model.failed.contains(2) ? "Mic unavailable. Choose a button." : "Mic unavailable. Choose a button or press ⌥ Esc."
+    }
+
     private func retryApproval(_ scope:ApprovalScope, failures:Int, message:String) {
         closeApprovalVoice()
         guard currentApproval(scope) != nil else { return }
         guard failures <= 2 else {
-            model.approvalStatus = "Mic unavailable. Choose a button or press ⌥ Esc."
+            model.approvalStatus = approvalUnavailableMessage
             report(model.approvalStatus)
             return
         }
@@ -113,7 +117,7 @@ struct DrivePreference:View {
             guard let self, let capture, self.approvalVoice === capture else { return }
             guard capture.active else {
                 self.closeApprovalVoice()
-                self.model.approvalStatus = "Mic unavailable. Choose a button or press ⌥ Esc."
+                self.model.approvalStatus = self.approvalUnavailableMessage
                 return
             }
             self.model.approvalListening = capture.recording
@@ -202,9 +206,14 @@ struct DrivePreference:View {
         precondition(approvalRetry != nil && island.queued == nil)
         stage().execute("Proxa confirm search")
         precondition(approvalRetry != nil && island.queued == nil)
+        let shortcuts = model.failed
+        model.failed = [2]
         let failure = stage(failures:2)
         precondition(failure.recoverEmptyDrive?() == true && approvalRetry == nil && approvalVoice == nil)
-        precondition(island.request != nil && !model.approvalStatus.isEmpty)
+        precondition(island.request?.adaptiveReview == true && model.approvalStatus == "Mic unavailable. Choose a button.")
+        model.failed = []
+        precondition(approvalUnavailableMessage.contains("⌥ Esc"))
+        model.failed = shortcuts
         stage().execute("Proxa cancel")
         precondition(island.request == nil && model.continuous && driveTask != nil)
         let changed = stage()

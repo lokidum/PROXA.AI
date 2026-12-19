@@ -3,6 +3,9 @@ import SwiftUI
 
 @MainActor extension App {
     func renderStates() {
+        // This diagnostic process exits after rendering. Keep sample controls inert.
+        panel.ignoresMouseEvents = true
+        rail.ignoresMouseEvents = true
         model.failed = []
         func snapshot(_ view:NSView) -> NSImage {
             RunLoop.current.run(until:Date().addingTimeInterval(0.25))
@@ -69,6 +72,20 @@ import SwiftUI
         island.request = .init(action:.desktop(.write("Available now."),0),title:"Add to TextEdit?",detail:"Available now.",symbol:"text.cursor",confirm:"Insert")
         present(.approval)
         let approval = capture(card,"approval")
+        // Present sample decisions directly. Never start an approval listener or dispatch an action.
+        island.deadline = 0
+        let original = "Please send the artwork to May."
+        let revised = "Please send the artwork to Mei."
+        island.request = .init(action:.word(.append(original,revised)),title:"Use this spelling?",
+                               detail:"Heard: " + original + "\nSuggested: " + revised,
+                               symbol:"textformat",confirm:"Use spelling")
+        present(.approval)
+        _ = capture(card,"approval-spelling")
+        let exampleText = String(repeating:"These are fictional notes for the design review. ",count:12)
+        island.request = .init(action:.copy(exampleText,0),title:"Copy the design review notes to the clipboard?",
+                               detail:exampleText,symbol:"doc.on.doc",confirm:"Copy")
+        present(.approval)
+        _ = capture(card,"approval-long")
         resetIsland()
         finish("Text added",undo:.undoDraft,outcome:.verified)
         let done = capture(card,"completed")
@@ -229,10 +246,28 @@ import SwiftUI
         _ = capture(card,"writing-empty")
         stop()
         show()
-        if let chrome = LaunchTarget.resolve("Chrome") {
-            reviewLaunch(LaunchPlan(target:chrome,browser:.searchCanva(.posters,follow:true),
-                                    deadline:ProcessInfo.processInfo.systemUptime+90,previousChrome:nil))
+        if let target = LaunchTarget.resolve("Chrome") ?? LaunchTarget.resolve("TextEdit") {
+            // Never use reviewLaunch or ask here. They arm approval and timeout callbacks.
+            let plan = LaunchPlan(target:target,browser:target.isChrome ? .searchCanva(.posters,follow:true) : nil,
+                                  deadline:0,previousChrome:nil)
+            island.deadline = 0
+            island.request = .init(action:.launchPlan(plan),title:plan.title+"?",detail:plan.detail,
+                                   symbol:target.isChrome ? "magnifyingglass" : "arrow.up.forward.app",
+                                   confirm:target.isChrome ? "Search" : "Open")
+            present(.approval)
             _ = capture(card,"browser")
+            model.continuous = true
+            model.approvalListening = true
+            present(.approval)
+            _ = capture(card,"approval-voice")
+            model.approvalListening = false
+            model.failed = [2]
+            model.approvalStatus = "Mic unavailable. Choose a button."
+            _ = capture(card,"approval-unavailable")
+            precondition(island.launchPlan == nil && island.queued == nil && !voice.active)
+            model.failed = []
+            model.approvalStatus = ""
+            model.continuous = false
             stop()
         }
         showDraft()
@@ -275,6 +310,18 @@ import SwiftUI
         stop()
         run("Switch to Preview then Finder then Notes",pid:example.origin.pid)
         _ = capture(card,"app-route")
+        if let route = island.route {
+            for step in route.names.indices.dropFirst() {
+                let name = route.names[step]
+                let leg = route.legs[step]
+                island.routeStep = step
+                island.request = .init(action:.switchApp(leg.apps,leg.index),title:"Switch to " + name + "?",
+                                       detail:name,symbol:"app",confirm:"Switch")
+                present(.approval)
+                _ = capture(card,"app-route-step-" + String(step + 1))
+            }
+            precondition(example.attempts == 0)
+        }
         stop()
         appWorkspace = liveWorkspace
         displayWindow(sampleWindow())

@@ -1,6 +1,12 @@
-# Proxa 0.54.0 | Build record
+# Proxa 0.55.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Action approvals
+
+The general confirmation card and app switch sequence follow the Mac appearance. The two decisions stay outside scrolling content. Each step retains its own request identity. Choosing original text is an active choice, so the card never assigns cancellation focus to it. The microphone warning only offers Option Escape if the shortcut registered. Search results, plan, image and transfer reviews keep their own presentation.
+
+Use the fictional spelling, long copy, voice and three route previews to inspect the decision labels in both appearances. The voice fixtures change display flags only. No microphone or browser is needed for an approval response. Check actual keyboard focus, speech and assistive technology separately.
 
 ## Command panel
 

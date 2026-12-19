@@ -19,6 +19,13 @@ import AppKit
             return nil
         }
         var isImage:Bool { imageSession != nil }
+        // Specialist review surfaces opt in when their reading surfaces support both appearances.
+        var adaptiveReview: Bool {
+            switch action {
+            case .plan, .search, .image, .transfer: false
+            case .pointer, .launchPlan, .switchApp, .window, .word, .copy, .desktop: true
+            }
+        }
         var isLaunch:Bool { if case .launchPlan = action { return true }; return false }
         var isWord:Bool { if case .word = action { return true }; return false }
     }
@@ -78,13 +85,16 @@ import AppKit
         case .compact:
             switch phase {
             case .approval:
-                if request?.isLaunch == true { return .init(width:400,height:model.continuous ? 362 : 324) }
-                if let route { return .init(width:380,height:CGFloat(220+route.names.count*46)) }
+                if request?.isLaunch == true { return .init(width:400,height:model.continuous ? 300 : 272) }
+                if let route { return .init(width:380,height:CGFloat(192 + route.names.count * 48)) }
                 if case .search = request?.action { return .init(width:440,height:390) }
                 if case .plan = request?.action { return .init(width:460,height:520) }
                 if case .image(let review) = request?.action, !review.confirming { return .init(width:480,height:580) }
                 if request?.isImage == true || request?.isTransfer == true { return .init(width:440,height:410) }
-                return .init(width:request?.isWord == true ? 410 : 352,height:request?.isWord == true ? 356 : 270)
+                // Reserve reading space for multi-line proposals without stretching short decisions.
+                let word = request?.isWord == true
+                let long = (request?.detail.count ?? 0) > 100 || (request?.title.count ?? 0) > 36
+                return .init(width:word ? 410 : 352,height:long ? 368 : word ? 288 : 268)
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
             default:
@@ -144,7 +154,9 @@ import AppKit
         let liveLesson = island.page == .compact && model.continuous &&
             (model.mode == .learn || !model.pointHint.isEmpty) &&
             [.listening, .thinking, .held].contains(island.phase)
-        let adaptive = [.drive, .meeting, .writing, .preferences, .words, .history, .console].contains(island.page) || liveLesson
+        let adaptiveReview = island.page == .compact && island.phase == .approval &&
+            island.request?.adaptiveReview == true
+        let adaptive = [.drive, .meeting, .writing, .preferences, .words, .history, .console].contains(island.page) || liveLesson || adaptiveReview
         let appearance = adaptive ? nil : NSAppearance(named: .aqua)
         if panel.appearance?.name != appearance?.name { panel.appearance = appearance }
         guard island.hasCard else { panel.orderOut(nil); return }
