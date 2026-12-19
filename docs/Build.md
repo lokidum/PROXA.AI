@@ -1,4 +1,4 @@
-# Proxa 0.20.0 | Build record
+# Proxa 0.21.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,16 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Proxa Drive in 0.21.0
+
+The new default panel offers four guides with three steps each. A compact launch preference hides the opening guide. The separate Proxa pointer is click-through and available across Spaces. Grid and movement use AppKit screen coordinates. A click or finite drag additionally needs Accessibility, a standard front window, an unchanged process, a visible target and an explicit, short-lived approval. Stop invalidates the plan and releases any held synthetic button. A posted event is not proof that the application acted on it.
+
+Drive uses bounded local recognition sessions and discards unaddressed speech. The first generated pass matched grid and tab, but heard “Peroxa” for move and news. The command prefix now recognises that specific spelling. A separate final, exact confirmation is required for spoken app and browser approvals. The window is ten seconds and is disabled with VoiceOver. Pointer actions still require on-screen review. No microphone starts automatically at launch.
+
+Local writing uses the app identity for Mail and Messages or an explicit format. Meeting captions use a separate local microphone pipeline. Tests cover consent, cumulative partial replacement, no execution of meeting text, local review and cancellation. No live meeting was recorded. The overview is extractive and does not generate factual answers.
+
+The signed app passed 1,761 core checks, 136 integration checks, native smoke tests, four offline checks and 100 simulated local Escape trials. The generated Drive suite passed 35 phrases at 48 kHz. The longer guided Stop phrase still missed the strict match. The short retry passed. All 200 streamed Escape trials passed, with software p95 of 22.60 ms during capture and 29.13 ms during finalisation. These do not measure physical latency.
 
 ## Template collections and Stop verification in 0.20.0
 
@@ -185,3 +195,9 @@ The expanded smoke test covers collapse, cancelled and expired approvals, pause 
 Visual references reviewed on 19 December 2026 were [HeyClicky](https://www.heyclicky.com/for-mac), [Smog AI](https://smog-ai.com/) and [Vorssaint](https://github.com/uxuialex/vorssaint). The original panel combines a compact command surface, live listening feedback and grouped secondary actions. No third-party app code or brand artwork is included.
 
 Skill sources checked at Axiom 03db103, rshankras b0ae414, Dimillian 05ba982 and Swift Agent Skills 8d77b24. Selected SwiftUI Pro f2920b6, SwiftData Pro 8051f17, Swift Concurrency Pro bee3f69, Swift Testing Pro 2d6bba1 and Pasquale Vittoriosi's Swift Accessibility Skill 3791850. Codex agents covered the named roles because Claude Code was signed out. See AGENTS.md for precedence.
+
+### 0.21.0 installed checks
+
+The user confirmed spoken grid and Stop. The speaker time check matched. The longer spoken Stop sample closed the microphone but failed the guided match. Generated short Stop passed. Two generated 48 kHz runs passed 35 cases each. Simulated Escape during streamed capture and finalisation passed 100 trials each with p95 of 22.60 and 29.13 ms respectively. These exclude physical key latency.
+
+Typed grid movement, a new Chrome tab and YouTube results for ocean waves worked. Start captions stayed disabled before consent. No live meeting, click or drag was tested. Desktop control was unavailable.

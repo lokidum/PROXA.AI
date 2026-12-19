@@ -1,10 +1,16 @@
-# Proxa 0.20.0 | Voice control for Mac
+# Proxa 0.21.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
 Open Proxa in your personal Applications folder. The **wave logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 
 [MVP readiness and remaining work](docs/Readiness.md)
+
+## Proxa Drive
+
+[Open the Drive guide and development plan](docs/Drive.md). Choose a task, start continuous voice control or open Meeting for consent-based local captions. Try “Proxa, show grid”, “Proxa, grid five” and “Proxa, move right 50”. Use **Option Escape** to stop. Click and drag require Accessibility access and a separate manual review.
+
+![Proxa Drive](docs/previews/Drive.png)
 
 ## Browse Canva templates
 
