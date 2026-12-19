@@ -155,7 +155,7 @@ import AppKit
         bubble.stopped = false
         if phase != .completed {
             island.outcome = .notice
-            bubble.clearConfirmation()
+            if !model.continuous || phase != .listening { bubble.clearConfirmation() }
         }
         island.phase = phase
         island.page = page
@@ -181,8 +181,10 @@ import AppKit
         island.page = island.page == .inspector ? .compact : .inspector
         position()
     }
-    func resetIsland(stopping:Bool = false) {
-        bubble.clearConfirmation()
+    func resetIsland(stopping:Bool = false, resumingDrive:Bool = false) {
+        if !resumingDrive || !model.continuous || island.phase != .completed || stopping {
+            bubble.clearConfirmation()
+        }
         bubble.partial = false
         bubble.stopped = false
         island.outcome = .notice
@@ -221,7 +223,7 @@ import AppKit
     }
     func finish(_ text:String, undo:Command? = nil, outcome:Island.Outcome = .notice) {
         island.outcome = outcome
-        if outcome == .verified { bubble.confirm() } else { bubble.clearConfirmation() }
+        bubble.confirm(outcome)
         island.result = text
         island.undo = undo
         island.reading = false

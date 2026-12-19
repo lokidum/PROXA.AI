@@ -5,12 +5,14 @@ struct VoiceRibbon: View {
     enum Mode { case ready, listening, thinking, held }
     let mode: Mode
     let model: ConsoleState
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+    @AppStorage("proxa.coach.reduce") private var quiet = false
+    private var reduceMotion: Bool { systemReduced || quiet }
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let animated = !reduceMotion && (mode == .thinking || mode == .listening)
-        let samples = mode == .listening ? model.samples : []
+        let samples = animated && mode == .listening ? model.samples : []
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !animated)) { context in
             let t = animated ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 240) : 0
             Canvas { drawing, size in
@@ -58,7 +60,7 @@ struct VoiceRibbon: View {
             let offset = bars - 1 - i
             let sample = samples.count > offset ? samples[samples.count - 1 - offset] : 0
             let energy = 0.84 * sample + 0.16 * peak
-            let response = reduceMotion ? (peak > 0.18 ? 0.55 : 0) : min(1, max(0, energy))
+            let response = reduceMotion ? (mode == .listening ? 0.56 : 0) : min(1, max(0, energy))
             let shimmer = 0.91 + 0.09 * cos(time * .pi * 4 - Double(i) * 0.58)
             let height = 3 + (size.height - 3) * response * envelope * shimmer
             let rect = CGRect(x: (Double(i) + 0.22) * pitch, y: (size.height - height) / 2, width: pitch * 0.56, height: height)

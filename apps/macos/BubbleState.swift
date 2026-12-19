@@ -11,7 +11,8 @@ import Observation
     var partial = false
     var stopped = false
     var pointing = false
-    private(set) var verified = false
+    private(set) var recent: Island.Outcome = .notice
+    var verified: Bool { recent == .verified }
     @ObservationIgnored private var confirmation: Task<Void, Never>?
 
     func observeNetwork() {
@@ -37,12 +38,13 @@ import Observation
     func clearConfirmation() {
         confirmation?.cancel()
         confirmation = nil
-        verified = false
+        recent = .notice
     }
 
-    func confirm() {
+    func confirm(_ outcome: Island.Outcome = .verified) {
         clearConfirmation()
-        verified = true
+        guard outcome != .notice else { return }
+        recent = outcome
         confirmation = Task { [weak self] in
             do { try await Task.sleep(for:.milliseconds(1200)) } catch { return }
             guard !Task.isCancelled else { return }
@@ -68,8 +70,8 @@ import Observation
         if tutor.researching || tutor.reading || tutor.library.loading { return .researching }
         if bubble.pointing || tutor.thinking || meetingAssistant.thinking || model.checking ||
            island.phase == .thinking || subtitles.phase == .starting { return .thinking }
+        if tutor.chapterPrompt != nil || model.recovered || !model.editorPrompt.isEmpty { return .waiting }
         if model.recording { return .listening }
-        if tutor.chapterPrompt != nil || model.recovered { return .waiting }
         if subtitles.phase == .failed || island.outcome == .failed { return .stuck }
         if bubble.verified && island.phase == .completed { return .done }
         if bubble.stopped { return .paused }
@@ -77,6 +79,12 @@ import Observation
             (!model.usesAnalyzer && !model.probing &&
              (model.classicSpeech == .denied || model.classicSpeech == .restricted)) { return .stuck }
         return bubble.offline ? .offline : .idle
+    }
+
+    var driveBadge: Island.Outcome {
+        guard model.continuous, model.recording, !bubble.partial, island.phase == .listening,
+              bubbleState == .listening else { return .notice }
+        return bubble.recent
     }
 
     func checkBubbleState() {
@@ -124,6 +132,21 @@ import Observation
         precondition(bubbleState == .done)
         resetIsland()
         precondition(!bubble.verified && bubbleState == .offline)
+        model.continuous = true
+        model.recording = true
+        for result in [Island.Outcome.verified, .failed] {
+            island.phase = .completed
+            bubble.confirm(result)
+            resetIsland(resumingDrive:true)
+            present(.listening)
+            precondition(bubbleState == .listening && driveBadge == result)
+            bubble.partial = true
+            precondition(driveBadge == .notice && bubbleState == .transcribing)
+        }
+        model.recording = false
+        endDrive()
+        resetIsland()
+        precondition(bubble.recent == .notice)
         model.mic = .denied
         precondition(bubbleState == .stuck)
         print("All 12 bubble states, approval priority, verification and cancellation passed")

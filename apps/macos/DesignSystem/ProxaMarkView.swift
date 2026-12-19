@@ -103,13 +103,16 @@ struct MarkFrame: View {
         case .listening:
             let power = still ? 0.65 : (level.isFinite ? min(1,max(0,level)) : 0)
             mark(&ctx,height:49,turn:power*0.14)
+            var bars = Path()
             for i in 0..<40 {
                 let angle = Double(i)*tau/40
                 let amp = (0.5 + 0.5*cos(6*angle + t*7))*power
                 let r = 33+10*amp
                 let dx = cos(angle), dy = sin(angle)
-                ctx.stroke(line([point(30*dx,30*dy),point(r*dx,r*dy)]),with:.color(tint),style:round(2.8))
+                bars.move(to: point(30*dx,30*dy))
+                bars.addLine(to: point(r*dx,r*dy))
             }
+            ctx.stroke(bars,with:.color(tint),style:round(2.8))
         case .transcribing, .working:
             let writing = state == .transcribing
             if writing { mark(&ctx,height:38,x:-22,y:-6,turn:0.04*sin(t*3)) }

@@ -36,6 +36,11 @@ import SwiftUI
         model.active = true
         present(.listening)
         let live = capture(card,"listening")
+        model.continuous = true
+        bubble.confirm()
+        _ = capture(rail.contentView!,"drive-confirmation")
+        bubble.clearConfirmation()
+        model.continuous = false
         model.recording = false
         present(.thinking)
         let thinking = capture(card,"thinking")

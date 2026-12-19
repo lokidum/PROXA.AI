@@ -2,6 +2,7 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
+        if model.continuous { bubble.clearConfirmation() }
         pendingDriveLaunch = nil
         driveTask?.cancel()
         driveTask = nil

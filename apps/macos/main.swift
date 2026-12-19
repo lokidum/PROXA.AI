@@ -263,6 +263,7 @@ final class Strip: NSPanel {
         voice.caption = { [weak self] text in
             guard let self, self.island.page != .video else { return }
             self.bubble.partial = !text.isEmpty
+            if self.bubble.partial { self.bubble.clearConfirmation() }
             if self.model.continuous {
                 if !text.isEmpty { self.bindSpeechTarget() }
             } else { self.model.heard = text }
@@ -759,7 +760,7 @@ final class Strip: NSPanel {
         }
         guard !model.probing else { show(); report("Checking local speech. Try again shortly."); return }
         ticket = UUID()
-        resetIsland()
+        resetIsland(resumingDrive:model.continuous)
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         hasSpeechTarget = false

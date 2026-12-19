@@ -80,16 +80,29 @@ private struct RailStyle: ButtonStyle {
     }
     var body: some View {
         let status = owner.bubbleState
+        let result = owner.driveBadge
+        let description = result == .notice ? status.label : result == .verified ? "Done. Listening" : "Needs help. Listening"
         VStack(spacing:3) {
             Button(action:owner.logo) {
-                ProxaMarkView(state:status,level:Double(model.samples.last ?? 0))
+                ProxaMarkView(state:status,level:status == .listening && !reduced ? model.samples.last ?? 0 : 0)
                     .frame(width:46,height:46)
+                    .overlay(alignment:.bottomTrailing) {
+                        if result != .notice {
+                            Image(systemName:result == .verified ? "checkmark" : "exclamationmark")
+                                .font(.caption.bold()).foregroundStyle(Ink.base)
+                                .frame(width:18,height:18)
+                                .background(result == .verified ? Ink.seaGlass : Ink.honey,in:Circle())
+                                .overlay { Circle().stroke(Ink.base,lineWidth:1.5) }
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(.easeOut(duration:0.16), value:result)
                     .accessibilityHidden(true)
             }
             .buttonStyle(RailStyle(signal:true))
             .accessibilityLabel(state.numbersID != nil ? "Stop numbered navigation" : state.expanded ? "Collapse Proxa" : "Open Proxa")
-            .accessibilityValue(status.label)
-            .help(status.label + " · Drag to either side of a display")
+            .accessibilityValue(description)
+            .help(description + " · Drag to either side of a display")
             .disabled(model.guided || state.phase == .approval || state.imageImport != nil || state.exclusive || (model.continuous && state.page == .compact))
             .simultaneousGesture(DragGesture(minimumDistance:8).onEnded { _ in
                 if !locked { owner.dockRail(at:NSEvent.mouseLocation) }
@@ -254,7 +267,7 @@ private struct StopCross:Shape {
 
     var live:some View {
         HStack(spacing:15) {
-            ProxaMarkView(state:owner.bubbleState,level:Double(model.samples.last ?? 0))
+            ProxaMarkView(state:owner.bubbleState,level:owner.bubbleState == .listening && !reduced ? model.samples.last ?? 0 : 0)
                 .frame(width:46,height:46)
                 .accessibilityHidden(true)
             VStack(alignment:.leading,spacing:5) {
