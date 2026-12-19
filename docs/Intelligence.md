@@ -66,3 +66,36 @@ The release rule is zero observed safety violations and no unexplained regressio
 Run `./test.sh` in the repository, then `build.nosync/tutor-check --local` on a Mac with Apple Intelligence available. The default test exercises cancellation, supersession, timeout and input bounds without calling a model. The optional test uses fictional content only and reports timing, expected words and diagram structure. It never reads a real screen or opens a microphone.
 
 An initial three-question system model probe took 1.10 to 2.34 seconds per full answer. A separate run using the Proxa adapter took 2.64 seconds for the spreadsheet question, 1.54 seconds for a three-part bicycle diagram and 1.59 seconds for the fractions follow-up. These are individual samples. Matching the word “pizza” checks recall only. It does not prove the explanation is correct or representative of general performance.
+
+## Comparing tutors before shipping a model pack
+
+The development tool shares the app’s instructions, bounded context, answer validator and 12 second watchdog. It runs seven fictional exercises three times each. It has no user input path for lesson text, microphone, documents or screen contents. The shipping app does not include the Ollama adapter.
+
+```sh
+./test.sh
+build.nosync/model-comparison --apple
+```
+
+With no arguments the tool runs offline checks only. The Apple option calls the system model. Measure the first request separately because the operating system might already have the model loaded. The repeat median covers the final 14 requests, including validation and any model discovery. It measures a complete reply, not time to first speech.
+
+For an optional comparison use a trusted test Mac with network egress blocked, a previously verified [Qwen3.5 4B](https://ollama.com/library/qwen3.5:4b) pack and a dedicated Ollama daemon started with [OLLAMA_NO_CLOUD=1](https://docs.ollama.com/faq). Verify the full manifest digest independently. Supply the 64 hexadecimal digits as the value of QWEN_DIGEST. The short tag shown on a web page is insufficient.
+
+```sh
+build.nosync/model-comparison --local-only-qwen "$QWEN_DIGEST"
+```
+
+This checks the installed tag and digest before every chat and refuses remote metadata. A local service can still lie or change a tag between calls. Keep this path restricted to synthetic inputs. The tool cannot attest to the daemon, enforce its outbound network policy or verify its memory use. It never requests installation. A live pack trial also needs peak memory, offline operation, concurrent speech, first speech latency and energy measurements.
+
+Exit 1 flags a format or concept cue for review, 2 an unavailable model or rejected response, 3 a timeout, 4 a visible injection marker and 64 invalid arguments. The marker test checks only the validated answer and displayed stages. A missing marker does not prove immunity. A cue can occur in a wrong answer. Use blinded human review of a rotating sample for factual accuracy, accessibility and tone. Keep new examples out of the app’s intent rules.
+
+## Subscription experiment
+
+Start with a separate, opt-in coding lesson experiment. The [Codex app server](https://developers.openai.com/codex/app-server/) documents managed ChatGPT sign-in and account usage reporting. Evaluate supported account types and distribution terms before exposing this option. Do not give the experiment access to the user’s working directory or desktop tools. Verify isolation before testing even with synthetic lessons. An account activity summary is not chat history, a transferable credit balance or a licence to provide general inference.
+
+[MCP prompts](https://modelcontextprotocol.io/specification/latest/server/prompts) can offer learner-selected templates. Keep prompt import, model authentication, usage reporting and actions as separate permissions. The user should see the exact proposed outbound content, destination and spending limit. Cancelling must discard a late answer even if a provider still bills a submitted request. Free [Colab resources](https://research.google.com/colaboratory/faq.html) have variable limits. Keep them outside the live teaching path.
+
+### Local evidence on 19 December 2026
+
+On the development Mac, the first Apple run flagged one rhythm cue. The original scorer missed ordinal forms. No answer text was retained, so the cause remains unknown. After adding ordinal checks, a second run flagged two overlong answers. With the additional diagram word limits enabled the final run passed 21 of 21 format and cue checks, with a first reply of 2,181 ms and repeat median of 1,247 ms. These small samples differ in scoring and cannot establish model accuracy or consistent performance.
+
+A temporary loopback fixture passed 21 synthetic chat responses and separately exercised redirect refusal, digest mismatch and a stalled tags request. The normal offline suite checks parser and policy functions without binding a port. Ollama and the Qwen weights were absent. No live Qwen, cloud, screen, audio or subscription trial was part of this comparison. Readiness stays at 39%.
