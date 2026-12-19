@@ -2,6 +2,7 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive() {
+        closeApprovalVoice()
         driveTask?.cancel()
         driveTask = nil
         model.continuous = false
@@ -9,7 +10,7 @@ import Cocoa
     }
 
     @objc func openDrive() {
-        guard !model.guided, !model.checking, island.phase != .approval, island.phase != .working,
+        guard island.page != .writing, !model.guided, !model.checking, island.phase != .approval, island.phase != .working,
               island.imageImport == nil, island.numbersID == nil else { return }
         if model.continuous { stop() }
         guard !voice.active else { return }
@@ -65,6 +66,11 @@ import Cocoa
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         // Ambient speech can never authorise an edit or an unreviewed app launch.
+        if Command.normal(command).hasPrefix("switch to ") {
+            report("Use Open in Drive")
+            finish("Try “Proxa, open Mail”")
+            return
+        }
         if case .launch(let name) = parsed {
             desktop.cancel()
             report("Checking app")
@@ -74,7 +80,7 @@ import Cocoa
         let allowed:Bool
         switch parsed {
         case .browser, .time, .front: allowed = true
-        case nil: allowed = PointerCommand.parse(command) != nil || InstalledAppRequest.name(command) != nil ||
+        case nil: allowed = DriveWriting.parse(command,bundle:nil) != nil || PointerCommand.parse(command) != nil || InstalledAppRequest.name(command) != nil ||
             ["open link","open the link","open first link","open the first link"].contains(Command.normal(command))
         default: allowed = false
         }
@@ -178,6 +184,8 @@ import Cocoa
         let before = draft.text
         driveHeard("Open Mail")
         precondition(island.launchPlan == nil && island.request == nil && driveTask != nil)
+        driveHeard("Proxa open link")
+        precondition(driveTask != nil && island.phase == .completed)
         driveHeard("Proxa draft never append this")
         precondition(draft.text == before && island.phase == .completed)
         stop()
@@ -190,6 +198,17 @@ import Cocoa
         run("move left",pid:front)
         precondition(pointerPoint == origin && island.request == nil)
         model.practice = false
+        stop()
+        let original = draft
+        run("write an email the meeting starts at nine",pid:front)
+        precondition(island.page == .writing && model.writing.hasPrefix("Hi,"))
+        reformat(.canva)
+        precondition(model.writing.contains("Canva"))
+        keepWriting()
+        precondition(draft.text.contains("Canva") && model.writing.isEmpty)
+        draft.undo()
+        precondition(draft.text == original.text)
+        draft = original
         stop()
         print("Drive, wake prefix, action isolation, Stop, practice and pending restart cancellation passed")
     }

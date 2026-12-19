@@ -16,6 +16,8 @@ final class Strip: NSPanel {
     let pointer = ProxaPointer()
     let pointerDriver = PointerDriver()
     var pointerPoint = CGPoint.zero
+    var approvalVoice:Voice?
+    var writingRevision:UUID?
     var driveTask:Task<Void,Never>?
     var guideAfterLaunch = false
     let marker = InsertionMarker()
@@ -196,7 +198,7 @@ final class Strip: NSPanel {
                 self.present(self.voice.recording ? .listening : self.voice.finishing ? .thinking : .held,
                              page:keepDetails ? .inspector : .compact)
             } else if self.island.phase != .approval && self.island.phase != .working {
-                self.present(.idle,page:.console)
+                if self.island.page != .drive { self.present(.idle,page:.console) }
             }
         }
         voice.caption = { [weak self] text in guard let self, !self.model.continuous else { return }; self.model.heard = text }
@@ -264,7 +266,7 @@ final class Strip: NSPanel {
         NSApp.mainMenu = mainMenu
         if !diagnosticLaunch {
             showPointerAtLaunch()
-            present(.idle,page:failed.isEmpty ? .drive : .console)
+            present(.idle,page:failed.isEmpty ? (UserDefaults.standard.bool(forKey:"proxa.compact") ? .compact : .drive) : .console)
         }
         if CommandLine.arguments.contains("--stop-benchmark") {
             exit(measureStop() ? 0 : 1)
@@ -432,7 +434,7 @@ final class Strip: NSPanel {
         }
     }
     @objc private func windowAppChanged(_ notification: Notification) {
-        if pointerDriver.active { stop(); return }
+        if approvalVoice != nil || pointerDriver.active { stop(); return }
         if case .pointer = island.request?.action { stop(); return }
         if let previous = canvaFollowUp?.previousChrome,
            (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication).flatMap(MacWorkspace.identity) != previous {
@@ -494,6 +496,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
+        if island.page == .writing { return }
         if model.continuous && island.phase != .approval { stop() }
         model.refresh()
         if island.imageImport != nil { resetIsland(); report("Image reading cancelled") }
@@ -539,6 +542,7 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func start(handsFree: Bool = false) {
+        guard island.page != .writing, !pointerDriver.active else { return }
         guard island.imageImport == nil, island.phase != .approval else { return }
         if let id = island.numbersID {
             guard validNumbers(id), numberVoice == nil else { return }
@@ -562,7 +566,7 @@ final class Strip: NSPanel {
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         voiceTarget = front
-        if !model.practice { desktop.capture(voiceTarget) } else { desktop.cancel() }
+        if !model.practice && !model.continuous { desktop.capture(voiceTarget) } else { desktop.cancel() }
         model.heard = ""
         model.plan = handsFree ? (model.pause == .manual ? "Choose Finish" : "Pause or choose Finish") : "Release to run"
         model.samples = Array(repeating:0,count:53)
@@ -596,6 +600,18 @@ final class Strip: NSPanel {
         model.heard = text
         let followUp = canvaFollowUp
         canvaFollowUp = nil
+        let bundle = pid == front ? NSRunningApplication(processIdentifier:pid)?.bundleIdentifier : nil
+        if let (style,source) = DriveWriting.parse(text,bundle:bundle) {
+            desktop.cancel()
+            guard !model.practice else { report("Practice only. Draft unchanged."); return }
+            endDrive()
+            model.writingSource = source
+            writingRevision = model.revision
+            reformat(style)
+            present(.idle,page:.writing)
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
         if let action = PointerCommand.parse(text) {
             guard !model.practice else { report("Practice is on. Pointer unchanged."); return }
             guideAfterLaunch = false
@@ -613,6 +629,7 @@ final class Strip: NSPanel {
             guard !model.practice, let followUp, let previous = followUp.previousChrome,
                   previous == appWorkspace.active, ProcessInfo.processInfo.systemUptime < followUp.deadline else {
                 report("Search Canva first or say “Open Canva”.")
+                if model.continuous { finish("Search Canva first") }
                 return
             }
             reviewLaunch(followUp)

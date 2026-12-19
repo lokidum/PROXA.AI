@@ -11,7 +11,7 @@ import AVFoundation
             "Show window controls", "Window choice 1", "Window choice 2", "Scan panels", "Read image", "Three-step draft plan", "Paused plan prefix", "Insert draft",
             "Scan window controls", "Choose the Zoom button", "Choose Minimise", "Find in TextEdit",
             "Show running apps", "Scan running apps", "Switch to Preview then Finder",
-            "Open Chrome", "Search Canva and review the official link", "Standalone Stop", "Open Canva", "Canva poster templates", "Canva presentation templates"
+            "Open Chrome", "Search Canva and review the official link", "Standalone Stop", "Open Canva", "Canva poster templates", "Canva presentation templates", "Drive grid", "Drive move", "Drive new tab", "Drive news"
         ]
         guard paths.count == labels.count else { throw TestFailure.unavailable }
         guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
@@ -57,6 +57,10 @@ import AVFoundation
                 else if index == 28 { matched = Command.parse(phrase) == .browser(.canva(.home)) }
                 else if index == 29 { matched = Command.parse(phrase) == .browser(.canva(.posters)) }
                 else if index == 30 { matched = Command.parse(phrase) == .browser(.canva(.presentations)) }
+                else if index == 31 { matched = Drive.addressed(phrase).flatMap(PointerCommand.parse) == .grid }
+                else if index == 32 { matched = Drive.addressed(phrase).flatMap(PointerCommand.parse) == .move(50,0) }
+                else if index == 33 { matched = Drive.addressed(phrase).flatMap(Command.parse) == .browser(.newTab) }
+                else if index == 34 { matched = Drive.addressed(phrase).flatMap(Command.parse) == .browser(.news) }
                 else if (15...16).contains(index), case .draftPlan(let plan) = Command.parse(phrase) {
                     matched = plan.steps.count == 3 && plan.steps[0].lowercased().trimmingCharacters(in:.punctuationCharacters) == (index == 15 ? "good morning" : "hello") &&
                         plan.steps[1] == "\n" && Command.normal(plan.steps[2]) == (index == 15 ? "welcome back" : "world")

@@ -3,7 +3,7 @@ import AppKit
 
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
-    enum Page { case drive, compact, inspector, console, words, history, numbers }
+    enum Page { case writing, drive, compact, inspector, console, words, history, numbers }
     enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
@@ -59,7 +59,7 @@ import AppKit
             if scan != nil { return .init(width:340,height:windowNumbers == nil ? 462 : 300) }
             return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
-        case .drive: return .init(width:460,height:530)
+        case .writing, .drive: return .init(width:460,height:530)
         case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
         case .inspector: return .init(width:256,height:278)
         case .compact:
@@ -137,12 +137,14 @@ import AppKit
     func logo() {
         guard island.imageImport == nil else { return }
         if island.numbersID != nil { stop(); return }
+        if island.page == .writing { return }
         if !island.expanded { island.expanded = true; position() }
         else if island.phase == .idle && !model.guided && !model.checking { present(.idle) }
         else if island.phase == .completed { resetIsland(); present(.idle) }
         else if island.phase != .approval && !model.guided && !model.checking { island.page = .compact; position() }
     }
     func inspect() {
+        guard island.page != .writing else { return }
         guard island.imageImport == nil else { return }
         endNumbers()
         guard island.phase != .approval, !model.guided else { return }
@@ -150,6 +152,10 @@ import AppKit
         position()
     }
     func resetIsland() {
+        closeApprovalVoice()
+        model.writing = ""
+        model.writingSource = ""
+        writingRevision = nil
         pointerDriver.cancel()
         island.launchPlan = nil
         island.route = nil
@@ -225,6 +231,7 @@ import AppKit
         report(request.title + " Waiting for you")
         present(.approval)
         panel.makeKeyAndOrderFront(nil)
+        if case .launchPlan = request.action, model.continuous { listenForApproval(request) }
         // A single timer covers selection, preview and Back. Capture only IDs.
         guard !sameImage else { return }
         DispatchQueue.main.asyncAfter(deadline:.now() + (island.deadline - now)) { [weak self] in
@@ -242,6 +249,7 @@ import AppKit
         guard island.phase == .approval, let request = island.request, request.id == id, !model.guided, !model.practice else { return }
         guard ProcessInfo.processInfo.systemUptime < island.deadline else { expireRequest(); return }
         if case .image(let review) = request.action, !review.confirming || review.proposal == nil { return }
+        closeApprovalVoice()
         island.request = nil
         switch request.action {
         case .pointer(let plan): performPointer(plan)

@@ -3,8 +3,14 @@ import Foundation
 enum Drive {
     static func addressed(_ raw:String) -> String? {
         let words = raw.split(whereSeparator: \.isWhitespace)
-        guard let first = words.first, ["proxa","proxy","proxes"].contains(first.lowercased().trimmingCharacters(in:.punctuationCharacters)), words.count > 1 else { return nil }
+        guard let first = words.first, ["proxa","proxy","proxes","peroxa"].contains(first.lowercased().trimmingCharacters(in:.punctuationCharacters)), words.count > 1 else { return nil }
         return words.dropFirst().joined(separator:" ")
+    }
+
+    static func confirms(_ text:String,action:String) -> Bool {
+        guard ["Open","Search"].contains(action) else { return false }
+        let tokens = text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }
+        return tokens.map(String.init) == ["proxa","confirm",action.lowercased()]
     }
 
     static func point(_ cell:Int, in area:CGRect) -> CGPoint {

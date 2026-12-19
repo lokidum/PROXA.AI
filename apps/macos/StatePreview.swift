@@ -59,6 +59,9 @@ import SwiftUI
         _ = capture(card,"coach")
         model.driveTopic = ""
         model.driveStep = 0
+        run("meeting notes We agreed to review the design on Friday. Who will lead the review?",pid:front)
+        _ = capture(card,"writing")
+        stop()
         show()
         if let chrome = LaunchTarget.resolve("Chrome") {
             reviewLaunch(LaunchPlan(target:chrome,browser:.searchCanva(.posters,follow:true),

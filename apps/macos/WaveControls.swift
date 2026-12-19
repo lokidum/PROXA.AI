@@ -48,7 +48,7 @@ private struct RailStyle: ButtonStyle {
                         .frame(width:44,height:44).background(sky,in:Circle())
                         .shadow(color:blue.opacity(0.23),radius:5,y:3)
                 }.accessibilityLabel(model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Talk to Proxa" : "Enable voice")
-                    .help(model.active ? "Finish" : !model.ready ? "Enable voice" : model.failed.contains(1) ? "Talk" : "Talk · ⌥ Space")
+                    .help(model.continuous ? "End Drive" : model.active ? "Finish" : !model.ready ? "Enable voice" : model.failed.contains(1) ? "Talk" : "Talk · ⌥ Space")
                     .disabled(model.guided || model.finishing || model.checking || state.phase == .approval || state.imageImport != nil)
                 Button(action:owner.inspect) {
                     Image(systemName:"waveform").font(.system(size:23,weight:.medium))
@@ -108,6 +108,7 @@ private struct RailStyle: ButtonStyle {
             else if let id = state.numbersID, let scan = state.scan { SwitchScanView(owner:owner,id:id,scan:scan).id(id) }
             else if let id = state.numbersID { NumbersView(owner:owner,id:id).id(id) }
         case .words, .history: WordsView(owner:owner,model:model)
+        case .writing: WritePanel(owner:owner)
         case .drive: DrivePanel(owner:owner)
         case .console: Console(model:model,owner:owner)
         case .inspector: inspector
@@ -199,7 +200,10 @@ private struct RailStyle: ButtonStyle {
             Text(request.title).font(.system(size:24,weight:.semibold)).tracking(-0.6).minimumScaleFactor(0.76).lineLimit(2).multilineTextAlignment(.center)
             ScrollView { Label(request.detail,systemImage:request.symbol).font(.system(size:16,weight:.medium)).fixedSize(horizontal:false,vertical:true) }
                 .frame(height:request.isWord ? 132 : request.isLaunch ? 105 : 56).multilineTextAlignment(.center)
-            if case .launchPlan(let plan) = request.action, plan.progressLabel != "Checking app" {
+            if model.approvalListening {
+                Label("Say “Proxa confirm " + request.confirm.lowercased() + "”",systemImage:"mic.fill")
+                    .font(.system(size:15,weight:.semibold)).foregroundStyle(blue)
+            } else if case .launchPlan(let plan) = request.action, plan.progressLabel != "Checking app" {
                 HStack(spacing:8) {
                     ForEach(0..<2, id: \.self) { index in
                         Capsule().fill(index == 0 || plan.previousChrome != nil ? blue : navy.opacity(0.15))

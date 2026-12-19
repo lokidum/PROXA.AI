@@ -108,6 +108,7 @@ import SwiftUI
     }
 
     private var footer: String {
+        if !model.ready && model.status != "Ready" { return model.status }
         if model.practice { return "Exit practice in the command panel to use Drive." }
         if model.recovered || !model.input.isEmpty { return "Choose Type to review your pending command." }
         return "Say Proxa before each command · ⌥ Esc to stop"

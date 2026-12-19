@@ -5,6 +5,11 @@ import AVFoundation
 
 @Observable final class ConsoleState {
     enum Drawer: String, CaseIterable { case draft = "Draft", guide = "Commands", settings = "Settings" }
+    var writing = ""
+    var writingKind = ""
+    var writingSource = ""
+    var signature = ""
+    var approvalListening = false
     var continuous = false
     var pointerVisible = false
     var driveTopic = ""
@@ -330,6 +335,7 @@ struct Console: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                     section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
+                    section("Writing", "Write an email … · Write a message … · Canva prompt … · Meeting notes …")
                     section("Drive", "Choose Drive to keep listening. Say “Proxa” before each command. Say “Stop” to end the session.")
                     section("Pointer", "Show grid · grid five · move right 60 · click · drag up 100 · pointer here · next screen · hide pointer")
                     section("Explore", "Open Mail · Open Photos · Browse news · Search YouTube for ocean waves")
@@ -350,6 +356,7 @@ struct Console: View {
         case .settings:
             ScrollView {
                 VStack(spacing:10) {
+                    DrivePreference()
                     AppearanceSettings()
                     HStack {
                         Label(model.engineName,systemImage:"waveform").font(.headline)
