@@ -51,6 +51,8 @@ enum ProxaMode:String,CaseIterable {
 }
 
 @MainActor struct ProxaSettings:View {
+    @Environment(\.colorScheme) private var scheme
+    private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     let owner:App
     @AppStorage("proxa.coach.reduce") private var reduced = false
     @AppStorage(TeacherPace.key) private var lessonPace = TeacherPace.natural
@@ -64,10 +66,10 @@ enum ProxaMode:String,CaseIterable {
         @Bindable var model = owner.model
         VStack(spacing:12) {
             HStack {
-                Text("Settings").font(.system(size:25,weight:.semibold)).tracking(-0.5)
+                Text("Settings").font(.title.weight(.semibold)).tracking(-0.5).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action:owner.hide) { Image(systemName:"xmark").frame(width:44,height:44) }
-                    .accessibilityLabel("Close settings")
+                    .buttonStyle(PanelActionStyle(.quiet)).accessibilityLabel("Close settings")
             }
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
@@ -78,8 +80,8 @@ enum ProxaMode:String,CaseIterable {
                         row("History","clock.arrow.circlepath") { owner.openWords(history:true) }
                         Divider()
                         row("Commands and draft","text.bubble") { owner.show() }
-                    }.padding(.horizontal,14).background(.white.opacity(0.6),in:.rect(cornerRadius:17))
-                    VStack(alignment:.leading,spacing:14) {
+                    }.padding(.horizontal, 16).background(palette.surfaceRaised, in: .rect(cornerRadius: 16, style: .continuous))
+                    group("Drive") {
                         Toggle("Require “Proxa” before commands",isOn:$model.requireWake)
                             .onChange(of:model.requireWake) { _,value in UserDefaults.standard.set(value,forKey:"proxa.requireWake") }
                         Toggle("Dock on the left",isOn:$model.dockLeft)
@@ -87,40 +89,55 @@ enum ProxaMode:String,CaseIterable {
                                 UserDefaults.standard.set(value,forKey:"proxa.left")
                                 owner.position()
                             }
+                        DrivePreference()
+                    }
+                    group("Teaching") {
                         Toggle("Speak lesson replies",isOn:$lessonVoice)
                             .onChange(of:lessonVoice) { _,enabled in if !enabled { owner.tutor.silence(resuming:owner) } }
-                        Text("Uses an installed voice. For typed lessons with VoiceOver, Proxa uses announcements instead.").font(.caption).foregroundStyle(Ink.soft)
+                        Text("Uses an installed voice. For typed lessons with VoiceOver, Proxa uses announcements instead.").font(.caption).foregroundStyle(palette.textSecondary)
                         Picker("Teacher pace",selection:$lessonPace) {
                             ForEach(TeacherPace.allCases,id:\.self) { pace in Text(pace.rawValue).tag(pace) }
                         }.pickerStyle(.segmented)
                         Toggle("Check publisher guides automatically",isOn:$automaticGuides)
                             .onChange(of:automaticGuides) { _, enabled in if !enabled { owner.tutor.clear() } }
                         Text("Name an app and a topic to let Proxa choose one article from Apple, Blender, Image-Line, Ableton, Audacity, LibreOffice or Microsoft. The site sees your IP, topic and request time. Questions and screen content stay on this Mac.")
-                            .font(.caption).foregroundStyle(Ink.soft).fixedSize(horizontal:false,vertical:true)
+                            .font(.caption).foregroundStyle(palette.textSecondary).fixedSize(horizontal:false,vertical:true)
                         Toggle("Read creative app controls visually",isOn:$vision)
-                        Text("Guide and Learn can read toolbar controls locally with Screen Recording permission. Pointer questions use a small crop. No images are saved.").font(.caption).foregroundStyle(Ink.soft)
+                        Text("Guide and Learn can read toolbar controls locally with Screen Recording permission. Pointer questions use a small crop. No images are saved.").font(.caption).foregroundStyle(palette.textSecondary)
+                    }
+                    group("Pointer and captions") {
                         Toggle("Show coaching hints",isOn:$hints)
                         Toggle("Keep hints in one place",isOn:$fixed)
                         Toggle("Reduce pointer motion",isOn:$reduced)
                         Stepper("Hint size · \(Int(size)) pt",value:$size,in:14...22,step:2)
                         Stepper("Command captions · \(Int(model.size)) pt",value:$model.size,in:20...48,step:2)
-                        DrivePreference()
-                    }.toggleStyle(.switch).padding(14).background(.white.opacity(0.55),in:.rect(cornerRadius:17))
+                    }
                     row("Voice, permissions and accessibility","accessibility") { owner.show();owner.drawer(.settings) }
-                }.padding(.trailing,6)
+                }.padding(.trailing, 4)
             }
-        }.padding(20).frame(width:400,height:530).buttonStyle(.plain).glass(27)
+        }.padding(20).frame(width:400,height:530).buttonStyle(.plain).glass(24, adaptive: true)
+    }
+
+    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .toggleStyle(.switch)
+        .padding(16)
+        .background(palette.surfaceRaised, in: .rect(cornerRadius: 16, style: .continuous))
     }
 
     private func row(_ text:String,_ icon:String,_ action:@escaping ()->Void) -> some View {
         Button(action:action) {
             HStack(spacing:12) {
-                Image(systemName:icon).frame(width:24).foregroundStyle(Ink.accent)
-                Text(text).font(.system(size:15,weight:.medium))
+                Image(systemName:icon).frame(width:24).foregroundStyle(palette.accent)
+                Text(text).font(.body.weight(.medium)).foregroundStyle(palette.textPrimary)
                 Spacer()
-                Image(systemName:"chevron.right").foregroundStyle(Ink.soft)
+                Image(systemName:"chevron.right").foregroundStyle(palette.textSecondary)
             }.frame(minHeight:48).contentShape(.rect)
-        }
+        }.buttonStyle(PanelActionStyle(.quiet))
     }
 }
 

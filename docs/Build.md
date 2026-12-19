@@ -1,6 +1,12 @@
-# Proxa 0.52.0 | Build record
+# Proxa 0.53.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Settings, Dictionary and History
+
+The main Settings panel follows the Mac appearance. Dictionary and History share the panel controls used for draft review. The separate command drawer still uses Aqua. The Transparency and Idle fade tracks adjust in five percentage point steps using a pointer, arrow keys or a native accessibility slider. The limits are 100% and 65% respectively. The Contrast finish and system transparency or contrast overrides hide both sliders.
+
+Run `tools/check-bubble.sh` to test drag positions, arrow key changes, focus rendering, spoken percentages, the native slider binding and disabled controls. On a Mac, check the actual VoiceOver announcements and keyboard focus after switching the finish. Preview fixtures require both history and vocabulary stores to be disconnected. They cover temporary spellings, saved labels, invalid text, practice, and empty history.
 
 ## Meeting and Writing
 

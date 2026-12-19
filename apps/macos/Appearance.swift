@@ -58,6 +58,8 @@ extension View {
 }
 
 struct AppearanceSettings: View {
+    @Environment(\.colorScheme) private var scheme
+    private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     @AppStorage(ProxaFinish.key) private var finish = ProxaFinish.liquid
     @AppStorage(ProxaFinish.transparencyKey) private var transparency = ProxaFinish.defaultTransparency
     @AppStorage(ProxaFinish.fadeKey) private var fade = ProxaFinish.defaultFade
@@ -66,7 +68,7 @@ struct AppearanceSettings: View {
 
     var body: some View {
         let forced = reduceTransparency || contrast == .increased
-        VStack(spacing: 12) {
+        VStack(spacing: 4) {
             HStack {
                 Label("Appearance", systemImage: "circle.lefthalf.filled").font(.headline)
                 Spacer()
@@ -75,33 +77,23 @@ struct AppearanceSettings: View {
                     transparency = ProxaFinish.defaultTransparency
                     fade = ProxaFinish.defaultFade
                 }
-                .buttonStyle(.plain).foregroundStyle(Ink.accent)
+                .buttonStyle(PanelActionStyle(.quiet))
                 .accessibilityLabel("Reset appearance")
             }
             Picker("Surface", selection: $finish) {
                 ForEach(ProxaFinish.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.labelsHidden().pickerStyle(.segmented)
+            }.labelsHidden().pickerStyle(.segmented).controlSize(.large).padding(.bottom, 8)
             if forced || finish == .contrast {
                 Text(finish == .contrast ? "Contrast keeps surfaces solid and the logo fully visible." :
                      "Your Mac’s accessibility settings keep surfaces solid and the logo fully visible.")
-                    .foregroundStyle(Ink.soft).frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(palette.textSecondary).frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                adjustment("Transparency", $transparency, range: 0...1)
-                adjustment("Idle fade", $fade, range: 0...0.65)
+                AppearanceSlider(title: "Transparency", value: $transparency, scale: .init(maximum: 100))
+                AppearanceSlider(title: "Idle fade", value: $fade, scale: .init(maximum: 65))
             }
         }
-        .padding(14)
-        .background(.white.opacity(0.48), in: .rect(cornerRadius: 17))
-    }
-
-    private func adjustment(_ title: String, _ value: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        HStack(spacing: 12) {
-            Text(title).frame(width: 102, alignment: .leading)
-            Slider(value: value, in: range, step: 0.05) { Text(title) }
-                .labelsHidden().accessibilityValue(value.wrappedValue.formatted(.percent.precision(.fractionLength(0))))
-            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                .monospacedDigit().frame(width: 44, alignment: .trailing)
-        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(palette.surfaceRaised, in: .rect(cornerRadius: 16, style: .continuous))
     }
 }

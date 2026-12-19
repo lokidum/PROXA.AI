@@ -23,6 +23,7 @@ import ViewInspector
             #expect(ratio(palette.accent, background) >= 4.5)
             #expect(ratio(palette.stopText, background) >= 4.5)
         }
+        #expect(ratio(palette.sliderTrack, palette.surfaceRaised) >= 3)
         #expect(ratio(.white, Ink.primary) >= 4.5)
     }
 

@@ -142,7 +142,7 @@ import AppKit
         let liveLesson = island.page == .compact && model.continuous &&
             (model.mode == .learn || !model.pointHint.isEmpty) &&
             [.listening, .thinking, .held].contains(island.phase)
-        let adaptive = [.drive, .meeting, .writing].contains(island.page) || liveLesson
+        let adaptive = [.drive, .meeting, .writing, .preferences, .words, .history].contains(island.page) || liveLesson
         let appearance = adaptive ? nil : NSAppearance(named: .aqua)
         if panel.appearance?.name != appearance?.name { panel.appearance = appearance }
         guard island.hasCard else { panel.orderOut(nil); return }

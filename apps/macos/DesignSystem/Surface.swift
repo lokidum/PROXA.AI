@@ -33,6 +33,10 @@ struct SurfaceTokens {
     var surfaceRaised: Color { dark ? Color(.sRGB, red:0.17,green:0.22,blue:0.30) : .white }
     var textPrimary: Color { dark ? Ink.mist : Ink.base }
     var textSecondary: Color { dark ? Color(.sRGB, red: 203/255, green: 211/255, blue: 224/255) : Ink.soft }
+    var sliderTrack: Color {
+        dark ? Color(.sRGB, red: 0.56, green: 0.61, blue: 0.69)
+             : Color(.sRGB, red: 0.52, green: 0.55, blue: 0.61)
+    }
     var separator: Color { textPrimary.opacity(0.18) }
     var accent: Color { dark ? Ink.haze : Ink.accent }
     var selectedFill: Color { Ink.haze }

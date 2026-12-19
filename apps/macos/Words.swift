@@ -156,46 +156,49 @@ struct ActivityItem: Identifiable {
         return model.keepWord ? "Stored locally as plain text. Avoid private details." : "Temporary spellings disappear when you quit."
     }
     private var label:String { history ? "History" : "Dictionary" }
-    private let ink = Color(red:0.025,green:0.12,blue:0.25)
-    private let accent = Color(red:0,green:0.32,blue:0.72)
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage(ProxaFinish.key) private var finish = ProxaFinish.liquid
+    private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
+    private var strong: Bool { contrast == .increased || finish == .contrast }
     var body:some View {
-        VStack(alignment:.leading,spacing:12) {
-            HStack(spacing:10) {
+        VStack(alignment:.leading,spacing:8) {
+            HStack(spacing:8) {
                 Button { owner.show() } label: {
                     Image(systemName:"chevron.left").frame(width:44,height:44).contentShape(.rect)
-                }.accessibilityLabel("Back to commands")
-                WaveMark().frame(width:34,height:22)
-                Text(label).font(.system(size:21,weight:.semibold))
+                }.buttonStyle(PanelActionStyle(.quiet)).accessibilityLabel("Back to commands")
+                WaveMark().frame(width:28,height:24).accessibilityHidden(true)
+                Text(label).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { owner.openWords(history:!history) } label: {
                     Label(history ? "Dictionary" : "History",systemImage:history ? "book" : "clock.arrow.circlepath")
                         .frame(minHeight:44).contentShape(.rect)
-                }.foregroundStyle(accent)
+                }.buttonStyle(PanelActionStyle(.quiet))
             }
             if history { activity } else { editor }
-        }.padding(.horizontal,22).padding(.vertical,15).buttonStyle(.plain)
-            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).glass(25)
+        }.padding(.horizontal,20).padding(.vertical,16).buttonStyle(.plain)
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).glass(24, adaptive: true)
     }
     @ViewBuilder private var editor:some View {
         Text("Review spelling changes before adding a spoken phrase to your draft. Typed text stays literal.")
-            .foregroundStyle(ink.opacity(0.78)).fixedSize(horizontal:false,vertical:true)
+            .font(.body).foregroundStyle(palette.textPrimary).fixedSize(horizontal:false,vertical:true)
         HStack {
             field("Heard", "new nick", $model.wordSource)
-            Image(systemName:"arrow.right").padding(.top,20)
+            Image(systemName:"arrow.right").padding(.top,20).foregroundStyle(palette.textPrimary).accessibilityHidden(true)
             field("Write", "Nunik", $model.wordSpelling)
         }
         HStack {
-            Toggle("Save on this Mac",isOn:$model.keepWord).toggleStyle(.switch)
+            Toggle("Save on this Mac",isOn:$model.keepWord).toggleStyle(.switch).frame(minHeight:44)
             Spacer()
             Button {
                 if let entry { owner.requestWord(.teach(entry)) }
             } label: {
-                Text("Review").fontWeight(.semibold).foregroundStyle(.white).frame(width:105,height:44)
-                    .background(accent.gradient,in:.rect(cornerRadius:13))
-            }.accessibilityHint(explanation).disabled(entry == nil || model.practice).opacity(entry == nil || model.practice ? 0.5 : 1)
+                Text("Review").font(.headline).frame(width:108, height:44).contentShape(.rect)
+            }.buttonStyle(PanelActionStyle(.primary))
+                .accessibilityHint(explanation).disabled(entry == nil || model.practice)
         }
         Text(explanation)
-            .font(.callout).foregroundStyle(ink.opacity(0.8)).fixedSize(horizontal:false,vertical:true)
+            .font(.callout).foregroundStyle(palette.textPrimary).fixedSize(horizontal:false,vertical:true)
         Divider()
         HStack {
             Text("Spellings · \(model.vocabulary.entries.count)").font(.headline)
@@ -203,20 +206,22 @@ struct ActivityItem: Identifiable {
             if !model.vocabulary.entries.isEmpty {
                 Button {
                     owner.ask(.init(action:.word(.erase),title:"Clear all spellings?",detail:"Remove all saved and temporary spellings from this Mac.",symbol:"trash",confirm:"Clear all"))
-                } label: { Text("Clear all").frame(minHeight:44).contentShape(.rect) }.disabled(model.practice).foregroundStyle(accent)
+                } label: { Text("Clear all").padding(.horizontal,12).frame(minHeight:44).contentShape(.rect) }
+                .buttonStyle(PanelActionStyle(.destructive)).disabled(model.practice)
             }
         }
         ScrollView {
             if model.vocabulary.entries.isEmpty {
-                Text("Try “Teach new nick as Nunik”").frame(maxWidth:.infinity).padding(.vertical,28)
-                    .background(.white.opacity(0.38),in:.rect(cornerRadius:14))
+                emptyState("No spellings yet", hint:"Try “Teach new nick as Nunik”")
             }
-            LazyVStack(spacing:5) {
+            LazyVStack(spacing:8) {
                 ForEach(model.vocabulary.entries) { item in
                     HStack {
                         VStack(alignment:.leading,spacing:4) {
-                            Text(item.heard + "  →  " + item.spelling).font(.system(size:15,weight:.medium))
-                            Text(item.saved ? "Saved on this Mac" : "This session").font(.caption)
+                            Text(item.heard + "  →  " + item.spelling).font(.body.weight(.medium))
+                                .fixedSize(horizontal:false,vertical:true)
+                                .accessibilityLabel("Heard " + item.heard + ", write " + item.spelling)
+                            Text(item.saved ? "Saved on this Mac" : "This session").font(.caption).foregroundStyle(palette.textSecondary)
                         }
                         Spacer()
                         Button {
@@ -225,21 +230,37 @@ struct ActivityItem: Identifiable {
                             model.keepWord = item.saved
                             model.wordNotice = ""
                         } label: { Image(systemName:"pencil").frame(width:44,height:44).contentShape(.rect) }
-                            .accessibilityLabel("Edit " + item.heard)
+                            .buttonStyle(PanelActionStyle(.quiet)).accessibilityLabel("Edit " + item.heard)
                         Button { owner.requestWord(.forget(item.heard)) } label: {
                             Image(systemName:"trash").frame(width:44,height:44).contentShape(.rect)
-                        }.accessibilityLabel("Forget " + item.heard)
-                    }.padding(.leading,13).padding(.vertical,5).background(.white.opacity(0.52),in:.rect(cornerRadius:13))
+                        }.buttonStyle(PanelActionStyle(.destructive)).accessibilityLabel("Forget " + item.heard)
+                    }.padding(.leading,12).padding(.trailing,8).padding(.vertical,8)
+                        .background(palette.surfaceRaised,in:.rect(cornerRadius:16,style:.continuous))
                         .disabled(model.practice)
                 }
             }
         }
     }
-    func field(_ label:String,_ hint:String,_ text:Binding<String>) -> some View {
-        VStack(alignment:.leading,spacing:5) {
+    private func emptyState(_ title: String, hint: String) -> some View {
+        VStack(spacing: 8) {
+            Text(title).font(.headline)
+            Text(hint).font(.body).foregroundStyle(palette.textSecondary)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }.padding(16).frame(maxWidth: .infinity, minHeight: 96)
+            .background(palette.surfaceRaised, in: .rect(cornerRadius: 16, style: .continuous))
+    }
+
+    private func field(_ label:String,_ hint:String,_ text:Binding<String>) -> some View {
+        VStack(alignment:.leading,spacing:4) {
             Text(label).font(.headline)
-            TextField(label,text:text,prompt:Text(hint).foregroundStyle(ink.opacity(0.48))).textFieldStyle(.plain).font(.system(size:16))
-                .padding(.horizontal,12).frame(height:44).background(.white.opacity(0.75),in:.rect(cornerRadius:12))
+            TextField(label,text:text,prompt:Text(hint).foregroundStyle(palette.textSecondary)).textFieldStyle(.plain).font(.title3)
+                .padding(.horizontal,12).frame(minHeight:44)
+                .background(palette.surfaceRaised,in:.rect(cornerRadius:12, style:.continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius:12,style:.continuous)
+                        .strokeBorder(strong ? palette.textPrimary : palette.separator, lineWidth:strong ? 2 : 1)
+                        .allowsHitTesting(false)
+                }
                 .accessibilityLabel(label).disabled(model.practice)
                 .onChange(of:text.wrappedValue) { model.wordNotice = "" }
         }
@@ -249,32 +270,41 @@ struct ActivityItem: Identifiable {
             model.historyEnabled = value
             owner.historyStore?.enabled = value
             owner.persistActivity()
-        })).toggleStyle(.switch)
-        Text("Action names only. Turning this off clears history.").font(.caption).foregroundStyle(Ink.soft)
+        })).toggleStyle(.switch).frame(minHeight:44)
+        Text("Action names only. Turning this off clears history.").font(.callout).foregroundStyle(palette.textPrimary)
         Divider()
         ScrollView {
-            if model.activity.isEmpty { Text("No activity yet").padding(.top,50) }
-            LazyVStack(spacing:6) {
+            if model.activity.isEmpty {
+                emptyState("No activity yet", hint: model.historyEnabled ? "Recent actions will appear here." : "Activity history is off.")
+            }
+            LazyVStack(spacing:8) {
                 ForEach(model.activity) { item in
                     HStack {
-                        Text(item.date.formatted(.dateTime.weekday(.abbreviated).hour().minute())).font(.caption.monospacedDigit())
-                        Text(item.event.rawValue).font(.body.weight(.medium))
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(item.event.rawValue).font(.body.weight(.medium))
+                            Text(item.date.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                                .font(.caption.monospacedDigit()).foregroundStyle(palette.textSecondary)
+                        }
                         Spacer()
                         if item.revision == model.revision && model.draft.canUndo && !model.practice {
                             Button {
                                 if item.revision == model.revision { owner.undoPhrase() }
-                            } label: { Text("Undo").frame(minWidth:50,minHeight:44).contentShape(.rect) }.foregroundStyle(accent)
+                            } label: { Text("Undo").frame(minWidth:50,minHeight:44).contentShape(.rect) }.buttonStyle(PanelActionStyle(.quiet))
                         }
                         Button {
                             model.activity.removeAll { $0.id == item.id }
                             owner.persistActivity()
-                        } label: { Image(systemName:"trash").frame(width:44,height:44) }
+                        } label: { Image(systemName:"trash").frame(width:44,height:44).contentShape(.rect) }
+                        .buttonStyle(PanelActionStyle(.destructive))
                         .accessibilityLabel("Remove " + item.event.rawValue + " from history")
-                    }.padding(.horizontal,12).frame(minHeight:46)
-                        .background(.white.opacity(0.55),in:.rect(cornerRadius:12))
+                    }.padding(.leading,12).padding(.trailing,8).padding(.vertical,8)
+                        .background(palette.surfaceRaised,in:.rect(cornerRadius:16,style:.continuous))
                 }
             }
         }
-        Button("Clear history") { model.activity.removeAll(); owner.persistActivity() }.frame(minHeight:44).disabled(model.activity.isEmpty)
+        Button { model.activity.removeAll(); owner.persistActivity() } label: {
+            Label("Clear history", systemImage: "trash")
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+        }.buttonStyle(PanelActionStyle(.destructive)).disabled(model.activity.isEmpty)
     }
 }

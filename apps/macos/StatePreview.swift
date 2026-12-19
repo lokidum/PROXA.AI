@@ -258,6 +258,20 @@ import SwiftUI
         showMatch(search,index:1)
         _ = capture(card,"search")
         stop()
+        precondition(historyStore == nil && wordStore == nil)
+        openWords()
+        _ = capture(card,"words-empty")
+        model.wordSource = "42"
+        model.wordSpelling = "Example"
+        _ = capture(card,"words-invalid")
+        model.wordSource = "blue bird"
+        model.wordSpelling = "Bluebird"
+        _ = capture(card,"words-ready")
+        model.practice = true
+        _ = capture(card,"words-practice")
+        model.practice = false
+        model.wordSource = ""
+        model.wordSpelling = ""
         model.vocabulary.put(.init(heard:"new nick",spelling:"Nunik",saved:false)!)
         model.vocabulary.put(.init(heard:"proxy",spelling:"Proxa",saved:true)!)
         openWords()
@@ -267,6 +281,10 @@ import SwiftUI
         approve(island.request!.id)
         openWords(history:true)
         _ = capture(card,"activity")
+        let sampleActivity = model.activity
+        model.activity = []
+        _ = capture(card,"activity-empty")
+        model.activity = sampleActivity
         show()
         drawer(.settings)
         _ = capture(card,"settings")
