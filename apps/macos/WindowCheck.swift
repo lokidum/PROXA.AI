@@ -51,6 +51,18 @@ import Cocoa
             approve(request.id)
             precondition(island.windowNumbers == nil && island.request == nil && island.queued == nil && !island.expanded)
         }
+        for choice in WindowChoice.allCases {
+            let named = sampleWindow()
+            displayWindow(named)
+            numberCapture(named.id).execute("Choose " + choice.title)
+            guard case let .window(bound,selected) = island.request?.action else { preconditionFailure() }
+            precondition(bound.id == named.id && choice == selected && island.queued == nil)
+            stop()
+        }
+        displayWindow(other)
+        numberCapture(other.id).execute("Choose minimise")
+        precondition(island.request == nil && validNumbers(other.id))
+        stop()
         displayWindow(sample)
         let expired = numberCapture(sample.id)
         island.numbersDeadline = 0

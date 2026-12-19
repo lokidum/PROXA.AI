@@ -25,8 +25,8 @@ enum WindowChoice: Int, CaseIterable {
         var phrase = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let last = phrase.last, ".!?".contains(last) { phrase.removeLast() }
         return switch phrase {
-        case "choose one", "choose 1", "choose number one", "choose number 1": .zoom
-        case "choose two", "choose 2", "choose number two", "choose number 2": .minimise
+        case "choose zoom", "choose one", "choose 1", "choose number one", "choose number 1": .zoom
+        case "choose minimise", "choose minimize", "choose two", "choose 2", "choose number two", "choose number 2": .minimise
         default: nil
         }
     }

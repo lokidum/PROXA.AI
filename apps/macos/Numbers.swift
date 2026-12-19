@@ -87,7 +87,7 @@ import SwiftUI
             if let window = self.island.windowNumbers {
                 guard let choice = WindowChoice.parse(text), window.frames[choice] != nil else {
                     self.numberVoice = nil
-                    self.report("Choose a displayed number or say “stop”.")
+                    self.report("Choose a displayed name or number, or say “stop”.")
                     return
                 }
                 self.chooseWindow(choice,id:id)
