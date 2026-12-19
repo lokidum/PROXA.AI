@@ -36,7 +36,9 @@ func runImageSelectionTests() {
     for invalid: Set<Int> in [[],[-1],[0,4]] {
         check(source.proposal(invalid,draft:draft) == nil,"reject invalid line selection")
     }
-    for bad in [[],[""],["one\ntwo"],["test\u{202E}"],["line\tend"],["\u{2029}"],Array(repeating:"a",count:501),[String(repeating:"😀",count:15001)]] {
+    let almost = String(repeating:"a",count:29_998)
+    check((try? ImageSelection(lines:[almost,"b"],revision:revision)) != nil,"count the newline at the source limit")
+    for bad in [[],[""],[almost,"bc"],["\u{200B}"],["\u{FEFF}"],["one\ntwo"],["test\u{202E}"],["line\tend"],["\u{2029}"],Array(repeating:"a",count:501),[String(repeating:"😀",count:15001)]] {
         check((try? ImageSelection(lines:bad,revision:revision)) == nil,"bound and validate source before review")
     }
     _ = draft.append(String(repeating:"x",count:9997))

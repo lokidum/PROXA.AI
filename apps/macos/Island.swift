@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case compact, inspector, console, words, history, numbers }
-    enum Action { case transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageText), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Action { case transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -14,7 +14,11 @@ import AppKit
             return false
         }
         var isTransfer:Bool { if case .transfer = action { return true }; return false }
-        var isImage:Bool { if case .image = action { return true }; return false }
+        var imageSession:UUID? {
+            if case .image(let review) = action { return review.session }
+            return nil
+        }
+        var isImage:Bool { imageSession != nil }
         var isWord:Bool { if case .word = action { return true }; return false }
     }
     var phase = Phase.idle
@@ -49,6 +53,7 @@ import AppKit
             switch phase {
             case .approval:
                 if case .plan = request?.action { return .init(width:460,height:520) }
+                if case .image(let review) = request?.action, !review.confirming { return .init(width:480,height:580) }
                 if request?.isImage == true || request?.isTransfer == true { return .init(width:440,height:410) }
                 return .init(width:request?.isWord == true ? 410 : 352,height:request?.isWord == true ? 356 : 270)
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
@@ -161,18 +166,26 @@ import AppKit
         case .window(let snapshot,_): island.deadline = snapshot.deadline - 1.6
         case .desktop, .transfer: island.deadline = capturedAt + 23
         case .plan(let review): island.deadline = review.deadline
-        case .image: island.deadline = now + 180
+        case .image(let review): island.deadline = review.deadline
         case .word: island.deadline = now + 60
         case .copy: island.deadline = now + 24
         }
         guard island.deadline > now else { expireRequest(); return }
         let id = request.id
+        let session = request.imageSession
+        let sameImage = session != nil && session == island.request?.imageSession
+        let updatingRows = sameImage && request.title == island.request?.title
         island.request = request
+        // Keep focus and VoiceOver feedback on the row that just changed.
+        if updatingRows { return }
         report(request.title + " Waiting for you")
         present(.approval)
         panel.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.asyncAfter(deadline:.now() + (island.deadline - now)) {
-            guard self.island.request?.id == id else { return }
+        // A single timer covers selection, preview and Back. Capture only IDs.
+        guard !sameImage else { return }
+        DispatchQueue.main.asyncAfter(deadline:.now() + (island.deadline - now)) { [weak self] in
+            guard let self, let current = self.island.request,
+                  current.id == id || (session != nil && current.imageSession == session) else { return }
             self.expireRequest()
         }
     }
@@ -184,10 +197,12 @@ import AppKit
     func approve(_ id:UUID, original:Bool = false) {
         guard island.phase == .approval, let request = island.request, request.id == id, !model.guided, !model.practice else { return }
         guard ProcessInfo.processInfo.systemUptime < island.deadline else { expireRequest(); return }
+        if case .image(let review) = request.action, !review.confirming || review.proposal == nil { return }
         island.request = nil
         switch request.action {
         case .plan(let review): beginPlan(review,id:id)
-        case .image(let proposal): addImage(proposal)
+        case .image(let review):
+            if let proposal = review.proposal { addImage(proposal) }
         case let .word(proposal):
             island.phase = .idle
             if original, case let .append(text,_) = proposal { appendPhrase(text) }

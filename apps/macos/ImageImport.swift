@@ -1,6 +1,24 @@
 import AppKit
 import UniformTypeIdentifiers
 
+struct ImageReviewState {
+    let session = UUID()
+    let scan: ImageScan
+    let source: ImageSelection
+    let deadline: TimeInterval
+    var selected: Set<Int>
+    var proposal: ImageText?
+    var confirming = false
+
+    init(scan: ImageScan, draft: Draft, revision: UUID) throws {
+        self.scan = scan
+        source = try ImageSelection(lines:scan.lines.map(\.text),revision:revision)
+        deadline = ProcessInfo.processInfo.systemUptime + 180
+        selected = Set(source.lines.indices)
+        proposal = source.proposal(selected,draft:draft)
+    }
+}
+
 @MainActor final class ImageImport {
     let reader = ImageReader()
     let revision: UUID
@@ -74,7 +92,7 @@ import UniformTypeIdentifiers
             self.imageError("Reading took too long. Try a smaller image.")
         }
         imageQueue.async { [weak self,weak job,reader = job.reader] in
-            let result = Result { try reader.read(url) }
+            let result = Result { try reader.scan(url) }
             DispatchQueue.main.async { [weak self,weak job] in
                 guard let self, let job else { return }
                 self.finishImage(result,job:job)
@@ -82,7 +100,7 @@ import UniformTypeIdentifiers
         }
     }
 
-    func finishImage(_ result:Result<String,Error>,job:ImageImport) {
+    func finishImage(_ result:Result<ImageScan,Error>,job:ImageImport) {
         guard island.imageImport === job else { return }
         guard island.phase == .thinking, !model.active, !model.guided, !model.practice,
               model.revision == job.revision, ProcessInfo.processInfo.systemUptime < job.deadline else {
@@ -90,10 +108,9 @@ import UniformTypeIdentifiers
             return
         }
         do {
-            let proposal = try ImageText(result.get(),draft:draft,revision:job.revision)
+            let review = try ImageReviewState(scan:result.get(),draft:draft,revision:job.revision)
             island.imageImport = nil
-            ask(.init(action:.image(proposal),title:"Review image text",detail:proposal.text,
-                      symbol:"text.viewfinder",confirm:"Add to draft"))
+            presentImage(review)
         } catch ImageReadError.empty, ImageText.Failure.empty {
             imageError("No text found. Try a clearer image.")
         } catch ImageReadError.tooLarge {
@@ -105,6 +122,43 @@ import UniformTypeIdentifiers
         } catch {
             imageError("Couldn’t read the image. Choose a local PNG or JPEG.")
         }
+    }
+
+    private func presentImage(_ review:ImageReviewState) {
+        ask(.init(action:.image(review),title:review.confirming ? "Review image text" : "Choose image lines",
+                  detail:review.proposal?.text ?? "",symbol:"text.viewfinder",confirm:"Add to draft"))
+    }
+
+    private func currentImage(_ id:UUID) -> ImageReviewState? {
+        guard island.phase == .approval, let request = island.request, request.id == id,
+              case .image(let review) = request.action else { return nil }
+        guard !model.practice, !model.guided, !model.active, model.revision == review.source.revision,
+              ProcessInfo.processInfo.systemUptime < island.deadline else {
+            island.request = nil
+            imageError("Image review expired or the draft changed. Try again.")
+            return nil
+        }
+        return review
+    }
+
+    func selectImageLines(_ selected:Set<Int>,id:UUID) {
+        guard var review = currentImage(id), !review.confirming,
+              selected.allSatisfy(review.source.lines.indices.contains), selected != review.selected else { return }
+        review.selected = selected
+        review.proposal = review.source.proposal(selected,draft:draft)
+        presentImage(review)
+    }
+
+    func reviewImageSelection(_ id:UUID) {
+        guard var review = currentImage(id), !review.confirming, review.proposal != nil else { return }
+        review.confirming = true
+        presentImage(review)
+    }
+
+    func editImageSelection(_ id:UUID) {
+        guard var review = currentImage(id), review.confirming else { return }
+        review.confirming = false
+        presentImage(review)
     }
 
     func imageError(_ message:String) {

@@ -24,12 +24,12 @@ struct ImageSelection {
     init(lines: [String], revision: UUID) throws {
         guard !lines.isEmpty else { throw ImageText.Failure.empty }
         guard lines.count <= 500 else { throw ImageText.Failure.full }
-        var remaining = 30_000
+        var remaining = 30_000 - (lines.count - 1)
         for line in lines {
             guard line.utf16.prefix(remaining + 1).count <= remaining else { throw ImageText.Failure.full }
             remaining -= line.utf16.count
             guard !line.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
-                  !line.unicodeScalars.contains(where:{ $0.properties.isBidiControl ||
+                  !line.unicodeScalars.contains(where:{ $0.properties.isDefaultIgnorableCodePoint ||
                     $0.properties.generalCategory == .control || CharacterSet.newlines.contains($0) })
             else { throw ImageText.Failure.unsafe }
         }

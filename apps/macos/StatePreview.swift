@@ -66,7 +66,11 @@ import SwiftUI
         imageJob.deadline = ProcessInfo.processInfo.systemUptime + 90
         island.imageImport = imageJob
         present(.thinking)
-        finishImage(.success("Campaign review\nTuesday 10 am\n\nCheck the new product photos.\nConfirm the launch date with Mia."),job:imageJob)
+        let sample = sampleImageScan("Campaign review\nTuesday 10 am\nCheck the new product photos.\nConfirm the launch date with Mia.")
+        finishImage(.success(sample),job:imageJob)
+        selectImageLines([0,2,3],id:island.request!.id)
+        _ = capture(card,"image-selection")
+        reviewImageSelection(island.request!.id)
         _ = capture(card,"image-review")
         stop()
         run("Plan draft Hi Mia, then new line then draft The first samples are ready. then draft Can we meet on Tuesday?",pid:front)
