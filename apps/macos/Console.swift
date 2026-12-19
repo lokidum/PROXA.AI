@@ -166,7 +166,7 @@ struct Console: View {
                             .font(.system(size:model.status == "Ready" ? min(32, model.size+4) : model.size,weight:.semibold)).tracking(-0.75).multilineTextAlignment(.center)
                             .lineLimit(3).minimumScaleFactor(0.68)
                         if model.status == "Ready" {
-                            Text(model.practice ? "Practice mode · actions off" : "Try “Open Chrome” or type a command.").font(.system(size:14)).foregroundStyle(palette.textSecondary)
+                            Text(model.practice ? "Practice mode · actions off" : model.drawer == .draft && model.ready ? "Talk once runs commands. Dictate note adds text." : "Try “Open Chrome” or type a command.").font(.system(size:14)).foregroundStyle(palette.textSecondary)
                         }
                     } else {
                         if model.recording { VoiceRibbon(mode:.listening,model:model).frame(width:170,height:25) }
@@ -246,7 +246,7 @@ struct Console: View {
                         .disabled(model.active || model.checking)
                     tab(.guide,"command")
                     tab(.settings,"slider.horizontal.3")
-                }.background(palette.surfaceRaised, in: .rect(cornerRadius: 12, style: .continuous))
+                }.disabled(model.active).background(palette.surfaceRaised, in: .rect(cornerRadius: 12, style: .continuous))
                 if let drawer = model.drawer {
                     // Replace just the drawer. Never cross-fade controls from two pages.
                     detail(drawer)
@@ -336,7 +336,11 @@ struct Console: View {
 
     private var draftHeader: some View {
         HStack {
-            Text("Cleared on quit").font(.callout).foregroundStyle(palette.textSecondary)
+            Button(action:owner.beginNote) {
+                Label(model.ready ? "Dictate note" : "Voice access",systemImage:"mic.fill").padding(.horizontal,8).frame(minHeight:44).contentShape(.rect)
+            }.buttonStyle(PanelActionStyle(.secondary))
+                .disabled(!owner.canBeginNote)
+                .accessibilityHint(model.ready ? "Dictate one local note. Commands become text. Say Proxa stop to cancel." : "Check microphone and speech access. Recording starts separately.")
             Spacer()
             Button { owner.run("insert draft",pid:owner.front) } label: {
                 Text("Insert in TextEdit").frame(minHeight:44).contentShape(.rect)
@@ -351,7 +355,7 @@ struct Console: View {
     }
 
     private var draftContent: some View {
-        Text(model.draft.text.isEmpty ? "Say “Draft” followed by your words." : model.draft.text)
+        Text(model.draft.text.isEmpty ? "Dictate a note without saying “Draft”. Notes clear on quit." : model.draft.text)
             .font(.system(size:model.size)).frame(maxWidth:.infinity,alignment:.leading)
             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
     }
@@ -362,7 +366,7 @@ struct Console: View {
             wideButton("Redo",action:owner.redoPhrase).disabled(!model.draft.canRedo)
             wideButton("Read aloud",action:owner.readPhrase).disabled(!model.draft.canUndo)
             wideButton("Copy",action:owner.copyDraft).disabled(!model.draft.canUndo)
-        }.disabled(model.practice)
+        }.disabled(model.practice || model.active)
     }
 
     @ViewBuilder private func detail(_ drawer:ConsoleState.Drawer) -> some View {

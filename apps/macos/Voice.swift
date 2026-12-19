@@ -87,6 +87,10 @@ final class Voice {
     var directSpeech = false
     var guidedTime = false
     var practiceRecognition = false
+    enum NoteResult { case complete(String), incomplete(String), stop }
+    typealias NoteHandler = @MainActor (NoteResult) -> Void
+    private var noteHandler: NoteHandler?
+    var dictatingNote: Bool { noteHandler != nil }
     var pause = VoiceSession.Pause.standard
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var bufferReceived: () -> Void = {}
@@ -147,7 +151,7 @@ final class Voice {
         report("Allow access in Privacy & Security")
     }
 
-    func begin(handsFree: Bool = false, limit: TimeInterval = VoiceSession.captureLimit, monitorWake:Bool = false) {
+    func begin(handsFree: Bool = false, limit: TimeInterval = VoiceSession.captureLimit, monitorWake:Bool = false, note:NoteHandler? = nil) {
         guard !active else { return }
         permission?.cancel()
         guard AVCaptureDevice.authorizationStatus(for:.audio) == .authorized else {
@@ -163,7 +167,7 @@ final class Voice {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { emptyFailure("Check your input device"); return }
 
-        guard let sink = makeStream(handsFree:handsFree,limit:limit,monitorWake:monitorWake) else { return }
+        guard let sink = makeStream(handsFree:handsFree,limit:limit,monitorWake:monitorWake,note:note) else { return }
         do {
             try sink.install(on: input)
             self.engine = engine
@@ -176,10 +180,12 @@ final class Voice {
         report(handsFree ? (pause == .manual ? "Listening. Choose Finish." : "Listening. Pause to finish.") : "Listening. Release to finish.")
     }
 
-    private func makeStream(handsFree:Bool,limit:TimeInterval,monitorWake:Bool) -> AudioSink? {
+    private func makeStream(handsFree:Bool,limit:TimeInterval,monitorWake:Bool,note:NoteHandler?) -> AudioSink? {
+        guard note == nil || (!directSpeech && !practiceRecognition && !guidedTime && !monitorWake && handsFree) else { return nil }
+        noteHandler = note
         overlapsLesson = teacherSpeaking()
         delivery = SpeechDelivery()
-        let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime, drive:directSpeech)
+        let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime, drive:directSpeech, literalNote:dictatingNote)
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
             if self.overlapsLesson && LessonAudio.interrupts(text) {
@@ -202,7 +208,7 @@ final class Voice {
         let consume: @Sendable (AVAudioPCMBuffer) -> Void
         #if compiler(>=6.2)
         if #available(macOS 26, *), let installed {
-            let mode:LocalTranscriber.Mode = directSpeech ? .drive : practiceRecognition ? .practice : .command
+            let mode:LocalTranscriber.Mode = dictatingNote ? .note : directSpeech ? .drive : practiceRecognition ? .practice : .command
             let pipeline = LocalTranscriber(locale:installed,mode:mode,monitorWake:monitorWake,
                 draftOptions:{ [weak self] options in
                     guard let self, self.session.id == id, self.active else { return }
@@ -251,8 +257,8 @@ final class Voice {
     #if DEBUG
     /// Feed generated PCM at real-time speed through the same converter, level
     /// meter and silence detector as the microphone. Never open an input node.
-    func streamTestAudio(_ file: AVAudioFile, handsFree:Bool = true, monitorWake:Bool = false, started:(() -> Void)? = nil) async throws {
-        guard installed != nil, let sink = makeStream(handsFree:handsFree,limit:15,monitorWake:monitorWake),
+    func streamTestAudio(_ file: AVAudioFile, handsFree:Bool = true, monitorWake:Bool = false, note:NoteHandler? = nil, started:(() -> Void)? = nil) async throws {
+        guard installed != nil, let sink = makeStream(handsFree:handsFree,limit:15,monitorWake:monitorWake,note:note),
               let chunk = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024) else { return }
         started?()
         while self.sink === sink && recording && file.framePosition < file.length {
@@ -274,7 +280,7 @@ final class Voice {
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
-        request.contextualStrings = ["TextEdit", "Proxa stop", "scroll down", "Nunik", "Proxa", "Show grid", "Move right", "Google Chrome", "Open Chrome", "Canva", "open link"]
+        request.contextualStrings = dictatingNote ? ["Proxa", "Proxa stop"] : ["TextEdit", "Proxa stop", "scroll down", "Nunik", "Proxa", "Show grid", "Move right", "Google Chrome", "Open Chrome", "Canva", "open link"]
         recogniser = speech
         task = speech.recognitionTask(with:request) { result,error in
             let text = result?.bestTranscription.formattedString ?? ""
@@ -311,6 +317,11 @@ final class Voice {
             report("Mic off. Finish within 8 seconds or choose Stop.")
         case .run(let text):
             guard delivery.deliverFinalTranscriptIfNeeded() else { return }
+            if let noteHandler {
+                cancel()
+                noteHandler(.complete(text))
+                return
+            }
             let options = pendingDraft
             cancel()
             if directSpeech, let command = Drive.addressed(text),
@@ -322,12 +333,22 @@ final class Voice {
             defer { deliveredDraft = nil }
             execute(text)
         case .review(let text):
+            if let noteHandler {
+                cancel()
+                noteHandler(.incomplete(text))
+                return
+            }
             cancel()
             review(text)
 
         case .failed(let reason):
             emptyFailure(reason)
         case .stop:
+            if let noteHandler {
+                cancel()
+                noteHandler(.stop)
+                return
+            }
             // The controller revokes desktop work before tearing down audio.
             if let spokenStop { spokenStop() } else { execute("stop") }
             if engine != nil { cancel() }
@@ -352,6 +373,7 @@ final class Voice {
     }
 
     func cancel() {
+        noteHandler = nil
         pendingDraft = nil
         session.cancel()
         timer?.cancel()

@@ -239,7 +239,7 @@ import AVFoundation
         } catch { fail("fixture") }
         Task {
             do {
-                try await app.voice.streamTestAudio(file) {
+                try await app.voice.streamTestAudio(file, started: {
                     app.reportCaptureStatus("Listening")
                     app.present(.listening)
                     if let previous = self.lastFinal ?? self.silenceBegan {
@@ -252,7 +252,7 @@ import AVFoundation
                         self.lastFinal = nil
                         self.silenceBegan = nil
                     } else if self.starts != 1 { self.fail("unmeasured restart") }
-                }
+                })
             } catch { fail("audio stream") }
         }
     }

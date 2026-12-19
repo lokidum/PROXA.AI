@@ -159,11 +159,11 @@ final class LocalTranscriber {
     }
 
     enum Mode {
-        case command, drive, practice, macCaptions, meetingMic, meetingCall
+        case command, drive, note, practice, macCaptions, meetingMic, meetingCall
 
         var prefersDictation:Bool {
             switch self {
-            case .drive, .practice, .macCaptions: true
+            case .drive, .note, .practice, .macCaptions: true
             case .command, .meetingMic, .meetingCall: false
             }
         }
@@ -181,21 +181,21 @@ final class LocalTranscriber {
             let module = DictationTranscriber(locale:locale,contentHints:rollingCaptions ? [] : [.shortForm],
                 transcriptionOptions:drive ? [] : [.punctuation],reportingOptions:drive
                     ? [.volatileResults,.frequentFinalization,.alternativeTranscriptions]
-                    : [.volatileResults,.frequentFinalization],attributeOptions:drive ? [.audioTimeRange] : [])
+                    : [.volatileResults,.frequentFinalization],attributeOptions:drive || mode == .note ? [.audioTimeRange] : [])
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
-                      commandSegments:mode == .command || drive,
+                      commandSegments:mode == .command || drive || mode == .note, literalNote:mode == .note,
                       draftOptions:drive ? draftOptions : nil,
                       interruptSegment:microphoneInterrupt,receive:receive)
         } else {
             var preset = SpeechTranscriber.Preset.progressiveTranscription
-            if mode == .command { preset.attributeOptions.insert(.audioTimeRange) }
+            if mode == .command || mode == .note { preset.attributeOptions.insert(.audioTimeRange) }
             let offerDrafts = mode == .command && monitorWake && draftOptions != nil
             if offerDrafts { preset.reportingOptions.insert(.alternativeTranscriptions) }
             let module = drive
                 ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[.audioTimeRange])
                 : SpeechTranscriber(locale:locale,preset:preset)
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
-                      commandSegments:mode == .command || drive,
+                      commandSegments:mode == .command || drive || mode == .note, literalNote:mode == .note,
                       draftOptions:offerDrafts || drive ? draftOptions : nil, speechModelFailed:speechModelFailed,
                       role:monitorWake && mode == .command && Self.supportsDictation(locale) && !Self.failedMonitors.contains(locale) ? .monitoredCommand : .standard,
                       interruptSegment:microphoneInterrupt,receive:receive)
@@ -205,7 +205,7 @@ final class LocalTranscriber {
     private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor }
 
     private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,
-        commandSegments:Bool = false,
+        commandSegments:Bool = false, literalNote:Bool = false,
         draftOptions: (@MainActor (DraftAlternatives) -> Void)? = nil,
         speechModelFailed: @escaping @MainActor () -> Void = {},
         role:RecognitionRole = .standard,
@@ -284,7 +284,7 @@ final class LocalTranscriber {
                         if words.isEmpty {
                             words = [.init(text:phrase,start:result.range.start.seconds,end:result.range.end.seconds)]
                         }
-                        if let stop = segmentStop.interruption(words:words,combined:(confirmed + [phrase]).joined(separator:" "),final:result.isFinal) {
+                        if let stop = segmentStop.interruption(words:words,combined:(confirmed + [phrase]).joined(separator:" "),final:result.isFinal,literalNote:literalNote) {
                             receive(stop,false,false)
                             self?.cancel()
                             throw CancellationError()

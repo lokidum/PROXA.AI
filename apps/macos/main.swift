@@ -48,6 +48,7 @@ final class Strip: NSPanel {
     }
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
     func drawer(_ value: ConsoleState.Drawer?) {
+        if voice.dictatingNote && value != .draft { stop() }
         if value != nil && island.exclusive { return }
         model.refresh()
         if value != .draft { model.wordings = nil }
@@ -182,6 +183,14 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
+        if let index = arguments.firstIndex(of:"--literal-note-test") {
+            let paths = Array(arguments.dropFirst(index + 1))
+            Task {
+                do { try await checkLiteralNotes(paths); exit(0) }
+                catch { print("Note test failed", error); exit(1) }
+            }
+            return
+        }
         // Exit before permissions, shortcut handlers, history and network observation.
         if let index = arguments.firstIndex(of:"--drive-sequence-test") {
             guard arguments.indices.contains(index+1) else { exit(64) }
@@ -300,6 +309,11 @@ final class Strip: NSPanel {
             if !self.voice.active {
                 if self.wordingCapture != nil { self.model.wordings = nil }
                 self.endDrive()
+            }
+            if self.voice.dictatingNote {
+                self.reportCaptureStatus(self.voice.recording ? "Dictating a local note" : "Finishing your note")
+                self.present(self.voice.recording ? .listening : .thinking, page:.console)
+                return
             }
             if self.model.continuous && self.voice.active {
                 self.reportCaptureStatus(message)
@@ -564,6 +578,7 @@ final class Strip: NSPanel {
             checkDrive()
             checkEditorSession()
             checkWordings()
+            checkNoteDestination()
             checkSpokenWordings()
             let sample = Self.sampleResults()
             let savedTarget = (voiceTarget,speechWindowID)
@@ -742,6 +757,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
+        if voice.dictatingNote { stop() }
         if subtitles.phase != .meeting { subtitles.stop() }
         if island.exclusive { return }
         if model.continuous && island.phase != .approval { stop() }

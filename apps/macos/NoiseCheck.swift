@@ -32,7 +32,7 @@ import AVFoundation
             voice.spokenStop = { unexpected = true }
             defer { voice.cancel() }
             var started = false
-            try await voice.streamTestAudio(silent,handsFree:false,monitorWake:true) { started = true }
+            try await voice.streamTestAudio(silent,handsFree:false,monitorWake:true,started:{ started = true })
             guard started, voice.recording, silent.length > 0, silent.framePosition == silent.length else {
                 throw TestFailure.unavailable
             }

@@ -202,6 +202,7 @@ import AppKit
         if island.hasCard && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func logo() {
+        if voice.dictatingNote { stop(); return }
         guard island.imageImport == nil else { return }
         if island.numbersID != nil { stop(); return }
         if island.exclusive { return }
@@ -211,6 +212,7 @@ import AppKit
         else if island.phase != .approval && !model.guided && !model.checking { island.page = .compact; position() }
     }
     func inspect() {
+        if voice.dictatingNote { stop(); return }
         guard !island.exclusive else { return }
         guard island.imageImport == nil else { return }
         endNumbers()
