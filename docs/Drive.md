@@ -9,6 +9,18 @@
 
 Only the four exact public collections are recognised. Regional URLs, filtered pages, private windows, unlabelled cards and links with tracking parameters may yield no choices. Proxa validates the initial public Canva template address and hands it to Chrome. Canva controls subsequent redirects. This handoff does not create, edit, publish or export a design.
 
+## Work in a Canva design
+
+Use Self Drive in Google Chrome with Accessibility access. Say “Proxa” for each of these requests, even with the optional wake word turned off.
+
+1. On a public template preview, say “Proxa, customise this template”. Canva may create an editable copy in your account. If Canva opens a sign-in or payment screen, Proxa leaves it alone.
+2. Wait for the editor to load. Say “Proxa, show Canva text” to request the Text control.
+3. In the open Text panel, say “Proxa, add a heading” or “Proxa, add a text box”. This can change a design that Canva automatically saves. Check the result before repeating. These controls insert a placeholder only.
+
+Proxa requests a single Accessibility press. It cannot verify that Canva applied the change. It does not send keystrokes, paste text, publish or export. A later Stop cannot undo a press already sent. If a control is hidden, duplicated or missing from the Accessibility tree, use the grid or reposition the page. The supported editor paths end in /design/id/edit or /design/id/token/edit without query parameters. The preview must have a public template detail address. The exact English labels and panel roles available to Chrome may vary.
+
+When speech begins in Self Drive with Chrome in front, Proxa checks the active window title for private browsing and checks the page address locally. Only eligible Canva documents get a temporary binding to the current utterance. Changing the active app, switching documents, retrying incomplete speech or saying Stop invalidates the pending request. The binding is not saved to history. No document body or text field values are needed.
+
 ## Interrupt a command
 
 During continuous Drive, the X stays in place between commands. A filled microphone means capture is active. An outlined microphone means capture is off. You can still select the X to cancel a pending restart.

@@ -1,6 +1,8 @@
-# Proxa 0.77.0 | Voice control for Mac
+# Proxa 0.78.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+In Chrome, try **Proxa, customise this template** on a public Canva preview. This can create a copy in your Canva account. In a test design, try **Proxa, show Canva text**, then **Proxa, add a heading** or **Proxa, add a text box**. Each phrase requests one visible control. Check the page before repeating. These commands still need a live Canva trial.
 
 In **Self Drive**, say “Proxa, open Canva poster templates”. Once Chrome shows the gallery, say “Proxa, show templates”. Choose a visible option with “Proxa, open template two” or select its row. See [Drive](docs/Drive.md) for title choices and limits.
 

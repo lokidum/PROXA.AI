@@ -131,3 +131,5 @@ Version 0.75.0 holds at 44%. The secondary local recogniser can now interrupt a 
 Version 0.76.0 holds at 44%. Local note dictation has separate command isolation and Stop checks. Verify it with a microphone, Voice Control and VoiceOver. Compare a natural pause within a note to an intentional spoken interruption. Test quitting, selection, undo and refusal of microphone access with a new user.
 
 Version 0.77.0 holds at 44%. Test the picker on a real Canva gallery in Chrome with Accessibility access. Check whether the site exposes labelled links, test a title and a number, change tabs during selection, interrupt with Stop and verify continued listening. A public template preview is only a browsing step. Design editing, export and live accessibility acceptance remain open.
+
+Version 0.78.0 holds at 44%. Verify a public template copy and a placeholder in a disposable Canva design with consent. Confirm the actual Chrome button roles, tab switches, duplicate handling, focus, autosave effects, VoiceOver, microphone rearming and Stop before dispatch. Custom text entry, result verification and export remain open.

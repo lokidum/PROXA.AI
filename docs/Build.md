@@ -1,6 +1,16 @@
-# Proxa 0.77.0 | Build record
+# Proxa 0.78.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Canva editor controls
+
+Build 82 adds one spoken action per request for a template copy, the Text tab, a heading or a text box. The [Canva template guide](https://www.canva.com/help/use-templates/), [Australian template wording](https://www.canva.com/en_au/help/designing-websites/), [text guide](https://www.canva.com/design-school/resources/finding-fonts-and-using-text/) and [editor workflow](https://www.canva.dev/docs/apps/mcp/workflows/design-edit/) informed the labels and paths. Actual Chrome Accessibility roles and the exact heading label still need live verification. No new dependency or Canva API credentials.
+
+The reader checks Chrome signing, speech origin, window, web area, address, viewport, role, label, ancestry, visibility and a centre hit before requesting one press. A short final check can refuse slow Accessibility replies. Simulated browser tests include duplicate, hidden, disabled, clipped, editable, canvas and nested frame controls. The signed smoke tests cover missing origin, retry cleanup, expiry and Stop. No live account, microphone or desktop action was used.
+
+All 7,822 core checks, 46 component tests, four continuous Drive simulations and 700 simulated Escape trials passed. Australian generated speech matched one of four new requests before adding three Drive vocabulary hints and all four afterwards. The full Drive run matched 43 of 45. “Show Canva templates” and “Proxa go to the in point” missed. Use “Show templates” and “Proxa go to In point”. All six interrupted commands were blocked and all 26 standalone interruptions cancelled, with 24 exact matches. The accelerated general “Proxa stop” check exited 10 after safe cancellation without an exact match. General Chrome reached review only.
+
+## Previous build 0.77.0 | Canva template selection
 
 ## Canva template selection
 
