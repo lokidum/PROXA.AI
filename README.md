@@ -1,4 +1,4 @@
-# Proxa 0.13.0 | Voice control for Mac
+# Proxa 0.14.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -45,7 +45,7 @@ Choose **Scan panels** from the menu bar, use the switch icon beside **#**, or t
 
 The highlight also visits **Speed**, **Pause** and **Exit**. Speed cycles through 1, 2, 3 and 5 seconds per item. It starts at 2 seconds and lasts until quit. While paused, press Space to resume from Draft. Escape stops scanning. Leaving the menu or switching apps ends the scan, as does the five minute limit.
 
-Scanning only works in the focused switch menu. It cannot confirm requests or control TextEdit. Starting Talk while scanning moves to the regular numbered menu when voice is available. Practice mode keeps both menus off.
+Panel scanning only works in the focused switch menu. A separate window scan can open a TextEdit review. Neither scanner can approve a request. Starting Talk while scanning moves to the regular numbered menu when voice is available. Practice mode keeps both menus off.
 
 ## Numbered navigation
 
@@ -53,11 +53,17 @@ Choose the **#** button in the command panel or say **“show numbers”**. The 
 
 This menu only opens Proxa panels. A number cannot approve a request. A recording started inside the menu ends when you leave it. Practice mode disables the menu.
 
+### Scan TextEdit with a switch
+
+With the caret in a TextEdit document, choose **Scan window controls** from the Proxa menu bar or type or say **“scan window controls”**. Proxa needs Accessibility access. The [window scanner](docs/previews/WindowScan.png) highlights only the available Zoom and Minimise controls, then Exit. The pace follows the Speed setting in Scan panels.
+
+Press **Space** to review the highlighted control. Holding Space cannot approve it. Use the separate confirmation card to approve or cancel. Press Escape to stop. Loss of focus ends scanning. Starting Talk with voice enabled ends the scan and lets you choose by name or number. You have up to 15 seconds for the entire sequence, including approval and the final countdown. Switches that can only send Space cannot complete the confirmation on their own.
+
 ### TextEdit window controls
 
 With a document focused in TextEdit, say or type **“show window controls”**. Proxa needs Accessibility access for this command. The [TextEdit panel](docs/previews/WindowControls.png) lists available controls. **1** means Zoom and **2** means Minimise. If one is missing, the other keeps its number.
 
-Click a blue badge or a row, press the corresponding digit while the panel has focus, or start Talk and say **“choose number two”**. Review the action and confirm or cancel. The direct commands **“press zoom”** and **“press minimise”** also require confirmation. Stop cancels pending work. Moving the window, changing the selection or switching apps can invalidate the controls. You have at most 15 seconds including the short countdown. Repeat the command if it expires.
+Click a blue badge or a row, press the corresponding digit while the panel has focus, or start Talk again and say **“choose the zoom button”**, **“choose minimise”** or **“choose number two”**. Review the action and confirm or cancel. The direct commands **“press zoom”** and **“press minimise”** also require confirmation. Stop cancels pending work. Moving the window, changing the selection or switching apps can invalidate the controls. You have at most 15 seconds including the short countdown. Repeat the command if it expires.
 
 ## Personal spellings and corrections
 

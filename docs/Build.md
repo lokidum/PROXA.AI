@@ -1,4 +1,4 @@
-# Proxa 0.13.0 | Build record
+# Proxa 0.14.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,14 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## TextEdit window scanning in 0.14.0
+
+The scanner uses the existing Accessibility snapshot, original process and deadline. It offers only discovered Zoom and Minimise controls and Exit. A local Space press selects the highlighted row for review. Repeats and the matching key release are consumed across the transition to approval. No scanner can approve an action. Starting a numbered voice session ends scanning without extending the deadline. Named choices are parsed only inside a window menu.
+
+Native checks use synthetic window frames and local key events. They cover delayed ticks, stale key presses, holding Space through review, Exit, focus loss, expiry, preservation of recovered input and switching to named choice without resetting the original deadline. No synthetic window has a desktop execution lease.
+
+The first generated “Choose Zoom” sample was misheard as “She’s Zoom” and safely rejected. The guide now recommends “Choose the Zoom button”. The final run passed all 21 generated 48 kHz phrases, four offline samples, two guided stages, 1,224 core checks, 46 insertion identity checks, 25 simulated window checks, 28 simulated transfer checks, 10 Vision checks and native smoke tests. All 100 synthetic Stop events and 200 streamed Escape events passed. The installed app refused an unavailable TextEdit target, selected Draft from the panel scanner using software-generated Space and returned to idle on Escape. Live TextEdit, microphone and physical switch tests remain outstanding.
 
 ## TextEdit handoff in 0.13.0
 
