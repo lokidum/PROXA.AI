@@ -16,12 +16,37 @@ struct LaunchPlan: Equatable {
 }
 
 @MainActor extension App {
+    func executeNavigation(_ action:ActionPolicy.Navigation) {
+        guard model.continuous, !model.practice, !model.guided, !model.recovered,
+              !voice.active, island.request == nil, island.page != .meeting,
+              island.page != .writing, !pointerDriver.active else { return }
+        let previous = canvaFollowUp
+        canvaFollowUp = nil
+        driveTask?.cancel()
+        ticket = UUID()
+        resetIsland()
+        report("Working")
+        present(.working)
+        switch action {
+        case .launch(let name): resolveLaunch(name,review:false)
+        case .browser(let browser): resolveLaunch("Chrome",review:false,browser:browser)
+        case .followCanva:
+            guard let plan = previous, let origin = plan.previousChrome, origin == appWorkspace.active,
+                  ProcessInfo.processInfo.systemUptime < plan.deadline else {
+                finish("Search Canva first")
+                return
+            }
+            island.launchPlan = plan
+            queueLaunch(plan,immediate:true)
+        }
+    }
+
     func resolveLaunch(_ name:String, review:Bool, browser:BrowserCommand? = nil,
                        deadline:TimeInterval = ProcessInfo.processInfo.systemUptime + 90) {
         desktop.cancel()
         let session = ticket
         model.plan = browser?.title ?? "Open " + name
-        guard browser == nil || review else { stop(); return }
+        guard browser == nil || review || model.continuous else { stop(); return }
         if review { present(.thinking) }
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let target = LaunchTarget.resolve(name)
@@ -82,7 +107,7 @@ struct LaunchPlan: Equatable {
         finish(message)
     }
 
-    func queueLaunch(_ plan:LaunchPlan) {
+    func queueLaunch(_ plan:LaunchPlan, immediate:Bool = false) {
         let session = ticket
         guard island.launchPlan == plan else { stop(); return }
         island.queued = { [weak self] in
@@ -99,7 +124,11 @@ struct LaunchPlan: Equatable {
         }
         island.progress = plan.previousChrome == nil ? 0.12 : 0.6
         present(.working)
-        schedule(delay:0.55)
+        if immediate && model.continuous {
+            let work = island.queued
+            island.queued = nil
+            work?()
+        } else { schedule(delay:0.55) }
     }
 
     private func launchCurrent(_ plan:LaunchPlan,session:UUID) -> Bool {
@@ -184,7 +213,13 @@ struct LaunchPlan: Equatable {
             }
             let deadline = follow ? plan.deadline : min(plan.deadline,ProcessInfo.processInfo.systemUptime+30)
             let link = LaunchPlan(target:plan.target,browser:.canva(page),deadline:deadline,previousChrome:identity)
-            if follow { reviewLaunch(link); return }
+            if follow {
+                if model.continuous {
+                    island.launchPlan = link
+                    queueLaunch(link,immediate:true)
+                } else { reviewLaunch(link) }
+                return
+            }
             canvaFollowUp = link
         }
         let result = switch plan.browser {

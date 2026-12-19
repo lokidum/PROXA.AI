@@ -1,0 +1,49 @@
+import Foundation
+
+/// Matches only final Drive commands. Typed input, recovered text and meeting captions
+/// never enter this policy. Keep the query separate from any executable address.
+enum ActionPolicy {
+    enum Navigation: Equatable {
+        case launch(String), browser(BrowserCommand), followCanva
+    }
+
+    static func navigation(_ command: String) -> Navigation? {
+        let phrase = Command.normal(command)
+        if ["open link","open the link","open first link","open the first link",
+            "click the first result","open the first result","click first result"].contains(phrase) {
+            return .followCanva
+        }
+        if case .browser(let browser) = Command.parse(command) {
+            if let query = browser.query {
+                let words = query.lowercased().split { !$0.isLetter && !$0.isNumber }
+                guard !words.contains(where: { ["password","passcode","pin","cvv","otp"].contains($0) }),
+                      !words.contains(where: { $0.count >= 9 && $0.allSatisfy(\.isNumber) }) else { return nil }
+            }
+            return .browser(browser)
+        }
+        guard phrase.hasPrefix("open ") || phrase.hasPrefix("launch "),
+              let name = InstalledAppRequest.name(command), ChromeSuggestion.recognise(command) == nil else { return nil }
+        if case .launch(let canonical) = Command.parse(command) { return .launch(canonical) }
+        guard !["bank","wallet","password","keychain","terminal","settings","installer","script editor"].contains(where:name.lowercased().contains)
+        else { return nil }
+        return .launch(name)
+    }
+
+    static func shortCommand(_ raw:String) -> Bool {
+        let text = Drive.addressed(raw) ?? raw
+        if let action = navigation(text) {
+            switch action {
+            case .browser(.newTab), .followCanva: return true
+            case .launch(let name): return name == "Chrome" || Command.apps.values.contains(name)
+            default: return false
+            }
+        }
+        if let pointer = PointerCommand.parse(text) {
+            switch pointer {
+            case .grid, .dismissGrid, .cell, .show, .hide, .here, .centre, .screen: return true
+            default: return false
+            }
+        }
+        return ["scroll down","scroll up","next desktop","previous desktop"].contains(Command.normal(text))
+    }
+}

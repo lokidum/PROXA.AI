@@ -2,6 +2,24 @@ import Foundation
 
 func checkDriveCore() {
     checkSpeechSafety()
+    check(ActionPolicy.navigation("Open Chrome.") == .launch("Chrome"),"direct Chrome")
+    check(ActionPolicy.navigation("Open Mail") == .launch("Mail"),"direct Mail")
+    check(ActionPolicy.navigation("Open new tab") == .browser(.newTab),"direct tab")
+    check(ActionPolicy.navigation("Search for coastal walks") == .browser(.search("coastal walks")),"direct search")
+    check(ActionPolicy.navigation("search for Canva") == .browser(.searchCanva(.home,follow:false)),"direct Canva search")
+    check(ActionPolicy.navigation("click the first result") == .followCanva,"bounded follow-up")
+    for raw in ["send message","open crime","delete file","I said open Chrome","open Terminal","search for my password","search for 123456789","confirm open now","click","open Chrome then send"] {
+        check(ActionPolicy.navigation(raw) == nil,"reject untrusted direct action")
+    }
+    for (text,fast) in [("Open Chrome",true),("Proxa, show grid",true),("New tab",true),("Search for blue",false),("Move left",false),("Draft hello",false)] {
+        var session = VoiceSession()
+        let id = session.start(handsFree:true,now:0,drive:true)
+        _ = session.receive(text,final:false,failed:false,id:id,now:0.1)
+        _ = session.audio(0,duration:0.18,id:id,now:0.28)
+        let effect = session.audio(0,duration:0.18,id:id,now:0.46)
+        check(effect == (fast ? .finishInput : .none),"endpoint requests only a final")
+        check(session.receive("Stop",final:false,failed:false,id:id,now:0.47) == .stop,"Stop wins during endpoint")
+    }
     for phrase in ["Open Chrome.", "Open Google Chrome"] {
         check(Drive.navigationRequest(phrase).flatMap(Command.parse) == .launch("Chrome"),"Chrome review shortcut")
     }

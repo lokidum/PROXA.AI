@@ -148,7 +148,7 @@ import SwiftUI
         if !model.ready && model.status != "Ready" { return model.status }
         if model.practice { return "Exit practice in the command panel to use Drive." }
         if model.recovered || !model.input.isEmpty { return "Choose Type to review your pending command." }
-        return "Drive keeps listening · Say Stop or press ⌥ Esc"
+        return "Apps and searches run directly · Say Stop or press ⌥ Esc"
     }
 
     private var topics: some View {

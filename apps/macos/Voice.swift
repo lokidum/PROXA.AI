@@ -167,7 +167,7 @@ final class Voice {
 
     private func makeStream(handsFree:Bool,limit:TimeInterval) -> AudioSink? {
         delivery = SpeechDelivery()
-        let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime)
+        let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime, drive:renewSilence != nil && spokenStop == nil)
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)

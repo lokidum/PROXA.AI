@@ -21,6 +21,7 @@ struct VoiceSession {
     private(set) var id = UUID()
     private(set) var transcript = ""
     private var guidedTime = false
+    private var drive = false
     private var requiresReview = false
     private var handsFree = false
     private var lastBuffer: TimeInterval?
@@ -33,10 +34,11 @@ struct VoiceSession {
     static let captureLimit: TimeInterval = 35
     static let finalLimit: TimeInterval = 8
 
-    mutating func start(handsFree: Bool, now: TimeInterval, limit: TimeInterval = Self.captureLimit, pause: Pause = .standard, guidedTime: Bool = false) -> UUID {
+    mutating func start(handsFree: Bool, now: TimeInterval, limit: TimeInterval = Self.captureLimit, pause: Pause = .standard, guidedTime: Bool = false, drive: Bool = false) -> UUID {
         self = VoiceSession()
         phase = .capturing
         self.guidedTime = guidedTime && handsFree && pause != .manual
+        self.drive = drive && handsFree && pause == .standard
         self.handsFree = handsFree
         self.pause = pause
         started = now
@@ -130,6 +132,11 @@ struct VoiceSession {
         // The practice phrase has a known endpoint even in a noisy room.
         // Closing input only requests a final. It never accepts a partial.
         if guidedTime, stable >= 0.85, Command.parse(transcript) == .time {
+            return release(now:now)
+        }
+        // Endpointing only requests a final. Variable-length queries and dictation
+        // retain the user's pause allowance, as do all longer-pause sessions.
+        if drive, quietDuration >= 0.30, stable >= 0.25, ActionPolicy.shortCommand(transcript) {
             return release(now:now)
         }
         if handsFree, !transcript.isEmpty, let limits = pause.limits,

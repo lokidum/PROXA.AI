@@ -111,7 +111,7 @@ import Cocoa
         guard model.continuous else { return }
         driveTask?.cancel()
         let session = ticket
-        let delay = retryDelay ?? (island.phase == .completed ? 320 : 160)
+        let delay = retryDelay ?? 15
         driveTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for:.milliseconds(delay)) } catch { return }
             guard let self, self.ticket == session, self.model.continuous else { return }
@@ -121,7 +121,13 @@ import Cocoa
 
     func driveHeard(_ raw:String) {
         driveRecovery = DriveRecovery()
-        guard let command = Drive.addressed(raw) ?? Drive.navigationRequest(raw) else { retryDriveSpeech(raw,incomplete:false); return }
+        guard model.continuous, !model.practice, !model.guided, !model.recovered,
+              island.request == nil, island.page != .meeting, island.page != .writing else { return }
+        let addressed = Drive.addressed(raw)
+        guard let command = addressed ?? (model.requireWake ? nil : raw) else {
+            retryDriveSpeech(raw,incomplete:false)
+            return
+        }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         if navigateCoach(Command.normal(command)) {
@@ -131,18 +137,22 @@ import Cocoa
             } else { finish("Guide closed") }
             return
         }
-        // Ambient speech can never authorise an edit or an unreviewed app launch.
+        if let navigation = ActionPolicy.navigation(command) {
+            executeNavigation(navigation)
+            return
+        }
+        // Skip unrelated conversation and never treat a fuzzy correction as direct authority.
+        if addressed == nil, PointerCommand.parse(command) == nil,
+           DriveWriting.parse(command,bundle:nil) == nil, parsed != .time, parsed != .front {
+            waitForDrive()
+            return
+        }
         if Command.normal(command).hasPrefix("switch to ") {
             report("Use Open in Drive")
             finish("Try “Proxa, open Mail”")
             return
         }
-        if case .launch(let name) = parsed {
-            desktop.cancel()
-            report("Checking app")
-            resolveLaunch(name,review:true)
-            return
-        }
+        if case .launch = parsed { finish("Check the app name"); return }
         let allowed:Bool
         switch parsed {
         case .browser, .time, .front: allowed = true
@@ -284,7 +294,10 @@ import Cocoa
         stop()
         precondition(!pointer.coaching && model.driveTopic.isEmpty && driveTask == nil)
         model.continuous = true
+        let savedWake = model.requireWake
+        model.requireWake = true
         driveHeard("Open Mail")
+        model.requireWake = savedWake
         precondition(island.launchPlan == nil && island.request == nil && driveTask != nil)
         precondition(island.result == "Start with “Proxa”")
         stop()

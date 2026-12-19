@@ -22,6 +22,7 @@ import AVFoundation
     var approvalListening = false
     var approvalStatus = ""
     var continuous = false
+    var requireWake = UserDefaults.standard.bool(forKey:"proxa.requireWake")
     var pointerVisible = false
     var coachHelp = false
     var driveTopic = ""
