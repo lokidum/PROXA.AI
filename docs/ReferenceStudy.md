@@ -15,3 +15,7 @@
 * **Supplied HeyClicky notes** suggest contextual visual coaching and writing. Start with a named target the user can verify. Explain why the target was chosen, allow repeat and dismiss, and invalidate guidance when the target changes. Avoid automatic screenshots and silent access to messages.
 
 Clicky, Glide, Meetily and OpenWhispr include MIT licence material. Open-Cluely declares MIT in its package metadata but no root licence file was found. Recheck the relevant files, assets and dependencies before any future reuse.
+
+## Source reuse from 0.23.0
+
+The earlier source-only study describes 0.22. Proxa now ships [MIT notices and archive revisions](../ThirdPartyNotices.txt) in its app resources. Clicky’s `leanring-buddy/CompanionResponseOverlay.swift` supplied the flip and clamp logic for CoachPlacement. This adaptation uses Proxa’s own pointer, avoids its panels and falls back to corners. No cursor tracking service or cloud requests were imported.

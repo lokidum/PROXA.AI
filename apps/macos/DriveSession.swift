@@ -77,6 +77,13 @@ import Cocoa
         guard let command = Drive.addressed(raw) else { waitForDrive(); return }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
+        if navigateCoach(Command.normal(command)) {
+            if let topic = DrivePanel.Topic(rawValue:model.driveTopic) {
+                let feedback = model.coachHelp ? "Next, back, repeat or dismiss" : topic.title + " · Step " + String(model.driveStep + 1)
+                finish(feedback)
+            } else { finish("Guide closed") }
+            return
+        }
         // Ambient speech can never authorise an edit or an unreviewed app launch.
         if Command.normal(command).hasPrefix("switch to ") {
             report("Use Open in Drive")
@@ -190,10 +197,26 @@ import Cocoa
 @MainActor extension App {
     func checkDrive() {
         stop()
+        if let area = NSScreen.main?.visibleFrame { pointer.checkOverlay(in:area) }
         openDrive()
         precondition(island.page == .drive && panel.frame.width == 460 && !voice.active)
         model.continuous = true
         let before = draft.text
+        driveHeard("Proxa guide me through Chrome")
+        precondition(model.driveTopic == "chrome" && model.driveStep == 0)
+        driveHeard("Proxa next")
+        precondition(model.driveStep == 1 && island.request == nil)
+        driveHeard("Proxa repeat")
+        driveHeard("Proxa help")
+        precondition(model.driveStep == 1)
+        driveHeard("Proxa back")
+        precondition(model.driveStep == 0)
+        driveHeard("Proxa dismiss")
+        precondition(model.driveTopic.isEmpty && !pointer.coaching)
+        driveHeard("Proxa guide me through Chrome")
+        stop()
+        precondition(!pointer.coaching && model.driveTopic.isEmpty && driveTask == nil)
+        model.continuous = true
         driveHeard("Open Mail")
         precondition(island.launchPlan == nil && island.request == nil && driveTask != nil)
         driveHeard("Proxa open link")
@@ -206,6 +229,9 @@ import Cocoa
         driveHeard("Proxa stop")
         precondition(!model.continuous && model.status == "Stopped")
         model.practice = true
+        model.driveTopic = "mail"
+        precondition(navigateCoach("next") && model.driveStep == 1 && island.request == nil)
+        precondition(navigateCoach("dismiss") && model.driveTopic.isEmpty)
         let origin = pointerPoint
         run("move left",pid:front)
         precondition(pointerPoint == origin && island.request == nil)

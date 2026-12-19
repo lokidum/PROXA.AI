@@ -162,7 +162,9 @@ struct LaunchPlan: Equatable {
         case nil: plan.target.name + " opened"
         }
         report(result)
-        if guideAfterLaunch { model.driveStep = 1 }
+        if guideAfterLaunch || model.continuous {
+            advanceMatchingGuide(plan)
+        }
         finish(result)
     }
 

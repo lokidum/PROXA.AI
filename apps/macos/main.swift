@@ -527,6 +527,11 @@ final class Strip: NSPanel {
     private func interrupt(_ message: String) {
         endDrive()
         guideAfterLaunch = false
+        model.coachHelp = false
+        model.driveTopic = ""
+        model.driveStep = 0
+        pointer.hideCoach()
+        pointer.interruptMotion(at:pointerPoint)
         pointerDriver.cancel()
         pointer.hideGrid()
         canvaFollowUp = nil

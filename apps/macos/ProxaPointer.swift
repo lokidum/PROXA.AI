@@ -1,9 +1,16 @@
 import AppKit
+import SwiftUI
 
 /// The overlay has no event handlers. Input is owned by the command controller.
 @MainActor final class ProxaPointer {
     private let cursor = PointerPanel()
     private let grid = PointerPanel()
+    private let hint = PointerPanel()
+    private let target = PointerPanel()
+    private var exclusions: [CGRect] = []
+    private var pinned = false
+    private var card: CoachHint?
+    var coaching: Bool { hint.isVisible }
     private let glyph = PointerGlyph(frame: NSRect(x: 0, y: 0, width: 106, height: 70))
     private var motion: Task<Void, Never>?
     private var location: CGPoint?
@@ -13,6 +20,75 @@ import AppKit
         cursor.contentView = glyph
         cursor.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
         grid.contentView = PointerGrid()
+        target.contentView = NSHostingView(rootView: Circle()
+            .strokeBorder(Ink.accent, lineWidth: 2.5)
+            .background(Circle().strokeBorder(.white, lineWidth: 5))
+            .frame(width: 34, height: 34))
+        target.setContentSize(CGSize(width: 34, height: 34))
+        hint.hasShadow = true
+    }
+
+    func coach(title: String, step: String, detail: String, avoiding: [CGRect]) {
+        guard !grid.isVisible, cursor.isVisible, let location,
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(location) }) else {
+            hideCoach()
+            return
+        }
+        let defaults = UserDefaults.standard
+        pinned = defaults.bool(forKey: "proxa.coach.fixed")
+        exclusions = avoiding
+        let size = defaults.double(forKey: "proxa.coach.size")
+        let next = CoachHint(title: title, step: step, detail: detail,
+                             size: size == 0 ? 16 : min(22, max(14, size)))
+        if card != next {
+            let host = NSHostingView(rootView: next)
+            hint.contentView = host
+            hint.setContentSize(host.fittingSize)
+            card = next
+        }
+        positionHint(at: location, screen: screen)
+    }
+
+    private func positionHint(at point: CGPoint, screen: NSScreen) {
+        guard card != nil else { return }
+        guard let frame = CoachPlacement.frame(at: point, size: hint.frame.size, in: screen.visibleFrame,
+                                               fixed: pinned, avoiding: exclusions + [cursor.frame]) else {
+            hint.orderOut(nil)
+            target.orderOut(nil)
+            return
+        }
+        if hint.frame != frame { hint.setFrame(frame, display: false) }
+        target.setFrameOrigin(CGPoint(x: point.x - 17, y: point.y - 17))
+        if !target.isVisible { target.orderFrontRegardless() }
+        if !hint.isVisible { hint.orderFrontRegardless() }
+    }
+
+    func checkOverlay(in area:CGRect) {
+        let prior = NSApp.keyWindow
+        let point = CGPoint(x:area.midX,y:area.midY)
+        show(at:point,animated:false)
+        coach(title:"Search in Chrome",step:"Step 1 of 3",detail:"Review the search.",avoiding:[])
+        precondition(hint.ignoresMouseEvents && !hint.canBecomeKey && !target.canBecomeKey)
+        if area.width >= 900 && area.height >= 600 { precondition(coaching && area.contains(hint.frame)) }
+        precondition(NSApp.keyWindow === prior)
+        show(at:CGPoint(x:area.minX+8,y:area.maxY-8))
+        interruptMotion(at:point)
+        precondition(location == point && motion == nil)
+        showGrid(in:area)
+        precondition(!coaching)
+        hide()
+    }
+
+    func hideCoach() {
+        card = nil
+        hint.orderOut(nil)
+        target.orderOut(nil)
+    }
+
+    func interruptMotion(at point: CGPoint) {
+        motion?.cancel()
+        motion = nil
+        if location != nil { show(at: point, animated: false) }
     }
 
     func show(at point: CGPoint, animated: Bool = true) {
@@ -20,6 +96,7 @@ import AppKit
         guard point.x.isFinite, point.y.isFinite else { hide(); return }
         guard animated, let start = location, cursor.isVisible,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              !UserDefaults.standard.bool(forKey: "proxa.coach.reduce"),
               hypot(point.x - start.x, point.y - start.y) > 8 else {
             place(point)
             return
@@ -40,6 +117,8 @@ import AppKit
     private func place(_ point: CGPoint) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else {
             cursor.orderOut(nil)
+            hint.orderOut(nil)
+            target.orderOut(nil)
             return
         }
         location = point
@@ -50,9 +129,11 @@ import AppKit
                              y: point.y - (glyph.above ? 8 : size.height - 8))
         cursor.setFrame(CGRect(origin: origin, size: size), display: true)
         if !cursor.isVisible { cursor.orderFrontRegardless() }
+        positionHint(at: point, screen: screen)
     }
 
     func hide() {
+        hideCoach()
         motion?.cancel()
         motion = nil
         location = nil
@@ -63,12 +144,36 @@ import AppKit
     func showGrid(in area: CGRect) {
         guard !area.isEmpty, !area.isInfinite, !area.isNull,
               area.origin.x.isFinite, area.origin.y.isFinite else { hideGrid(); return }
+        hideCoach()
         grid.setFrame(area, display: true)
         grid.contentView?.needsDisplay = true
         grid.orderFrontRegardless()
     }
 
     func hideGrid() { grid.orderOut(nil) }
+}
+
+private struct CoachHint: View, Equatable {
+    let title: String
+    let step: String
+    let detail: String
+    let size: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                WaveMark().frame(width: 26, height: 17).accessibilityHidden(true)
+                Text(title).font(.system(size: size, weight: .semibold))
+                Spacer(minLength: 4)
+                Text(step).font(.system(size: max(13, size - 3), weight: .medium))
+                    .monospacedDigit().foregroundStyle(Ink.accent)
+            }
+            Text(detail).font(.system(size: size)).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16).frame(width: size > 18 ? 360 : 314, alignment: .leading)
+        .glass(20).accessibilityElement(children: .combine)
+    }
 }
 
 private final class PointerPanel: NSPanel {

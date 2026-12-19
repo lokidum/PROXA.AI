@@ -49,3 +49,11 @@ Captions can change as the recogniser revises speech. The latest question appear
 5. **Field acceptance.** Run co-design sessions with older adults, people with disability, participants who use assistive technology and support workers. Track setup assistance, recovery, task completion, privacy comprehension and comfort. Do not claim NDIS approval, universal access or independent operation without evidence.
 
 [Reference study and next experiments](ReferenceStudy.md)
+
+## Pointer coaching in 0.23
+
+Choose a task or start Drive and say “Proxa, guide me through Chrome”. Mail, Photos, news and YouTube are also available. Say “Proxa, search for coastal walks”, check the query and use “Proxa confirm search” when prompted. Search dispatch advances the matching guide. It does not establish which result to trust.
+
+Say “Proxa, next”, “Proxa, back”, “Proxa, repeat”, “Proxa, help” or “Proxa, dismiss”. The steps are written instructions. Next never clicks. The ring marks the pointer tip, not a verified control. Hints hide during grid selection, review and execution. Stop ends Drive and clears guidance.
+
+The sliders menu in Drive adjusts hint size, fixed positioning, motion and visibility. Use Settings under Appearance for transparency and contrast. A hint moves away from the pointer or hides when space is insufficient.

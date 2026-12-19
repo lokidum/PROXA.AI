@@ -18,6 +18,7 @@ import AVFoundation
     var approvalListening = false
     var continuous = false
     var pointerVisible = false
+    var coachHelp = false
     var driveTopic = ""
     var driveStep = 0
     var drawer: Drawer?

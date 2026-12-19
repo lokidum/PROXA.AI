@@ -2,16 +2,21 @@ import SwiftUI
 
 @MainActor struct DrivePanel: View {
     let owner: App
+    @AppStorage("proxa.coach.fixed") private var fixed = false
+    @AppStorage("proxa.coach.size") private var size = 16.0
+    @AppStorage("proxa.coach.reduce") private var reduceMotion = false
+    @AppStorage("proxa.coach.enabled") private var enabled = true
     private var model: ConsoleState { owner.model }
     @Environment(\.accessibilityReduceMotion) private var reduced
     private final class Search: ObservableObject { @Published var query = "" }
     @StateObject private var entry = Search()
 
-    private enum Topic: String, CaseIterable {
-        case mail, photos, news, youtube
+    enum Topic: String, CaseIterable {
+        case mail, photos, news, youtube, chrome
 
         var title: String {
             switch self {
+            case .chrome: "Search in Chrome"
             case .mail: "Write an email"
             case .photos: "Edit a photo"
             case .news: "Read the news"
@@ -20,6 +25,7 @@ import SwiftUI
         }
         var icon: String {
             switch self {
+            case .chrome: "magnifyingglass"
             case .mail: "envelope"
             case .photos: "photo.on.rectangle"
             case .news: "newspaper"
@@ -28,6 +34,7 @@ import SwiftUI
         }
         var launch: String {
             switch self {
+            case .chrome: "Search Google"
             case .mail: "Open Mail"
             case .photos: "Open Photos"
             case .news: "Browse news"
@@ -36,6 +43,11 @@ import SwiftUI
         }
         var steps: [String] {
             switch self {
+            case .chrome: [
+                "Say “Proxa, search for coastal walks”. Check the words before confirming the search.",
+                "Check the results in Chrome. Say “Proxa, show grid” and choose the area with the result.",
+                "Move the pointer onto the link. Say “Proxa, click” and review the target before clicking."
+            ]
             case .mail: [
                 "Open Mail and choose the account you want to write from.",
                 "Choose New Message. Enter the recipient and subject, then select the message body.",
@@ -67,6 +79,16 @@ import SwiftUI
                 Text("Proxa").font(.system(size: 21, weight: .semibold)).tracking(-0.7)
                 Text("Drive").font(.system(size: 20)).foregroundStyle(Ink.accent)
                 Spacer()
+                Menu {
+                    Toggle("Show coaching hints", isOn: $enabled)
+                    Toggle("Keep hint in one place", isOn: $fixed)
+                    Toggle("Reduce pointer motion", isOn: $reduceMotion)
+                    Picker("Hint size", selection: $size) {
+                        ForEach([14,16,18,20,22], id: \.self) { Text("\($0) pt").tag(Double($0)) }
+                    }
+                } label: {
+                    Image(systemName: "slider.horizontal.3").frame(width:32,height:36)
+                }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Coaching settings")
                 Button(action:owner.openMeeting) {
                     Label("Meeting",systemImage:"waveform").font(.system(size:14,weight:.medium))
                         .foregroundStyle(Ink.accent).padding(.horizontal,12).frame(height:36)
@@ -109,6 +131,7 @@ import SwiftUI
             Text(footer).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.soft)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
+        .onChange(of: [model.driveTopic, String(model.driveStep), String(fixed), String(size), String(enabled)]) { _, _ in owner.refreshCoach() }
         .buttonStyle(.plain).padding(20).frame(width: 460, height: 530).glass(29)
     }
 
@@ -125,6 +148,7 @@ import SwiftUI
                 if topic != .mail { Divider().padding(.leading, 57) }
                 Button {
                     model.driveStep = 0
+                    model.coachHelp = false
                     model.driveTopic = topic.rawValue
                 } label: {
                     HStack(spacing: 13) {
@@ -141,6 +165,7 @@ import SwiftUI
 
     private func guide(_ topic: Topic) -> some View {
         let step = min(max(0, model.driveStep), topic.steps.count - 1)
+        let hasSearch = topic == .youtube || topic == .chrome
         let search = entry.query.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
@@ -157,30 +182,28 @@ import SwiftUI
             Label(topic.title, systemImage: topic.icon).font(.system(size: 19, weight: .semibold))
             Text(topic.steps[step]).font(.system(size: 15)).foregroundStyle(Ink.soft)
                 .fixedSize(horizontal: false, vertical: true)
-            if topic == .youtube && step == 0 {
-                TextField("Song, artist or video", text: $entry.query)
+            if hasSearch && step == 0 {
+                TextField(topic == .chrome ? "Search terms" : "Song, artist or video", text: $entry.query)
                     .textFieldStyle(.roundedBorder).controlSize(.large)
             }
             Spacer(minLength: 0)
             HStack {
                 if step == 0 {
                     Button {
-                        run(topic == .youtube ? "Search YouTube for " + search : topic.launch)
+                        run(hasSearch ? (topic == .chrome ? "Search for " : "Search YouTube for ") + search : topic.launch)
                     } label: {
                         Label(topic.launch, systemImage: "arrow.up.forward")
                             .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 16).frame(height: 38)
                             .background(Ink.primary, in: .rect(cornerRadius: 12))
-                    }.disabled(model.practice || (topic == .youtube && (search.isEmpty || search.count > 120)))
+                    }.disabled(model.practice || (hasSearch && (search.isEmpty || search.count > 120)))
                 } else {
-                    Button("Back") { model.driveStep = step - 1 }.frame(height: 38)
+                    Button("Back") { owner.navigateCoach("back") }.frame(height: 38)
                 }
                 Spacer()
                 Button(step == topic.steps.count - 1 ? "Done" : "Next") {
-                    if step == topic.steps.count - 1 {
-                        model.driveTopic = ""
-                        model.driveStep = 0
-                    } else { model.driveStep = step + 1 }
+                    owner.navigateCoach(step == topic.steps.count - 1 ? "dismiss" : "next")
+                    if model.driveTopic.isEmpty { entry.query = "" }
                 }.frame(height: 38)
             }.font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.accent)
         }.padding(16)

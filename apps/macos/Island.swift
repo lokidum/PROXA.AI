@@ -110,6 +110,7 @@ import AppKit
     }
 
     func position() {
+        defer { refreshCoach() }
         let area = (rail.isVisible ? rail.screen : NSScreen.main)?.visibleFrame ?? NSScreen.main?.visibleFrame ?? rail.frame
         let rect = Self.railFrame(in:area,expanded:island.expanded)
         if rail.frame != rect { rail.setFrame(rect,display:true) }
