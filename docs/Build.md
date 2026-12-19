@@ -17,6 +17,7 @@ codesign --verify --strict "$out"
 tools/check-speech.sh "$out"
 tools/check-rehearsal.sh --stress
 tools/check-noisy-stop.sh
+tools/check-meeting.sh
 tools/check-dictation.sh
 ```
 
@@ -39,9 +40,11 @@ The installed 0.25 guide reached the correct coastal walks search review but its
 
 The signed 0.26 build passed 1,906 core and 136 integration checks, native smoke tests, four offline fixtures and 100 synthetic local Escape trials. During development, two guided samples passed and 200 streamed Escape trials passed with software p95 of 30.68 ms in capture and 17.08 ms during finalisation. These values exclude physical key latency.
 
-The new generated suite passed all 14 cases. Ten tested emergency cancellation with lost input, explicit release, quiet speech, trailing silence or continued noise. Six met strict recognition. Four noisy long phrases cancelled on the broader Stop rule without a strict phrase match. Neither of the two ordinary commands triggered Stop. Both confirmation phrases matched only their intended action. No synthetic test can launch a real search.
+The wider generated dictation suite passed all 38 cases at 48 kHz. The new generated suite passed all 14 cases. Ten tested emergency cancellation with lost input, explicit release, quiet speech, trailing silence or continued noise. Six met strict recognition. Four noisy long phrases cancelled on the broader Stop rule without a strict phrase match. Neither of the two ordinary commands triggered Stop. Both confirmation phrases matched only their intended action. No synthetic test can launch a real search.
 
 All twelve earlier offline clips passed the updated cancellation fixture. This comparison is not a final transcript accuracy result. The old fixture ignored partial interruptions and could overfill the input queue. The new fixture accepts early Stop only for cancellation checks and bounds its buffer count. Ordinary commands still require final results. If input vanishes during hands-free capture, the app drains the recogniser for Stop and holds ordinary results for review. A hardware dropout cannot authorise an action.
+
+The separate generated meeting test streams a fictional Australian English conversation into LocalTranscriber without opening the microphone. It checks incremental and final results, owner, deadline, question, suggested reply and email review. All seven checks passed. A generated run does not establish physical microphone or multi-person meeting acceptance.
 
 ## Proxa Drive in 0.21.0
 

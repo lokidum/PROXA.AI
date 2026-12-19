@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -f "$work/meeting" "$work/demo.aiff" "$work/demo.wav"; rmdir "$work"' EXIT
+swiftc -j 4 -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" \
+    core/*.swift apps/macos/LocalTranscriber.swift tools/MeetingSpeechCheck.swift -o "$work/meeting"
+cd "$work"
+say -v Karen -o demo.aiff "Owner is Mia. [[slnc 400]] We will send the proof by Friday. [[slnc 400]] Who signs off? [[slnc 1600]]"
+afconvert -f WAVE -d LEI16@48000 -c 1 demo.aiff demo.wav
+./meeting

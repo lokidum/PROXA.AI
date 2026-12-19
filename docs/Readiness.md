@@ -40,4 +40,6 @@ Version 0.22.0 improves recent questions, possible actions and decisions, correc
 
 Versions 0.23 to 0.25 add three points. Pointer coaching keeps keyboard focus and follows spoken guide steps in the test harness. Vocabulary echo review protects the original words across formatting changes. Meeting summary and email review now provide numbered excerpts and separate owners and deadlines. These are partial credits. Voice reliability stays at nine. Noisy Stop had reproducible failures even though the generated guided test and 200 cancellation trials passed. The full guided voice search, hardware testing and meeting field validation remain open.
 
+Version 0.26 keeps the score at 35. The real Chrome trial on 0.25 correctly recognised the request but the approval listener went silent. Renewed listening, expiry and late callback isolation passed native checks on 0.26. Noisy audio interrupted all ten generated Stop cases, including four broad cancellations. The live Chrome confirmation and meeting trials are still open.
+
 Update this record when a capability or its acceptance evidence changes. Include the current percentage and remaining estimate in every build report, even when the score stays unchanged.
