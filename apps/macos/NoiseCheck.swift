@@ -5,14 +5,15 @@ import AVFoundation
     /// Generated PCM only. There is no microphone, command executor or transcript output.
     func checkNoisyStop(in directory: URL) async throws {
         guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
-        enum Expected { case stop, time, chrome }
+        enum Expected { case stop, time, chrome, confirmSearch, confirmOpen }
         let cases: [(String, Expected)] = [
             ("lost-long", .stop), ("lost-short", .stop),
             ("release-long", .stop), ("release-short", .stop),
             ("silence-long", .stop), ("silence-short", .stop),
             ("room-long", .stop), ("room-short", .stop),
             ("quiet-long", .stop), ("quiet-short", .stop),
-            ("control-time", .time), ("control-chrome", .chrome)
+            ("control-time", .time), ("control-chrome", .chrome),
+            ("control-confirmSearch", .confirmSearch), ("control-confirmOpen", .confirmOpen)
         ]
         var failures = [Int]()
         for (index, sample) in cases.enumerated() {
@@ -39,6 +40,8 @@ import AVFoundation
                 switch expected {
                 case .time: matched = Command.parse(phrase) == .time
                 case .chrome: matched = Command.parse(phrase) == .launch("Chrome") || ChromeSuggestion.recognise(phrase) == .openChrome
+                case .confirmSearch: matched = Drive.confirms(phrase,action:"Search") && !Drive.confirms(phrase,action:"Open")
+                case .confirmOpen: matched = Drive.confirms(phrase,action:"Open") && !Drive.confirms(phrase,action:"Search")
                 case .stop: break
                 }
             }

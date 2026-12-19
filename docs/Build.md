@@ -1,4 +1,4 @@
-# Proxa 0.25.0 | Build record
+# Proxa 0.26.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -16,6 +16,7 @@ codesign --verify --strict "$out"
 "$out/Contents/MacOS/Proxa" --stop-benchmark
 tools/check-speech.sh "$out"
 tools/check-rehearsal.sh --stress
+tools/check-noisy-stop.sh
 tools/check-dictation.sh
 ```
 
@@ -31,6 +32,16 @@ app="$HOME/Applications/Proxa.app"
 The signed build passed 1,774 core and 136 integration checks, native smoke checks and four offline speech fixtures. All 100 simulated Escape trials passed with software p95 of 0.035 ms. Native checks used synthetic cumulative captions, rapid revisions, retained end, discard and standalone Stop after prior speech. No live meeting was recorded. The generated speech fixtures test cancellation separately from the stricter live practice match.
 
 See the [reference study](ReferenceStudy.md) for source boundaries and planned experiments.
+
+## Drive and noisy Stop in 0.26.0
+
+The installed 0.25 guide reached the correct coastal walks search review but its microphone had closed. The old approval recogniser ended after ten seconds or one unclear response. The new listener renews before silence expires, retries a missed phrase within the same request and checks the origin, ticket and deadline. VoiceOver continues to require manual confirmation. The alternate exact phrases are restricted to the matching active navigation card. A confirmed search still sends the displayed terms to Google.
+
+The signed 0.26 build passed 1,906 core and 136 integration checks, native smoke tests, four offline fixtures and 100 synthetic local Escape trials. During development, two guided samples passed and 200 streamed Escape trials passed with software p95 of 30.68 ms in capture and 17.08 ms during finalisation. These values exclude physical key latency.
+
+The new generated suite passed all 14 cases. Ten tested emergency cancellation with lost input, explicit release, quiet speech, trailing silence or continued noise. Six met strict recognition. Four noisy long phrases cancelled on the broader Stop rule without a strict phrase match. Neither of the two ordinary commands triggered Stop. Both confirmation phrases matched only their intended action. No synthetic test can launch a real search.
+
+All twelve earlier offline clips passed the updated cancellation fixture. This comparison is not a final transcript accuracy result. The old fixture ignored partial interruptions and could overfill the input queue. The new fixture accepts early Stop only for cancellation checks and bounds its buffer count. Ordinary commands still require final results. If input vanishes during hands-free capture, the app drains the recogniser for Stop and holds ordinary results for review. A hardware dropout cannot authorise an action.
 
 ## Proxa Drive in 0.21.0
 

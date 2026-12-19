@@ -205,7 +205,7 @@ private struct RailStyle: ButtonStyle {
             if request.isLaunch && model.continuous {
                 VStack(spacing:4) {
                     if model.approvalListening {
-                        Label("Say “Proxa confirm " + request.confirm.lowercased() + "”",systemImage:"mic.fill")
+                        Label("Say “Confirm " + request.confirm.lowercased() + " now”",systemImage:"mic.fill")
                             .font(.system(size:16,weight:.semibold)).foregroundStyle(blue)
                         Text("Or say “Proxa cancel” to keep driving.")
                             .font(.system(size:14)).foregroundStyle(navy)

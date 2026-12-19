@@ -12,6 +12,15 @@ func checkDriveCore() {
         check(!Drive.confirms(phrase,action:"Open"),"reject stale, fuzzy or mismatched approval")
     }
     check(Drive.confirms("Proxa, confirm open.",action:"Open"),"exact review")
+    check(Drive.confirms("Confirm search now.",action:"Search"),"exact active search phrase")
+    check(Drive.confirms("Confirm open now!",action:"Open"),"exact active open phrase")
+    for phrase in ["Confirm search", "Confirm open now", "please confirm search now", "Confirm search now and open", "confirm my search now"] {
+        check(!Drive.confirms(phrase,action:"Search"),"no vague or unrelated approval")
+    }
+    for action in ["Send","Click","Copy","Drag","Delete"] {
+        check(!Drive.confirms("Confirm " + action + " now",action:action),"never authorise a sensitive action")
+    }
+    check(Drive.addressed("Confirm search now") == nil,"outside approval the phrase cannot address Drive")
     check(!Drive.confirms("Proxa confirm click",action:"Click"),"pointer manual")
     let area = CGRect(x:-900,y:100,width:900,height:600)
     check(Drive.point(1,in:area) == CGPoint(x:-750,y:600),"upper left")

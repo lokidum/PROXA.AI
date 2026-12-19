@@ -10,7 +10,11 @@ enum Drive {
     static func confirms(_ text:String,action:String) -> Bool {
         guard ["Open","Search"].contains(action) else { return false }
         let tokens = text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }
-        return tokens.map(String.init) == ["proxa","confirm",action.lowercased()]
+        // A second exact phrase avoids relying on brand-name recognition.
+        // Only the scoped navigation listener can consume a confirmation.
+        let words = tokens.map(String.init)
+        return words == ["proxa","confirm",action.lowercased()] ||
+               words == ["confirm",action.lowercased(),"now"]
     }
 
     static func point(_ cell:Int, in area:CGRect) -> CGPoint {

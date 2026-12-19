@@ -12,6 +12,8 @@ sample long 'Proxa stop'
 sample short 'Stop'
 sample time 'What time is it'
 sample chrome 'Open Chrome'
+sample confirmSearch 'Confirm search now'
+sample confirmOpen 'Confirm open now'
 python3 - "$work" <<'PY'
 import array
 import pathlib
@@ -21,7 +23,7 @@ import wave
 
 root = pathlib.Path(sys.argv[1])
 random.seed(32)
-for name in ("time", "long", "short", "chrome"):
+for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen"):
     with wave.open(str(root / (name + ".wav")), "rb") as source:
         assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (48000, 1, 2)
         frames = array.array("h", source.readframes(source.getnframes()))
@@ -42,6 +44,6 @@ for name in ("time", "long", "short", "chrome"):
         write("room", noisy, noise.tobytes())
         write("quiet", array.array("h", (int(0.13*x) for x in frames)), bytes(96000))
     else:
-        write("control", noisy, bytes(384000))
+        write("control", frames if name.startswith("confirm") else noisy, bytes(384000))
 PY
 "$work/check" --noisy-stop-test "$work"
