@@ -31,3 +31,10 @@ Proposed desktop lease binds one user action to process, window, field, expected
 ## Research and release gates
 
 Treat inherited competitor claims as unverified. Record primary URL, publisher, publication and access dates, version, geography, test evidence and reviewer for each capability. Distinguish vendor claims from independently reproduced behaviour. Start with offline speech, stop access and platform permissions. LAWYER review required for public naming, distribution terms, recording consent and future model and integration licences. No legal or competitor findings are asserted here.
+
+
+## ADR-004 | Guided checks and single ownership | Implemented
+
+Use a separate Voice instance for each explicitly started rehearsal. Only capture-bound events can advance the check. Microphone buffers and a final time intent are necessary for step one. Step two consumes the speech-origin Stop callback. Neither path invokes desktop execution. The controller checks that its capture resources were released before displaying success. A manual Stop never awards a spoken pass. No automatic microphone restart occurs. Practice stays on after leaving the check.
+
+For each user, the new app takes a kernel file lock before acquiring global shortcuts. It also checks for earlier versions that do not implement the lock. It will not close them because their temporary drafts are in memory. The lock file holds no user content.
