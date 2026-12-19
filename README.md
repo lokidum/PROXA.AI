@@ -1,6 +1,8 @@
-# Proxa 0.78.0 | Voice control for Mac
+# Proxa 0.79.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+With one page visible in a disposable Canva design and the Text panel open in Chrome, try **Proxa, add a heading saying Coastal Walks**. The new Self Drive command can change an autosaved design. Check the page before repeating. [Canva dictation](docs/Drive.md#dictate-into-a-new-canva-box) explains the safeguards and limits.
 
 In Chrome, try **Proxa, customise this template** on a public Canva preview. This can create a copy in your Canva account. In a test design, try **Proxa, show Canva text**, then **Proxa, add a heading** or **Proxa, add a text box**. Each phrase requests one visible control. Check the page before repeating. These commands still need a live Canva trial.
 

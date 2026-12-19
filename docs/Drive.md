@@ -21,6 +21,19 @@ Proxa requests a single Accessibility press. It cannot verify that Canva applied
 
 When speech begins in Self Drive with Chrome in front, Proxa checks the active window title for private browsing and checks the page address locally. Only eligible Canva documents get a temporary binding to the current utterance. Changing the active app, switching documents, retrying incomplete speech or saying Stop invalidates the pending request. The binding is not saved to history. No document body or text field values are needed.
 
+## Dictate into a new Canva box
+
+Keep one design page visible, open the Text panel and wait for Self Drive to listen. Speak the entire request together.
+
+* “Proxa, add a heading saying Coastal Walks”
+* “Proxa, add a text box saying Open on Sunday”
+
+The words after “saying” are inserted as recognised, including punctuation and capitalisation. Single lines up to 240 UTF-16 units are supported. The reserved emergency phrase “Proxa stop” cancels the request. Saying Stop cannot reverse changes already sent to Canva.
+
+This command can add an element to an autosaved design. Proxa checks the active Chrome document, identifies the page and records existing element identities locally. It only writes to a newly focused editable box on that page with an empty value or a fully selected known placeholder. There is no clipboard access or synthetic typing. On an unsupported page the command can stop before adding anything or leave a placeholder. If you see a message asking you to check Canva, inspect the page before repeating.
+
+“Text verified in Canva” means the same field contained the exact requested text when checked. It does not confirm layout, cloud saving or export. The live Chrome and Canva combination still needs testing. Existing elements and multi-page selections are outside this command.
+
 ## Interrupt a command
 
 During continuous Drive, the X stays in place between commands. A filled microphone means capture is active. An outlined microphone means capture is off. You can still select the X to cancel a pending restart.

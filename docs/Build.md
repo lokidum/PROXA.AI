@@ -1,6 +1,18 @@
-# Proxa 0.78.0 | Build record
+# Proxa 0.79.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Dictation into new Canva elements
+
+Build 83 routes complete addressed heading and text box requests through the existing cancellable Self Drive session. The reader inventories up to 2,048 Accessibility handles before a press. It requires one visible labelled page, a newly focused text area under that same page and a main landmark, an exact placeholder selection or an empty box, and a settable AXSelectedText attribute. The press has an earlier deadline to reserve time for the new element. No fallback keystrokes or clipboard writes. A timeout after dispatch is treated as uncertain. Readback uses the same field and compares UTF-16 units.
+
+The Australian speech fixtures check the requested action and words, ignoring case and terminal punctuation. They do not exercise the live editor. The offline field and single-write fixtures cover target changes, cancellation, existing fields, comments, selection, timeout, failed readback and exact Unicode equality. A live disposable design, microphone and VoiceOver remain untested.
+
+All 7,904 core checks, 46 component tests, four continuous Drive simulations and 700 simulated Escape trials passed. The original Australian samples split “saying” into “say in” after “add a heading” and transcribed “add” as “had” before “a text box”. A test with two extra vocabulary hints sent one noisy Drive Stop sample to review. That configuration was discarded. The final build uses one text box hint and accepts the split separator only in the heading prefix. Both dictation samples matched and the noisy suite passed twice. Each run cancelled 26 standalone interruptions with 24 exact matches and blocked six mid-command interruptions.
+
+Drive matched 45 of 47 phrases. “Show Canva templates” and “Proxa go to the in point” missed. Use “Show templates” and “Proxa go to In point”. The accelerated general “Proxa stop” check still returned code 10 after cancellation without an exact phrase match. The general Chrome fixture still reached review only.
+
+## Previous build 0.78.0 | Canva editor controls
 
 ## Canva editor controls
 
