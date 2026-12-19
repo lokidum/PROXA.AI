@@ -36,6 +36,7 @@ import SwiftUI
     func endNumbers(keepingWindow:Bool = false) {
         guard island.numbersID != nil else { return }
         endScan()
+        island.apps = nil
         island.numbersID = nil
         if !keepingWindow, island.windowNumbers != nil {
             island.windowNumbers = nil
@@ -53,7 +54,7 @@ import SwiftUI
     }
 
     func choose(_ choice:NumberChoice, id:UUID) {
-        guard validNumbers(id), island.windowNumbers == nil else { return }
+        guard validNumbers(id), island.apps == nil, island.windowNumbers == nil else { return }
         endNumbers()
         model.heard = ""
         model.plan = ""
@@ -84,7 +85,14 @@ import SwiftUI
             if Command.parse(text) == .stop { self.stop(); return }
             if Command.normal(text) == "hide numbers" { self.stop(); return }
             guard self.validNumbers(id) else { return }
-            if let window = self.island.windowNumbers {
+            if let apps = self.island.apps {
+                guard let index = apps.choice(text) else {
+                    self.numberVoice = nil
+                    self.report("Say “choose” and an app name or number.")
+                    return
+                }
+                self.chooseApp(index,id:id)
+            } else if let window = self.island.windowNumbers {
                 guard let choice = WindowChoice.parse(text), window.frames[choice] != nil else {
                     self.numberVoice = nil
                     self.report("Choose a displayed name or number, or say “stop”.")

@@ -95,6 +95,7 @@ final class Strip: NSPanel {
         diagnostic = nil
         model.checking = false
     }
+    var appWorkspace: AppWorkspace = MacWorkspace()
     var lastRevocation: UInt64?
     var ticket = UUID()
     var capturedAt: TimeInterval = 0
@@ -115,10 +116,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+22) {
+        if let index = arguments.firstIndex(of:"--dictation-test") {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+22)]))
+                    try await checkDictation(Array(arguments.dropFirst(index+1)))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -163,7 +164,7 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Show captions",#selector(show)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Show captions",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
@@ -392,11 +393,18 @@ final class Strip: NSPanel {
             checkTransferFlow()
             checkWindowNumbers()
             checkSearchFlow()
+            checkAppSwitcher()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
     }
     @objc private func windowAppChanged(_ notification: Notification) {
+        if let apps = island.apps {
+            guard let active = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  let identity = MacWorkspace.identity(active), identity == (island.destination ?? apps.origin)
+            else { stop(); return }
+            return
+        }
         guard let pid = island.windowNumbers?.pid ?? island.searchPID,
               let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.processIdentifier != pid else { return }
@@ -481,7 +489,7 @@ final class Strip: NSPanel {
         if let id = island.numbersID {
             guard validNumbers(id), numberVoice == nil else { return }
             model.refresh()
-            guard model.ready else { report(island.windowNumbers == nil ? "Voice unavailable. Select a panel or press 1 to 5." : "Voice unavailable. Select a control."); return }
+            guard model.ready else { report(island.apps != nil ? "Voice unavailable. Select an app." : island.windowNumbers == nil ? "Voice unavailable. Select a panel or press 1 to 5." : "Voice unavailable. Select a control."); return }
             startedByKey = !handsFree
             if island.scan != nil { endScan(); position() }
             numberCapture(id).begin(handsFree:handsFree,limit:15)
@@ -543,6 +551,7 @@ final class Strip: NSPanel {
         }
         switch command {
         case .draftPlan(let plan): reviewPlan(plan)
+        case .runningApps, .scanApps: showRunningApps(pid:pid,scanning:command == .scanApps)
         case .numbers: openNumbers()
         case .scanPanels: openScan()
         case .readImage: chooseImage()

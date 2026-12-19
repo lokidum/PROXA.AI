@@ -84,6 +84,13 @@ import SwiftUI
         openScan()
         _ = capture(card,"scan")
         stop()
+        let liveWorkspace = appWorkspace
+        let example = SampleWorkspace()
+        appWorkspace = example
+        run("scan running apps",pid:example.origin.pid)
+        _ = capture(card,"running-apps")
+        stop()
+        appWorkspace = liveWorkspace
         displayWindow(sampleWindow())
         _ = capture(card,"window-controls")
         stop()

@@ -2,7 +2,7 @@ import Foundation
 
 enum Command: Equatable {
     case draftPlan(DraftPlan), insertDraft, find(String)
-    case readImage, numbers, scanPanels, scanWindow, windowNumbers, vocabulary(WordCommand)
+    case runningApps, scanApps, readImage, numbers, scanPanels, scanWindow, windowNumbers, vocabulary(WordCommand)
     case draft(String), showDraft, hideDraft, undoDraft, redoDraft, readDraft
     case stop, help, front, time, undo, clear
     case launch(String), scroll(String), button(String), write(String), select(String)
@@ -41,6 +41,8 @@ enum Command: Equatable {
         case "show window controls", "show textedit numbers", "show text edit numbers": return .windowNumbers
         case "scan panels", "start scanning": return .scanPanels
         case "read image", "read an image", "read screenshot": return .readImage
+        case "show running apps": return .runningApps
+        case "scan running apps": return .scanApps
         case "show numbers": return .numbers
         case "show draft", "open draft": return .showDraft
         case "hide draft": return .hideDraft
@@ -69,6 +71,8 @@ enum Command: Equatable {
         case .windowNumbers: return "Find TextEdit window controls"
         case .scanPanels: return "Scan Proxa panels"
         case .readImage: return "Choose an image to read locally"
+        case .runningApps: return "Show running apps"
+        case .scanApps: return "Scan running apps"
         case .numbers: return "Show numbered panels"
         case .vocabulary(let word): return word.plan
         case .draft: return "Add to local draft"

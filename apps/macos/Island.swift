@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case compact, inspector, console, words, history, numbers }
-    enum Action { case search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Action { case switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -28,6 +28,8 @@ import AppKit
     var imageImport: ImageImport?
     var scan: SwitchScan?
     var numbersID: UUID?
+    var apps: RunningApps?
+    var destination: AppIdentity?
     var searchPID: pid_t?
     var windowNumbers: WindowNumbers?
     var numbersDeadline: TimeInterval = 0
@@ -45,6 +47,7 @@ import AppKit
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
         case .numbers:
+            if let apps { return .init(width:344,height:CGFloat(min(5,apps.choices.count)*54+160)) }
             if scan != nil { return .init(width:340,height:windowNumbers == nil ? 462 : 300) }
             return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
@@ -89,14 +92,19 @@ import AppKit
         panel.contentView = card
     }
 
+    static func railFrame(in area:CGRect, expanded:Bool) -> CGRect {
+        let height:CGFloat = expanded ? 356 : 70
+        // Rounding both edges outwards adds a point on odd-height displays.
+        return CGRect(x:(area.maxX-84).rounded(),y:(area.midY-height/2).rounded(),width:70,height:height)
+    }
+
     func position() {
         let area = (rail.isVisible ? rail.screen : NSScreen.main)?.visibleFrame ?? NSScreen.main?.visibleFrame ?? rail.frame
-        let h: CGFloat = island.expanded ? 356 : 70
-        let rect = NSRect(x:area.maxX-84,y:area.midY-h/2,width:70,height:h).integral
+        let rect = Self.railFrame(in:area,expanded:island.expanded)
         if rail.frame != rect { rail.setFrame(rect,display:true) }
         guard island.hasCard else { panel.orderOut(nil); return }
         let size = island.size(model)
-        let frame = NSRect(x:max(area.minX,rect.minX-18-size.width),y:max(area.minY,area.midY-size.height/2),width:size.width,height:min(area.height,size.height)).integral
+        let frame = NSRect(x:max(area.minX,rect.minX-18-size.width),y:max(area.minY,(area.midY-size.height/2).rounded()),width:size.width,height:min(area.height,size.height))
         if panel.frame != frame { panel.setFrame(frame,display:true) }
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
@@ -128,6 +136,8 @@ import AppKit
         position()
     }
     func resetIsland() {
+        island.apps = nil
+        island.destination = nil
         if island.searchPID != nil { island.searchPID = nil; desktop.cancel() }
         island.planRun = nil
         cancelImage()
@@ -166,6 +176,7 @@ import AppKit
     func ask(_ request:Island.Request) {
         let now = ProcessInfo.processInfo.systemUptime
         switch request.action {
+        case .switchApp(let apps,_): island.deadline = apps.deadline - 2
         case .search(let snapshot,_): island.deadline = snapshot.deadline
         case .window(let snapshot,_): island.deadline = snapshot.deadline - 1.6
         case .desktop, .transfer: island.deadline = capturedAt + 23
@@ -204,6 +215,7 @@ import AppKit
         if case .image(let review) = request.action, !review.confirming || review.proposal == nil { return }
         island.request = nil
         switch request.action {
+        case .switchApp(let apps,let index): queueApp(apps,index:index)
         case .search(let snapshot,let index): queueSearch(snapshot,index:index)
         case .plan(let review): beginPlan(review,id:id)
         case .image(let review):

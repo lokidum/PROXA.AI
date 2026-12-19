@@ -2,6 +2,7 @@ import Foundation
 
 /// Window choices open a review. Approval is never a scan target.
 enum SwitchTarget: Equatable {
+    case app(Int)
     case panel(NumberChoice)
     case window(WindowChoice)
     case speed, pause, exit
@@ -13,6 +14,7 @@ struct SwitchScan: Equatable {
         .panel(.settings), .speed, .pause, .exit
     ]
     private static let speeds = [1, 2, 3, 5]
+    let appID: UUID?
     let windowID: UUID?
     let windowChoices: [WindowChoice]
     private let order: [SwitchTarget]
@@ -24,6 +26,7 @@ struct SwitchScan: Equatable {
     var speed: Int { Self.speeds[speedIndex] }
 
     init(speed: Int = 2) {
+        appID = nil
         windowID = nil
         windowChoices = []
         order = Self.panelOrder
@@ -32,9 +35,18 @@ struct SwitchScan: Equatable {
 
     init?(window: WindowNumbers, speed: Int = 2) {
         guard window.hasValidGeometry, window.pid > 0, window.deadline.isFinite, window.deadline > 0 else { return nil }
+        appID = nil
         windowID = window.id
         windowChoices = WindowChoice.allCases.filter { window.frames[$0] != nil }
         order = windowChoices.map(SwitchTarget.window) + [.exit]
+        speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
+    }
+
+    init(apps: RunningApps, speed: Int = 2) {
+        appID = apps.id
+        windowID = nil
+        windowChoices = []
+        order = apps.choices.indices.map(SwitchTarget.app) + [.exit]
         speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
     }
 
@@ -44,13 +56,13 @@ struct SwitchScan: Equatable {
     }
 
     mutating func changeSpeed() {
-        guard windowID == nil else { return }
+        guard windowID == nil, appID == nil else { return }
         speedIndex = (speedIndex + 1) % Self.speeds.count
         index = 0
     }
 
     mutating func togglePause() {
-        guard windowID == nil else { return }
+        guard windowID == nil, appID == nil else { return }
         paused.toggle()
         if !paused { index = 0 }
     }

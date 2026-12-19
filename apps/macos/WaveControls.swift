@@ -112,7 +112,8 @@ private struct Levels: View {
     var body:some View {
         switch state.page {
         case .numbers:
-            if let window = state.windowNumbers { WindowNumbersView(owner:owner,window:window).id(window.id) }
+            if let apps = state.apps { RunningAppsView(owner:owner,apps:apps,scan:state.scan).id(apps.id) }
+            else if let window = state.windowNumbers { WindowNumbersView(owner:owner,window:window).id(window.id) }
             else if let id = state.numbersID, let scan = state.scan { SwitchScanView(owner:owner,id:id,scan:scan).id(id) }
             else if let id = state.numbersID { NumbersView(owner:owner,id:id).id(id) }
         case .words, .history: WordsView(owner:owner,model:model)

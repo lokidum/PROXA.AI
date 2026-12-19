@@ -33,6 +33,8 @@ import Carbon
     private func canScan(_ id:UUID) -> Bool {
         guard validNumbers(id), let scan = island.scan, island.request == nil,
               numberVoice == nil, !model.active else { return false }
+        if let apps = island.apps { return scan.appID == id && apps.id == id && appWorkspace.active == apps.origin }
+        guard scan.appID == nil else { return false }
         guard let snapshot = island.windowNumbers else { return scan.windowID == nil }
         return scan.windowID == id && snapshot.id == id && snapshot.pid == front &&
             snapshot.hasValidGeometry && Set(scan.windowChoices) == Set(snapshot.frames.keys) &&
@@ -62,6 +64,9 @@ import Carbon
         highlightedSince = ProcessInfo.processInfo.systemUptime
         let label:String
         switch scan.paused ? .pause : scan.target {
+        case .app(let index):
+            guard let apps = island.apps, apps.choices.indices.contains(index), let name = apps.choices[index].name else { return }
+            label = "Review switch to " + name
         case .window(let choice): label = "Review \(choice.title) in TextEdit"
         case .panel(let panel): label = panel.title
         case .speed: label = "Change speed, \(scan.speed) seconds"
@@ -86,11 +91,15 @@ import Carbon
 
     func pickSwitch(_ target:SwitchTarget,id:UUID) {
         guard canScan(id), var scan = island.scan else { return }
-        if scan.windowID != nil {
+        if scan.windowID != nil || scan.appID != nil {
             guard panel.isKeyWindow, panel.isVisible else { dismissScan(); return }
             guard target == scan.target || target == .exit else { return }
         }
         switch target {
+        case .app(let index):
+            guard scan.appID == id else { return }
+            chooseApp(index,id:id)
+            return
         case .window(let choice):
             guard scan.windowID == id else { return }
             chooseWindow(choice,id:id)
