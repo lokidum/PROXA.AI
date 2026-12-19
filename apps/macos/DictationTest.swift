@@ -13,6 +13,7 @@ import AVFoundation
             }
             let capture = Voice()
             capture.installed = locale
+            if index == 3 { capture.pause = .longer }
             var results = 0, stops = 0, partials = 0, reviews = 0
             var matched = false
             capture.caption = { [weak capture] _ in if capture?.recording == true { partials += 1 } }
@@ -25,6 +26,9 @@ import AVFoundation
                     matched = normal == spelled || normal == digit
                     if normal == digit { print("Time rendered as a digit") }
                 } else if index == 2 { matched = Command.parse(phrase) == .time }
+                else if index == 3, case let .vocabulary(.correct(entry)) = Command.parse(phrase) {
+                    matched = entry.heard.lowercased() == "tuesday" && entry.spelling.lowercased() == "thursday"
+                } else if index == 4 { matched = Command.parse(phrase) == .vocabulary(.show) }
             }
             capture.review = { _ in reviews += 1 }
             capture.spokenStop = { [weak capture] in
@@ -44,7 +48,7 @@ import AVFoundation
                 failures.append(index)
                 continue
             }
-            print(["Draft transcription","Mid-command spoken Stop","Hold and release"][index] + " passed at 48 kHz")
+            print(["Draft transcription","Mid-command spoken Stop","Hold and release","Longer pause correction","Vocabulary command"][index] + " passed at 48 kHz")
         }
         if let first = failures.first { throw TestFailure.failedStep(first) }
     }

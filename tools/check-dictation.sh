@@ -11,4 +11,6 @@ sample() {
 sample draft 'Draft the meeting starts at nine tomorrow. [[slnc 4000]]'
 sample interrupt 'Draft the meeting starts [[slnc 200]] Proxa stop. [[slnc 4000]]'
 sample held 'What time is it? [[slnc 250]]'
-"$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav"
+sample change 'Change Tuesday to Thursday. [[slnc 7500]]'
+sample words 'Show vocabulary. [[slnc 4000]]'
+"$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav"

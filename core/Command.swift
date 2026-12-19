@@ -1,6 +1,7 @@
 import Foundation
 
 enum Command: Equatable {
+    case vocabulary(WordCommand)
     case draft(String), showDraft, hideDraft, undoDraft, redoDraft, readDraft
     case stop, help, front, time, undo, clear
     case launch(String), scroll(String), button(String), write(String), select(String)
@@ -24,6 +25,7 @@ enum Command: Equatable {
                   payload.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
             return prefix == "draft " ? .draft(payload) : .write(payload)
         }
+        if let word = WordCommand.parse(raw) { return .vocabulary(word) }
         if s == "open the text editor" || s == "open text editor" { return .launch("TextEdit") }
         let key = s.replacingOccurrences(of:"text edit",with:"textedit")
         for prefix in ["open ","switch to ","show ","launch ","go to "] where key.hasPrefix(prefix) {
@@ -50,6 +52,7 @@ enum Command: Equatable {
     }
     var plan: String {
         switch self {
+        case .vocabulary(let word): return word.plan
         case .draft: return "Add to local draft"
         case .showDraft: return "Show local draft"
         case .hideDraft: return "Hide local draft"

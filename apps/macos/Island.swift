@@ -3,12 +3,17 @@ import AppKit
 
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
-    enum Page { case compact, inspector, console }
-    enum Action { case copy(String,Int), desktop(Command,pid_t) }
+    enum Page { case compact, inspector, console, words, history }
+    enum Action { case word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
         let title, detail, symbol, confirm: String
+        var canKeepOriginal:Bool {
+            if case .word(.append) = action { return true }
+            return false
+        }
+        var isWord:Bool { if case .word = action { return true }; return false }
     }
     var phase = Phase.idle
     var page = Page.compact
@@ -26,11 +31,12 @@ import AppKit
     var hasCard: Bool { phase != .idle || page != .compact }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
+        case .words, .history: return .init(width:460,height:490)
         case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
         case .inspector: return .init(width:256,height:278)
         case .compact:
             switch phase {
-            case .approval: return .init(width:352,height:270)
+            case .approval: return .init(width:request?.isWord == true ? 410 : 352,height:request?.isWord == true ? 356 : 270)
             case .working: return .init(width:264,height:118)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
             default: return .init(width:348,height:88)
@@ -124,6 +130,7 @@ import AppKit
         let now = ProcessInfo.processInfo.systemUptime
         switch request.action {
         case .desktop: island.deadline = capturedAt + 23
+        case .word: island.deadline = now + 60
         case .copy: island.deadline = now + 24
         }
         guard island.deadline > now else { expireRequest(); return }
@@ -142,11 +149,15 @@ import AppKit
         report("Approval expired. Repeat your command to try again.")
         present(.idle,page:.inspector)
     }
-    func approve(_ id:UUID) {
+    func approve(_ id:UUID, original:Bool = false) {
         guard island.phase == .approval, let request = island.request, request.id == id, !model.guided, !model.practice else { return }
         guard ProcessInfo.processInfo.systemUptime < island.deadline else { expireRequest(); return }
         island.request = nil
         switch request.action {
+        case let .word(proposal):
+            island.phase = .idle
+            if original, case let .append(text,_) = proposal { appendPhrase(text) }
+            else { acceptWord(proposal) }
         case let .copy(text,revision):
             let board = NSPasteboard.general
             guard board.changeCount == revision, draft.text.utf16.elementsEqual(text.utf16) else {
@@ -155,7 +166,7 @@ import AppKit
                 return
             }
             board.prepareForNewContents(with:.currentHostOnly)
-            if board.setString(text,forType:.string) { report("Copied to system clipboard"); finish("Draft copied") }
+            if board.setString(text,forType:.string) { note(.copied); report("Copied to system clipboard"); finish("Draft copied") }
             else { report("Copy failed"); present(.idle,page:.inspector) }
         case let .desktop(command,pid): queue(command,pid:pid)
         }
@@ -178,7 +189,7 @@ import AppKit
                         guard id == self.ticket else { return }
                         if app?.processIdentifier == self.front {
                             self.report("\(name) is in front")
-                            self.finish("\(name) opened")
+                            self.note(.opened); self.finish("\(name) opened")
                         } else { self.report("Could not verify \(name)"); self.present(.idle,page:.inspector) }
                     }
                 }
@@ -186,8 +197,8 @@ import AppKit
                 self.desktop.execute(command,pid:pid) { message in
                     guard id == self.ticket else { return }
                     self.report(message)
-                    if message == "Inserted · text verified" { self.finish("Text added",undo:.undo) }
-                    else if message == "Restored · text verified" { self.finish("Text restored") }
+                    if message == "Inserted · text verified" { self.note(.inserted); self.finish("Text added",undo:.undo) }
+                    else if message == "Restored · text verified" { self.note(.reverted); self.finish("Text restored") }
                     else { self.present(.idle,page:.inspector) }
                 }
             }

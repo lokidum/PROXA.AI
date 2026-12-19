@@ -1,4 +1,4 @@
-# Proxa 0.7.1 | Voice control for Mac
+# Proxa 0.8.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -13,6 +13,27 @@ The listening capsule uses live microphone levels. Thinking means Proxa is finis
 Review clipboard replacement and TextEdit insertion or undo in the confirmation card. Use Stop to cancel. A verified single-line insertion can show a short blue location cue when TextEdit supplies its position. This never moves the system pointer. Undo on a draft addition removes the last phrase. Undo on a verified insertion requires fresh approval and a matching TextEdit document.
 
 [View the six states and activity panel](docs/previews/States.png)
+
+## Personal spellings and corrections
+
+Open the speech bubble and choose **Words**. Enter the words you usually hear in **Heard** and the preferred spelling in **Write**. Review the pair before using it. You can also type or speak these commands.
+
+| Command | Result |
+| --- | --- |
+| Teach new nick as Nunik | Review a temporary spelling for spoken drafts |
+| Save spelling new nick as Nunik | Review a spelling to keep on this Mac |
+| Show vocabulary | View and edit your spellings |
+| Forget new nick | Review removal of one spelling |
+| Change Tuesday to Thursday | Preview a one-off correction in the latest draft phrase |
+| Show activity | See recent actions and undo the latest eligible draft edit |
+
+When a spoken draft matches a spelling, compare the [original and proposed text](docs/previews/SpellingReview.png). Choose **Use original** or **Add to draft**. Stop cancels the entire pending addition. Names are never substituted in typed drafts, recovered text, command targets or TextEdit. **Undo draft** reverses the latest change, including a one-off correction. **Redo draft** restores it.
+
+Temporary spellings, drafts and the last 40 recorded activity events disappear on quit. **Save on this Mac** stores only the confirmed pairs as plain text under your private Application Support folder. Avoid secrets. To remove them, use **Words > Clear all** and confirm. [View the vocabulary panel](docs/previews/Vocabulary.png).
+
+## Speaking pace
+
+In **Settings > Talk pauses**, Standard waits for 1.4 seconds of quiet and Longer waits for 3.5 seconds. Manual waits for Finish. The microphone still closes at the safety limit of 35 seconds. If the recogniser finishes early in Manual mode, choose Finish within eight seconds or review the text. The setting lasts until quit. Holding Option Space and the guided checks keep their own timing.
 
 ## Check voice
 

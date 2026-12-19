@@ -111,6 +111,7 @@ private struct Levels: View {
     var model:ConsoleState { owner.model }
     var body:some View {
         switch state.page {
+        case .words, .history: WordsView(owner:owner,model:model)
         case .console: Console(model:model,owner:owner)
         case .inspector: inspector
         case .compact:
@@ -174,15 +175,19 @@ private struct Levels: View {
             WaveMark().frame(width:40,height:25)
             Text(request.title).font(.system(size:25,weight:.bold)).minimumScaleFactor(0.8).lineLimit(1)
             ScrollView { Label(request.detail,systemImage:request.symbol).font(.system(size:16,weight:.medium)).fixedSize(horizontal:false,vertical:true) }
-                .frame(height:52).multilineTextAlignment(.center)
+                .frame(height:request.isWord ? 132 : 52).multilineTextAlignment(.center)
             Text("Waiting for you").font(.system(size:14)).foregroundStyle(navy.opacity(0.78))
             HStack(spacing:14) {
-                Button { if state.request?.id == request.id { owner.stop() } } label: {
-                    Text(request.confirm == "Copy" ? "Keep draft" : "Cancel").frame(maxWidth:.infinity,minHeight:44)
+                Button {
+                    guard state.request?.id == request.id else { return }
+                    if request.canKeepOriginal { owner.approve(request.id,original:true) }
+                    else { owner.stop() }
+                } label: {
+                    Text(request.canKeepOriginal ? "Use original" : request.confirm == "Copy" ? "Keep draft" : "Cancel").frame(maxWidth:.infinity,minHeight:44)
                         .background(.white.opacity(0.55),in:.rect(cornerRadius:12))
                         .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(blue))
                 }
-                .focused($cancelFocused).onAppear { cancelFocused = true }
+                .focused($cancelFocused).onAppear { cancelFocused = !request.canKeepOriginal }
                 Button { owner.approve(request.id) } label: {
                     Text(request.confirm).foregroundStyle(.white).frame(maxWidth:.infinity,minHeight:44).background(sky,in:.rect(cornerRadius:12))
                 }

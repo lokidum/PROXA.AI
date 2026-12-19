@@ -6,6 +6,13 @@ import AVFoundation
 @Observable final class ConsoleState {
     enum Drawer: String, CaseIterable { case draft = "Draft", guide = "Commands", settings = "Settings" }
     var drawer: Drawer?
+    var vocabulary = Vocabulary()
+    var wordSource = ""
+    var wordSpelling = ""
+    var keepWord = false
+    var wordNotice = ""
+    var activity = [ActivityItem]()
+    var revision = UUID()
     var status = "Ready"
     var heard = ""
     var plan = ""
@@ -204,6 +211,10 @@ struct Console: View {
             } else {
             HStack(spacing:4) {
                 tab(.draft,"doc.text")
+                Button { owner.openWords() } label: {
+                    Label("Words",systemImage:"character.book.closed").font(.system(size:13,weight:.medium))
+                        .frame(maxWidth:.infinity,minHeight:44).contentShape(.rect)
+                }.buttonStyle(.plain).foregroundStyle(Ink.soft).disabled(model.active || model.checking)
                 tab(.guide,"command")
                 tab(.settings,"slider.horizontal.3")
             }
@@ -292,6 +303,7 @@ struct Console: View {
                 VStack(alignment:.leading,spacing:10) {
                     section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
                     section("Draft", "Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")
+                    section("Words", "Teach new nick as Nunik · save spelling new nick as Nunik · change Tuesday to Thursday · forget new nick · show vocabulary · show activity")
                     section("Mac", "Time · current app · clear captions · open or switch to " + Command.apps.values.sorted().joined(separator:", "))
                     section("TextEdit", "Open the text editor · type Hello · undo · select all · go to start or end · scroll up or down · scroll to top or bottom · press zoom or minimise")
                 }.frame(maxWidth:.infinity,alignment:.leading)

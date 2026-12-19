@@ -1,4 +1,4 @@
-# Proxa 0.7.1 | Build record
+# Proxa 0.8.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,16 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Vocabulary and speaking pace
+
+The signed 0.8.0 candidate passed 797 core checks, 14 insertion checks, native smoke, strict signing verification, four offline samples and both guided stages. The 48 kHz suite passed draft transcription, a spoken interruption, held release, a longer-pause correction and opening vocabulary. The original longer-pause file ended after 4.5 seconds of trailing silence and the unfinished phrase went to review. Extending the generated stream to 7.5 seconds let the recogniser stabilise and finish automatically. The app’s deadline was not shortened. In 100 simulated Escape trials per phase, the 95th percentile was 16.82 ms during capture and 20.14 ms during finalisation. These tests did not use microphone hardware.
+
+Version 0.8.0 adds a spoken-draft vocabulary with explicit review, one-off changes to the latest phrase, reversible edits, a session activity list and three hands-free pause choices. Manual suppresses both quiet and background endpoints. The longer pause requires 3.5 seconds of quiet or 4.3 seconds of steady background noise. Existing time limits and push-to-talk release still apply.
+
+The app stores up to 100 confirmed pairs at `~/Library/Application Support/co.nunik.proxa.local/vocabulary.json`. This is a local, unencrypted file with owner-only permissions. The storage tests use temporary directories. Diagnostic launches do not load the user’s vocabulary. The guided check and activity list do not persist transcripts. Tests cover invalid data, symlinks, hard links, oversized entries, duplicate keys, missing storage, session-only operation and removal of the final saved spelling.
+
+The action list contains timestamps and event categories for drafting, corrections, vocabulary, reading, copying, verified TextEdit changes, opening apps and interrupted work. It is intentionally incomplete for events such as failed requests and scrolling. Undo is available for the current draft revision. Desktop undo still uses an independent verified target and fresh approval.
 
 ## Voice and Stop checks
 

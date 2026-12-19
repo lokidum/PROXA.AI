@@ -15,9 +15,10 @@ final class Strip: NSPanel {
     let island = Island()
     let marker = InsertionMarker()
     let rail = Strip(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+    var wordStore: VocabularyStore?
     var draft: Draft {
         get { model.draft }
-        set { model.draft = newValue }
+        set { model.draft = newValue; model.revision = UUID() }
     }
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
     func drawer(_ value: ConsoleState.Drawer?) {
@@ -106,10 +107,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+3) {
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+5) {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+3)]))
+                    try await checkDictation(Array(arguments[(index+1)...(index+5)]))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -137,6 +138,13 @@ final class Strip: NSPanel {
                 alert.addButton(withTitle:"Close this copy")
                 guard alert.runModal() == .alertFirstButtonReturn else { exit(0) }
             }
+        }
+        if !diagnosticLaunch, let support = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first {
+            let store = VocabularyStore(directory:support.appendingPathComponent("co.nunik.proxa.local",isDirectory:true))
+            do {
+                model.vocabulary = try store.load()
+                wordStore = store
+            } catch { model.wordNotice = "Saved spellings unavailable. Only temporary entries can be used." }
         }
         model.refresh()
         Task { useEngine(await Voice.preferredLocale()) }
@@ -363,6 +371,7 @@ final class Strip: NSPanel {
             island.deadline = ProcessInfo.processInfo.systemUptime - 1
             approve(late.id)
             precondition(island.request == nil && model.status.contains("expired"))
+            checkWordFlow()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
@@ -423,6 +432,7 @@ final class Strip: NSPanel {
     }
     private func interrupt(_ message: String) {
         if model.guided { closeRehearsal(); return }
+        if message == "Stopped" && (voice.active || island.phase == .working || island.phase == .approval) { note(.stopped) }
         revokeWork()
         stopHeldShortcut()
         cancelCheck()
@@ -475,6 +485,9 @@ final class Strip: NSPanel {
         cancelCheck()
         if !fromVoice { desktop.cancel() }
         voice.cancel()
+        model.active = voice.active
+        model.recording = voice.recording
+        model.finishing = voice.finishing
         let id = UUID()
         ticket = id
         present(.idle,page:.inspector)
@@ -491,15 +504,26 @@ final class Strip: NSPanel {
             return
         }
         switch command {
+        case .vocabulary(let action): requestWord(action)
         case .draft(let phrase):
-            guard draft.append(phrase) else { report("Draft full · copy before quitting"); return }
-            model.drawer = .draft
-            report("Draft · \(draft.text.count) characters")
-            finish("Text added",undo:.undoDraft)
+            if fromVoice, phrase != "\n" {
+                guard let revised = model.vocabulary.applying(to:phrase) else {
+                    voice.review(text)
+                    report("Spelling changes exceed the draft phrase limit. Review the original.")
+                    return
+                }
+                if revised != phrase {
+                    ask(.init(action:.word(.append(phrase,revised)),title:"Use your spellings?",
+                              detail:"Heard\n\(phrase)\n\nAdd to draft\n\(revised)",symbol:"waveform",confirm:"Add to draft"))
+                    return
+                }
+            }
+            appendPhrase(phrase)
         case .showDraft: showDraft(); report("Draft open · temporary")
         case .hideDraft: drawer(nil); report("Draft hidden"); present(.idle)
         case .undoDraft, .redoDraft:
-            if command == .undoDraft { draft.undo() } else { draft.redo() }
+            if command == .undoDraft && draft.canUndo { draft.undo(); note(.undone) }
+            else if command == .redoDraft && draft.canRedo { draft.redo(); note(.restored,reversible:true) }
             showDraft()
             report("Draft · \(draft.text.count) characters")
         case .readDraft:
@@ -513,6 +537,7 @@ final class Strip: NSPanel {
             } finished: { [weak self] in
                 guard let self, self.ticket == id else { return }
                 self.report("Reading complete")
+                self.note(.read)
                 self.finish("Reading complete")
             }
         case .stop: stop()
