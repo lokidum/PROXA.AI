@@ -77,6 +77,7 @@ final class Voice {
     private var timer: Task<Void, Never>?
     private var permission: Task<Void, Never>?
     private var session = VoiceSession()
+    var pause = VoiceSession.Pause.standard
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var bufferReceived: () -> Void = {}
     var spokenStop: (() -> Void)?
@@ -154,11 +155,11 @@ final class Voice {
             report("Could not start the microphone. Check Sound input.")
             return
         }
-        report(handsFree ? "Listening. Pause to finish." : "Listening. Release to finish.")
+        report(handsFree ? (pause == .manual ? "Listening. Choose Finish." : "Listening. Pause to finish.") : "Listening. Release to finish.")
     }
 
     private func makeStream(handsFree:Bool,limit:TimeInterval) -> AudioSink? {
-        let id = session.start(handsFree: handsFree, now: now, limit: limit)
+        let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause)
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)
@@ -256,7 +257,7 @@ final class Voice {
             report("Finishing transcript on this Mac")
         case .hold:
             closeAudio()
-            report("Mic off. Release to run or choose Stop.")
+            report("Mic off. Finish within 8 seconds or choose Stop.")
         case .run(let text):
             cancel()
             execute(text)

@@ -40,6 +40,7 @@ import AVFoundation
     var samples = Array(repeating: 0.0, count: 53)
     var focus = 0
     var size = 22.0
+    var pause = VoiceSession.Pause.standard
     func refresh() {
         mic = AVCaptureDevice.authorizationStatus(for:.audio)
         classicSpeech = SFSpeechRecognizer.authorizationStatus()
@@ -317,6 +318,14 @@ struct Console: View {
                         .disabled(model.checking || model.active || model.probing)
                     Button(model.checking ? "Checking…" : "Check a sample · microphone off",action:owner.checkSpeech)
                         .buttonStyle(Surface()).disabled(model.checking || model.active || model.probing)
+                    VStack(alignment:.leading,spacing:6) {
+                        Picker("Talk pauses",selection:$model.pause) {
+                            ForEach(VoiceSession.Pause.allCases,id:\.self) { value in Text(value.rawValue).tag(value) }
+                        }.pickerStyle(.segmented).disabled(model.active)
+                        Text(model.pause == .manual ? "Choose Finish within 35 seconds. Stop works at any time." :
+                                "Finish after " + (model.pause == .longer ? "3.5" : "1.4") + " seconds of quiet. Hold ⌥ Space for manual control.")
+                            .font(.callout).foregroundStyle(Ink.soft).fixedSize(horizontal:false,vertical:true)
+                    }
                     Toggle("Practice mode · no command actions",isOn:$model.practice)
                         .toggleStyle(.switch).disabled(model.active || model.checking)
                         .onChange(of:model.practice) { owner.practiceChanged() }

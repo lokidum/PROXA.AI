@@ -4,6 +4,33 @@ func runVoiceTests() {
     var session = VoiceSession()
     func start(_ tap: Bool = false) -> UUID { session.start(handsFree: tap, now: 0) }
     var id = start()
+    for pause in VoiceSession.Pause.allCases {
+        for noise in [0.0,0.006] {
+            id = session.start(handsFree:true,now:0,pause:pause)
+            _ = session.audio(0.06,duration:0.2,id:id,now:0.4)
+            _ = session.receive("draft test",final:false,failed:false,id:id,now:1)
+            var endpoint: Double?
+            for tick in 1...55 {
+                let t = Double(tick)/10
+                if session.audio(noise,duration:0.1,id:id,now:1+t) == .finishInput { endpoint = t }
+            }
+            if let limits = pause.limits {
+                let minimum = noise == 0 ? limits.quiet : limits.background
+                check(endpoint.map { $0 >= minimum && $0 <= minimum + 0.11 } == true,"pause setting controls both endpoints")
+            } else {
+                check(endpoint == nil && session.phase == .capturing,"manual never auto finishes on quiet")
+            }
+            check(session.receive("Stop",final:false,failed:false,id:id,now:7) == .stop,"stop overrides pause setting")
+        }
+        id = session.start(handsFree:false,now:0,pause:pause)
+        check(session.release(now:1) == .finishInput,"push to talk releases immediately")
+    }
+    id = session.start(handsFree:true,now:0,pause:.manual)
+    check(session.receive("draft test",final:true,failed:false,id:id,now:2) == .hold,"manual holds early final")
+    check(session.release(now:3) == .run("draft test"),"manual click confirms held final")
+    id = session.start(handsFree:true,now:0,pause:.manual)
+    _ = session.receive("draft test",final:false,failed:false,id:id,now:33)
+    check(session.release(now:35) == .review("draft test"),"manual limit never dispatches partial")
     for final in [false,true] {
         id = start()
         check(session.receive("type Hello. Proxa, stop!", final:final, failed:false, id:id, now:1) == .stop,"stop cumulative speech")

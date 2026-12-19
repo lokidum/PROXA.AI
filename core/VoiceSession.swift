@@ -2,6 +2,17 @@ import Foundation
 
 /// Synchronous decisions only. The audio adapter owns the resources and clock.
 struct VoiceSession {
+    enum Pause: String, CaseIterable {
+        case standard = "Standard", longer = "Longer", manual = "Manual"
+        var limits: (quiet:Double, background:Double)? {
+            switch self {
+            case .standard: (1.4,2.2)
+            case .longer: (3.5,4.3)
+            case .manual: nil
+            }
+        }
+    }
+    private var pause = Pause.standard
     enum Phase: Equatable { case idle, capturing, heldFinal, finishing }
     enum Effect: Equatable {
         case none, finishInput, hold, run(String), review(String), failed(String), stop
@@ -20,10 +31,11 @@ struct VoiceSession {
     static let captureLimit: TimeInterval = 35
     static let finalLimit: TimeInterval = 8
 
-    mutating func start(handsFree: Bool, now: TimeInterval, limit: TimeInterval = Self.captureLimit) -> UUID {
+    mutating func start(handsFree: Bool, now: TimeInterval, limit: TimeInterval = Self.captureLimit, pause: Pause = .standard) -> UUID {
         self = VoiceSession()
         phase = .capturing
         self.handsFree = handsFree
+        self.pause = pause
         started = now
         lastChange = now
         deadline = now + limit
@@ -69,7 +81,7 @@ struct VoiceSession {
             return recover("No local transcript. Check speech settings.")
         }
         guard final else { return .none }
-        if phase == .finishing || handsFree { return complete(.run(clean)) }
+        if phase == .finishing || (handsFree && pause != .manual) { return complete(.run(clean)) }
         phase = .heldFinal
         deadline = now + 8
         return .hold
@@ -88,8 +100,9 @@ struct VoiceSession {
         }
         // Only end the audio stream. The recogniser must still supply a final.
         let stable = now - lastChange
-        if handsFree && !transcript.isEmpty &&
-            ((quietDuration >= 1.4 && stable >= 1.4) || (background.isQuiet && stable >= 2.2)) {
+        if handsFree, !transcript.isEmpty, let limits = pause.limits,
+            (quietDuration >= limits.quiet && stable >= limits.quiet) ||
+            (background.steadyDuration >= limits.background && stable >= limits.background) {
             return release(now: now)
         }
         return .none
@@ -126,8 +139,7 @@ private struct BackgroundPause {
     private var heardLouderPassage = false
     private var minimum = Double.infinity
     private var maximum = 0.0
-    private var steadyDuration: TimeInterval = 0
-    var isQuiet: Bool { steadyDuration >= 2.2 }
+    private(set) var steadyDuration: TimeInterval = 0
 
     mutating func observe(_ rms: Double, duration: TimeInterval) {
         loudDuration = rms >= 0.04 ? loudDuration + duration : 0

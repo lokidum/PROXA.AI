@@ -128,9 +128,9 @@ private struct Levels: View {
         HStack(spacing:15) {
             WaveMark().frame(width:46,height:29)
             VStack(alignment:.leading,spacing:5) {
-                Text(state.phase == .held ? "Release key" : state.phase == .thinking ? "Thinking" : "Listening")
+                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? "Thinking" : "Listening")
                     .font(.system(size:22,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.78)
-                Label(model.practice ? "Practice" : state.phase == .held ? "Mic off" : "On device",systemImage:"lock.fill")
+                Label(state.phase == .held ? "Mic off" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
                     .font(.system(size:14,weight:.medium)).foregroundStyle(navy.opacity(0.74))
             }
             Divider().frame(height:46)

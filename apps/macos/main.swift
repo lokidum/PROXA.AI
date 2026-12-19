@@ -454,8 +454,9 @@ final class Strip: NSPanel {
         voiceTarget = front
         if !model.practice { desktop.capture(voiceTarget) } else { desktop.cancel() }
         model.heard = ""
-        model.plan = handsFree ? "Pause or choose Finish" : "Release to run"
+        model.plan = handsFree ? (model.pause == .manual ? "Choose Finish" : "Pause or choose Finish") : "Release to run"
         model.samples = Array(repeating:0,count:53)
+        voice.pause = model.pause
         voice.begin(handsFree:handsFree)
     }
     @objc func toggle() { if voice.active { voice.release() } else { start(handsFree:true) } }
