@@ -32,6 +32,11 @@ import Cocoa
         run("Switch to Preview",pid:finder.pid,fromVoice:true)
         precondition(island.request?.title == "Switch to Preview?" && island.queued == nil)
         stop()
+        model.input = "Switch to Preview"
+        model.recovered = true
+        submit()
+        precondition(island.queued == nil && fake.attempts == 0)
+        stop()
         run("Switch to Calculator",pid:finder.pid,fromVoice:true)
         precondition(island.request == nil && island.queued == nil && fake.attempts == 0)
         let request = begin()

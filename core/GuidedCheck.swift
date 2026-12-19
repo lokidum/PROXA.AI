@@ -7,7 +7,17 @@ struct GuidedCheck {
 
     private(set) var step: Step = .time
     private(set) var hasAudio = false
+    private(set) var retryStop = false
     private var capture: UUID?
+
+    static func stopFeedback(_ phrase:String) -> String {
+        let words = phrase.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+        if words.contains("stop") { return "Heard Stop with other words. Say just “Stop”." }
+        if words.contains("proxa") || words.contains("proxy") || words.contains("proxes") {
+            return "Heard the name but missed Stop. Say just “Stop”."
+        }
+        return "Stop wasn’t clear. Try saying just “Stop”."
+    }
     var active: Bool { capture != nil }
 
     mutating func begin() -> UUID? {
@@ -27,10 +37,11 @@ struct GuidedCheck {
     mutating func receive(_ event: Event, id: UUID) -> Bool {
         guard capture == id else { return false }
         capture = nil
+        retryStop = step == .stop
         guard hasAudio else { return true }
         switch (step, event) {
         case (.time, .final(let phrase)) where Command.parse(phrase) == .time: step = .stop
-        case (.stop, .spokenStop): step = .passed
+        case (.stop, .spokenStop): step = .passed; retryStop = false
         default: break
         }
         return true

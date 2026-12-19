@@ -243,7 +243,7 @@ struct Console: View {
     private var rehearsalView: some View {
         let passed = model.check.step == .passed
         let first = model.check.step == .time
-        let phrase = first ? "What time is it?" : "Proxa stop"
+        let phrase = first ? "What time is it?" : model.check.retryStop ? "Stop" : "Proxa stop"
         let action = passed ? "Done" : model.active ? "Finish" : model.ready ? (first ? "Start mic check" : "Start Stop check") : "Enable voice"
         return VStack(spacing:12) {
             HStack(spacing:10) {

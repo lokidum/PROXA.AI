@@ -66,6 +66,13 @@ import AVFoundation
                 }
                 self.sampleStarted = ProcessInfo.processInfo.systemUptime
                 self.model.status = "Playing a sample through your speakers"
+                // End the known sample even when room noise masks the quiet tail.
+                // Never let a delayed callback finish a later microphone session.
+                DispatchQueue.main.asyncAfter(deadline:.now()+player.duration+0.85) { [weak self, weak capture] in
+                    guard let self, let capture, self.rehearsal === capture,
+                          self.model.speakerTest, capture.recording else { return }
+                    capture.release()
+                }
             }
         }
         capture.level = { [weak self, weak capture] level in
@@ -94,7 +101,9 @@ import AVFoundation
             }
         }
         capture.review = { [weak self] _ in
-            self?.finishRehearsal(.failed,id:id,reason:"Speech was incomplete. Try again and choose Finish after speaking.")
+            guard let self else { return }
+            let retry = self.model.check.step == .stop ? "Try saying just “Stop”." : "Choose Finish after speaking."
+            self.finishRehearsal(.failed,id:id,reason:"Incomplete speech. " + retry)
         }
         capture.execute = { [weak self] phrase in
             self?.finishRehearsal(.final(phrase),id:id)
@@ -131,6 +140,8 @@ import AVFoundation
                    "Spoken Stop recognised after input closed.")
         } else if next.step != before {
             report(acoustic ? "Time matched. Test the Stop sample next." : "Voice matched. Start again and say “Proxa stop”.")
+        } else if before == .stop, next.hasAudio, case .final(let phrase) = event {
+            report(GuidedCheck.stopFeedback(phrase))
         } else {
             report(reason ?? (acoustic && !next.hasAudio ? "No sample detected. Check your speakers and mic." : "Phrase didn’t match. Try again."))
         }

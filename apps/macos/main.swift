@@ -552,7 +552,7 @@ final class Strip: NSPanel {
         }
         // A pause before “then” can turn a spoken route into a single switch.
         // Treat it as a reviewed running-app choice, never a launch.
-        if fromVoice, case .launch(let name) = command, Command.normal(text).hasPrefix("switch to ") {
+        if case .launch(let name) = command, Command.normal(text).hasPrefix("switch to ") {
             showRunningApps(pid:pid,scanning:false)
             if let apps = island.apps {
                 guard let index = apps.choices.firstIndex(where:{ $0.name == name }) else {

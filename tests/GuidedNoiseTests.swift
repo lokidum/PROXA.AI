@@ -1,6 +1,21 @@
 import Foundation
 
 func runGuidedNoiseTests() {
+    var guidedCheck = GuidedCheck()
+    let timeID = guidedCheck.begin()!
+    guidedCheck.audio(timeID)
+    guidedCheck.receive(.final("What time is it?"),id:timeID)
+    for miss in ["Proxa stock","some other words","please don't stop the music"] {
+        let attempt = guidedCheck.begin()!
+        guidedCheck.audio(attempt)
+        guidedCheck.receive(.final(miss),id:attempt)
+        check(guidedCheck.retryStop && guidedCheck.step == .stop,"miss keeps Stop pending")
+        check(!GuidedCheck.stopFeedback(miss).contains(miss),"feedback omits transcript")
+    }
+    let retry = guidedCheck.begin()!
+    guidedCheck.audio(retry)
+    guidedCheck.receive(.spokenStop,id:retry)
+    check(!guidedCheck.retryStop && guidedCheck.step == .passed,"retry needs recognised interruption")
     let phrase = "What time is it?"
     for guided in [true,false] {
         var capture = VoiceSession()
