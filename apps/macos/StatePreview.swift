@@ -68,6 +68,9 @@ import SwiftUI
         model.mode = .learn
         position()
         _ = capture(card,"learning")
+        tutor.sampleProcedure()
+        _ = capture(card,"manual-steps")
+        tutor.clear()
         tutor.previewChapters("How do I use bevel in Blender?")
         _ = capture(card,"chapter-choice")
         tutor.clear()

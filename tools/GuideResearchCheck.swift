@@ -21,6 +21,25 @@ import Foundation
             return await research.evidence(question:question,appURL:url,publisher:PublisherChapter(.blender),authorised:{ true },current:{ true },
                 local:{ _ in .init(documents:docs,incomplete:partial) },download:{ _ in fatalError("Unexpected network fallback") })
         }
+        let how = "How do I align clips?"
+        let align = "Align clips\n1. Select the clips.\n2. Choose Align."
+        let sequence = await localCheck(how,["Unrelated",align])
+        precondition(sequence?.ordered == true && sequence?.sources == ["Guide 1.md","Guide 1.md"])
+        precondition(sequence?.passages.map(\.text) == ["1. Select the clips.","2. Choose Align."])
+        let duplicate = await localCheck(how,[align,align])
+        precondition(duplicate?.issue == .alternatives && duplicate?.ordered == false)
+        let unsafe = align + "\n3. Choose Delete."
+        for docs in [[unsafe],[align,unsafe],[unsafe,align]] {
+            let rejection = await localCheck(how,docs)
+            precondition(rejection?.issue == .rejected && rejection?.passages.isEmpty == true)
+        }
+        let unfinished = await localCheck(how,[align],partial:true)
+        precondition(unfinished?.issue == .incomplete && unfinished?.ordered == false)
+        let remote = await research.evidence(question:how,appURL:nil,publisher:PublisherChapter(.iMovie),
+            authorised:{ true },current:{ true },download:{ _ in LessonReference(pages:[align],pdf:false)! })
+        precondition(remote?.ordered == true && remote?.publisher == true && remote?.sources.count == 2)
+        research.clear()
+        print("Ordered app and publisher steps, duplicate manuals and incomplete sources passed")
         let fifth = await localCheck("What is the rhythm tempo?",[
             "The rhythm tempo is 120 beats per minute.",
             "The rhythm tempo is shown on screen.",

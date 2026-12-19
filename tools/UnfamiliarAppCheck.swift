@@ -16,6 +16,14 @@ import Foundation
         try FileManager.default.createDirectory(at:docs,withIntermediateDirectories:true)
         try second.write(to:docs.appendingPathComponent("User Guide.md"),atomically:true,encoding:.utf8)
         let engine = GuideResearch()
+        let how = "How do I align clips in Practice Studio?"
+        let lesson = "Align clips\n1. Select the clips.\n2. Choose Align."
+        try lesson.write(to:docs.appendingPathComponent("Getting Started.md"),atomically:true,encoding:.utf8)
+        let sequence = await engine.evidence(question:how,appURL:app,appName:"Practice Studio",publisher:nil,
+            authorised:{ false },current:{ true },download:{ _ in fatalError("Unexpected download") })
+        precondition(sequence?.ordered == true && sequence?.passages.map(\.location) == ["Line 2","Line 3"])
+        precondition(sequence?.sources == Array(repeating:"Docs/Getting Started.md",count:2))
+        print("Verified ordered lesson in previously unknown app with publisher access disabled")
         for (question, expected) in [("How do I enable magnetic snapping?", "timeline"), ("How do I display the rhythm grid in Practice Studio?", "view")] {
             guard let evidence = await engine.evidence(question:question,appURL:app,appName:"Practice Studio",publisher:nil,authorised:{ false },current:{ true }) else { fatalError("No reference") }
             let result = await ReferenceTutor.answer(question,passages:evidence.passages)

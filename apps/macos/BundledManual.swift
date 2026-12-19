@@ -222,12 +222,127 @@ enum BundledManual {
         return nil
     }
 
+    /// Keep the scanner's ordinary text intact until the entire ordered list
+    /// closes. A broken or nested list must never leave a numbered prefix.
+    private struct OrderedSteps {
+        private var heading: String?
+        private var hasTitle = false
+        private var ready = false
+        private var depth = 0
+        private var start: Int?
+        private var fallbackStart: Int?
+
+        // Preserve the text of rejected lists, but keep literal numbering from
+        // masquerading as a verified sequence after the HTML tags disappear.
+        mutating func finishFallback(_ output: inout String) {
+            guard let fallbackStart else { return }
+            self.fallbackStart = nil
+            let offset = output.utf8.index(output.utf8.startIndex, offsetBy: fallbackStart)
+            let fallback = output[offset...].split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            guard fallback.contains(where: Self.numbered) else { return }
+            let protected = fallback.map { Self.numbered($0) ? "• " + $0 : String($0) }.joined(separator: "\n")
+            output.removeSubrange(offset...)
+            output += "\n" + protected + "\n"
+        }
+
+        private static func numbered(_ line: Substring) -> Bool {
+            let key = line.replacingOccurrences(of: "&nbsp;", with: " ").drop(while: \.isWhitespace)
+            return key.first?.isNumber == true && key.drop(while: \.isNumber).first == "."
+        }
+
+        private var rows: [String] = []
+        private var item = ""
+        private var elements: [String] = []
+
+        mutating func text(_ chunk: Substring) {
+            if start != nil, !elements.isEmpty {
+                item.append(contentsOf: chunk)
+            } else if chunk.contains(where: { !$0.isWhitespace }) {
+                if heading != nil { hasTitle = true }
+                ready = false
+                start = nil
+            }
+        }
+
+        mutating func tag(_ tag: String, raw: Substring, closing: Bool, output: inout String) {
+            let list = tag == "ol" || tag == "ul"
+            if depth == 0 {
+                if tag == "li" || list {
+                    finishFallback(&output)
+                    if !closing { fallbackStart = output.utf8.count }
+                }
+                if list && !closing {
+                    depth = 1
+                    if ready && tag == "ol" && Self.plain(raw, tag: tag) {
+                        start = output.utf8.count
+                        rows.removeAll()
+                        elements.removeAll()
+                    }
+                    heading = nil
+                    ready = false
+                } else if ["h1","h2","h3","h4","h5","h6"].contains(tag) {
+                    ready = closing && heading == tag && hasTitle
+                    heading = !closing && Self.plain(raw, tag: tag) ? tag : nil
+                    hasTitle = false
+                } else {
+                    if !closing && !Self.plain(raw, tag: tag) { heading = nil }
+                    ready = false
+                }
+                return
+            }
+            if list {
+                depth += closing ? -1 : 1
+                defer {
+                    start = nil
+                    if depth == 0 { finishFallback(&output) }
+                }
+                guard depth == 0, let start, tag == "ol", raw.lowercased() == "/ol",
+                      elements.isEmpty, !rows.isEmpty else { return }
+                fallbackStart = nil
+                let offset = output.utf8.index(output.utf8.startIndex, offsetBy: start)
+                output.removeSubrange(offset...)
+                output += "\n" + rows.joined(separator: "\n") + "\n"
+                return
+            }
+            guard start != nil else { return }
+            if closing {
+                guard elements.last == tag, raw.lowercased() == "/" + tag else { start = nil; return }
+                elements.removeLast()
+                if tag == "li" {
+                    let line = item.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    guard !line.isEmpty, line != "&nbsp;", !Self.numbered(line[...]) else { start = nil; return }
+                    rows.append("\(rows.count + 1). " + line)
+                }
+            } else if tag == "li", elements.isEmpty, Self.plain(raw, tag: tag) {
+                item = ""
+                elements.append(tag)
+            } else if !elements.isEmpty, elements.count < 16,
+                      ["strong","em","span","b","i","a","kbd","code","p"].contains(tag),
+                      Self.plain(raw, tag: tag) {
+                if tag == "p" { item += " " }
+                elements.append(tag)
+            } else {
+                start = nil
+            }
+        }
+
+        // Only decorative class and id attributes are supported. In particular,
+        // start, reversed, type, style and value can change the visible sequence.
+        private static func plain(_ raw: Substring, tag: String) -> Bool {
+            guard raw.utf8.count <= 512 else { return false }
+            return raw.dropFirst(tag.count).range(
+                of: #"^(?:\s+(?:class|id)\s*=\s*(?:"[^"]*"|'[^']*'))*\s*$"#,
+                options: [.regularExpression, .caseInsensitive]) != nil || raw.count == tag.count
+        }
+    }
+
     /// A bounded text scanner, never a web view or a document importer. No URLs are resolved.
     static func inertText(_ html: String, joinParagraphLines: Bool = false) throws -> String? {
         let hidden: Set<String> = ["head","script","style","template","noscript","iframe","object","svg","canvas"]
-        let blocks: Set<String> = ["p","div","br","li","h1","h2","h3","h4","h5","section","article","tr"]
+        let blocks: Set<String> = ["p","div","br","li","h1","h2","h3","h4","h5","h6","section","article","tr"]
         var rest = html[...]
         var result = ""
+        var steps = OrderedSteps()
         var inParagraph = false
         var skip: String?
         var tags = 0
@@ -237,6 +352,7 @@ enum BundledManual {
             guard tags <= 8_192 else { return nil }
             let chunk = rest.prefix { $0 != "<" }
             if skip == nil {
+                steps.text(chunk)
                 if joinParagraphLines && inParagraph {
                     result.append(contentsOf: chunk.map { $0.isNewline ? " " : $0 })
                 } else { result.append(contentsOf: chunk) }
@@ -258,6 +374,7 @@ enum BundledManual {
             rest = rest[rest.index(after: close)...]
             let closing = raw.first == "/"
             let tag = raw.dropFirst(closing ? 1 : 0).prefix { $0.isLetter || $0.isNumber }.lowercased()
+            if skip == nil { steps.tag(tag, raw: raw, closing: closing, output: &result) }
             if let suppressed = skip {
                 if closing && tag == suppressed { skip = nil }
             } else if hidden.contains(tag), !closing, raw.last != "/" {
@@ -268,6 +385,7 @@ enum BundledManual {
             }
         }
         guard skip == nil else { return nil }
+        steps.finishFallback(&result)
         let lines = result.split(whereSeparator: \.isNewline).map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         return lines.filter { !$0.isEmpty }.joined(separator: "\n")
             .replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&lt;", with: "<")

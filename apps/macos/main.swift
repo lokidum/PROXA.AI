@@ -492,6 +492,9 @@ final class Strip: NSPanel {
             subtitles.smoke(self)
             model.mode = .learn
             island.page = .compact
+            tutor.checkProcedure(self)
+            model.mode = .learn
+            island.page = .compact
             tutor.checkChapterPrompts(self)
             model.mode = .learn
             island.page = .compact

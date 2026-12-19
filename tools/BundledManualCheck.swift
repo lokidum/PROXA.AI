@@ -18,7 +18,56 @@ import Foundation
         print("Bundled guide catalogue, inert help, limits, deduplication, isolation and cancellation passed")
     }
 
+    private static func orderedLists() throws {
+        let heading = "<h2>Trim the clip</h2>"
+        let items = "<li>Select the clip.</li><li>Drag the handle.</li>"
+        let sample = """
+        <p>Before.</p><h2>Trim the <em>clip</em></h2>
+        <!-- Context --><ol class="steps">
+        <li><p>Select the <strong>clip</strong>.</p></li>
+        <li id='second'>Drag the
+        handle.</li></ol><p>After.</p>
+        <h3>Check the result</h3><OL>\(items)</OL>
+        """
+        let steps = "1. Select the clip.\n2. Drag the handle."
+        for join in [true, false] {
+            let text = try BundledManual.inertText(sample, joinParagraphLines: join)
+            precondition(text == "Before.\nTrim the clip\n" + steps + "\nAfter.\nCheck the result\n" + steps)
+        }
+        for bad in [
+            "<ul>\(items)</ul>", "<ol reversed>\(items)</ol>", "<ol start='3'>\(items)</ol>",
+            "<ol type='a'>\(items)</ol>", "<ol>\(items)<li value='7'>Play.</li></ol>",
+            "<ol>\(items)<li>More<ul><li>Extra</li></ul></li></ol>",
+            "<ol>\(items)<li>More<ol>\(items)</ol></li></ol>",
+            "<ol>\(items)<li> </li></ol>", "<ol>\(items)<li>Play.</ol>",
+            "<ol>\(items)", "<ol>\(items)</ul>", "<ol>\(items)Extra</ol>",
+            "<ol>\(items)<li><b>Play.</li></ol>", "<p>Intro.</p><ol>\(items)</ol>"
+        ] {
+            let text = try BundledManual.inertText(heading + bad)
+            precondition(text?.contains("Select the clip.") == true && text?.contains("1. ") == false, bad)
+        }
+        let numbered = "<li>1. Select the clip.</li><li>2. Drag the handle.</li>"
+        for bad in [
+            "<ol reversed>\(numbered)</ol>", "<ul>\(numbered)</ul>",
+            "<ol start='3'>\(numbered)</ol>", "<ol>\(numbered)", numbered,
+            "<ol>\(numbered)</ol>", "<ol><li><ul>\(numbered)</ul></li></ol>",
+            "<ol><li><span hidden>Select the clip.</span></li><li>Drag the handle.</li></ol>",
+            "<ol><li>Select the clip.</li><li><b style='display:none'>Drag the handle.</b></li></ol>",
+            "<ol><li>Select the clip.</li><li><span aria-hidden='true'>Drag the handle.</span></li></ol>"
+        ] {
+            let text = try BundledManual.inertText(heading + bad)
+            let reference = LessonReference(pages: [text ?? ""], pdf: false)
+            precondition(reference?.procedures("How do I trim the clip?").isEmpty == true, bad)
+            precondition(text?.contains("\n1. ") == false, bad)
+        }
+        let valid = try BundledManual.inertText(heading + "<ol>" + items + "</ol>")
+        precondition(LessonReference(pages: [valid ?? ""], pdf: false)?.procedures("How do I trim the clip?").count == 1)
+        let unrelated = try BundledManual.inertText("<p>Intro.</p><ol>\(items)</ol>")
+        precondition(unrelated == "Intro.\nSelect the clip.\nDrag the handle.")
+    }
+
     private static func exercise() throws {
+        try orderedLists()
         let files = FileManager.default
         let root = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         let app = root.appendingPathComponent("Example.app")

@@ -206,3 +206,9 @@ With automatic publisher lookup enabled, name the app and describe what you want
 If local help does not settle the question and two or three chapters match, Proxa can read the options aloud. Say “Proxa, option two”, name the option or choose its numbered button. If the wake word is off, you can simply say “two”. Say “Repeat” to hear the options again. Include the wake word when required. You can also ask a new question or say “Back” to leave the choice.
 
 A choice expires after 90 seconds. Stop, app changes and disabling publisher lookup clear it. A number captured before the choice appeared cannot select it. A selected chapter can supply a cited instruction, including a matching Edit Mode menu path. The lesson cannot click that menu for you.
+
+## Following a manual by voice
+
+In Learning mode ask how to do a task. For example, ask “How do I align clips?” while an editor is in front. Proxa looks for relevant app help automatically. A matching, complete list can become a walkthrough with one instruction and source location per step. Publisher access remains optional and limited to the supported catalogue.
+
+Say “Next step” or “Previous step” to change steps. During a long explanation, “Next part” and “Previous part” change pages within the explanation. “Resume lesson” takes you back to the current step. Proxa waits for you to advance. It cannot tell from a manual alone whether a step succeeded.

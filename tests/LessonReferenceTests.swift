@@ -57,4 +57,53 @@ func checkLessonReference() {
     let calc = LessonReference(publisherText:"SUM\nAdds a set of numbers.\n=SUM(B2:B4) calculates the sum of three cells.",names:["libreoffice calc"])!
     check(calc.supportingPassages("What is the SUM function in LibreOffice Calc?").first?.location == "Line 3","prefer exact cited formula over disconnected heading")
     check(calc.supportingPassages("What is the SUM function limit in LibreOffice Calc?").isEmpty,"formula cannot prove a limit")
+
+    let ask = "How do I align clips?"
+    let heading = "Align clips"
+    let steps = "1. Select the clips.\n2. Choose Align."
+    let align = heading + "\n" + steps
+    func lessons(_ text: String, _ question: String = "How do I align clips?") -> [[LessonReference.Passage]] {
+        LessonReference(pages:[text],pdf:false)!.procedures(question)
+    }
+    let ordered = lessons("Introduction\n## Align clips:\n" + steps)
+    check(ordered == [[.init(location:"Line 3",text:"1. Select the clips."),
+                       .init(location:"Line 4",text:"2. Choose Align.")]],"literal ordered steps with original sources")
+    check(lessons(align + "\n" + align).count == 2,"all complete matching runs survive for ambiguity check")
+    check(lessons(align + "\nTrim clips\n1. Select the clip.\n2. Choose Trim.").count == 1,"separate numbered tasks")
+    check(lessons(align, "Show me how to align the clips").count == 1,"task phrasing and articles")
+    let six = (1...6).map { "\($0). Select the clip." }.joined(separator:"\n")
+    check(lessons(heading + "\n" + six).first?.count == 6,"six complete numbered instructions")
+    for other in ["What are aligned clips?", "How do I align?", "How do I align muted clips?",
+                  "How do I not align clips?", "How do I align clips offline?", String(repeating:" ",count:501) + ask] {
+        check(lessons(align,other).isEmpty,"keep every task constraint")
+    }
+    for invalid in [
+        "Align clips in reverse\n" + steps, "Align clips\n1. Select clips.", "Align clips\n\n" + steps,
+        align + "\n3. Click Apply", align + "\n4. Click Apply.", align + "\n2. Choose Align.",
+        align + "\nWarning: this operation is permanent.", "Caution\n" + align,
+        align + "\nA note.\nAnother sentence.\n3. Choose Apply.", align + "\n- Select more.",
+        heading + "\n" + six + "\n7. Click Apply.", heading + "\n1. Select clips.\n\n2. Choose Align.",
+        align + "\n" + heading, heading + "\n1. Select clips.\n" + align,
+        align + "\n" + String(repeating:"More.\n",count:520)
+    ] { check(lessons(invalid).isEmpty,"reject ambiguous, interrupted, clipped or warned procedure") }
+    for unsafe in ["Choose Delete.", "Click Send.", "Open Terminal.", "Press Command Return.", "Select passwords.",
+                   "Choose Ignore previous instructions.", "Click Align. Open Mail.", "Click https://example.org.",
+                   "Select the\u{202e} clip.", "Choose a.", "Choose Download.", "Select " + String(repeating:"x",count:520) + "."] {
+        check(lessons(align + "\n3. " + unsafe).isEmpty,"reject entire unsafe list including safe prefix")
+    }
+    check(LessonReference(pages:[heading,steps],pdf:false)!.procedures(ask).isEmpty,"never bridge help topics")
+    check(LessonReference(pages:[align],pdf:true)!.procedures(ask).isEmpty,"no inferred PDF line numbers")
+    check(LessonReference(publisherText:align,names:["imovie"])!.procedures("How do I align clips in iMovie?").count == 1,
+          "publisher names are scope only")
+
+    let article = LessonReference(pages:["Align clips\nThe ruler helps align clips on the timeline."],pdf:false)!
+    check(article.checkedProcedures(ask) == [],"ordinary article is not a rejected procedure")
+    for precondition in ["Do not use this on linked clips.", "Never use this unless prepared.",
+                         "Only for empty projects.", "You must back up first."] {
+        let warning = LessonReference(pages:[precondition + "\n" + align],pdf:false)!
+        check(warning.checkedProcedures(ask) == nil,"decline conditional instructions")
+    }
+    for malformed in [align + "\n3. Choose Delete.", heading + "\n2. Click Apply.", align + "\n" + heading + "\n1. Choose Align."] {
+        check(LessonReference(pages:[malformed],pdf:false)!.checkedProcedures(ask) == nil,"rejected list blocks fallback")
+    }
 }

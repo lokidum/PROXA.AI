@@ -7,6 +7,57 @@ import SwiftUI
     let library = LessonLibrary()
     @ObservationIgnored private let research = GuideResearch()
     private(set) var guidedTask:GuideLesson?
+    private var procedure:GuideResearch.Evidence?
+    var stepCount:Int { procedure?.passages.count ?? guidedTask?.steps.count ?? 0 }
+    var readingSteps:Bool { procedure != nil }
+
+    private func displayProcedure(_ lesson:GuideResearch.Evidence) {
+        guard lesson.ordered, lesson.issue == nil, (2...6).contains(lesson.passages.count),
+              lesson.sources.count == lesson.passages.count else { clear(); return }
+        guidedTask = nil
+        procedure = lesson
+        renewThread()
+        stepIndex = min(max(0,stepIndex),stepCount-1)
+        let passage = lesson.passages[stepIndex]
+        let file = lesson.sources[stepIndex]
+        thread.cite(.init(title:lesson.title,source:file,passage:passage,quote:passage.text,publisher:lesson.publisher))
+        source = lesson.title
+        evidence = file + " · " + passage.location + "\n" + passage.text
+        showingEvidence = false
+        audioNotice = ""
+        reply = passage.text
+    }
+
+    func sampleProcedure() {
+        let passages = [LessonReference.Passage(location:"Line 2",text:"1. Select the clips."),
+                        LessonReference.Passage(location:"Line 3",text:"2. Choose Align.")]
+        displayProcedure(.init(title:"App help · Unverified",sources:["Timeline.md","Timeline.md"],
+                               passages:passages,issue:nil,publisher:false,ordered:true))
+    }
+
+    func checkProcedure(_ owner:App) {
+        clear()
+        sampleProcedure()
+        precondition(stepCount == 2 && stepIndex == 0)
+        respond("next",owner:owner)
+        precondition(stepIndex == 1 && reply == "2. Choose Align." && thread.citation?.quote == reply)
+        respond("show source",owner:owner)
+        precondition(showingEvidence && evidence.contains("Line 3"))
+        respond("next",owner:owner)
+        precondition(stepIndex == 1)
+        respond("back",owner:owner)
+        respond("repeat",owner:owner)
+        respond("resume lesson",owner:owner)
+        precondition(stepIndex == 0 && reply == "1. Select the clips." && evidence.contains("Line 2"))
+        explainingStep = true
+        showLesson(String(repeating:"This explains the selection. ",count:40),stages:[])
+        precondition(pages.count > 1)
+        respond("next step",owner:owner)
+        precondition(pages.count == 0 && stepIndex == 1 && thread.citation?.quote == reply)
+        respond("Stop",owner:owner)
+        precondition(stepCount == 0 && thread.citation == nil && evidence.isEmpty && !thinking)
+        print("Manual steps, source changes, navigation, resume and Stop passed")
+    }
     private(set) var thread = LessonContinuity()
     private(set) var explainingStep = false
     @ObservationIgnored private var expiry:Task<Void,Never>?
@@ -144,9 +195,10 @@ import SwiftUI
         showingEvidence = false
         if turn == .recap || turn == .simpler {
             if let lesson = guidedTask { displayGuide(lesson) }
+            else if let procedure { displayProcedure(procedure) }
             else { reply = step }
             if turn == .simpler {
-                if let end = step.range(of:". "), !step[end.upperBound...].isEmpty {
+                if procedure == nil, let end = step.range(of:". "), !step[end.upperBound...].isEmpty {
                     reply = String(step[...end.lowerBound])
                 } else {
                     return explain(text,step:step,owner:owner)
@@ -202,7 +254,7 @@ import SwiftUI
     var showingEvidence = false
     var activeDiagram:LearningSession.Diagram? {
         if let guidedTask { return guidedTask.diagram(at:stepIndex) }
-        return session.diagram
+        return readingSteps ? nil : session.diagram
     }
 
     private func pointToStep(_ lesson:GuideLesson,snapshot:LearningSnapshot,owner:App) {
@@ -217,12 +269,14 @@ import SwiftUI
     private func forgetGuide() {
         explainingStep = false
         guidedTask = nil
+        procedure = nil
         stepIndex = 0
         evidence = ""
         showingEvidence = false
     }
 
     func displayGuide(_ lesson:GuideLesson) {
+        procedure = nil
         guidedTask = lesson
         thread.begin(lesson.guide)
         renewThread()
@@ -233,12 +287,17 @@ import SwiftUI
     }
 
     private func continueGuide(_ key:String,owner:App) -> Bool {
+        if procedure?.publisher == true && !UserDefaults.standard.bool(forKey:GuideResearch.key) {
+            clear(resuming:owner)
+            reply = "Publisher lookup is off. Ask again to continue offline."
+            return true
+        }
         if !evidence.isEmpty && ["show source","show the source","where did you get that"].contains(key) {
             if let context, !LearningScreen.isCurrent(context) { changedApp(owner); return true }
             showingEvidence = true
             return true
         }
-        guard let lesson = guidedTask else { return false }
+        guard stepCount > 0 else { return false }
         if pages.count > 1 && ["next","back"].contains(key) { return false }
         if let context, !LearningScreen.isCurrent(context) { changedApp(owner); return true }
         switch key {
@@ -252,7 +311,8 @@ import SwiftUI
         default: return false
         }
         interruptExplanation()
-        displayGuide(lesson)
+        if let procedure { displayProcedure(procedure) }
+        else if let guidedTask { displayGuide(guidedTask) }
         showingEvidence = false
         if recent.last?.role == .teacher { recent.removeLast() }
         remember(.teacher,reply)
@@ -752,6 +812,10 @@ import SwiftUI
                         checked = found
                         return .unavailable(issue.message)
                     }
+                    if found.ordered, let first = found.passages.first {
+                        checked = found
+                        return .referenced(first.text,0,first.text)
+                    }
                     if let instruction = found.menuInstruction, let passage = found.passages.first {
                         checked = found
                         return .referenced(instruction,0,passage.text)
@@ -792,6 +856,12 @@ import SwiftUI
                       checked.passages[index].text.contains(quote) else { self.changedWindow(); return }
                 let web = checked.publisher
                 guard !web || UserDefaults.standard.bool(forKey:GuideResearch.key) else { self.clear(resuming:owner); return }
+                if checked.ordered {
+                    self.displayProcedure(checked)
+                    self.rememberPart()
+                    self.announce(owner)
+                    return
+                }
                 self.thread.cite(.init(title:checked.title,source:checked.sources[index],passage:checked.passages[index],quote:quote,publisher:web))
                 self.renewThread()
                 self.source = checked.title
@@ -955,6 +1025,13 @@ import SwiftUI
                     Text(tutor.speaking && owner.model.recording ? "Stop only" : owner.model.recording ? "Listening" : "Mic off").font(.caption).foregroundStyle(Ink.soft)
                 }
             }
+            if tutor.readingSteps {
+                HStack {
+                    Text("Step \(tutor.stepIndex+1) of \(tutor.stepCount)").font(.callout.bold().monospacedDigit())
+                    ProgressView(value:Double(tutor.stepIndex+1),total:Double(tutor.stepCount))
+                        .tint(Ink.accent).accessibilityHidden(true)
+                }
+            }
             if tutor.library.attached && !tutor.audioNotice.isEmpty {
                 Text(tutor.audioNotice).font(.caption).foregroundStyle(Ink.soft)
             } else if tutor.library.attached {
@@ -994,11 +1071,11 @@ import SwiftUI
                     Text(owner.model.continuous && owner.model.requireWake ? "Say “Proxa” followed by the number or name." : "Say the number or name, or ask a new question.")
                         .font(.callout).foregroundStyle(Ink.soft).fixedSize(horizontal:false,vertical:true)
                 }
-                if tutor.explainingStep && tutor.guidedTask != nil {
+                if tutor.explainingStep && tutor.stepCount > 0 {
                     Button("Resume lesson") { turn("resume lesson") }.buttonStyle(.bordered)
                 }
                 if !tutor.evidence.isEmpty {
-                    DisclosureGroup(tutor.explainingStep && tutor.guidedTask != nil ? "Source for the original step" : "Source",isExpanded:$tutor.showingEvidence) {
+                    DisclosureGroup(tutor.explainingStep && tutor.stepCount > 0 ? "Source for the original step" : "Source",isExpanded:$tutor.showingEvidence) {
                         Text(verbatim:tutor.evidence).font(.caption).textSelection(.enabled)
                             .frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
                     }.foregroundStyle(Ink.accent)
@@ -1041,13 +1118,13 @@ import SwiftUI
                 }
                 }
             }.id(String(tutor.pages.index) + tutor.message)
-            if tutor.guidedTask != nil && !compact {
+            if tutor.stepCount > 0 && !compact {
                 HStack {
-                    Button("Back") { turn("back") }.disabled(tutor.stepIndex == 0)
+                    Button("Back") { turn("previous step") }.disabled(tutor.stepIndex == 0)
                     Spacer()
                     Button("Repeat") { turn("repeat") }
                     Spacer()
-                    Button("Next") { turn("next") }.disabled(tutor.stepIndex+1 >= (tutor.guidedTask?.steps.count ?? 0))
+                    Button("Next") { turn("next step") }.disabled(tutor.stepIndex+1 >= tutor.stepCount)
                 }.font(.headline).foregroundStyle(Ink.accent)
             }
             if !compact {

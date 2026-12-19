@@ -5,9 +5,11 @@ import Foundation
     static let key = "proxa.learning.publisherLookup"
     struct Evidence: Sendable {
         enum Issue: Sendable {
-            case conflict, incomplete
+            case conflict, incomplete, alternatives, rejected
             var message:String {
                 switch self {
+                case .rejected: "I couldn’t verify the full sequence, so I won’t suggest individual steps."
+                case .alternatives: "I found several sets of steps. Ask about a more specific task."
                 case .conflict: "The guides disagree. Check which version matches your app before trying this."
                 case .incomplete: "I couldn’t check all the app help. I can’t verify this answer yet."
                 }
@@ -19,6 +21,7 @@ import Foundation
         let issue: Issue?
         let publisher: Bool
         var menuInstruction:String? = nil
+        var ordered = false
 
         var excerpts: String {
             zip(sources,passages).map { name, passage in
@@ -90,6 +93,7 @@ import Foundation
     }
 
     private nonisolated static func lookup(_ question:String, catalogue:BundledManual.Catalogue) throws -> Evidence? {
+        var lesson:Evidence?
         var hits = [Match]()
         var seen = Set<String>()
         var claims = [String:(value:String,match:Match)]()
@@ -99,6 +103,14 @@ import Foundation
         }
         for document in catalogue.documents {
             try Task.checkCancellation()
+            guard let runs = document.reference.checkedProcedures(question) else {
+                return result([],.rejected)
+            }
+            for steps in runs {
+                guard lesson == nil else { return result([],.alternatives) }
+                lesson = Evidence(title:"App help · Unverified",sources:Array(repeating:document.name,count:steps.count),
+                                  passages:steps,issue:nil,publisher:false,ordered:true)
+            }
             for row in document.reference.rankedSentences(question) {
                 try Task.checkCancellation()
                 let hit = Match(score:row.score,source:document.name,passage:row.passage)
@@ -116,6 +128,10 @@ import Foundation
         hits.sort { $0.score > $1.score }
         if catalogue.incomplete || catalogue.documents.contains(where:{ $0.reference.truncated }) {
             return result(Array(hits.prefix(2)),.incomplete)
+        }
+        if let lesson {
+            guard hits.allSatisfy({ $0.source == lesson.sources.first }) else { return result([],.alternatives) }
+            return lesson
         }
         return hits.isEmpty ? nil : result(Array(hits.prefix(4)))
     }
@@ -163,6 +179,21 @@ import Foundation
             cache = (id,reference)
         }
         guard let cache, cache.key == id, valid(), authorised() else { return nil }
+        let stepsTask = Task.detached(priority:.userInitiated) {
+            cache.reference.checkedProcedures(Self.localQuestion(question,app:publisher.title.components(separatedBy:" · ")[0]))
+        }
+        let checked = await withTaskCancellationHandler { await stepsTask.value } onCancel: { stepsTask.cancel() }
+        guard valid(), authorised() else { return nil }
+        guard let runs = checked else {
+            return Evidence(title:publisher.title,sources:[],passages:[],issue:.rejected,publisher:true)
+        }
+        if !cache.reference.truncated, let steps = runs.first {
+            guard runs.count == 1 else {
+                return Evidence(title:publisher.title,sources:[],passages:[],issue:.alternatives,publisher:true)
+            }
+            return Evidence(title:publisher.title,sources:Array(repeating:id,count:steps.count),
+                            passages:steps,issue:nil,publisher:true,ordered:true)
+        }
         if !cache.reference.truncated, let menu = publisher.menuStep(question,reference:cache.reference) {
             return Evidence(title:publisher.title,sources:[id],passages:[menu.passage],issue:nil,
                             publisher:true,menuInstruction:menu.instruction)

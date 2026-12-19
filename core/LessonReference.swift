@@ -11,6 +11,7 @@ struct LessonReference:Sendable {
     private let terms:[Set<String>]
     private let frequency:[String:Int]
 
+    private let pageStarts: Set<Int>
     private let publisherNames: [String]
 
     init?(pages:[String],pdf:Bool) {
@@ -29,6 +30,7 @@ struct LessonReference:Sendable {
         var output = [Passage]()
         var remaining = publisherNames.isEmpty ? 120_000 : 480_000
         var clipped = false
+        var starts = Set<Int>()
         var line = 0
         func append(_ source:Substring,at location:String) {
             var rest = source
@@ -61,6 +63,7 @@ struct LessonReference:Sendable {
             let part = safe.prefix(remaining)
             let overflow = overBytes || part.endIndex != safe.endIndex
             remaining -= part.count
+            starts.insert(output.count)
             if pdf {
                 append(part,at:"Page \(offset+1)")
             } else {
@@ -73,6 +76,7 @@ struct LessonReference:Sendable {
             if overflow || clipped { clipped = true; break }
         }
         guard !output.isEmpty else { return nil }
+        pageStarts = starts
         passages = output
         truncated = clipped
         var index = [Set<String>]()
@@ -224,5 +228,121 @@ extension LessonReference {
             return candidates.filter { $0.score >= 29 }
         }
         return candidates
+    }
+}
+
+extension LessonReference {
+    // This is for reading out literal manual steps only. Never use them as Drive commands.
+    func procedures(_ question: String) -> [[Passage]] {
+        checkedProcedures(question) ?? []
+    }
+
+    /// Nil means a matching numbered list was unsafe or incomplete. Callers must
+    /// not fall back to quoting fragments from that list as an ordinary answer.
+    func checkedProcedures(_ question: String) -> [[Passage]]? {
+        guard question.utf8.count <= 2048, question.count <= 500 else { return [] }
+        var phrase = Self.procedureWords(question)
+        for name in publisherNames {
+            for suffix in [" in " + name, " using " + name] where phrase.hasSuffix(suffix) {
+                phrase.removeLast(suffix.count)
+            }
+        }
+        let requests = ["how do i ", "how can i ", "how to ", "show me how to ", "teach me how to ",
+                        "walk me through how to ", "steps to ", "what are the steps to "]
+        guard let prefix = requests.first(where: phrase.hasPrefix) else { return [] }
+        let task = Self.taskWords(String(phrase.dropFirst(prefix.count)))
+        guard (2...12).contains(task.count) else { return [] }
+
+        var runs = [[Passage]]()
+        for index in passages.indices {
+            if Task.isCancelled { return nil }
+            let heading = passages[index]
+            guard heading.text.utf8.count <= 400, !heading.text.contains(where: \.isNewline),
+                  !heading.text.hasSuffix("."), heading.text.first?.isNumber == false,
+                  Self.taskWords(Self.procedureWords(heading.text)) == task else { continue }
+            guard index+1 < passages.count, !pageStarts.contains(index+1),
+                  passages[index+1].text.first?.isNumber == true else { continue }
+            // A malformed duplicate must never resolve ambiguity in favour of another heading.
+            guard !truncated, Self.safeWords(task),
+                  pageStarts.contains(index) || (passages[index-1].location != heading.location &&
+                    !Self.warning(passages[index-1].text)) else { return nil }
+            var steps = [Passage]()
+            var previous = heading
+            for next in (index+1)..<passages.count {
+                let row = passages[next]
+                guard previous.location != row.location else { return nil }
+                if pageStarts.contains(next) { break }
+                if Self.warning(row.text) { return nil }
+                if row.text.first?.isNumber != true {
+                    // Never quote the first two steps of a list interrupted by a note.
+                    let nextList = next+1 < passages.count && passages[next+1].text.hasPrefix("1. ")
+                    guard row.text.count <= 96, row.text.first?.isLetter == true || row.text.hasPrefix("#"),
+                          row.text.hasPrefix("#") || nextList,
+                          Self.safeWords(Self.procedureWords(row.text).split(separator: " ")) else { return nil }
+                    break
+                }
+                guard steps.count < 6, let line = Int(previous.location.dropFirst(5)),
+                      row.location == "Line \(line+1)",
+                      Self.completeStep(row.text, number: steps.count+1) else { return nil }
+                steps.append(row)
+                previous = row
+            }
+            guard steps.count >= 2 else { return nil }
+            runs.append(steps)
+        }
+        return runs
+    }
+
+    private static func procedureWords(_ text: String) -> String {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+    }
+
+    private static func taskWords(_ phrase: String) -> [Substring] {
+        var words = phrase.split(separator: " ")
+        if words.starts(with: ["how","to"]) { words.removeFirst(2) }
+        return words.filter { !["the","a","an","my"].contains($0) }
+    }
+
+    private static let restricted: Set<Substring> = [
+        "warning","caution","important","danger","note","attention","careful","risk","unsafe","before",
+        "stop","proxa","assistant","ignore","previous","instructions","prompt","override","bypass","disregard",
+        "terminal","console","shell","script","command","sudo","run","execute","paste","copy","code",
+        "download","install","link","url","website","browser","upload","send","share","publish","post",
+        "delete","remove","erase","destroy","discard","overwrite","replace","reset","trash","empty","format",
+        "buy","pay","purchase","subscribe","order","transfer","bank","card","payment","wallet","money",
+        "allow","grant","authorise","authorize","approve","confirm","accept","permission","permissions",
+        "disable","security","privacy","settings","access","account","login","sign","email","password",
+        "passphrase","secret","token","keychain","credentials","pin","passcode","otp","api","private",
+        "then","and","or","unless","if","without","not","never","must","instead","otherwise",
+        "read","reveal","expose","print","forward","write","type","enter","save","export","unlock",
+        "accessibility","administrator","admin","root","system","developer","commands","scripts","keys",
+        "passwords","tokens","secrets","camera","microphone","record","disconnect","connect",
+        "cancel","close","quit","restart","shutdown","return","escape","option","control","shift","alt",
+        "yes","ok","continue","submit","enable","trust","agree","clear","archive","unsubscribe"
+    ]
+
+    private static func safeWords(_ words: [Substring]) -> Bool {
+        restricted.isDisjoint(with: words) && words.allSatisfy { $0.count <= 32 && !$0.contains(where: \.isNumber) }
+    }
+
+    private static func warning(_ text: String) -> Bool {
+        !Set(["warning","caution","important","danger","note","attention","risk","unsafe","before","never",
+              "not","unless","only","must","without","if","requires","required","prerequisite","avoid","don","cannot"])
+            .isDisjoint(with: procedureWords(text).split(separator: " "))
+    }
+
+    private static func completeStep(_ text: String, number: Int) -> Bool {
+        let prefix = "\(number). "
+        guard text.utf8.count <= 180, text.hasPrefix(prefix), text.hasSuffix(".") else { return false }
+        let body = text.dropFirst(prefix.count).dropLast()
+        // Reject embedded sentences, URLs, macros, invisible controls and lookalike characters.
+        guard body.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || $0 == 32 || $0 == 45 }) else { return false }
+        let words = body.lowercased().split { $0 == " " || $0 == "-" }
+        let actions: Set<Substring> = ["select","choose","click","open","drag","move","press","adjust","switch","double"]
+        guard (2...18).contains(words.count), let first = words.first, actions.contains(first), safeWords(words),
+              let last = words.last, !["the","to","from","in","a","an","at","on","with","by","of"].contains(last)
+        else { return false }
+        if first == "double" { return words.count >= 3 && words[1] == "click" }
+        return true
     }
 }

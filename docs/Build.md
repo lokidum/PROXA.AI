@@ -1,4 +1,4 @@
-# Proxa 0.43.0 | Build record
+# Proxa 0.44.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -358,3 +358,11 @@ Of 1,213 candidate routes, 502 matched their topic alone and 688 more matched wi
 The live chapter probe now checks 14 fixed articles. Eight Blender cases cover the edge and modifier forms of Bevel, bone and edge subdivision, the Shrinkwrap constraint and modifier, and two Mask chapters. Three cases return a menu instruction from a validated reference block. Native smoke checks cover a stale button, a long response, an out-of-range number, typed draft preservation, document picker cancellation and Stop. Voice fixtures use generated speech. No physical microphone, VoiceOver or real editor interaction was exercised in this round.
 
 A separate on-device answer probe using the eight Blender questions returned three menu instructions, two cited descriptions and three abstentions. The descriptions explain what the modifiers do but do not complete an editing workflow. The model withheld both Shrinkwrap explanations and the Mask strip explanation. Source retrieval succeeded for all eight.
+
+## Automatic numbered lessons in 0.44.0
+
+Learning mode checks the active app’s help catalogue first. A single matching heading followed by two to six short, consecutive, supported instructions can become a temporary walkthrough. Each step retains its source and normalised line number. Simple HTML ordered lists receive display numbers during text extraction. Rejected numbered procedures with a matching heading block general advice for that turn. The reader does not infer procedures from PDF chunks, cross file boundaries, follow hyperlinks or run instructions.
+
+The reader matches task wording after removing common articles and supported question prefixes. This intentionally misses paraphrases, long or nested workflows and many publisher layouts. The on-device model can explain a cited step. Extracting and navigating it needs no model. No weights are updated. Publisher lookups require the existing opt-in, and neither questions nor screen content enter the article URL.
+
+The unfamiliar app check above now includes a second guide containing a numbered procedure. Test the source line on each step, a long explanation followed by Next step, and Stop. The public chapter check measures exact source retrieval only. It does not certify end-to-end walkthroughs.
