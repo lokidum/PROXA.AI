@@ -190,7 +190,9 @@ import AppKit
         }
         island.phase = phase
         island.page = page
-        island.expanded = phase != .idle || page != .compact
+        // The microphone can be off briefly between utterances. Keep Stop
+        // in the same place until the user actually ends Drive.
+        island.expanded = model.continuous || phase != .idle || page != .compact
         #if DEBUG
         if driveSequence != nil { return }
         #endif

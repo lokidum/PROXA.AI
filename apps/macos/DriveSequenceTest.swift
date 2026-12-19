@@ -34,6 +34,20 @@ import AVFoundation
     private var wakeStop = false
     private var stopped = false
     private var lastFinal:TimeInterval?
+    private var silenceBegan:TimeInterval?
+    private var commandRestarts = [Double]()
+    private var silenceRestarts = [Double]()
+
+    private func summarise(_ label:String,_ values:[Double]) {
+        let sorted = values.sorted()
+        let n = sorted.count
+        guard n > 0 else { fail("missing restart timings") }
+        let median = (sorted[(n-1)/2] + sorted[n/2])/2
+        let p95 = sorted[Int(ceil(0.95 * Double(n))) - 1]
+        print(label, "restarts", n, String(format:"median %.3f ms, p95 %.3f ms, max %.3f ms",median,p95,sorted[n-1]),
+              "above 32 ms", sorted.filter { $0 > 32 }.count)
+    }
+
     private var now:TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     init(directory:URL) { self.directory = directory }
@@ -61,13 +75,14 @@ import AVFoundation
             }
         }
         app.voice.report = { message in
-            app.reportAfterStop(message)
+            app.reportCaptureStatus(message)
             if app.voice.active { app.present(app.voice.recording ? .listening : .thinking) }
         }
         app.voice.review = { _ in self.fail("incomplete") }
         app.voice.localFailure = { self.fail("recogniser") }
         app.voice.stopEvidence = { self.wakeStop = $0 == .wake }
         app.voice.execute = { raw in
+            let received = self.now
             guard app.model.continuous else { self.fail("inactive") }
             if self.index == self.commands.count {
                 guard self.wakeStop, Command.parse(raw) == .stop else { self.fail("Stop evidence") }
@@ -79,6 +94,8 @@ import AVFoundation
                 self.stopped = true
                 return
             }
+            guard self.lastFinal == nil, self.silenceBegan == nil else { self.fail("unfinished restart") }
+            self.lastFinal = received
             let fixed = self.commands[self.index]
             if self.results {
                 let expected:[ResultCommand] = [.about(["piano","lessons"]),.about(["coastal","walks"]),.open(2)]
@@ -86,13 +103,19 @@ import AVFoundation
                       app.resultSession.spokenList == visible.id,
                       ResultCommand.parse(Drive.addressed(raw) ?? raw) == expected[self.index],
                       self.index == 2 || Drive.addressed(raw) != nil else { self.fail("choice or binding") }
-                self.lastFinal = self.now
                 app.routeVoiceFinal(raw)
                 guard app.driveTask != nil, app.island.request == nil, self.destinations.count == self.index,
                       app.resultSession.token == nil else { self.fail("result handoff or rearm") }
                 if self.index == 0 {
                     guard app.island.results?.id == visible.id, app.island.results?.deadline == visible.deadline
                     else { self.fail("miss changed list") }
+                    // Replace a pending retry before either main actor task can run.
+                    let ticket = app.ticket
+                    guard let first = app.driveTask, !first.isCancelled, app.island.expanded,
+                          !app.model.recording, !app.voice.active else { self.fail("retry gap") }
+                    app.rearmDrive()
+                    guard first.isCancelled, app.ticket == ticket, app.driveTask?.isCancelled == false,
+                          app.island.expanded, self.starts == 1 else { self.fail("replacement retry") }
                 } else {
                     guard app.island.results == nil, self.destinations.last == visible.page.rows[self.index-1].url
                     else { self.fail("wrong destination") }
@@ -104,7 +127,6 @@ import AVFoundation
                 if [7,8,11,12].contains(self.index) {
                     let expected: WordingCommand = self.index == 8 ? .use(2) : self.index == 12 ? .use(1) : .show
                     guard WordingCommand.parse(raw) == expected else { self.fail("unexpected wording request") }
-                    self.lastFinal = self.now
                     app.routeVoiceFinal(raw)
                     guard Command.normal(app.draft.text) == self.draftSteps[self.index].1,
                           app.driveTask != nil, app.island.request == nil, app.island.undo == nil,
@@ -120,7 +142,6 @@ import AVFoundation
                 case (0,.add), (1,.change), (2,.undo), (3,.redo), (4,.replaceWords(1,_)), (5,.replaceWords(2,_)), (6,.replace), (9,.undo), (10,.add): break
                 default: self.fail("wrong edit")
                 }
-                self.lastFinal = self.now
                 app.routeVoiceFinal(raw)
                 guard Command.normal(app.draft.text) == self.draftSteps[self.index].1,
                       app.driveTask != nil, app.island.undo == nil, app.island.request == nil,
@@ -143,17 +164,29 @@ import AVFoundation
             }
             guard let action = ActionPolicy.navigation(raw), action == ActionPolicy.navigation(fixed)
             else { self.fail("unexpected command") }
-            self.lastFinal = self.now
             app.routeVoiceFinal(fixed)
             guard self.actions == self.index, app.driveTask != nil else { self.fail("dispatch count") }
             self.index += 1
         }
         let deadline = now + (editing ? 75 : 55)
         app.beginDrive()
+        guard let renew = app.voice.renewSilence else { fail("missing silence handler") }
+        app.voice.renewSilence = {
+            let began = self.now
+            guard self.index == self.commands.count, self.lastFinal == nil,
+                  self.silenceBegan == nil, self.silenceRestarts.isEmpty else { self.fail("unexpected renewal") }
+            self.silenceBegan = began
+            renew()
+            guard app.island.expanded else { self.fail("rail collapsed during renewal") }
+        }
         while !stopped && now < deadline { try? await Task.sleep(for:.milliseconds(50)) }
         try? await Task.sleep(for:.milliseconds(550))
         guard stopped, starts == commands.count + 2, actions == (editing || results ? 0 : 4), app.voice.isClosed,
               !app.model.recording, !app.model.continuous, app.driveTask == nil else { fail("closure or rollover") }
+        guard commandRestarts.count == commands.count, silenceRestarts.count == 1,
+              lastFinal == nil, silenceBegan == nil else { fail("restart count") }
+        summarise("Command",commandRestarts)
+        summarise("Silence",silenceRestarts)
         if results {
             guard destinations.count == 2, app.island.results == nil, app.resultSession.token == nil,
                   app.resultSession.spokenList == nil, (app.appWorkspace as? SampleWorkspace)?.attempts == 0
@@ -207,14 +240,18 @@ import AVFoundation
         Task {
             do {
                 try await app.voice.streamTestAudio(file) {
-                    app.reportAfterStop("Listening")
+                    app.reportCaptureStatus("Listening")
                     app.present(.listening)
-                    if let previous = self.lastFinal {
-                        let elapsed = self.now - previous
-                        print("Restart in",Int(elapsed*1000),"ms")
-                        guard elapsed < 0.8 else { self.fail("slow restart") }
+                    if let previous = self.lastFinal ?? self.silenceBegan {
+                        let elapsed = (self.now - previous) * 1000
+                        let command = self.lastFinal != nil
+                        print(command ? "Command" : "Silence", String(format:"restart in %.3f ms",elapsed))
+                        guard elapsed >= 0, elapsed < 800 else { self.fail("slow restart") }
+                        if command { self.commandRestarts.append(elapsed) }
+                        else { self.silenceRestarts.append(elapsed) }
                         self.lastFinal = nil
-                    }
+                        self.silenceBegan = nil
+                    } else if self.starts != 1 { self.fail("unmeasured restart") }
                 }
             } catch { fail("audio stream") }
         }

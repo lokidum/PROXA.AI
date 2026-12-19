@@ -181,6 +181,6 @@ import AVFoundation
         model.check = GuidedCheck()
         model.guided = false
         model.practice = true
-        reportAfterStop("Practice on. Actions are off.")
+        reportCaptureStatus("Practice on. Actions are off.")
     }
 }

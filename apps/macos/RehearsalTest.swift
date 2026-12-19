@@ -155,7 +155,7 @@ import Carbon
                 model.active = true
                 model.recording = voice.recording
                 model.finishing = voice.finishing
-                // Arm the real delayed re-listen path without yielding before Escape.
+                // Arm the real queued re-listen path without yielding before Escape.
                 // The unsent input independently prevents microphone access on failure.
                 if drive { rearmDrive() }
                 let queued = driveTask

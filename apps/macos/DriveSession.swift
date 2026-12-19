@@ -95,7 +95,7 @@ import Cocoa
         guard model.continuous else { return }
         desktop.cancel()
         model.heard = ""
-        report("Drive ready")
+        reportCaptureStatus("Drive ready")
         if model.mode == .learn {
             island.phase = .idle
             listenAgain()
@@ -125,7 +125,7 @@ import Cocoa
         model.heard = ""
         model.plan = ""
         let cue = incomplete && (addressed || !model.requireWake) ? "Unclear. Please repeat" : "Start with “Proxa”"
-        report(cue)
+        reportCaptureStatus(cue)
         // Keep the prompt visible while the next command is already being heard.
         bubble.showRetryCue(cue)
         present(.idle)
@@ -154,10 +154,14 @@ import Cocoa
         guard model.continuous else { return }
         driveTask?.cancel()
         let session = ticket
-        let delay = retryDelay ?? 15
+        // Queue a fresh turn so the previous transcript callback can unwind.
+        // Only failed captures need backoff. Same-ticket replacements must
+        // observe cancellation even if the task never entered a sleep.
         driveTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for:.milliseconds(delay)) } catch { return }
-            guard let self, self.ticket == session, self.model.continuous else { return }
+            if let retryDelay {
+                do { try await Task.sleep(for:.milliseconds(retryDelay)) } catch { return }
+            }
+            guard !Task.isCancelled, let self, self.ticket == session, self.model.continuous else { return }
             self.listenAgain()
         }
     }
@@ -391,6 +395,15 @@ import Cocoa
         if let area = NSScreen.main?.visibleFrame { pointer.checkOverlay(in:area) }
         openDrive()
         precondition(island.page == .drive && panel.frame.width == 460 && !voice.active)
+        model.continuous = true
+        waitForDrive()
+        precondition(island.phase == .idle && island.expanded && !model.recording && !voice.active)
+        let pending = driveTask
+        rearmDrive()
+        precondition(pending?.isCancelled == true && driveTask?.isCancelled == false)
+        let replacement = driveTask
+        stop()
+        precondition(replacement?.isCancelled == true && driveTask == nil && !island.expanded)
         model.continuous = true
         precondition(recoverDrive() && driveTask != nil)
         precondition(island.phase == .completed && recoverDrive() && driveTask != nil)

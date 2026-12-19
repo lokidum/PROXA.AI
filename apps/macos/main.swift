@@ -715,8 +715,9 @@ final class Strip: NSPanel {
         updateStatus(message,refreshPermissions:true)
     }
 
-    // Revocation never needs a new permission grant. Start and setup still check.
-    func reportAfterStop(_ message:String) {
+    // Status changes between captures need no permission round trip.
+    // Start and setup still check access before opening the microphone.
+    func reportCaptureStatus(_ message:String) {
         updateStatus(message,refreshPermissions:false)
     }
 
@@ -797,7 +798,7 @@ final class Strip: NSPanel {
         model.recovered = false
         model.heard = ""
         model.plan = ""
-        reportAfterStop(message)
+        reportCaptureStatus(message)
         present(.idle)
         bubble.stopped = message == "Stopped"
         if recordStop { note(.stopped) }
