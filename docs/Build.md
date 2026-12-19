@@ -1,6 +1,10 @@
-# Proxa 0.64.0 | Build record
+# Proxa 0.65.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Visible Chrome results
+
+Build 69 adds Self Drive choices for eligible Google and YouTube headings. The browser fixtures use synthetic Accessibility trees. The app smoke test checks command routing and a simulated destination without opening Chrome. Generated speech exercises the recogniser separately. A live microphone and Chrome trial remains outstanding.
 
 ## Hands-free local draft edits
 

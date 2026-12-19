@@ -29,6 +29,7 @@ import AppKit
         var isLaunch:Bool { if case .launchPlan = action { return true }; return false }
         var isWord:Bool { if case .word = action { return true }; return false }
     }
+    var results: DriveResults?
     var phase = Phase.idle
     var page = Page.compact
     var expanded = false
@@ -98,6 +99,7 @@ import AppKit
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
             default:
+                if results != nil && model.continuous { return .init(width:392,height:320) }
                 if !model.pointHint.isEmpty && model.continuous { return .init(width:380,height:206) }
                 if model.mode == .learn && model.continuous { return .init(width:400,height:350) }
                 if model.continuous && !model.editorPrompt.isEmpty { return .init(width:380,height:148) }
@@ -152,7 +154,7 @@ import AppKit
         if rail.frame != rect { rail.setFrame(rect,display:true) }
         // Keep the same hosting view and first responder when moving between pages.
         let liveLesson = island.page == .compact && model.continuous &&
-            (model.mode == .learn || !model.pointHint.isEmpty) &&
+            (model.mode == .learn || !model.pointHint.isEmpty || island.results != nil) &&
             [.listening, .thinking, .held].contains(island.phase)
         let adaptiveReview = island.page == .compact && island.phase == .approval &&
             island.request?.adaptiveReview == true
@@ -167,6 +169,7 @@ import AppKit
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        clearResults()
         pointer.hideLessonRing()
         pointLesson.cancel()
         // A screen change invalidates coordinates, not a voice session or an app launch.

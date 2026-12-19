@@ -254,7 +254,9 @@ private struct StopCross:Shape {
             case .working: working.transition(entrance)
             case .completed: completed.transition(entrance)
             default:
-                if let cue = owner.listeningRetryCue {
+                if let list = state.results, model.continuous {
+                    ResultCard(list:list, recording:model.recording && !owner.bubble.partial, requiresWake:model.requireWake || NSWorkspace.shared.isVoiceOverEnabled, hint:owner.listeningRetryCue, choose:owner.chooseResult)
+                } else if let cue = owner.listeningRetryCue {
                     HStack(spacing:12) {
                         ProxaMarkView(state:.listening,level:reduced ? 0 : model.samples.last ?? 0)
                             .frame(width:46,height:46).accessibilityHidden(true)

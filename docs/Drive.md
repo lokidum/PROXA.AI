@@ -1,5 +1,16 @@
 # Proxa Drive
 
+## Choose a visible search result
+
+1. Start Self Drive with Accessibility access. Focus a regular Google Chrome window on Google Search or YouTube results. Leave the results visible.
+2. Say “Proxa, show results”. Proxa reads visible linked headings through macOS Accessibility and lists up to three eligible titles and domains. Numbers refer to the card, which can skip links on the page.
+3. Check the domain. Say “Proxa, open result two” or select the row while listening. With VoiceOver, start spoken choices with “Proxa” even if the wake word is optional. The accessible button name includes the number and domain so a page title cannot speak a command.
+4. Say “Dismiss results” with your usual wake setting to close the list. Stop or Option Escape ends Drive.
+
+The list lasts 30 seconds. A choice requires a fresh match for Chrome, its window, the search page and the listed results. If the page changes or the list expires, ask again. A command already underway when the list appears needs repeating. An unnumbered link needs a single listed choice. The existing Canva shortcut still works outside the list.
+
+The reader supports www.google.com and www.google.com.au search pages and www.youtube.com results. Private windows, unsupported pages, some redirects and links outside the visible area are excluded. Proxa keeps this list in memory and sends the selected HTTPS address to Chrome. Websites may redirect or download files and Chrome may keep its own history.
+
 ## Make and correct a local note
 
 Choose Self Drive and select Start Drive. Wait for Listening between phrases. Always start these edits with “Proxa”, even when other commands do not need a wake word.

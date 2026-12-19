@@ -2,6 +2,7 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
+        clearResults()
         draftCapture = nil
         driveDraftHistory = nil
         bubble.clearRetryCue()
@@ -105,7 +106,7 @@ import Cocoa
               !island.exclusive, island.request == nil else { return }
         // A possible missed wake word can prompt a retry, never authorise an action.
         func resemblesCommand(_ text:String) -> Bool {
-            Command.parse(text) != nil || PointerCommand.parse(text) != nil ||
+            ResultCommand.parse(text) != nil || Command.parse(text) != nil || PointerCommand.parse(text) != nil ||
             InstalledAppRequest.name(text) != nil || DriveWriting.parse(text,bundle:nil) != nil ||
             ["next","repeat","back","dismiss","proxa"].contains(Command.normal(text))
         }
@@ -168,6 +169,8 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
+        if handleResults(command, raw:raw, addressed:addressed != nil) { return }
+        clearResults()
         let phrase = Command.normal(command)
         let navigation = ActionPolicy.navigation(command)
         // Ignore room conversation without losing a pending search.

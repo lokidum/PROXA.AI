@@ -43,6 +43,10 @@ import SwiftUI
         bubble.confirm()
         _ = capture(rail.contentView!,"drive-confirmation")
         bubble.clearConfirmation()
+        island.results = Self.sampleResults()
+        position()
+        _ = capture(card,"visible-results")
+        clearResults()
         model.mode = .learn
         position()
         _ = capture(card,"compact-learning")

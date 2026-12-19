@@ -62,6 +62,7 @@ final class Strip: NSPanel {
     var scanSpeed = 2
     var scanTick = UUID()
     var highlightedSince:TimeInterval = 0
+    let resultSession = ResultSession()
     var pendingDriveLaunch: DriveLaunch?
     var canvaFollowUp: LaunchPlan?
     var rehearsal: Voice?
@@ -141,6 +142,7 @@ final class Strip: NSPanel {
     private func bindSpeechTarget() {
         guard model.continuous, !hasSpeechTarget else { return }
         hasSpeechTarget = true
+        resultSession.spokenList = island.results?.id
         speechPoint = NSEvent.mouseLocation
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
@@ -290,6 +292,7 @@ final class Strip: NSPanel {
         }
         voice.caption = { [weak self] text in
             guard let self, self.island.page != .video else { return }
+            if !text.isEmpty, self.resultSession.opening { self.clearResults() }
             self.bubble.partial = !text.isEmpty
             if self.bubble.partial { self.bubble.clearConfirmation() }
             if self.model.continuous {
@@ -527,6 +530,12 @@ final class Strip: NSPanel {
             checkLaunchPlan()
             pointerDriver.checkSafety()
             checkDrive()
+            let sample = Self.sampleResults()
+            let savedTarget = (voiceTarget,speechWindowID)
+            voiceTarget = sample.chrome.pid
+            speechWindowID = sample.window
+            checkResultSession(sample)
+            (voiceTarget,speechWindowID) = savedTarget
             checkVideoStudio()
             stop()
             subtitles.smoke(self)
@@ -604,8 +613,9 @@ final class Strip: NSPanel {
             quit()
         }
     }
-    @objc private func pointSpaceChanged(_ notification:Notification) { pointLesson.cancel() }
+    @objc private func pointSpaceChanged(_ notification:Notification) { pointLesson.cancel(); clearResults() }
     @objc private func windowAppChanged(_ notification: Notification) {
+        clearResults()
         pointLesson.cancel()
         if model.mode == .learn { tutor.changedApp(self) }
         if approvalVoice != nil || approvalRetry != nil {
@@ -795,6 +805,7 @@ final class Strip: NSPanel {
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         hasSpeechTarget = false
+        resultSession.spokenList = nil
         speechPoint = NSEvent.mouseLocation
         spokenChapterID = nil
         voiceTarget = front

@@ -1,4 +1,4 @@
-# Proxa 0.64.0 | Voice control for Mac
+# Proxa 0.65.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -7,6 +7,8 @@ The side bubble shows what Proxa is doing. Hold the pointer over it for a descri
 Open Proxa in your personal Applications folder. The **Hurricane P logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 
 In **Guide** or **Learning mode**, start listening, hold the Mac cursor over a toolbar button and ask “Proxa, what’s this?” A recognised control gets a short explanation and a temporary highlight. [How pointing works](docs/Drive.md#ask-about-a-control).
+
+In **Self Drive**, focus a Google or YouTube search in Chrome and say “Proxa, show results”. Check the domain, then say “Proxa, open result two”. [Choosing visible results](docs/Drive.md#choose-a-visible-search-result).
 
 [MVP readiness and remaining work](docs/Readiness.md)
 
