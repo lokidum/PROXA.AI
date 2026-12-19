@@ -14,6 +14,7 @@ final class Strip: NSPanel {
     let speech = ReadAloud()
     let island = Island()
     let marker = InsertionMarker()
+    let windowBadges = WindowBadges()
     let rail = Strip(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     var wordStore: VocabularyStore?
     var draft: Draft {
@@ -108,10 +109,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+10) {
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+13) {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+10)]))
+                    try await checkDictation(Array(arguments[(index+1)...(index+13)]))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -374,6 +375,7 @@ final class Strip: NSPanel {
             precondition(island.request == nil && model.status.contains("expired"))
             checkWordFlow()
             checkNumbers()
+            checkWindowNumbers()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
@@ -455,7 +457,7 @@ final class Strip: NSPanel {
         if let id = island.numbersID {
             guard validNumbers(id), numberVoice == nil else { return }
             model.refresh()
-            guard model.ready else { report("Voice unavailable. Select a panel or press 1 to 5."); return }
+            guard model.ready else { report(island.windowNumbers == nil ? "Voice unavailable. Select a panel or press 1 to 5." : "Voice unavailable. Select a control."); return }
             startedByKey = !handsFree
             numberCapture(id).begin(handsFree:handsFree,limit:15)
             return
@@ -571,6 +573,10 @@ final class Strip: NSPanel {
                 else { capturedAt = ProcessInfo.processInfo.systemUptime; desktop.capture(pid) }
             }
             switch command {
+            case .button(let key):
+                guard let choice = WindowChoice.allCases.first(where:{ $0.key == key }) else { return }
+                discoverWindow(pid:pid,ticket:id,requested:choice)
+            case .windowNumbers: discoverWindow(pid:pid,ticket:id)
             case .write(let payload):
                 present(.thinking)
                 desktop.prepareWrite(payload,pid:pid) { [weak self] ready in

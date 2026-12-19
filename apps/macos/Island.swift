@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case compact, inspector, console, words, history, numbers }
-    enum Action { case word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Action { case window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -19,6 +19,7 @@ import AppKit
     var page = Page.compact
     var expanded = false
     var numbersID: UUID?
+    var windowNumbers: WindowNumbers?
     var numbersDeadline: TimeInterval = 0
     var deadline: TimeInterval = 0
     var request: Request?
@@ -33,7 +34,7 @@ import AppKit
     var hasCard: Bool { phase != .idle || page != .compact }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
-        case .numbers: return .init(width:310,height:414)
+        case .numbers: return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
         case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
         case .inspector: return .init(width:256,height:278)
@@ -82,7 +83,10 @@ import AppKit
         if panel.frame != frame { panel.setFrame(frame,display:true) }
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
-    func applicationDidChangeScreenParameters(_ notification: Notification) { position() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        if island.windowNumbers != nil { stop() }
+        position()
+    }
     func present(_ phase:Island.Phase, page:Island.Page = .compact) {
         island.phase = phase
         island.page = page
@@ -105,6 +109,7 @@ import AppKit
         position()
     }
     func resetIsland() {
+        if island.windowNumbers != nil, island.numbersID == nil { island.windowNumbers = nil; desktop.cancel() }
         endNumbers()
         marker.hide()
         island.timer = UUID()
@@ -135,6 +140,7 @@ import AppKit
     func ask(_ request:Island.Request) {
         let now = ProcessInfo.processInfo.systemUptime
         switch request.action {
+        case .window(let snapshot,_): island.deadline = snapshot.deadline - 1.6
         case .desktop: island.deadline = capturedAt + 23
         case .word: island.deadline = now + 60
         case .copy: island.deadline = now + 24
@@ -174,6 +180,7 @@ import AppKit
             board.prepareForNewContents(with:.currentHostOnly)
             if board.setString(text,forType:.string) { note(.copied); report("Copied to system clipboard"); finish("Draft copied") }
             else { report("Copy failed"); present(.idle,page:.inspector) }
+        case let .window(snapshot,choice): queueWindow(snapshot,choice)
         case let .desktop(command,pid): queue(command,pid:pid)
         }
     }

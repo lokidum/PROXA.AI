@@ -4,6 +4,13 @@ import AVFoundation
 @MainActor extension App {
     /// Isolated callbacks count outcomes without forwarding or logging any speech.
     func checkDictation(_ paths:[String]) async throws {
+        let labels = [
+            "Draft transcription", "Mid-command spoken Stop", "Hold and release",
+            "Longer pause correction", "Vocabulary command",
+            "Number choice 1", "Number choice 2", "Number choice 3", "Number choice 4", "Number choice 5",
+            "Show window controls", "Window choice 1", "Window choice 2"
+        ]
+        guard paths.count == labels.count else { throw TestFailure.unavailable }
         guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
         var failures = [Int]()
         for (index,path) in paths.enumerated() {
@@ -29,7 +36,9 @@ import AVFoundation
                 else if index == 3, case let .vocabulary(.correct(entry)) = Command.parse(phrase) {
                     matched = entry.heard.lowercased() == "tuesday" && entry.spelling.lowercased() == "thursday"
                 } else if index == 4 { matched = Command.parse(phrase) == .vocabulary(.show) }
-                else if index >= 5 { matched = NumberChoice.parse(phrase)?.rawValue == index - 4 }
+                else if (5...9).contains(index) { matched = NumberChoice.parse(phrase)?.rawValue == index - 4 }
+                else if index == 10 { matched = Command.parse(phrase) == .windowNumbers }
+                else if index == 11 || index == 12 { matched = WindowChoice.parse(phrase)?.rawValue == index - 10 }
             }
             capture.review = { _ in reviews += 1 }
             capture.spokenStop = { [weak capture] in
@@ -49,9 +58,7 @@ import AVFoundation
                 failures.append(index)
                 continue
             }
-            let label = index >= 5 ? "Number choice \(index-4)" :
-                ["Draft transcription","Mid-command spoken Stop","Hold and release","Longer pause correction","Vocabulary command"][index]
-            print(label + " passed at 48 kHz")
+            print(labels[index] + " passed at 48 kHz")
         }
         if let first = failures.first { throw TestFailure.failedStep(first) }
     }

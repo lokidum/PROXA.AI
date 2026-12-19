@@ -16,4 +16,8 @@ sample words 'Show vocabulary. [[slnc 4000]]'
 for number in one two three four five; do
     sample "$number" "Choose $number. [[slnc 5000]]"
 done
-"$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav" "$work/one.wav" "$work/two.wav" "$work/three.wav" "$work/four.wav" "$work/five.wav"
+sample window-controls 'Show window controls. [[slnc 5000]]'
+sample window-one 'Choose number one. [[slnc 5000]]'
+sample window-two 'Choose number two. [[slnc 5000]]'
+"$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav" "$work/one.wav" "$work/two.wav" "$work/three.wav" "$work/four.wav" "$work/five.wav" \
+    "$work/window-controls.wav" "$work/window-one.wav" "$work/window-two.wav"

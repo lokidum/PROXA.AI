@@ -309,7 +309,7 @@ struct Console: View {
                 VStack(alignment:.leading,spacing:10) {
                     section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
                     section("Draft", "Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")
-                    section("Navigation", "Show numbers · choose two · hide numbers. Numbered choices open Proxa panels only.")
+                    section("Navigation", "Show numbers · choose two · hide numbers. For TextEdit, say “show window controls”, then “choose number one” and review the action.")
                     section("Words", "Teach new nick as Nunik · save spelling new nick as Nunik · change Tuesday to Thursday · forget new nick · show vocabulary · show activity")
                     section("Mac", "Time · current app · clear captions · open or switch to " + Command.apps.values.sorted().joined(separator:", "))
                     section("TextEdit", "Open the text editor · type Hello · undo · select all · go to start or end · scroll up or down · scroll to top or bottom · press zoom or minimise")

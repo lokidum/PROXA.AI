@@ -176,16 +176,11 @@ final class Desktop {
         guard AXIsProcessTrusted() else { return "Allow Accessibility first" }
         guard let saved = target, saved.pid == pid else { return "Focus a TextEdit document first" }
         target = nil
-        let window = saved.window, field = saved.field
+        let field = saved.field
         func focused(_ expected: DocumentState? = nil) -> Bool {
             isFocused(saved, expected:expected)
         }
         guard focused() else { return "Document or selection changed" }
-        if case .button(let key) = command {
-            guard let button: AXUIElement = attribute(window,key),
-                  attribute(button,"AXSubrole") as String? == key, focused() else { return "Button unavailable" }
-            return AXUIElementPerformAction(button,"AXPress" as CFString) == .success ? "Press sent · check window" : "Press failed"
-        }
         func select(_ range: NSRange) -> Bool {
             var cf = CFRange(location:range.location,length:range.length)
             guard let value = AXValueCreate(.cfRange,&cf), focused() else { return false }

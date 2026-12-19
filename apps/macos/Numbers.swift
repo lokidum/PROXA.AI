@@ -26,9 +26,14 @@ import SwiftUI
             ProcessInfo.processInfo.systemUptime < island.numbersDeadline
     }
 
-    func endNumbers() {
+    func endNumbers(keepingWindow:Bool = false) {
         guard island.numbersID != nil else { return }
         island.numbersID = nil
+        if !keepingWindow, island.windowNumbers != nil {
+            island.windowNumbers = nil
+            desktop.cancel()
+        }
+        windowBadges.hide()
         numberVoice?.cancel()
         numberVoice = nil
         startedByKey = false
@@ -37,7 +42,7 @@ import SwiftUI
     }
 
     func choose(_ choice:NumberChoice, id:UUID) {
-        guard validNumbers(id) else { return }
+        guard validNumbers(id), island.windowNumbers == nil else { return }
         endNumbers()
         model.heard = ""
         model.plan = ""
@@ -51,7 +56,7 @@ import SwiftUI
         }
     }
 
-    /// No desktop target, raw captions, draft dispatch or permission request.
+    /// Only route choices within this session. Never run arbitrary commands.
     func numberCapture(_ id:UUID) -> Voice {
         let capture = Voice()
         numberVoice = capture
@@ -64,10 +69,18 @@ import SwiftUI
             if !capture.active { self.numberVoice = nil }
         }
         capture.execute = { [weak self, weak capture] text in
-            guard let self, let capture, self.numberVoice === capture, self.validNumbers(id) else { return }
+            guard let self, let capture, self.numberVoice === capture, self.island.numbersID == id else { return }
             if Command.parse(text) == .stop { self.stop(); return }
             if Command.normal(text) == "hide numbers" { self.stop(); return }
-            if let choice = NumberChoice.parse(text) { self.choose(choice,id:id) }
+            guard self.validNumbers(id) else { return }
+            if let window = self.island.windowNumbers {
+                guard let choice = WindowChoice.parse(text), window.frames[choice] != nil else {
+                    self.numberVoice = nil
+                    self.report("Choose a displayed number or say “stop”.")
+                    return
+                }
+                self.chooseWindow(choice,id:id)
+            } else if let choice = NumberChoice.parse(text) { self.choose(choice,id:id) }
             else { self.numberVoice = nil; self.report("Say “choose” and a number from 1 to 5.") }
         }
         capture.review = { [weak self, weak capture] _ in
