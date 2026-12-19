@@ -10,7 +10,7 @@ Proxa checks the front app on each turn. Accessibility can identify familiar con
 
 Proxa speaks lesson replies by default, including replies to typed questions. For private use, turn off **Speak lesson replies** in Settings before entering text. The speaker button reads a step or silences the voice. During narration, the lesson microphone accepts Stop only. Wait for Listening before answering. The app drops recognition results that overlap its own speech. Use Option Escape if speech fails. With VoiceOver enabled, typed lessons use accessibility announcements.
 
-Say “draw a diagram” for the current exercise. The 16 built-in illustrations cover counting, kick and snare patterns, pitch, clip trimming and a first program. Other topics can receive text guidance without a diagram. Try “where do I click?” or “circle it”. With the pointer enabled, Proxa briefly circles a uniquely matched control in a supported window. You make the click. If the view has changed, say “look again”.
+Say “draw a diagram” for the current exercise. The 16 built-in illustrations cover counting, kick and snare patterns, pitch, clip trimming and a first program. For an open topic, try “Draw a diagram of how pedals drive a bike wheel”. The on-device model can supply three labels for a [concept diagram](previews/Concept.png). Check generated explanations carefully. Try “where do I click?” or “circle it”. With the pointer enabled, Proxa briefly circles a uniquely matched control in a supported window. You make the click. If the view has changed, say “look again”.
 
 ### Hear the beat or melody
 

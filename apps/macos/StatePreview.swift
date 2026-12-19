@@ -78,6 +78,12 @@ import SwiftUI
         tutor.source = "iMovie · Example lesson"
         _ = capture(card,"timeline")
         tutor.clear()
+        tutor.session.respond("How do bicycle gears work?",app:"",labels:[])
+        tutor.source = "Example explanation"
+        tutor.reply = "When you push the pedals, the chain transfers motion to the rear wheel. A different gear changes how far you travel with each turn."
+        tutor.stages = ["Pedals turn","Chain moves","Rear wheel turns"]
+        _ = capture(card,"concept")
+        tutor.clear()
         model.mode = .selfDrive
         present(.idle,page:.preferences)
         _ = capture(card,"preferences")

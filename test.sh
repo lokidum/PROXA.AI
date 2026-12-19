@@ -11,3 +11,5 @@ swiftc -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/maco
 build.nosync/window-fixture
 swiftc -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/ImageReader.swift tests/desktop/ImageFixture.swift -o build.nosync/image-fixture
 build.nosync/image-fixture
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/LocalTutor.swift apps/macos/TutorRequest.swift tools/TutorCheck.swift -o build.nosync/tutor-check
+build.nosync/tutor-check

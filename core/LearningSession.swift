@@ -60,8 +60,7 @@ struct LearningSession {
             .trimmingCharacters(in:CharacterSet(charactersIn:",.!? "))
     }
 
-    /// Only anchored learning requests enter teaching from an active Drive session.
-    static func request(_ raw:String) -> String? {
+    private static func withoutAddress(_ raw:String) -> String {
         var text = clean(raw)
         for word in ["hey","proxa","please"] {
             if let first = text.split(separator:" ").first,
@@ -69,7 +68,27 @@ struct LearningSession {
                 text = clean(String(text.dropFirst(first.count)))
             }
         }
+        return text
+    }
+
+    static func isQuestion(_ raw:String) -> Bool {
+        let key = withoutAddress(raw).lowercased()
+        if ["what is the time","what's the time","what’s the time","what is my current app",
+            "what is the current app","what is the active app","what is the time now"].contains(key) { return false }
+        return ["how do i ","how can i ","how does ","how do ","how is ","why ","what is ",
+                "what are ","what’s ","what's ","what does ","can you explain ",
+                "could you explain ","explain "].contains(where:key.hasPrefix)
+    }
+
+    /// Only anchored learning requests enter teaching from an active Drive session.
+    static func request(_ raw:String) -> String? {
+        let text = withoutAddress(raw)
         let key = text.lowercased()
+        if ["draw a diagram of ","draw a diagram showing ","show me a diagram of ","draw a flowchart of ",
+            "illustrate ","visualise ","visualize "].contains(where:key.hasPrefix) { return text }
+        if isQuestion(text) && !key.hasPrefix("how do i ") && !key.hasPrefix("how can i ") {
+            return text
+        }
         if ["learning mode","start learning mode","teach me","i want to learn","i wanna learn","learn"].contains(key) { return "" }
         let starters = ["i want to learn ","i wanna learn ","i’d like to learn ","i'd like to learn ",
                         "i would like to learn ","can you teach me ","could you teach me ","teach me ",
@@ -92,22 +111,27 @@ struct LearningSession {
         }
         if ["draw a diagram","show me","show a diagram","show me a diagram","show the diagram"].contains(key) {
             guard !goal.isEmpty else { return }
-            followUp = ""
+            if !Self.isQuestion(followUp) || followUp.lowercased() == "explain more" { followUp = "" }
             recap = false
             present(app:app,labels:labels)
             return
         }
         if ["new goal","change goal","start over","new topic"].contains(key) { self = Self(); return }
         if ["suggest something","give me an idea","surprise me","i don't know","i don’t know","you choose","where should i start"].contains(key) {
+            if topic == .other && !goal.isEmpty {
+                followUp = answer
+                present(app:app,labels:labels)
+                return
+            }
             let idea:String
-            switch goal.isEmpty || topic == .other ? Self.appTopic(app) : topic {
+            switch goal.isEmpty ? Self.appTopic(app) : topic {
             case .video: idea = "Trim a video clip"
             case .code: idea = "Write a first line of code"
             case .music: idea = "Make a beat"
             case .other: idea = "Learn to count a beat"
             }
             begin(idea)
-        } else if let requested = Self.request(answer), goal.isEmpty || !key.hasPrefix("how ") {
+        } else if let requested = Self.request(answer), goal.isEmpty || !Self.isQuestion(answer) {
             self = Self()
             guard !requested.isEmpty else { return }
             begin(requested)
@@ -126,11 +150,9 @@ struct LearningSession {
                 index = max(0,index-1)
                 clearDetail()
             default:
-                if clarifying {
-                    let original = topic
+                if clarifying && !Self.isQuestion(answer) && !["why","how","what","tell me more"].contains(key) {
                     goal = String((goal + " · " + answer).prefix(500))
                     topic = Self.classify(answer)
-                    if topic == .other { topic = original }
                     clarifying = false
                     clearDetail()
                 } else {
@@ -149,11 +171,7 @@ struct LearningSession {
         self = Self()
         goal = value
         topic = Self.classify(value)
-        let key = value.lowercased()
-        clarifying = ["music","music production","fl studio","video","video editing","code","coding","programming","xcode","swift"].contains(key)
-        if topic == .music && !["beat","melody","tune","drum","piano","rhythm"].contains(where:key.contains) {
-            clarifying = true
-        }
+        clarifying = Self.isBroadGoal(Self.exercise(value))
     }
 
     private static func appTopic(_ app:String) -> Topic {
@@ -164,18 +182,70 @@ struct LearningSession {
         return .other
     }
 
+    // Match the whole exercise. An app name or a single word in a longer
+    // question is not evidence that the learner wants a starter lesson.
+    private static func exercise(_ value:String) -> String {
+        var key = clean(value).lowercased()
+        let prefixes = ["i would like to ","i want to ","i wanna ","i’d like to ","i'd like to ",
+                        "learn to ","how to ","to ","let’s ","let's "]
+        if let prefix = prefixes.first(where:key.hasPrefix) { key.removeFirst(prefix.count) }
+        for app in ["fl studio","logic pro","garageband","ableton","imovie","premiere pro",
+                    "final cut pro","davinci resolve","capcut","xcode","visual studio code","swift","python"] {
+            if let suffix = [" in " + app," using " + app," with " + app].first(where:key.hasSuffix) {
+                key.removeLast(suffix.count)
+                break
+            }
+        }
+        return key
+    }
+
+    private static func isBroadGoal(_ key:String) -> Bool {
+        ["music","make music","produce music","making music","music production","fl studio","a song",
+         "make a song","video","video editing","edit a video","code","coding","programming",
+         "xcode","swift","python"].contains(key)
+    }
+
     private static func classify(_ value:String) -> Topic {
-        let words = Set(value.lowercased().split { !$0.isLetter }.map(String.init))
-        if !words.isDisjoint(with:["video","timeline","clip","footage","film","premiere"]) { return .video }
-        if !words.isDisjoint(with:["music","beat","beats","melody","tune","tunes","song","piano","drum","drums","rhythm"]) { return .music }
-        if !words.isDisjoint(with:["code","coding","swift","python","programming","developer","ide"]) { return .code }
-        return appTopic(value)
+        let key = exercise(value)
+        if isBroadGoal(key) {
+            switch key {
+            case "video","video editing","edit a video": return .video
+            case "code","coding","programming","xcode","swift","python": return .code
+            default: return .music
+            }
+        }
+        if ["write code","write a first line of code","write my first line of code",
+            "write my first program","print hello","print hello world","hello world",
+            "write a hello world program"].contains(key) { return .code }
+        var subject = key
+        if let action = ["trim ","shorten ","cut "].first(where:key.hasPrefix) {
+            subject.removeFirst(action.count)
+            if let article = ["a ","the ","my ","this "].first(where:subject.hasPrefix) {
+                subject.removeFirst(article.count)
+            }
+            return ["video","clip","video clip","practice clip"].contains(subject) ? .video : .other
+        }
+        if let action = ["make ","make my first ","create ","play ","hum ","sing ","count ","write ",
+                         "compose ","tap ","start with "].first(where:key.hasPrefix) {
+            subject.removeFirst(action.count)
+        }
+        if let article = ["a ","the ","my first "].first(where:subject.hasPrefix) { subject.removeFirst(article.count) }
+        if let modifier = ["simple ","basic ","short ","first "].first(where:subject.hasPrefix) {
+            subject.removeFirst(modifier.count)
+        }
+        return ["beat","beats","drum beat","drum pattern","rhythm","melody","tune","piano melody"].contains(subject) ? .music : .other
     }
 
     private mutating func present(app:String,labels:[String]) {
         target = nil
         diagram = nil
         needsModel = false
+        if !followUp.isEmpty {
+            heading = goal
+            needsModel = true
+            prompt = "You asked “" + followUp + "”. " + (simple ? "Let’s use a smaller example." : "Which part should we explore first?")
+            return
+        }
         if clarifying {
             heading = goal
             switch topic {
@@ -190,9 +260,9 @@ struct LearningSession {
         index = min(index,lesson.count-1)
         heading = goal + " · Step " + String(index+1) + " of " + String(lesson.count)
         let step = lesson[index]
-        needsModel = topic == .other || !followUp.isEmpty
-        let question = followUp.isEmpty ? "" : "You asked “" + followUp + "”. "
-        prompt = (recap ? "You were learning about " + goal + ". " : "") + question + step.simple
+        needsModel = topic == .other
+        if needsModel { heading = goal }
+        prompt = (recap ? "You were learning about " + goal + ". " : "") + step.simple
         if !simple { prompt += " " + step.explanation }
         guard !needsModel else { return }
         let melody = ["melody","piano","tune"].contains(where:goal.lowercased().contains)

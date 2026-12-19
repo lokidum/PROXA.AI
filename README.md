@@ -1,10 +1,12 @@
-# Proxa 0.32.0 | Voice control for Mac
+# Proxa 0.33.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
 Open Proxa in your personal Applications folder. The **Hurricane P logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 
 [MVP readiness and remaining work](docs/Readiness.md)
+
+[Local AI plan, provider options and automated tests](docs/Intelligence.md)
 
 ## Proxa Drive
 

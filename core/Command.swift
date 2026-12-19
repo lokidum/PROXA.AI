@@ -57,8 +57,8 @@ enum Command: Equatable {
         case "read draft", "read my draft": return .readDraft
         case "new line": return .draft("\n")
         case "help","commands","show commands": return .help
-        case "current app","where am i","what app": return .front
-        case "time","what time is it": return .time
+        case "current app","where am i","what app","what is the current app","what is my current app","what is the active app": return .front
+        case "time","what time is it","what is the time","what is the time now","what’s the time","what's the time": return .time
         case "undo","undo that": return .undo
         case "clear captions": return .clear
         case "scroll up","scroll down","scroll to top","scroll to bottom": return .scroll(String(s.split(separator:" ").last!))

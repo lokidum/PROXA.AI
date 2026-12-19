@@ -63,4 +63,56 @@ func checkLearning() {
         sample.respond("show me",app:app,labels:[])
         check(sample.diagram == expected.last,"show the current example again")
     }
+    for question in ["Why does the Moon change shape?", "What is a QR code?", "How does a motor work?",
+                     "Can you explain video captions?", "What’s a beat in poetry?", "How do I beat procrastination?"] {
+        check(LearningSession.request(question) != nil && LearningSession.isQuestion(question),"recognise direct learning question")
+    }
+    for command in ["what time is it","what is the time","what’s the time","what app","what is the current app",
+                    "show dictionary","teach me as Mia","teach chrome as Chrome","open Music",
+                    "search for why does the moon change shape","type what is a QR code","find how does this work"] {
+        check(LearningSession.request(command) == nil,"reserved Drive commands stay outside learning")
+    }
+    for goal in ["beat procrastination","tune my bicycle","bicycle tune","python habitat","QR code",
+                 "add captions to a video","make a music video","write Python tests","coding a game",
+                 "edit video captions in iMovie","why is the beat uneven","learn about a song","music theory",
+                 "create a song in an unfamiliar app","write a book","how does a piano work"] {
+        var open = LearningSession()
+        open.respond(goal,app:"FL Studio",labels:["Channel rack","Piano roll","Timeline","New File"])
+        check(open.needsModel && open.diagram == nil && open.target == nil,"model handles unrecognised exercise " + goal)
+    }
+    var conversation = LearningSession()
+    conversation.respond("I want to learn music",app:"FL Studio",labels:[])
+    conversation.respond("What is a melody?",app:"FL Studio",labels:["Piano roll"])
+    check(conversation.goal == "music" && conversation.needsModel && conversation.prompt.contains("melody"),"clarification follow-up")
+    conversation.respond("a simple melody",app:"FL Studio",labels:["Channel rack"])
+    check(conversation.diagram == .rack && conversation.target == "Channel rack","return to music choice")
+    let goal = conversation.goal
+    for question in ["Why?", "What is pitch?", "How does this work?", "Can you explain that?", "Explain more"] {
+        conversation.respond(question,app:"FL Studio",labels:["Channel rack"])
+        check(conversation.goal == goal && conversation.needsModel && conversation.target == nil && conversation.diagram == nil,"keep follow-up on topic")
+    }
+    conversation.respond("next",app:"FL Studio",labels:["Piano roll"])
+    check(conversation.diagram == .pianoRoll,"resume original exercise after question")
+    conversation.respond("teach me video editing",app:"iMovie",labels:[])
+    conversation.respond("Add captions",app:"iMovie",labels:["Import"])
+    check(conversation.needsModel && conversation.diagram == nil,"clarification must not force video trimming")
+    conversation.respond("suggest something",app:"Xcode",labels:["New File"])
+    check(conversation.needsModel && conversation.goal.contains("captions"),"keep open topic when suggesting a step")
+    conversation.respond("How do I start?",app:"Finder",labels:[])
+    check(conversation.goal.contains("captions"),"preserve open goal")
+    for phrase in ["Draw a diagram of how pedals drive a bike wheel","Illustrate gravity","Visualise a plant growing","Show me a diagram of the water cycle"] {
+        check(LearningSession.request(phrase) != nil,"direct diagram request")
+        var visual = LearningSession()
+        visual.respond(phrase,app:"Finder",labels:[])
+        check(visual.needsModel && visual.diagram == nil,"direct diagram goes to tutor")
+    }
+    var pitch = LearningSession()
+    for turn in ["make a beat","What is frequency?","draw a diagram"] {
+        pitch.respond(turn,app:"Finder",labels:[])
+    }
+    check(pitch.needsModel && pitch.prompt.contains("frequency"),"illustrate the conceptual follow-up")
+    check(Command.parse("what is the current app") == .front && Command.parse("what is the time") == .time,"reserved questions have handlers")
+    var trim = LearningSession()
+    trim.respond("How do I trim a video in iMovie?",app:"iMovie",labels:["Import"])
+    check(trim.diagram == .clip && !trim.needsModel,"precise trimming exercise")
 }

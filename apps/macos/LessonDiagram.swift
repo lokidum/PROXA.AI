@@ -104,3 +104,27 @@ struct LessonDiagram:View {
         }
     }
 }
+
+/// Model output is rendered as inert labels. It never supplies view code or actions.
+struct ConceptDiagram:View {
+    let stages:[String]
+    var body:some View {
+        HStack(alignment:.center,spacing:5) {
+            ForEach(stages.indices,id:\.self) { index in
+                if index > 0 {
+                    Image(systemName:"arrow.right").font(.caption.bold()).foregroundStyle(Ink.accent)
+                }
+                VStack(spacing:6) {
+                    Text(String(index+1)).font(.caption.bold()).foregroundStyle(.white)
+                        .frame(width:22,height:22).background(Ink.accent,in:Circle())
+                    Text(verbatim:stages[index]).font(.system(size:14,weight:.medium))
+                        .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                }.padding(.vertical,10).padding(.horizontal,4)
+                    .frame(maxWidth:.infinity,minHeight:88)
+                    .background(Ink.mist,in:.rect(cornerRadius:12))
+            }
+        }.accessibilityElement(children:.ignore)
+            .accessibilityLabel("Example diagram")
+            .accessibilityValue(stages.joined(separator:", then "))
+    }
+}

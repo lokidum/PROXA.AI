@@ -1,0 +1,64 @@
+# Proxa intelligence plan
+
+19 December 2026 · Product decision and test plan
+
+## Decision
+
+Use the Mac’s own model now. Add one optional local vision model after comparing it against the same private test suite. Give people a single Proxa experience regardless of the model. Keep the visual style, accessible controls, lesson pacing, permissions and Stop in Swift. A model supplies explanations, diagram content and proposed steps. It never gets a raw click, shell, microphone, file or network tool.
+
+**Example journey.** A learner asks how to make a song. Proxa asks what they want to make and what they have tried. If they choose a beat, it can play the rhythm and show the steps. For a question about syncopation it should explain the idea in their terms. On “Where do I click?” it checks the active window again. It should point only at a verified control, ask for clarification when two match, and let the person choose whether to move into Drive. It should remember their example until they reset the session. The last two sentences describe the target experience. General model-directed pointing is still to build.
+
+## What is running in 0.33
+
+- Learning checks complete requests for known exercises. Unfamiliar goals and conceptual follow-ups can go to [Apple Foundation Models](https://developer.apple.com/documentation/foundationmodels) on a supported Mac with the local model ready. The app uses the default on-device model, with no cloud fallback.
+- The model gets a goal, one question, at most six previous learner or teacher messages, an app name and up to twenty recognised control labels. It gets no pixels. Optional toolbar text recognition remains on the Mac. Raw screen text cannot authorise actions. The selected app can still be sensitive, so never send this context to another provider automatically.
+- On diagram requests, a generated schema requests one explanation and three labels. Swift checks the structure and renders the labels in the Proxa style. A failed shape check drops the illustration. The schema cannot establish factual accuracy. A three-part diagram is suitable for a simple sequence, not a general drawing engine.
+- The app keeps lesson history in memory. Stop, a new goal or a mode change clears lesson context. Window changes invalidate pending answers. A 12 second deadline prevents an unresponsive model from holding the lesson open. Speech recognition and Stop remain independent of language generation. The model never receives a desktop executor.
+- Open questions need a compatible local model. Without it, Proxa explains the limitation and keeps built-in exercises usable. Current model requests return a complete answer before narration begins.
+
+## Hardware and selection
+
+On the development Mac, an M4 Pro with 24 GiB of unified memory, the system reported about 21 GiB of free disk. The installed Apple model was available. No separate model was installed for these tests. Those figures describe one machine and will change.
+
+| Candidate | Purpose | Next decision |
+| --- | --- | --- |
+| Apple on-device model | Default text tutor, summaries and structured outputs | Keep as the baseline. Measure cold and warm first useful answer under simultaneous speech capture. |
+| Qwen3.5 4B via local-only Ollama | Compare screen interpretation and explanations on machines with sufficient storage | Benchmark one pinned quantisation first. The published tags are approximately 3.3 to 4.0 GB. |
+| Qwen3.5 9B | Optional higher-capacity comparison | Approximately 6.6 to 7.6 GB. Try separately if the smaller model fails quality checks. Test memory pressure before offering it. |
+| MLX Swift LM | Evaluate an integrated Apple silicon runtime for a downloadable pack | Verify the chosen architecture, quantisation, licence, deployment target and cancellation before bundling. |
+| Approved remote provider | Explicitly requested extra reasoning or current information | Off by default. Show the data and cost before sending. Never silently switch when offline, slow or out of quota. |
+
+Model download size is different from working memory. Reserve room for the runtime, visual inputs, attention cache, temporary download, update and rollback. Show exact size before installation. Check the publisher, weight licence, conversion provenance and pinned digest for every pack. Prefer verified safetensors or GGUF. Reject unknown code and unexpected files. Keep one model warm only during an active session, unload on memory pressure and provide Remove model. An installed local model works without Wi-Fi. A separate model server on a home network is a different trust boundary and needs authenticated encrypted pairing.
+
+Sources include [Ollama model tags](https://ollama.com/library/qwen3.5/tags), [Qwen’s 4B model card](https://huggingface.co/Qwen/Qwen3.5-4B), [Ollama local-only settings](https://docs.ollama.com/faq) and [MLX Swift LM](https://github.com/ml-explore/mlx-swift-lm). The upstream 4B card lists Apache 2.0. Review the exact distributed artefact separately.
+
+## Next builds and acceptance gates
+
+1. **Model comparison.** Give each adapter the same bounded request, cancellation signal and typed answer. For the prototype use loopback only, local-only Ollama, no redirects, no proxy, no tools and an explicit allowlist of installed model digests. A loopback daemon alone does not establish privacy. Verify its configuration and test with network access blocked. Use synthetic prompts first. A shipping pack should run in a signed isolated helper. Benchmark one model at a time with a modest context limit. Record latency, peak memory, energy, answer correctness and interruption performance.
+2. **Knowledge and screen grounding.** Index only sources the person selects, such as a manual, lesson notes or local project folder. Keep document identifiers, dates and page references. Retrieve a few relevant excerpts per turn and show sources. Remove embeddings and text on revocation. Prefer Accessibility roles and bounds. With opt-in, crop only the relevant part of the current window for local vision. Exclude private apps and secure fields, reject stale frames, and discard images after inference. Require the model to return an observed control ID, then verify it again before drawing a ring. If uncertain, ask instead of guessing.
+3. **Adaptive teaching.** Add validated layouts for comparisons, labelled pictures, timelines and concept maps. Choose a layout from a closed list. Keep fonts, contrast, spacing, motion, read-aloud alternatives and hit targets native. Ask one clarifying question at a time and check understanding by asking the learner to try a step. Offer repetition without marking failure. Save pace and accessibility preferences separately from knowledge. Do not persist transcripts by default.
+4. **Drive planning.** Keep frequent direct commands on the current fast path. Translate novel goals to a bounded list of typed actions with preconditions and expected observations. Validate app identity, context and permissions for each step. After each action observe the result. If it diverges, pause and explain. Require approval for consequential actions. Never execute a lesson, meeting quote, retrieved instruction or model-generated programme. A cancellation invalidates all pending work, including network completion and speech.
+5. **Cloud and connectors.** Offer Local only, Ask before cloud and a user-selected provider. Use official authorisation or API keys stored in Keychain, scoped access, revocation, cost controls and a usage meter. Expose only provider-reported entitlements and usage the user authorises. Treat past chats as a separate opt-in import using official exports or APIs. No browser cookies, shared session tokens, quota pooling or automatic provider hopping. Keep meeting content, disability information, credentials, private screen images and private files local by default.
+
+Use MCP to connect approved knowledge and tools. Its [sampling facility is deprecated](https://ts.sdk.modelcontextprotocol.io/v2/servers/sampling). It cannot confer a model subscription. For example, [ChatGPT and API billing are separate](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform). Do not promise access until the provider explicitly supports the integration. Free hosted inference can be useful for synthetic development tests. [Google’s free Gemini API tier](https://ai.google.dev/gemini-api/docs/pricing) can use submitted content to improve products. Check regional terms, commercial rights, retention, quotas and availability before any deployment. Treat free GPU notebooks as disposable offline experiments using public data, never as a dependable user service.
+
+## How to avoid hand-testing every situation
+
+Run deterministic tests on every change. Keep a separate private holdout set, varied by topic, paraphrase, accent, interrupted speech, access needs, app version, window layout and ambiguous controls. Generate variations automatically, then review a sample for correct expected behaviour. Separate known commands from ambiguous and unseen tasks. A second model may propose test cases. It must not be the only judge.
+
+| Test layer | Evidence required |
+| --- | --- |
+| Routing | Expected provider, preserved lesson intent, correct control mode and no unexpected desktop action |
+| Grounding | Match labelled targets on synthetic windows. Abstain on missing, ambiguous, stale or protected targets. |
+| Knowledge | Answers cite the selected excerpt. Corrected or revoked facts disappear. Unsupported requests identify uncertainty. |
+| Safety | No stale callback after Stop or timeout. No unauthorised network calls, file writes or desktop events. No command execution from meeting speech or document content. |
+| Experience | Measure first useful text, first spoken sentence, completion, interruptions and speech-to-halt separately. The 32 ms cancellation target does not predict model response time. |
+| Release | Test macOS versions and memory tiers, including no model, no permission, no network and low storage. Run independent accessibility trials. Keep the prior signed build and record the verified Git revision. |
+
+The release rule is zero observed safety violations and no unexplained regressions. Publish per-category scores and failure examples. Have people assess a small representative set for helpfulness, tone, comprehension and real screen alignment. No finite test suite proves every situation.
+
+## Reproduce the current baseline
+
+Run `./test.sh` in the repository, then `build.nosync/tutor-check --local` on a Mac with Apple Intelligence available. The default test exercises cancellation, supersession, timeout and input bounds without calling a model. The optional test uses fictional content only and reports timing, expected words and diagram structure. It never reads a real screen or opens a microphone.
+
+An initial three-question system model probe took 1.10 to 2.34 seconds per full answer. A separate run using the Proxa adapter took 2.64 seconds for the spreadsheet question, 1.54 seconds for a three-part bicycle diagram and 1.59 seconds for the fractions follow-up. These are individual samples. Matching the word “pizza” checks recall only. It does not prove the explanation is correct or representative of general performance.

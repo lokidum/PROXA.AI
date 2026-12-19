@@ -122,8 +122,9 @@ fileprivate struct LearningWindow: Equatable, Sendable {
     }
 
     static func isCurrent(_ snapshot:LearningSnapshot) -> Bool {
-        guard let owner = MacWorkspace().active, owner.pid == snapshot.pid else { return false }
+        guard (NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1) == snapshot.pid else { return false }
         guard let window = snapshot.window else { return snapshot.labels.isEmpty && snapshot.targets.isEmpty }
+        guard let owner = MacWorkspace().active, owner.pid == snapshot.pid else { return false }
         if snapshot.usedVision && (!UserDefaults.standard.bool(forKey:visionKey) || !CGPreflightScreenCaptureAccess()) { return false }
         return owner == window.owner && currentWindow(owner) == window
     }
