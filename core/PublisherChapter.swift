@@ -25,6 +25,34 @@ struct PublisherChapter: Equatable, Sendable {
         title = product + " · " + Self.label(path).capitalized
     }
 
+    var choiceLabel: String {
+        guard let path else { return title.components(separatedBy: " · ").last ?? title }
+        let name = Self.label(path).capitalized
+        guard guide == .blender else { return name }
+        let parts = path.split(separator: "/").dropLast()
+        let relevant = parts.reversed().first { !["editing","properties","generate","deform","relationship","montage","edit"].contains($0) }
+        guard let relevant else { return name }
+        let context = Self.context(String(relevant)).replacingOccurrences(of: "_", with: " ").capitalized
+        return name == context ? name : name + " · " + context
+    }
+
+    private static func context(_ word: String) -> String {
+        switch word {
+        case "bones": "bone"
+        case "edges": "edge"
+        case "meshes": "mesh"
+        case "modifiers": "modifier"
+        case "constraints": "constraint"
+        case "strips": "strip"
+        case "curves": "curve"
+        case "vertices": "vertex"
+        case "faces": "face"
+        case "nodes": "node"
+        case "colours", "colour": "color"
+        default: word
+        }
+    }
+
     static func address(_ guide:PublisherGuide,path:String) -> URL? {
         guard !path.isEmpty, path.utf8.count <= 200, path.utf8.allSatisfy({ $0 < 128 }) else { return nil }
         let root:String
@@ -82,13 +110,22 @@ struct PublisherChapter: Equatable, Sendable {
         let words:Set<String>
         let parent:Set<String>
         let name:String
+        let specialist:String?
+        let fullName:String
     }
 
     private static let entries:[PublisherGuide:[Entry]] = ChapterIndex.paths.mapValues { paths in
         paths.map { path in
             let name = label(path)
-            let parent = path.split(separator:"/").dropLast().joined(separator:" ")
-            return Entry(path:path,words:tokens(name),parent:tokens(parent),name:name)
+            // An introduction inherits its folder name. Do not count that name twice.
+            let folders = path.split(separator:"/").dropLast(path.hasSuffix("/introduction.html") ? 2 : 1)
+            let parent = folders.joined(separator:" ").replacingOccurrences(of:"_",with:" ")
+            let labelWords = Set(name.split(separator:" ").map { context(String($0)) })
+            let contextWords = Set(parent.split(separator:" ").map { context(String($0)) }).subtracting(labelWords)
+            let specialist = path.contains("/geometry_nodes/") ? "geometry node" :
+                path.contains("/shader_nodes/") ? "shader node" : path.contains("/osl/") ? "osl" : nil
+            return Entry(path:path,words:tokens(name),parent:contextWords,name:name,specialist:specialist,
+                         fullName:parent.isEmpty ? name : parent + " " + name)
         }
     }
 
@@ -103,41 +140,79 @@ struct PublisherChapter: Equatable, Sendable {
     /// Called only after identifying an explicit product. Exclude general words and
     /// require a unique topic. Parent folders distinguish identically named chapters.
     static func select(_ guide:PublisherGuide, question:String) -> Self? {
-        guard permitsLookup(question) else { return nil }
+        let matches = candidates(guide, question: question)
+        return matches.count == 1 ? matches[0] : nil
+    }
+
+    static func candidates(_ guide:PublisherGuide, question:String) -> [Self] {
+        guard permitsLookup(question) else { return [] }
         let phrase = " " + question.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator:" ") + " "
         let terms = tokens(question)
         if guide == .audacity && terms.contains("noise") {
             if !terms.isDisjoint(with:["remove","reduce","clean","removal","suppress","reducing","removing"]) {
-                guard terms.isDisjoint(with:["gate","generate","add","reverb","compressor"]) else { return nil }
-                return Self(.audacity,path:"noise_reduction.html")
+                guard terms.isDisjoint(with:["gate","generate","add","reverb","compressor"]) else { return [] }
+                return [Self(.audacity,path:"noise_reduction.html")].compactMap { $0 }
             }
             if !terms.contains("reduction") && !terms.contains("gate") &&
-               terms.isDisjoint(with:["generate","generator","add","white","pink","brown"]) { return nil }
+               terms.isDisjoint(with:["generate","generator","add","white","pink","brown"]) { return [] }
         }
         if guide == .blender && !terms.isDisjoint(with:["strip","strips"]) &&
-           !terms.isDisjoint(with:["split","move","cut"]) { return Self(guide) }
+           !terms.isDisjoint(with:["split","move","cut"]) { return [Self(guide)] }
         if guide == .ableton && !terms.isDisjoint(with:["record","recording","overdub"]) &&
-           !terms.isDisjoint(with:["clip","clips"]) { return Self(guide) }
-        var best = 0
-        var selected:String?
-        for entry in entries[guide] ?? [] {
-            guard !entry.words.isEmpty, entry.words.isSubset(of:terms),
-                  entry.words.count >= 2 || entry.words.contains(where:{ $0.count >= 4 }) else { continue }
-            if guide == .blender {
-                if entry.path.contains("/osl/") && !terms.contains("osl") { continue }
-                if entry.path.contains("/geometry_nodes/") && !phrase.contains(" geometry nodes ") { continue }
-                if entry.path.contains("/shader_nodes/") && !phrase.contains(" shader nodes ") { continue }
-            }
-            let exact = phrase.contains(" " + entry.name + " ")
-            let score = entry.words.count * 10 + (exact ? 4 : 0) + min(3,entry.parent.intersection(terms).count)
-            if score > best {
-                selected = entry.path
-                best = score
-            } else if score == best { selected = nil }
+           !terms.isDisjoint(with:["clip","clips"]) { return [Self(guide)] }
+        let contextWords = Set(phrase.split(separator:" ").map { context(String($0)) })
+        let specialist = ["geometry node", "shader node", "osl"].filter {
+            phrase.contains(" " + $0 + " ") || phrase.contains(" " + $0 + "s ")
         }
-        if best == 0 { return guide.covers(question) ? Self(guide) : nil }
-        guard let selected, let chapter = Self(guide,path:selected) else { return nil }
-        return chapter.url == guide.url ? Self(guide) : chapter
+        guard specialist.count <= 1 else { return [] }
+        let requestedBranch = specialist.first
+        var best = 0
+        var selected = [Entry]()
+        var excludedLength = 0
+        for entry in entries[guide] ?? [] {
+            guard entry.words.isSubset(of: terms) else { continue }
+            let exact = phrase.contains(" " + entry.name + " ")
+            let contextual = !entry.parent.isEmpty && phrase.contains(" " + entry.fullName + " ")
+            let branchOverview = entry.specialist == nil && requestedBranch.map { entry.name == $0 + "s" } == true
+            if guide == .blender, entry.specialist != requestedBranch, !branchOverview {
+                // An exact specialist title must not fall through to a less specific unrelated chapter.
+                if exact && entry.specialist != nil {
+                    excludedLength = max(excludedLength, entry.name.split(separator:" ").count)
+                }
+                continue
+            }
+            let parentHits = entry.parent.intersection(contextWords).count
+            let specific = !entry.words.isEmpty && (entry.words.count >= 2 || entry.words.contains { $0.count >= 4 })
+            let meaningfulParent = parentHits > 0 && !entry.parent.intersection(contextWords).isSubset(of: generic)
+            let namedSection = exact && (entry.name.contains(" ") || guide == .ableton || meaningfulParent)
+            guard specific || namedSection || contextual else { continue }
+            // The most useful clue is a complete topic with its section. Otherwise reward
+            // independent contextual words, without preferring a deeper folder by default.
+            let score = (contextual ? 1000 : 0) + (entry.words.count + parentHits) * 10 +
+                (exact ? 5 : 0) + (exact ? entry.name.split(separator:" ").count : 0)
+            if score > best {
+                selected = [entry]
+                best = score
+            } else if score == best { selected.append(entry) }
+        }
+        if best == 0 {
+            guard requestedBranch == nil, excludedLength == 0, guide.covers(question) else { return [] }
+            return [Self(guide)]
+        }
+        guard selected.count <= 3 else { return [] }
+        if excludedLength > 0, let entry = selected.first {
+            let length = entry.name.split(separator:" ").count
+            guard excludedLength <= length, phrase.contains(" " + entry.name + " ") ||
+                !entry.parent.isDisjoint(with: contextWords) else { return [] }
+            if excludedLength == length, selected.count == 1,
+               entry.parent.isDisjoint(with: contextWords) { return [] }
+        }
+        let choices = selected.compactMap { entry -> Self? in
+            guard let chapter = Self(guide,path:entry.path) else { return nil }
+            return chapter.url == guide.url ? Self(guide) : chapter
+        }
+        guard Set(choices.map(\.choiceLabel)).count == choices.count else { return [] }
+        return choices
     }
 
     /// The verified page already establishes the product. Preserve every other
@@ -154,6 +229,10 @@ struct PublisherChapter: Equatable, Sendable {
     func matchesHeading(_ heading:String) -> Bool {
         guard let path else { return false }
         let words = Self.tokens(Self.label(path))
-        return !words.isEmpty && words.isSubset(of:Self.tokens(heading))
+        if words.isEmpty {
+            let actual = heading.lowercased().split { !$0.isLetter && !$0.isNumber }.drop(while:{ $0.allSatisfy(\.isNumber) })
+            return actual.joined(separator:" ") == Self.label(path)
+        }
+        return words.isSubset(of:Self.tokens(heading))
     }
 }

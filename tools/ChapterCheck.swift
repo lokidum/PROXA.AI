@@ -8,9 +8,35 @@ import Foundation
             (.audacity,"What is the Compressor in Audacity?"),
             (.ableton,"What is automation in Ableton Live 12?"),
             (.ableton,"What is stem separation in Ableton Live 12?"),
-            (.blender,"What are keyframes in Blender 5.0?")
+            (.blender,"What are keyframes in Blender 5.0?"),
+            (.blender,"How do I bevel selected edges in Blender?"),
+            (.blender,"How do I use the Bevel modifier in Blender?"),
+            (.blender,"How do I subdivide a bone in Blender?"),
+            (.blender,"How do I subdivide selected edges in Blender?"),
+            (.blender,"How do I use the Shrinkwrap constraint in Blender?"),
+            (.blender,"What does the Shrinkwrap modifier do in Blender?"),
+            (.blender,"How do I use a mask strip in the sequencer in Blender?"),
+            (.blender,"How do I use the Mask modifier in Blender?")
         ]
+        let wrapped = try BundledManual.inertText("<p>Keep wrapped\nwords together.</p><p>Keep this separate.</p>",joinParagraphLines:true)
+        precondition(wrapped == "Keep wrapped words together.\nKeep this separate.")
+        let action = PublisherChapter(.blender,path:"modeling/meshes/editing/edge/bevel.html")!
+        let header = "Bevel Edges\nReference\nMode:\nEdit Mode\nMenu:\nEdge ‣ Bevel Edges"
+        let menu = LessonReference(pages:[header],pdf:false)!
+        let sample = "How do I bevel selected edges in Blender?"
+        precondition(action.menuStep(sample,reference:menu)?.passage.location == "Line 6")
+        precondition(action.menuStep("How do I bevel edges and delete the mesh in Blender?",reference:menu) == nil)
+        precondition(action.menuStep(sample,reference:LessonReference(pages:[header + "\nMenu:\nEdge ‣ Bevel"],pdf:false)!) == nil)
+        for bad in ["Edge ‣ Delete", "Edge ‣ Bevel then open Mail", "Armature ‣ Bevel Edges"] {
+            let altered = LessonReference(pages:[header.replacingOccurrences(of:"Edge ‣ Bevel Edges",with:bad)],pdf:false)!
+            precondition(action.menuStep(sample,reference:altered) == nil)
+        }
         let engine = GuideResearch()
+        let instruction = await engine.evidence(question:sample,appURL:nil,publisher:action,
+            authorised:{true},current:{true},download:{ _ in menu })
+        precondition(instruction?.menuInstruction == "In Edit Mode, open the Edge menu and choose Bevel Edges.")
+        precondition(instruction?.sources == [action.url.absoluteString] && instruction?.passages.first?.text == "Edge ‣ Bevel Edges")
+        engine.clear()
         let chapter = PublisherChapter.select(.audacity,question:examples[0].1)!
         let body = "<h1>Noise Reduction</h1>" + String(repeating:"<p>Noise Reduction removes unwanted background sounds.</p>",count:8)
         let source = try PublisherManual.parse(Data(body.utf8),chapter:chapter)
@@ -55,7 +81,7 @@ import Foundation
             }
             do {
                 let reference = try await PublisherManual.fetch(chapter:selected)
-                let hits = reference.supportingPassages(text)
+                let hits = selected.menuStep(text,reference:reference).map { [$0.passage] } ?? reference.supportingPassages(selected.searchQuestion(text))
                 let exact = !hits.isEmpty && hits.allSatisfy { hit in
                     reference.passages.contains { $0.location == hit.location && $0.text.contains(hit.text) }
                 }

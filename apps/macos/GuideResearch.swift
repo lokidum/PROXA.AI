@@ -18,6 +18,7 @@ import Foundation
         let passages: [LessonReference.Passage]
         let issue: Issue?
         let publisher: Bool
+        var menuInstruction:String? = nil
 
         var excerpts: String {
             zip(sources,passages).map { name, passage in
@@ -162,11 +163,61 @@ import Foundation
             cache = (id,reference)
         }
         guard let cache, cache.key == id, valid(), authorised() else { return nil }
-        let worker = Task.detached(priority:.userInitiated) { cache.reference.supportingPassages(question) }
+        if !cache.reference.truncated, let menu = publisher.menuStep(question,reference:cache.reference) {
+            return Evidence(title:publisher.title,sources:[id],passages:[menu.passage],issue:nil,
+                            publisher:true,menuInstruction:menu.instruction)
+        }
+        let worker = Task.detached(priority:.userInitiated) {
+            cache.reference.supportingPassages(publisher.searchQuestion(question))
+        }
         let passages = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
         guard valid(), authorised() else { return nil }
         guard cache.reference.truncated || !passages.isEmpty else { return nil }
         return Evidence(title:publisher.title,sources:Array(repeating:id,count:passages.count),passages:passages,
                         issue:cache.reference.truncated ? .incomplete : nil,publisher:true)
+    }
+}
+
+extension PublisherChapter {
+    /// The URL already identifies the video sequencer. Preserve additional task qualifiers.
+    func searchQuestion(_ question:String) -> String {
+        guard guide == .blender, path?.hasPrefix("video_editing/") == true else { return question }
+        return question.replacingOccurrences(of:" in the sequencer",with:"",options:.caseInsensitive)
+    }
+
+    /// Read a single, unambiguous menu path from Blender’s reference block.
+    /// The menu and action must match the reviewed catalogue route. Never execute either.
+    func menuStep(_ question:String,reference:LessonReference) -> (instruction:String,passage:LessonReference.Passage)? {
+        guard guide == .blender, let path, path.contains("/editing/"), valid, !reference.truncated,
+              PublisherChapter.permitsLookup(question) else { return nil }
+        func words(_ text:String) -> [String] {
+            text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        }
+        let request = words(question)
+        guard ["how","where","show","teach"].contains(request.first ?? "") else { return nil }
+        let subject = choiceLabel.components(separatedBy:" · ")[0]
+        let terms = Set(words(subject))
+        let support:Set<String> = ["how","where","is","do","i","can","the","a","an","use","in","blender","5","0","to","me","show","teach","selected","my","edit","mode","tool","menu"]
+        let context:Set<String>
+        let menu:String
+        if path.contains("/bones/") { context = ["armature","bone","bones"]; menu = "Armature" }
+        else if path.contains("/edge/") { context = ["edge","edges","mesh"]; menu = "Edge" }
+        else if path.contains("/mesh/") { context = ["mesh","meshes"]; menu = "Mesh" }
+        else { return nil }
+        let requested = Set(request)
+        guard !terms.isEmpty, terms.isSubset(of:requested), requested.isSubset(of:support.union(terms).union(context)),
+              terms.isDisjoint(with:["delete","remove","clear","purge","erase","reset"]) else { return nil }
+        let rows = Array(reference.passages.prefix(24))
+        guard rows.count >= 6, rows[1].text == "Reference", rows[2].text == "Mode:", rows[3].text == "Edit Mode" else { return nil }
+        var matches = [LessonReference.Passage]()
+        for i in 5..<rows.count where rows[i-1].text == "Menu:" {
+            let parts = rows[i].text.components(separatedBy:" ‣ ")
+            guard parts.count == 2, parts[0] == menu, parts[1].allSatisfy({ $0.isLetter || $0 == " " }),
+                  words(parts[1]).starts(with:words(subject)), Set(words(parts[1])).isSubset(of:terms.union(context)) else { continue }
+            matches.append(rows[i])
+        }
+        guard matches.count == 1, let passage = matches.first else { return nil }
+        let item = passage.text.components(separatedBy:" ‣ ")[1]
+        return ("In Edit Mode, open the " + menu + " menu and choose " + item + ".",passage)
     }
 }

@@ -11,6 +11,87 @@ import SwiftUI
     private(set) var explainingStep = false
     @ObservationIgnored private var expiry:Task<Void,Never>?
 
+    private(set) var chapterPrompt:ChapterPrompt?
+    @ObservationIgnored private var promptExpiry:Task<Void,Never>?
+
+    private func dismissChapters() {
+        promptExpiry?.cancel()
+        promptExpiry = nil
+        chapterPrompt = nil
+    }
+
+    private func showChapters(_ prompt:ChapterPrompt) {
+        dismissChapters()
+        chapterPrompt = prompt
+        source = prompt.product + " · Choose a topic"
+        reply = "Which one did you mean?"
+        promptExpiry = Task { [weak self] in
+            do { try await Task.sleep(until:prompt.expires,clock:.continuous) } catch { return }
+            guard let self,self.chapterPrompt?.revision == prompt.revision else { return }
+            let draft = self.input
+            self.clear()
+            self.input = draft
+            self.reply = "That choice has expired. Ask your question again."
+        }
+    }
+
+    func checkChapterPrompts(_ owner:App) {
+        let prompt = ChapterPrompt("How do I use bevel in Blender?",revision:revision)!
+        showChapters(prompt)
+        input = "Keep this draft"
+        respond("number three",owner:owner)
+        precondition(chapterPrompt != nil && input == "Keep this draft")
+        respond("one" + String(repeating:" ",count:510) + "offline",owner:owner)
+        precondition(chapterPrompt != nil && !thinking)
+        chooseChapter("one",id:UUID(),owner:owner)
+        precondition(chapterPrompt != nil)
+        respond("back",owner:owner)
+        precondition(chapterPrompt == nil && input == "Keep this draft")
+        showChapters(ChapterPrompt(prompt.question,revision:revision)!)
+        chooseChapter("two",id:prompt.revision,owner:owner)
+        precondition(chapterPrompt != nil)
+        prepareForPicker()
+        precondition(chapterPrompt == nil && reply != "Which one did you mean?")
+        showChapters(ChapterPrompt(prompt.question,revision:revision)!)
+        respond("Stop",owner:owner)
+        precondition(chapterPrompt == nil && !thinking)
+        print("Chapter choices, stale replies, draft preservation, cancellation and Stop passed")
+    }
+
+    #if DEBUG
+    func previewChapters(_ text:String) {
+        if let prompt = ChapterPrompt(text,revision:revision) {
+            session.respond(text,app:"Blender",labels:[])
+            showChapters(prompt)
+        }
+    }
+    #endif
+
+    func chooseChapter(_ answer:String,id:UUID,owner:App) {
+        guard let prompt = chapterPrompt, id == revision, id == prompt.revision,
+              let choice = prompt.resolve(answer,revision:revision),
+              owner.model.mode == .learn, !owner.model.practice, !owner.model.guided,
+              !owner.island.exclusive, !library.attached, !reading, !thinking else { return }
+        dismissChapters()
+        endHint(resuming:owner)
+        guard let context, LearningScreen.isCurrent(context),
+              LearningScreen.resourceApp(context.pid) != nil,
+              UserDefaults.standard.bool(forKey:GuideResearch.key) else {
+            clear(resuming:owner)
+            reply = "The app or your settings changed. Ask again when you’re ready."
+            return
+        }
+        revision = UUID()
+        let text = prompt.question
+        let query = TutorContext(goal:session.goal,question:text,history:recent,app:context.app,controls:context.labels)
+        source = choice.choiceLabel
+        reply = "Checking the guide…"
+        thinking = true
+        // The original turn already checked local help. A choice only selects its specific article.
+        self.answer(text,owner:owner,snapshot:context,token:revision,query:query,appURL:nil,
+                    publisher:choice,shouldCheck:true,selected:true)
+    }
+
     private func renewThread() {
         expiry?.cancel()
         expiry = Task { [weak self] in
@@ -22,6 +103,7 @@ import SwiftUI
     }
 
     private func dropThread() {
+        dismissChapters()
         expiry?.cancel()
         expiry = nil
         thread = LessonContinuity()
@@ -374,6 +456,8 @@ import SwiftUI
     }
 
     func prepareForPicker() {
+        if chapterPrompt != nil { reply = "Ask again when you’re ready." }
+        dismissChapters()
         endHint()
         if pages.count == 0 { context = nil }
         revision = UUID()
@@ -430,6 +514,10 @@ import SwiftUI
               !owner.island.exclusive else { return }
         if Command.parse(text) == .stop { owner.stop(); return }
         guard !library.busy else { return }
+        guard raw.utf8.count <= 2048, raw.trimmingCharacters(in:.whitespacesAndNewlines).count <= 500 else {
+            audioNotice = "Please ask a shorter question. Nothing was sent."
+            return
+        }
         if reading && !readingGuide.isEmpty {
             if !submitted, LearningSession.isQuestion(text), guideQuestion == nil {
                 guideQuestion = text
@@ -443,6 +531,40 @@ import SwiftUI
         input = ""
         audioNotice = ""
         let key = Command.normal(text)
+        if let prompt = chapterPrompt {
+            if ["repeat","repeat that","read aloud","read that aloud"].contains(key) {
+                announce(owner,force:true,wordsOverride:prompt.spoken(wake:owner.model.requireWake))
+                if !submitted { input = draft }
+                return
+            }
+            if prompt.resolve(text,revision:revision) != nil {
+                guard manualPID == nil || !owner.model.continuous ||
+                      (owner.spokenChapterID == prompt.revision && context?.pid == manualPID) else {
+                    audioNotice = "Please say your choice again."
+                    if !submitted { input = draft }
+                    return
+                }
+                chooseChapter(text,id:prompt.revision,owner:owner)
+                if !submitted { input = draft }
+                return
+            }
+            let decline = ["back","dismiss","none","neither","skip"].contains(key)
+            if !decline && LearningSession.request(text) == nil && ManualRequest.parse(text) == nil &&
+               GuideLesson.product(in:text) == nil && !["new topic","new goal","start over","change goal"].contains(key) &&
+               PublisherChapter.permitsLookup(text) && key.split(separator:" ").count <= 3 {
+                audioNotice = "Choose one of the listed topics."
+                if !submitted { input = draft }
+                announce(owner,wordsOverride:prompt.spoken(wake:owner.model.requireWake))
+                return
+            }
+            dismissChapters()
+            if decline {
+                clear(resuming:owner)
+                if !submitted { input = draft }
+                reply = "What would you like to learn?"
+                return
+            }
+        }
         if let intent = ManualRequest.parse(text) {
             if library.attached {
                 audioNotice = "Say “Remove guide” to change sources."
@@ -603,80 +725,105 @@ import SwiftUI
             let validProduct = GuideLesson.allowsForeground(in:text)
             // A display name alone must never cause a network request.
             let publisher = GuideLesson.chapter(for:text)
-            let research = self.research
             let shouldCheck = !refresh && !query.asksForDiagram &&
                 (LearningSession.isQuestion(text) || LearningSession.request(text)?.isEmpty == false)
             let appMatches = validProduct || (frontGuide == nil && !snapshot.app.isEmpty && text.localizedCaseInsensitiveContains(snapshot.app))
             let appURL = shouldCheck && appMatches && (explicit == nil || explicit == frontGuide) ? LearningScreen.resourceApp(origin) : nil
-            var checked:GuideResearch.Evidence?
-            self.request.start(timeout:.seconds(20),operation:{ [weak self, weak owner] in
-                if shouldCheck {
-                    let found = await research.evidence(question:text,appURL:appURL,appName:snapshot.app,publisher:publisher,
-                        authorised:{ UserDefaults.standard.bool(forKey:GuideResearch.key) &&
-                            LearningScreen.resourceApp(origin) != nil && LearningScreen.isCurrent(snapshot) },
-                        current:{ self?.revision == token && owner?.model.mode == .learn && LearningScreen.isCurrent(snapshot) })
-                    guard !Task.isCancelled, self?.revision == token else { return .timedOut }
-                    if let found {
-                        if let issue = found.issue {
-                            checked = found
-                            return .unavailable(issue.message)
-                        }
-                        let question = found.publisher ? (publisher?.tutorQuestion(text) ?? text) : text
-                        let result = await ReferenceTutor.answer(question,passages:found.passages)
+            self.answer(text,owner:owner,snapshot:snapshot,token:token,query:query,appURL:appURL,
+                        publisher:publisher,shouldCheck:shouldCheck,selected:false)
+        }
+    }
+
+    private func answer(_ text:String,owner:App,snapshot:LearningSnapshot,token:UUID,query:TutorContext,
+                        appURL:URL?,publisher:PublisherChapter?,shouldCheck:Bool,selected:Bool) {
+        let research = self.research
+        let origin = snapshot.pid
+        var offer:ChapterPrompt?
+        var checked:GuideResearch.Evidence?
+        self.request.start(timeout:.seconds(20),operation:{ [weak self, weak owner] in
+            if shouldCheck {
+                let found = await research.evidence(question:text,appURL:appURL,appName:snapshot.app,publisher:publisher,
+                    authorised:{ UserDefaults.standard.bool(forKey:GuideResearch.key) &&
+                        LearningScreen.resourceApp(origin) != nil && LearningScreen.isCurrent(snapshot) },
+                    current:{ self?.revision == token && owner?.model.mode == .learn && LearningScreen.isCurrent(snapshot) })
+                guard !Task.isCancelled, self?.revision == token else { return .timedOut }
+                if let found {
+                    if let issue = found.issue {
                         checked = found
-                        if case .unavailable = result {
-                            return .unavailable("I found related instructions, but I couldn’t verify the answer.")
-                        }
-                        return result
+                        return .unavailable(issue.message)
                     }
+                    if let instruction = found.menuInstruction, let passage = found.passages.first {
+                        checked = found
+                        return .referenced(instruction,0,passage.text)
+                    }
+                    let question = found.publisher ? (publisher?.tutorQuestion(text) ?? text) : text
+                    let result = await ReferenceTutor.answer(question,passages:found.passages)
+                    checked = found
+                    if case .unavailable = result {
+                        return .unavailable("I found related instructions, but I couldn’t verify the answer.")
+                    }
+                    return result
                 }
-                guard !Task.isCancelled else { return .timedOut }
-                return await LocalTutor.answer(query)
-            },deliver:{ [weak self, weak owner] result in
-                guard let self, let owner, self.revision == token, owner.model.mode == .learn else { return }
-                self.thinking = false
-                guard LearningScreen.isCurrent(snapshot) else {
-                    self.source = "Screen changed"
-                    self.reply = "The window changed. Ask again when you’re ready."
+                if selected { return .unavailable("I couldn’t verify that step in the selected chapter. Try asking about one control.") }
+                if publisher == nil, UserDefaults.standard.bool(forKey:GuideResearch.key),
+                   LearningScreen.resourceApp(origin) != nil, LearningScreen.isCurrent(snapshot),
+                   let prompt = ChapterPrompt(text,revision:token) {
+                    offer = prompt
+                    return .unavailable("Choose a topic.")
+                }
+            }
+            guard !Task.isCancelled else { return .timedOut }
+            return await LocalTutor.answer(query)
+        },deliver:{ [weak self, weak owner] result in
+            guard let self, let owner, self.revision == token, owner.model.mode == .learn else { return }
+            self.thinking = false
+            guard LearningScreen.isCurrent(snapshot) else {
+                self.source = "Screen changed"
+                self.reply = "The window changed. Ask again when you’re ready."
+                return
+            }
+            switch result {
+            case .lesson(let answer,let nodes):
+                self.source = "On-device AI" + (query.controls.isEmpty ? "" : " · " + query.app)
+                self.showLesson(answer,stages:nodes)
+                self.rememberPart()
+            case .referenced(let answer,let index,let quote):
+                guard let checked, checked.passages.indices.contains(index),
+                      checked.passages[index].text.contains(quote) else { self.changedWindow(); return }
+                let web = checked.publisher
+                guard !web || UserDefaults.standard.bool(forKey:GuideResearch.key) else { self.clear(resuming:owner); return }
+                self.thread.cite(.init(title:checked.title,source:checked.sources[index],passage:checked.passages[index],quote:quote,publisher:web))
+                self.renewThread()
+                self.source = checked.title
+                self.evidence = checked.sources[index] + " · " + checked.passages[index].location + "\n" + quote
+                self.showLesson(answer,stages:[])
+                self.rememberPart()
+            case .unavailable(let reason):
+                if let offer {
+                    guard UserDefaults.standard.bool(forKey:GuideResearch.key) else { self.clear(resuming:owner); return }
+                    self.showChapters(offer)
+                    self.announce(owner,wordsOverride:offer.spoken(wake:owner.model.requireWake))
                     return
                 }
-                switch result {
-                case .lesson(let answer,let nodes):
-                    self.source = "On-device AI" + (query.controls.isEmpty ? "" : " · " + query.app)
-                    self.showLesson(answer,stages:nodes)
-                    self.rememberPart()
-                case .referenced(let answer,let index,let quote):
-                    guard let checked, checked.passages.indices.contains(index),
-                          checked.passages[index].text.contains(quote) else { self.changedWindow(); return }
-                    let web = checked.publisher
-                    guard !web || UserDefaults.standard.bool(forKey:GuideResearch.key) else { self.clear(resuming:owner); return }
-                    self.thread.cite(.init(title:checked.title,source:checked.sources[index],passage:checked.passages[index],quote:quote,publisher:web))
-                    self.renewThread()
-                    self.source = checked.title
-                    self.evidence = checked.sources[index] + " · " + checked.passages[index].location + "\n" + quote
-                    self.showLesson(answer,stages:[])
-                    self.rememberPart()
-                case .unavailable(let reason):
-                    if let checked {
-                        guard !checked.publisher || UserDefaults.standard.bool(forKey:GuideResearch.key) else {
-                            self.clear(resuming:owner)
-                            return
-                        }
-                        self.source = checked.title
-                        self.evidence = checked.excerpts
-                        self.showingEvidence = !self.evidence.isEmpty
-                        self.renewThread()
-                    } else {
-                        self.source = "Local tutor unavailable"
+                if let checked {
+                    guard !checked.publisher || UserDefaults.standard.bool(forKey:GuideResearch.key) else {
+                        self.clear(resuming:owner)
+                        return
                     }
-                    self.reply = reason
-                case .timedOut:
-                    self.source = "Local tutor timed out"
-                    self.reply = "That took too long. Try asking about one part at a time."
+                    self.source = checked.title
+                    self.evidence = checked.excerpts
+                    self.showingEvidence = !self.evidence.isEmpty
+                    self.renewThread()
+                } else {
+                    self.source = selected ? "Chapter unavailable" : "Local tutor unavailable"
                 }
-                self.announce(owner)
-            })
-        }
+                self.reply = reason
+            case .timedOut:
+                self.source = "Local tutor timed out"
+                self.reply = "That took too long. Try asking about one part at a time."
+            }
+            self.announce(owner)
+        })
     }
 
     private func changedWindow() {
@@ -740,7 +887,7 @@ import SwiftUI
             return
         }
         let diagram = pages.count > 0 ? "" : activeDiagram.map { " " + $0.description } ?? ""
-        let words = wordsOverride ?? (library.attached ? library.spokenText : message + diagram + (stages.isEmpty ? "" : ". " + stages.joined(separator:", then ")))
+        let words = wordsOverride ?? chapterPrompt?.spoken(wake:owner.model.requireWake) ?? (library.attached ? library.spokenText : message + diagram + (stages.isEmpty ? "" : ". " + stages.joined(separator:", then ")))
         if NSWorkspace.shared.isVoiceOverEnabled && !owner.model.continuous && !library.attached {
             NSAccessibility.post(element:owner.panel,notification:.announcementRequested,
                 userInfo:[.announcement:words,.priority:NSAccessibilityPriorityLevel.medium.rawValue])
@@ -823,6 +970,30 @@ import SwiftUI
                 VStack(alignment:.leading,spacing:10) {
                 Text(verbatim:tutor.message).font(.system(size:17)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                     .frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
+                if let prompt = tutor.chapterPrompt {
+                    ForEach(prompt.choices.indices,id:\.self) { index in
+                        let number = String(index + 1)
+                        let label = prompt.choices[index].choiceLabel
+                        Button {
+                            owner.tutor.chooseChapter(number,id:prompt.revision,owner:owner)
+                        } label: {
+                            HStack(spacing:10) {
+                                Text(number).font(.body.bold().monospacedDigit())
+                                    .frame(width:28,height:28).foregroundStyle(.white)
+                                    .background(Ink.accent,in:Circle())
+                                Text(label).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal:false,vertical:true)
+                                Spacer(minLength:4)
+                                Image(systemName:"chevron.right").foregroundStyle(Ink.soft)
+                            }.padding(.horizontal,12).frame(minHeight:48)
+                                .background(Ink.mist,in:.rect(cornerRadius:12))
+                                .contentShape(.rect)
+                        }.buttonStyle(.plain).accessibilityLabel("Option " + number + ", " + label)
+                            .accessibilityHint("Checks the selected publisher article")
+                    }
+                    Text(owner.model.continuous && owner.model.requireWake ? "Say “Proxa” followed by the number or name." : "Say the number or name, or ask a new question.")
+                        .font(.callout).foregroundStyle(Ink.soft).fixedSize(horizontal:false,vertical:true)
+                }
                 if tutor.explainingStep && tutor.guidedTask != nil {
                     Button("Resume lesson") { turn("resume lesson") }.buttonStyle(.bordered)
                 }

@@ -43,4 +43,31 @@ func checkPublisherChapters() {
         check(chapter.tutorQuestion(original) == original,"preserve version and task qualifiers")
     }
     check(GuideLesson.chapter(for:"How do I use the minimap in VS Code?")?.guide == .vsCode,"retain original guide")
+    let contexts = [
+        ("bevel", "bevel selected edges", "modeling/meshes/editing/edge/bevel.html", "bevel modifier", "modeling/modifiers/generate/bevel.html"),
+        ("subdivide", "subdivide a bone", "animation/armatures/bones/editing/subdivide.html", "subdivide selected edges", "modeling/meshes/editing/edge/subdivide.html"),
+        ("shrinkwrap", "shrinkwrap constraint", "animation/constraints/relationship/shrinkwrap.html", "shrinkwrap modifier", "modeling/modifiers/deform/shrinkwrap.html"),
+        ("mask", "mask strip", "video_editing/edit/montage/strips/mask.html", "mask modifier", "modeling/modifiers/generate/mask.html")
+    ]
+    for (topic, first, a, second, b) in contexts {
+        let question = "What is " + topic + " in Blender?"
+        let choices = PublisherChapter.candidates(.blender,question:question)
+        check(Set(choices.compactMap(\.path)) == [a,b], "distinct relevant alternatives for " + topic)
+        check(Set(choices.map(\.choiceLabel)).count == 2, "speakable choices for " + topic)
+        check(PublisherChapter.select(.blender,question:question) == nil, "never resolve a tie automatically")
+        for (task, path) in [(first,a),(second,b)] {
+            check(GuideLesson.chapter(for:"How do I use " + task + " in Blender 5.0?")?.path == path, "context for " + task)
+        }
+    }
+    for phrase in ["How do I use a cube?", "How do I use a camera?", "What is a float curve?",
+                   "What is a transform gizmo?", "What is selecting?", "What is the bevel modifier offline?",
+                   "How does the mask modifier work without online lookup?"] {
+        check(PublisherChapter.candidates(.blender,question:phrase).isEmpty, "decline unsafe or unsupported context " + phrase)
+    }
+    check(GuideLesson.chapter(for:"What is the cube in Blender geometry nodes?")?.path ==
+          "modeling/geometry_nodes/mesh/primitives/cube.html", "geometry context")
+    check(GuideLesson.chapter(for:"What is the Bevel shader node in Blender?")?.path ==
+          "render/shader_nodes/input/bevel.html", "shader context")
+    check(PublisherChapter.candidates(.blender,question:"Use the bevel in shader nodes and geometry nodes").isEmpty,
+          "conflicting node contexts")
 }

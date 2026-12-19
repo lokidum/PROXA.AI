@@ -1,4 +1,4 @@
-# Proxa 0.42.0 | Voice control for Mac
+# Proxa 0.43.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -17,6 +17,8 @@ Midway through a lesson, try **“Simpler”**, **“Why do I do that?”** or *
 For unfamiliar apps, ask about the task in your own words. Proxa checks several local guides and help topics automatically. Say **“Show source”** to see which file and passage supported the answer. If Proxa detects conflicting instructions, it shows the excerpts so you can see why it held back. If there is no relevant material, the tutor can offer separately labelled general guidance.
 
 **Settings > Check publisher guides automatically** is optional. With it on, ask **“What are keyframes in Blender 5.0?”** or **“How do I use reverb in Audacity?”**. Proxa matches the topic on your Mac and can request one selected article. Add **“offline only”** to skip the publisher request for that question. The site sees the topic, your IP address and the time. Your questions and screen stay on your Mac. [How Proxa chooses a source](docs/Drive.md#automatic-teaching)
+
+Try **“How do I bevel selected edges in Blender?”** for a specific task. If you ask **“How do I use bevel in Blender?”** with automatic lookup enabled, Proxa can ask whether you mean the edge tool or the modifier. Say **“Proxa, option two”** or choose a topic on the card.
 
 ## Live captions
 

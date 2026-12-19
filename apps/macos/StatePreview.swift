@@ -68,6 +68,9 @@ import SwiftUI
         model.mode = .learn
         position()
         _ = capture(card,"learning")
+        tutor.previewChapters("How do I use bevel in Blender?")
+        _ = capture(card,"chapter-choice")
+        tutor.clear()
         tutor.displayGuide(GuideLesson.match("How do I split a strip in Blender?",app:"Finder")!)
         _ = capture(card,"automatic-lesson")
         tutor.clear()

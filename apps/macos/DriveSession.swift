@@ -161,7 +161,7 @@ import Cocoa
             model.driveTopic = ""
             model.driveStep = 0
             pointer.hideCoach()
-            if ["exit learning","dismiss","dismiss lesson","stop lesson"].contains(phrase) {
+            if ["exit learning","dismiss","dismiss lesson","stop lesson"].contains(phrase) && !(phrase == "dismiss" && tutor.chapterPrompt != nil) {
                 stop()
                 model.mode = .selfDrive
                 return

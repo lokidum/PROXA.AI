@@ -1,4 +1,4 @@
-# Proxa 0.42.0 | Build record
+# Proxa 0.43.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -343,3 +343,18 @@ The developer tool extracts only relative paths from the [Audacity subject index
 Run `python3 tools/refresh-chapters.py --check` to validate the committed data offline. A developer can run the tool without the flag to refresh the list from those four public pages. Inspect the diff before publishing. The app never runs the generator. The normal test suite verifies route shapes, chapter selection, host and article identity, denial, cache separation and cancellation. After the suite, run `build.nosync/chapter-check --live` to test six fixed articles against their publishers.
 
 In a separate local model probe, five of the six questions yielded an answer with an exact quotation. The compressor definition was withheld. The automation answer described envelopes and the noise reduction answer focused on a prerequisite. Neither was a complete beginner lesson. The six examples do not establish broad answer accuracy. Network checks used fixed public pages and synthetic questions.
+
+## Spoken chapter choices in 0.43.0
+
+The full catalogue benchmark uses generated topic labels and a second query with parent section names when the first query misses. It is an offline test of the selector. It bypasses speech, screen reading, local evidence and the model. Run it from the repository root.
+
+```sh
+swiftc -O -parse-as-library core/*.swift tools/ChapterCoverage.swift -o build.nosync/coverage
+build.nosync/coverage
+```
+
+Of 1,213 candidate routes, 502 matched their topic alone and 688 more matched with section context. The previous results were 507 and 141. The bare topic test selected an incorrect route 97 times previously and zero times in this run. The benchmark does not count a clarification as a successful match. The remaining 23 cases need further investigation. A bare title can now prompt for context more often.
+
+The live chapter probe now checks 14 fixed articles. Eight Blender cases cover the edge and modifier forms of Bevel, bone and edge subdivision, the Shrinkwrap constraint and modifier, and two Mask chapters. Three cases return a menu instruction from a validated reference block. Native smoke checks cover a stale button, a long response, an out-of-range number, typed draft preservation, document picker cancellation and Stop. Voice fixtures use generated speech. No physical microphone, VoiceOver or real editor interaction was exercised in this round.
+
+A separate on-device answer probe using the eight Blender questions returned three menu instructions, two cited descriptions and three abstentions. The descriptions explain what the modifiers do but do not complete an editing workflow. The model withheld both Shrinkwrap explanations and the Mask strip explanation. Source retrieval succeeded for all eight.

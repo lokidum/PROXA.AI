@@ -128,7 +128,7 @@ enum PublisherManual {
                 else { throw Failure.unreadable }
             }
         }
-        guard let text = try BundledManual.inertText(body), text.count >= 240,
+        guard let text = try BundledManual.inertText(body,joinParagraphLines:guide == .blender), text.count >= 240,
               let reference = LessonReference(publisherText:text,names:names),
               !chapter.isPrimary || !reference.matches(guide.marker).isEmpty else { throw Failure.unreadable }
         try Task.checkCancellation()

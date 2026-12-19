@@ -198,3 +198,11 @@ With publisher lookup enabled, ask “What is stem separation in Ableton Live 12
 The chapter list covers sections of Audacity, Ableton Live 12 and Blender 5.0. It contains addresses, not manual text. Other supported products keep their original single article. Matching depends on the terms used, and some entries need a more specific question. An ambiguous match can leave Proxa without a chapter. It never follows links in the article. For a cited answer, “Show source” reveals the address and excerpt.
 
 A matching chapter does not guarantee a complete explanation. If Proxa finds relevant text but cannot verify its answer, it offers the passage for review. The model does not learn permanently from the document.
+
+### When two tools have similar names
+
+With automatic publisher lookup enabled, name the app and describe what you want to do. For example, “How do I subdivide a bone in Blender?” points to a different chapter from “How do I subdivide selected edges in Blender?”
+
+If local help does not settle the question and two or three chapters match, Proxa can read the options aloud. Say “Proxa, option two”, name the option or choose its numbered button. If the wake word is off, you can simply say “two”. Say “Repeat” to hear the options again. Include the wake word when required. You can also ask a new question or say “Back” to leave the choice.
+
+A choice expires after 90 seconds. Stop, app changes and disabling publisher lookup clear it. A number captured before the choice appeared cannot select it. A selected chapter can supply a cited instruction, including a matching Edit Mode menu path. The lesson cannot click that menu for you.

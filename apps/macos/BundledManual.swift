@@ -223,11 +223,12 @@ enum BundledManual {
     }
 
     /// A bounded text scanner, never a web view or a document importer. No URLs are resolved.
-    static func inertText(_ html: String) throws -> String? {
+    static func inertText(_ html: String, joinParagraphLines: Bool = false) throws -> String? {
         let hidden: Set<String> = ["head","script","style","template","noscript","iframe","object","svg","canvas"]
         let blocks: Set<String> = ["p","div","br","li","h1","h2","h3","h4","h5","section","article","tr"]
         var rest = html[...]
         var result = ""
+        var inParagraph = false
         var skip: String?
         var tags = 0
         while !rest.isEmpty {
@@ -235,7 +236,11 @@ enum BundledManual {
             tags += 1
             guard tags <= 8_192 else { return nil }
             let chunk = rest.prefix { $0 != "<" }
-            if skip == nil { result.append(contentsOf: chunk) }
+            if skip == nil {
+                if joinParagraphLines && inParagraph {
+                    result.append(contentsOf: chunk.map { $0.isNewline ? " " : $0 })
+                } else { result.append(contentsOf: chunk) }
+            }
             rest = rest[chunk.endIndex...]
             if rest.isEmpty { break }
             if rest.hasPrefix("<!--") {
@@ -258,6 +263,7 @@ enum BundledManual {
             } else if hidden.contains(tag), !closing, raw.last != "/" {
                 skip = tag
             } else if blocks.contains(tag) {
+                if tag == "p" { inParagraph = !closing }
                 result.append("\n")
             }
         }

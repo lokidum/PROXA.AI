@@ -124,10 +124,12 @@ final class Strip: NSPanel {
     var capturedAt: TimeInterval = 0
     var startedByKey = false
     var voiceTarget: pid_t = 0
+    private(set) var spokenChapterID:UUID?
     private var hasSpeechTarget = false
     private func bindSpeechTarget() {
         guard model.continuous, !hasSpeechTarget else { return }
         hasSpeechTarget = true
+        spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
     }
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
@@ -490,6 +492,9 @@ final class Strip: NSPanel {
             subtitles.smoke(self)
             model.mode = .learn
             island.page = .compact
+            tutor.checkChapterPrompts(self)
+            model.mode = .learn
+            island.page = .compact
             tutor.displayGuide(GuideLesson.match("How do I split a strip in Blender?",app:"Finder")!)
             let firstStep = tutor.reply
             tutor.respond("next",owner:self)
@@ -711,6 +716,7 @@ final class Strip: NSPanel {
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         hasSpeechTarget = false
+        spokenChapterID = nil
         voiceTarget = front
         if !model.practice && !model.continuous { desktop.capture(voiceTarget) } else { desktop.cancel() }
         model.heard = ""
