@@ -1,3 +1,4 @@
+#if compiler(>=6.2)
 import AVFoundation
 import AppKit
 import CoreAudio
@@ -109,3 +110,5 @@ import CoreAudio
         heardSound = false
     }
 }
+
+#endif
