@@ -28,6 +28,9 @@ final class Strip: NSPanel {
     }
     func hide() { stop(); present(.idle) }
     var rehearsal: Voice?
+    var samplePlayer: AVAudioPlayer?
+    var sampleStarted: TimeInterval?
+    var sampleAdvanced = false
     private var diagnostic: Task<Void,Never>?
     func practiceChanged() {
         guard !model.guided else { return }
@@ -298,14 +301,36 @@ final class Strip: NSPanel {
             submit()
             run("draft must not run",pid:front)
             precondition(model.input == "draft not yet sent" && draft.text == saved)
+            // Exercise the speaker path at zero volume, without opening a mic.
+            let player = try! AVAudioPlayer(contentsOf:Bundle.main.url(forResource:"StopCheck",withExtension:"aiff")!)
+            player.volume = 0
+            samplePlayer = player
+            model.speakerTest = true
+            let muted = prepareRehearsal(model.check.begin()!)
+            muted.bufferReceived()
+            muted.level(0.3)
+            precondition(sampleStarted != nil && !model.check.hasAudio)
+            muted.execute("What time is it?")
+            precondition(!player.isPlaying && samplePlayer == nil && model.check.step == .time)
+            samplePlayer = player
+            model.speakerTest = true
+            let cancelled = prepareRehearsal(model.check.begin()!)
+            cancelled.bufferReceived()
+            stop()
+            precondition(!player.isPlaying && samplePlayer == nil && !model.guided && !model.speakerTest)
+            openRehearsal()
             let first = model.check.begin()!
             let initialCapture = prepareRehearsal(first)
             initialCapture.bufferReceived()
+            initialCapture.level(0)
+            precondition(!model.check.hasAudio)
+            initialCapture.level(0.2)
             initialCapture.execute("What time is it?")
             precondition(model.check.step == .stop && rehearsal == nil)
             let second = model.check.begin()!
             let stopCapture = prepareRehearsal(second)
             stopCapture.bufferReceived()
+            stopCapture.level(0.2)
             initialCapture.spokenStop?()
             precondition(model.check.active)
             stopCapture.spokenStop?()

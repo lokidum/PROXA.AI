@@ -24,6 +24,7 @@ import AVFoundation
     var guided = false
     var check = GuidedCheck()
     var signalDetected = false
+    var speakerTest = false
     var micLabel: String {
         switch mic {
         case .authorized: return "Mic allowed"
@@ -190,8 +191,15 @@ struct Console: View {
                     .font(.callout).foregroundStyle(Ink.rose)
             }
             if model.guided {
-                Text("Practice only. Commands won’t run.")
-                    .font(.system(size:14,weight:.medium)).foregroundStyle(Ink.soft).frame(height:44)
+                if model.ready && !model.active && model.check.step != .passed {
+                    Button { owner.beginRehearsal(speaker:true) } label: {
+                        Label(model.check.step == .time ? "Test mic with spoken time sample" : "Test mic with spoken Stop sample",
+                              systemImage:"speaker.wave.2").frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(Surface()).help("Plays through speakers in practice mode. No commands will run.")
+                } else {
+                    Text("Practice only. Commands won’t run.")
+                        .font(.system(size:14,weight:.medium)).foregroundStyle(Ink.soft).frame(height:44)
+                }
             } else {
             HStack(spacing:4) {
                 tab(.draft,"doc.text")
@@ -227,7 +235,7 @@ struct Console: View {
                 if model.recording {
                     Signal(state:model).scaleEffect(0.75).frame(height:26)
                 }
-                Text(passed ? "Both checks passed" : model.recording ? "Say “" + phrase + "”" : first ? "Microphone check" : "Spoken Stop check")
+                Text(passed ? "Both checks passed" : model.speakerTest && model.recording ? "Testing the microphone" : model.recording ? "Say “" + phrase + "”" : first ? "Microphone check" : "Spoken Stop check")
                     .font(.system(size:min(32,model.size+3),weight:.semibold))
                     .multilineTextAlignment(.center)
                 Text(model.status).foregroundStyle(Ink.soft)
@@ -239,7 +247,7 @@ struct Console: View {
                     else { owner.beginRehearsal() }
                 } label: {
                     Label(action,systemImage:passed || model.active ? "checkmark" : "mic.fill")
-                }.buttonStyle(Surface(fill:Ink.accent,ink:.white)).disabled(model.finishing)
+                }.buttonStyle(Surface(fill:Ink.accent,ink:.white)).disabled(model.finishing || model.speakerTest)
                 Button(action:owner.stop) {
                     Label("Stop",systemImage:"stop.fill")
                 }.buttonStyle(Surface()).frame(width:140)

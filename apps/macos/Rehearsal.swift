@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 /// A separate Voice instance has no route to desktop, draft or clipboard actions.
 @MainActor extension App {
@@ -21,7 +22,7 @@ import AppKit
         report("Choose Start, then say “What time is it?”")
     }
 
-    func beginRehearsal(held: Bool = false) {
+    func beginRehearsal(held: Bool = false, speaker: Bool = false) {
         guard model.guided, !model.check.active, !model.checking else { return }
         if model.check.step == .passed { closeRehearsal(); return }
         model.refresh()
@@ -30,7 +31,20 @@ import AppKit
             else { enable() }
             return
         }
-        guard let id = model.check.begin() else { return }
+        if speaker {
+            let name = model.check.step == .time ? "VoiceCheck" : "StopCheck"
+            guard let url = Bundle.main.url(forResource:name,withExtension:"aiff"),
+                  let player = try? AVAudioPlayer(contentsOf:url), player.prepareToPlay() else {
+                report("Sample unavailable. Try speaking instead.")
+                return
+            }
+            player.volume = 0.18
+            samplePlayer = player
+        }
+        guard let id = model.check.begin() else { samplePlayer = nil; return }
+        model.speakerTest = speaker
+        sampleStarted = nil
+        sampleAdvanced = false
         startedByKey = held
         model.signalDetected = false
         model.samples = Array(repeating:0,count:53)
@@ -44,19 +58,34 @@ import AppKit
         capture.localFailure = voice.localFailure
         capture.bufferReceived = { [weak self, weak capture] in
             guard let self, let capture, self.rehearsal === capture else { return }
-            if !self.model.check.hasAudio { self.model.check.audio(id) }
+            if let player = self.samplePlayer, self.sampleStarted == nil {
+                guard player.play() else {
+                    self.finishRehearsal(.failed,id:id,reason:"Could not play the sample.")
+                    return
+                }
+                self.sampleStarted = ProcessInfo.processInfo.systemUptime
+                self.model.status = "Playing a sample through your speakers"
+            }
         }
         capture.level = { [weak self, weak capture] level in
             guard let self, let capture, self.rehearsal === capture else { return }
             self.model.samples.removeFirst()
             self.model.samples.append(level)
+            // Ignore silent input, including buffers delivered before playback.
+            let elapsed = self.sampleStarted.map { ProcessInfo.processInfo.systemUptime - $0 }
+            guard !self.model.speakerTest || (elapsed ?? 0) > 0.10 else { return }
+            if let player = self.samplePlayer, player.currentTime >= min(0.45,player.duration * 0.5) {
+                self.sampleAdvanced = true
+            }
+            if level > 0.025 && !self.model.check.hasAudio { self.model.check.audio(id) }
             if level > 0.18 && !self.model.signalDetected {
                 self.model.signalDetected = true
-                self.report("Sound detected")
+                self.model.status = "Sound detected"
             }
         }
         capture.report = { [weak self, weak capture] message in
             guard let self, let capture, self.rehearsal === capture else { return }
+            if !capture.recording { self.samplePlayer?.stop() }
             if capture.active {
                 self.report(capture.recording ? "Listening for your voice" : message)
             } else {
@@ -77,7 +106,11 @@ import AppKit
         guard model.guided, model.check.active else { return }
         let before = model.check.step
         var next = model.check
-        guard next.receive(event,id:id) else { return }
+        let acoustic = model.speakerTest
+        let tooEarly = acoustic && !sampleAdvanced
+        guard next.receive(tooEarly ? .failed : event,id:id) else { return }
+        let live = rehearsal?.inputRunning == true
+        let started = DispatchTime.now().uptimeNanoseconds
         revokeWork()
         let capture = rehearsal
         cancelRehearsalAudio()
@@ -87,18 +120,27 @@ import AppKit
             return
         }
         model.check = next
-        if case .spokenStop = event, next.step != .passed {
+        let shutdown = (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+        if tooEarly {
+            report(reason ?? "Sample interrupted. Start the check again.")
+        } else if case .spokenStop = event, next.step != .passed {
             closeRehearsal()
         } else if next.step == .passed {
-            report("Spoken Stop recognised. Microphone off.")
+            report(live ? "Spoken Stop recognised. Capture closed in \(shutdown) ms after recognition." :
+                   "Spoken Stop recognised after input closed.")
         } else if next.step != before {
-            report("Voice matched. Start again and say “Proxa stop”.")
+            report(acoustic ? "Time matched. Test the Stop sample next." : "Voice matched. Start again and say “Proxa stop”.")
         } else {
-            report(reason ?? "Phrase didn’t match. Try again.")
+            report(reason ?? (acoustic && !next.hasAudio ? "No sample detected. Check your speakers and mic." : "Phrase didn’t match. Try again."))
         }
     }
 
     func cancelRehearsalAudio() {
+        samplePlayer?.stop()
+        sampleAdvanced = false
+        samplePlayer = nil
+        sampleStarted = nil
+        model.speakerTest = false
         rehearsal?.cancel()
         rehearsal = nil
         startedByKey = false

@@ -14,6 +14,8 @@ iconutil -c icns "$work/Proxa.iconset" -o "$app/Contents/Resources/Proxa.icns"
 # A locally synthesised phrase for the offline recogniser check. No user audio.
 say -v Karen -o "$app/Contents/Resources/VoiceCheck.aiff" "What time is it" ||
     say -v Samantha -o "$app/Contents/Resources/VoiceCheck.aiff" "What time is it"
+say -v Karen -o "$app/Contents/Resources/StopCheck.aiff" "Proxa stop" ||
+    say -v Samantha -o "$app/Contents/Resources/StopCheck.aiff" "Proxa stop"
 cp apps/macos/Info.plist "$app/Contents/"
 codesign --force --sign - --identifier co.nunik.proxa.local "$app"
 codesign --verify --strict "$app"

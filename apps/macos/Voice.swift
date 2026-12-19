@@ -80,6 +80,7 @@ final class Voice {
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var bufferReceived: () -> Void = {}
     var spokenStop: (() -> Void)?
+    var inputRunning: Bool { engine?.isRunning == true && sink != nil }
     var isClosed: Bool { !active && engine == nil && sink == nil && task == nil && cancelLocal == nil }
     var active: Bool { session.phase != .idle }
     var finishing: Bool { session.phase == .finishing }
