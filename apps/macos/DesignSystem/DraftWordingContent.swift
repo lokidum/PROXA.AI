@@ -9,6 +9,7 @@ import SwiftUI
     var strong = false
     var still = false
     var voiceHint:String? = nil
+    var canChoose = true
     var keepShortcut:KeyboardShortcut? { voiceHint == nil ? .defaultAction : nil }
     @Environment(\.colorScheme) private var scheme
 
@@ -48,12 +49,13 @@ import SwiftUI
                         }.buttonStyle(PanelActionStyle(.secondary, highContrast:strong, still:still))
                             .accessibilityLabel(Text(verbatim:"Wording \(index + 1), \(choices[index])"))
                             .accessibilityHint("Replace the last draft phrase")
+                            .disabled(!canChoose)
                     }
                 }.padding(4).frame(maxWidth:.infinity,alignment:.leading)
             }
             Button(action:keep) {
                 Text("Keep current wording").frame(maxWidth:.infinity,minHeight:44).contentShape(.rect)
-            }.buttonStyle(PanelActionStyle(.primary, highContrast:strong, still:still)).keyboardShortcut(keepShortcut)
+            }.buttonStyle(PanelActionStyle(.primary, highContrast:strong, still:still)).keyboardShortcut(keepShortcut).disabled(!canChoose)
         }.padding(20).foregroundStyle(palette.textPrimary)
     }
 }
@@ -64,7 +66,7 @@ struct DraftWordingPreviews:PreviewProvider {
         Group {
             sample().preferredColorScheme(.light)
             sample().preferredColorScheme(.dark)
-            sample(voiceHint:"Listening. Say “Proxa, use wording one” or “Proxa, keep wording”.")
+            sample(voiceHint:"Listening. Say Proxa, then use wording and the number, or keep wording.")
             sample(strong:true)
             sample().background(Ink.mist)
             sample(still:true)

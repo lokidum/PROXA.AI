@@ -27,6 +27,15 @@ import ViewInspector
         #expect(actions == Array(choices.indices) + [-1,-2])
     }
 
+    @Test func finishing() throws {
+        let view = DraftWordingContent(original:"One",choices:["Two"],select:{ _ in },keep:{},close:{},
+                                       voiceHint:"Finishing on this Mac",canChoose:false)
+        let buttons = try view.body.inspect().findAll(ViewType.Button.self)
+        try #require(buttons.count == 3)
+        #expect(!buttons[0].isDisabled())
+        #expect(buttons[1].isDisabled() && buttons[2].isDisabled())
+    }
+
     @Test func listening() throws {
         let hint = "Listening. Say “Proxa, use wording one” or “Proxa, keep wording”."
         var actions = [Int]()
