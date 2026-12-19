@@ -139,6 +139,13 @@ struct DriveResults {
         resultSession.token = token
         resultSession.selection = choice
         let deadline = ProcessInfo.processInfo.systemUptime + 5
+        #if DEBUG
+        if let driveSequence {
+            guard let (list,_) = choice, driveSequence.results else { preconditionFailure("Unexpected Chrome read") }
+            sendResult(token:token,fresh:list.page,deadline:deadline,window:{ list.window },send:driveSequence.simulateResult)
+            return
+        }
+        #endif
         resultSession.expiry = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(5)) } catch { return }
             guard let self, resultSession.token == token else { return }

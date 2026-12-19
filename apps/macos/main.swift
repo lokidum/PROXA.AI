@@ -143,6 +143,15 @@ final class Strip: NSPanel {
     var voiceTarget: pid_t = 0
     private(set) var spokenChapterID:UUID?
     private var hasSpeechTarget = false
+    #if DEBUG
+    func bindSampleResult() {
+        guard driveSequence?.results == true, !hasSpeechTarget, let sample = island.results else { return }
+        hasSpeechTarget = true
+        resultSpeechBegan()
+        voiceTarget = sample.chrome.pid
+        speechWindowID = sample.window
+    }
+    #endif
     private func bindSpeechTarget() {
         guard model.continuous else { return }
         // A tap can stage a result after the first level but before a caption.
@@ -842,7 +851,12 @@ final class Strip: NSPanel {
         prepareWordingCapture()
         draftCapture = model.continuous && model.mode == .selfDrive ? (ticket,model.revision) : nil
         #if DEBUG
-        if let driveSequence { driveSequence.feed(self); return }
+        if let driveSequence {
+            hasSpeechTarget = false
+            resultSession.spokenList = nil
+            driveSequence.feed(self)
+            return
+        }
         #endif
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
