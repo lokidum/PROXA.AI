@@ -98,7 +98,7 @@ enum ProxaMode:String,CaseIterable {
                         Text("Name an app and a topic to let Proxa choose one article from Apple, Blender, Image-Line, Ableton, Audacity, LibreOffice or Microsoft. The site sees your IP, topic and request time. Questions and screen content stay on this Mac.")
                             .font(.caption).foregroundStyle(Ink.soft).fixedSize(horizontal:false,vertical:true)
                         Toggle("Read creative app controls visually",isOn:$vision)
-                        Text("Learning only. Uses local text recognition with Screen Recording permission. No images are saved.").font(.caption).foregroundStyle(Ink.soft)
+                        Text("Guide and Learn can read toolbar controls locally with Screen Recording permission. Pointer questions use a small crop. No images are saved.").font(.caption).foregroundStyle(Ink.soft)
                         Toggle("Show coaching hints",isOn:$hints)
                         Toggle("Keep hints in one place",isOn:$fixed)
                         Toggle("Reduce pointer motion",isOn:$reduced)

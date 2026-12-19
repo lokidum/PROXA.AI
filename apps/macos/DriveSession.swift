@@ -6,6 +6,7 @@ import Cocoa
         driveTask?.cancel()
         driveTask = nil
         model.continuous = false
+        pointLesson.cancel()
         voice.directSpeech = false
         voice.renewSilence = nil
         voice.recoverEmptyDrive = nil
@@ -35,7 +36,6 @@ import Cocoa
 
     func beginDrive() {
         guard !tutor.library.busy else { return }
-        guard model.mode != .guide || DrivePanel.Topic(rawValue:model.driveTopic) != nil else { return }
         guard !model.practice, !model.guided, !model.checking, !voice.active, !model.recovered,
               model.input.isEmpty, island.phase == .idle, island.page == .drive else { return }
         model.refresh()
@@ -151,7 +151,18 @@ import Cocoa
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         let phrase = Command.normal(command)
+        pointLesson.cancel()
         model.editorPrompt = ""
+        if PointQuestion.matches(command), !tutor.library.attached {
+            let position = speechPoint
+            let pid = voiceTarget
+            let windowID = speechWindowID
+            pendingDriveLaunch = nil
+            canvaFollowUp = nil
+            waitForDrive()
+            if let position { pointLesson.begin(self,at:position,pid:pid,windowID:windowID) }
+            return
+        }
         if !model.mode.teaching, LiveCaptions.requested(command) { openCaptions(); return }
         if !model.mode.teaching, routeEditor(command) { return }
         if LessonLibrary.wantsFile(command) { chooseLessonDocument(); return }

@@ -52,7 +52,7 @@ import AppKit
     }
 
     func refreshCoach() {
-        guard let topic = DrivePanel.Topic(rawValue:model.driveTopic), model.pointerVisible,
+        guard model.pointHint.isEmpty, let topic = DrivePanel.Topic(rawValue:model.driveTopic), model.pointerVisible,
               !model.practice, !model.guided, !island.paused,
               UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool != false,
               island.page == .drive || (island.page == .compact && model.continuous && model.recording),

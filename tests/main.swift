@@ -154,4 +154,14 @@ check(!LessonAudio.interrupts("Try playing the loop"),"ordinary lesson audio")
 check(LessonAudio.discard(.run("next")) && LessonAudio.discard(.review("next")),"late teaching echo")
 check(!LessonAudio.discard(.stop) && !LessonAudio.discard(.failed("mic")),"never swallow Stop or mic failures")
 check(!LessonAudio.interrupts(LessonAudio.line("Say Proxa stop")),"avoid synthesising reserved command")
+for phrase in ["What’s this?", "What is this button?", "What am I pointing at?", "What does this control do?"] {
+    check(PointQuestion.matches(phrase),"explicit pointer question")
+}
+for phrase in ["type what's this","click on this","Stop","explain this","what is this and send it","what does that mean"] {
+    check(!PointQuestion.matches(phrase),"no implicit screen access")
+}
+let hover = CGPoint(x:-600,y:1350)
+check(PointQuestion.stable(hover,now:hover,obstacles:[]),"secondary screen point")
+check(!PointQuestion.stable(hover,now:CGPoint(x:-590,y:1350),obstacles:[]),"moved pointer")
+check(!PointQuestion.stable(hover,now:hover,obstacles:[CGRect(x:-630,y:1200,width:60,height:200)]),"panel obscures cursor")
 print("\(checks) checks passed")

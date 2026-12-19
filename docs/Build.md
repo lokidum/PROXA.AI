@@ -1,6 +1,12 @@
-# Proxa 0.46.0 | Build record
+# Proxa 0.47.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Pointer teaching checks
+
+Run `./test.sh`, then `build.nosync/point-tutor-check --local` on a compatible Mac with Apple Intelligence available. The latter asks about four fictional controls. Inspect the synthetic teaching overlay and point lesson in the preview harness. The signed smoke test checks a nonactivating panel, edge placement and Stop cleanup.
+
+For a live check, hold over an accessible toolbar button and ask “Proxa, what’s this?” Check focus, spoken purpose, click through and automatic dismissal. Repeat while switching windows in the same app, moving the pointer, disabling toolbar reading and pressing Stop during inference. A stale response must never highlight another window. Repeat on a secondary display with a different scale.
 
 ## Reproduce
 

@@ -75,3 +75,5 @@ Version 0.44.0 retains 43 out of 100. A fictional app supplied a complete number
 Version 0.45.0 retains 43 out of 100. On-device task matching adds coverage for conversational requests with a shared object. The development set uses synthetic English tasks. Confirm accurate matching on previously unseen manuals and a full spoken workflow in an installed editor before increasing the field acceptance score.
 
 Version 0.46.0 retains 43 out of 100. Cancellation now precedes interface and history updates. Generated continuous Drive trials and a full synthetic history exercise the software path. Real input latency, noisy-room speech and external application behaviour still need live verification.
+
+Version 0.47.0 retains 43 out of 100. Pointer questions, synthetic display geometry, cancellation and four local model examples passed. Live placement, speech and focus across different apps and displays remain open.

@@ -80,6 +80,7 @@ import AppKit
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
             default:
+                if !model.pointHint.isEmpty && model.continuous { return .init(width:380,height:206) }
                 if model.mode == .learn && model.continuous { return .init(width:400,height:350) }
                 if model.continuous && !model.editorPrompt.isEmpty { return .init(width:380,height:148) }
                 if model.continuous && model.recording && !model.driveTopic.isEmpty &&
@@ -140,6 +141,7 @@ import AppKit
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         pointer.hideLessonRing()
+        pointLesson.cancel()
         // A screen change invalidates coordinates, not a voice session or an app launch.
         if island.windowNumbers != nil || pointerDriver.active { stop() }
         if case .pointer = island.request?.action { stop() }

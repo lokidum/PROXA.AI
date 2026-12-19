@@ -1,5 +1,13 @@
 # Proxa Drive
 
+## Ask about a control
+
+Choose Guide or Learning mode and start listening. Leave the app you are learning in front. Hold the Mac cursor still over a button such as Play and ask “Proxa, what does this button do?” You can also type “What am I pointing at?”, move the cursor to the control and press Return. Use the Mac cursor for this question. Proxa’s separate blue pointer stays in place.
+
+Proxa checks the control twice. With coaching on, a blue outline, arrow and label appear for three seconds when there is room. You can still click through them. Moving away removes the highlight and stops narration. The answer stays readable until you dismiss it or the timer expires. Stop cancels the whole session.
+
+Allow Accessibility for control names. Optional toolbar reading can help in supported creative apps with Screen Recording permission. The local tutor receives a recognised label and a supported app name when available. Unknown targets get a request to try again. This question does not click buttons. Finish a manual session before asking about a control.
+
 ## Learn by asking
 
 Choose Learning mode or say “I want to learn music” in Drive. Answer by voice or type in the lesson card. Try “a beat”, “suggest something”, “simpler”, “next”, “back”, “look again” or “new topic”. Stop clears the lesson. Use the lesson microphone instead of Option Space. Lessons cannot click or execute requests.

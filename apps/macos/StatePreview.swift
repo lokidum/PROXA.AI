@@ -26,6 +26,9 @@ import SwiftUI
         subtitles.mirror("Let’s start with the first clip. Drag it down to the timeline, then play it back.")
         _ = capture(subtitles.window.contentView!,"subtitles")
         subtitles.stop()
+        let overlayExample = NSHostingView(rootView:TeachingOverlayPreview())
+        overlayExample.frame = CGRect(x:0,y:0,width:400,height:180)
+        _ = capture(overlayExample,"teaching-overlay")
         let logo = capture(rail.contentView!,"idle")
         let card = panel.contentView!
         model.samples = Array(repeating:0,count:42) + [0.08,0.23,0.21,0.38,0.72,1,0.69,0.45,0.21,0.24,0.08]
@@ -68,6 +71,11 @@ import SwiftUI
         model.mode = .learn
         position()
         _ = capture(card,"learning")
+        model.pointTitle = "Mixer"
+        model.pointHint = "The mixer helps you balance the volume of different sounds."
+        _ = capture(card,"point-lesson")
+        model.pointTitle = ""
+        model.pointHint = ""
         tutor.sampleProcedure()
         _ = capture(card,"manual-steps")
         tutor.clear()

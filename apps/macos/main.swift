@@ -19,6 +19,9 @@ final class Strip: NSPanel {
     var meeting:MeetingCapture?
     let meetingAssistant = MeetingAssistant()
     let tutor = LearningCoach()
+    let pointLesson = PointLesson()
+    private(set) var speechPoint:CGPoint?
+    private(set) var speechWindowID:CGWindowID?
     let video = VideoSession()
     let subtitles = LiveCaptions()
     var meetingRefresh:Task<Void,Never>?
@@ -133,8 +136,10 @@ final class Strip: NSPanel {
     private func bindSpeechTarget() {
         guard model.continuous, !hasSpeechTarget else { return }
         hasSpeechTarget = true
+        speechPoint = NSEvent.mouseLocation
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
+        speechWindowID = LearningScreen.frontWindowID(voiceTarget)
     }
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -300,6 +305,8 @@ final class Strip: NSPanel {
             NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(sessionBoundary),name:name,object:nil)
         }
         if !diagnosticLaunch {
+            NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(pointSpaceChanged),
+                name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
             NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(windowAppChanged),
                 name:NSWorkspace.didActivateApplicationNotification,object:nil)
         }
@@ -477,6 +484,7 @@ final class Strip: NSPanel {
             approve(late.id)
             precondition(island.request == nil && model.status.contains("expired"))
             LearningScreen.check()
+            pointLesson.check(self)
             checkHistory()
             checkWordFlow()
             checkNumbers()
@@ -568,7 +576,9 @@ final class Strip: NSPanel {
             quit()
         }
     }
+    @objc private func pointSpaceChanged(_ notification:Notification) { pointLesson.cancel() }
     @objc private func windowAppChanged(_ notification: Notification) {
+        pointLesson.cancel()
         if model.mode == .learn { tutor.changedApp(self) }
         if approvalVoice != nil || approvalRetry != nil {
             let active = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -691,6 +701,9 @@ final class Strip: NSPanel {
             cancelCheck()
             resetIsland(stopping:true)
         }
+        pointLesson.cancel()
+        speechPoint = nil
+        speechWindowID = nil
         model.editorPrompt = ""
         guideAfterLaunch = false
         model.coachHelp = false
@@ -745,8 +758,10 @@ final class Strip: NSPanel {
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         hasSpeechTarget = false
+        speechPoint = NSEvent.mouseLocation
         spokenChapterID = nil
         voiceTarget = front
+        speechWindowID = handsFree || model.practice ? nil : LearningScreen.frontWindowID(voiceTarget)
         if !model.practice && !model.continuous { desktop.capture(voiceTarget) } else { desktop.cancel() }
         model.heard = ""
         model.plan = handsFree ? (model.pause == .manual ? "Choose Finish" : "Pause or choose Finish") : "Release to run"
@@ -766,6 +781,15 @@ final class Strip: NSPanel {
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         guard !model.guided, !island.exclusive, island.numbersID == nil, island.phase != .approval else { return }
+        pointLesson.cancel()
+        if !model.practice, PointQuestion.matches(text) {
+            let position = fromVoice ? speechPoint : NSEvent.mouseLocation
+            let windowID = fromVoice ? speechWindowID : LearningScreen.frontWindowID(pid)
+            if !model.mode.teaching { stop(); model.mode = .learn }
+            if island.page != .drive && !model.continuous { openDrive() }
+            if let position { pointLesson.begin(self,at:position,pid:pid,windowID:windowID) }
+            return
+        }
         if requestManual(text,origin:pid) { return }
         if !model.practice, LiveCaptions.requested(text) { openCaptions(); return }
         if !model.practice, !model.mode.teaching, routeEditor(text) { return }

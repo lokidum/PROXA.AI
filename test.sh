@@ -30,3 +30,5 @@ build.nosync/reference-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/LocalTutor.swift apps/macos/TutorRequest.swift tools/QwenProbe.swift tools/ModelComparison.swift -o build.nosync/model-comparison
 build.nosync/model-comparison
 tools/check-local-vision.sh
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/PointTutor.swift tools/PointTutorCheck.swift -o build.nosync/point-tutor-check
+build.nosync/point-tutor-check

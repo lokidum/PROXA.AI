@@ -80,7 +80,7 @@ private struct RailStyle: ButtonStyle {
                         .background(model.recording || model.meetingLive ? Ink.seaGlass : Ink.accent,in:Circle())
                 }.accessibilityLabel(model.meetingLive ? "Captions live" : model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Listen" : "Enable voice")
                 .help(model.recording ? "Listening" : "Listen continuously")
-                .disabled((state.page == .drive && model.mode == .guide && model.driveTopic.isEmpty && model.ready) || state.exclusive || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
+                .disabled(state.exclusive || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
                 Button(action:owner.stop) {
                     StopCross().stroke(navy,style:StrokeStyle(lineWidth:2.7,lineCap:.round,lineJoin:.round))
                         .frame(width:19,height:19).frame(width:42,height:42)
@@ -181,7 +181,9 @@ private struct StopCross:Shape {
             case .working: working.transition(entrance)
             case .completed: completed.transition(entrance)
             default:
-                if model.mode == .learn && model.continuous {
+                if !model.pointHint.isEmpty && model.continuous {
+                    PointLessonCard(owner:owner).glass(24)
+                } else if model.mode == .learn && model.continuous {
                     LearningCard(owner:owner,compact:true).glass(24)
                 } else if model.continuous && !model.editorPrompt.isEmpty {
                     VStack(alignment:.leading,spacing:8) {

@@ -13,6 +13,7 @@ struct LearningSnapshot: Sendable {
     let targets: [String:CGPoint]
     fileprivate var window: LearningWindow? = nil
     fileprivate var usedVision = false
+    fileprivate var pointedAt: CGPoint? = nil
 }
 
 fileprivate struct LearningWindow: Equatable, Sendable {
@@ -37,32 +38,12 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             || EditorApp.premiere.matches(bundle:bundle) || name.hasPrefix("com.jetbrains.")
     }
 
-    nonisolated private static let vocabulary: [String:String] = {
-        let labels = [
-            "File","Edit","View","Tools","Window","Help","New","New project","Open","Open folder",
-            "Open file","New file","Save","Save as","Undo","Redo","Find","Search","Replace","Back",
-            "Forward","Zoom in","Zoom out","Home","New tab","Show sidebar","Hide sidebar","Preferences",
-            "Settings","Import","Export","Add","Insert","Share","Format","Play","Pause","Stop","Record",
-            "Loop","Mute","Solo","Channel rack","Mixer","Playlist","Browser","Piano roll","Piano roll options",
-            "View piano roll","View channel rack","Kick","Snare","Import media","Source editor","Console",
-            "Snap","Tempo","Song","Pattern","Pattern mode","Song mode","Metronome","Step sequencer",
-            "Transport","Audio settings","Options","Add channel","Automation","Effects","Plugins",
-            "Run","Build","Test","Debug","Run and debug","Debug console","Source control","Explorer",
-            "Extensions","Navigator","Show navigator","Hide navigator","Project navigator","Inspector",
-            "Show inspector","Hide inspector","Terminal","Problems","Output","Editor","Preview",
-            "Split Editor","Media Pool","Project panel","Titles","Deliver","Share file","Timeline","Media","Cut","Trim","Effects library","Transitions","Captions","Colour","Color",
-            "Audio","Video","Text","Add text","Layers","Properties","Design","Uploads","Elements",
-            "Brush","Eraser","Crop","Transform","Move","Select","Mask","Opacity","Canvas","Artboard"
-        ]
-        return Dictionary(uniqueKeysWithValues:labels.map { ($0.lowercased(),$0) })
-    }()
-
     nonisolated private static func label(_ raw:String) -> String? {
         guard raw.utf8.count <= 48 else { return nil }
         var key = raw.trimmingCharacters(in:.whitespaces)
         if key.hasSuffix("…") { key.removeLast() }
         if key.hasSuffix("...") { key.removeLast(3) }
-        return vocabulary[key.lowercased()]
+        return PointTutor.vocabulary[key.lowercased()]
     }
 
     static func resourceApp(_ pid:pid_t) -> URL? {
@@ -135,6 +116,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         guard let window = snapshot.window else { return snapshot.labels.isEmpty && snapshot.targets.isEmpty }
         guard let owner = MacWorkspace().active, owner.pid == snapshot.pid else { return false }
         if snapshot.usedVision && (!UserDefaults.standard.bool(forKey:visionKey) || !CGPreflightScreenCaptureAccess()) { return false }
+        if let point = snapshot.pointedAt { return owner == window.owner && topmost(window,at:point) }
         return owner == window.owner && currentWindow(owner) == window
     }
 
@@ -294,6 +276,260 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return result
     }
 
+    // Pointer positions enter and leave in AppKit coordinates. AX, window metadata
+    // and ScreenCaptureKit use global top-left coordinates in logical points.
+    /// The overlay polls window metadata only. A fresh AX hit is still required
+    /// after inference, before the lesson is first shown.
+    static func pointWindowCurrent(_ snapshot:LearningSnapshot,at point:CGPoint) -> Bool {
+        guard let window = snapshot.window, let location = snapshot.pointedAt,
+              location == CGPoint(x:point.x,y:window.top-point.y),
+              window.owner.pid == snapshot.pid, !IsSecureEventInputEnabled(), AXIsProcessTrusted(),
+              NSScreen.screens.first?.frame.maxY == window.top,
+              NSScreen.screens.contains(where:{ $0.visibleFrame.contains(point) }),
+              MacWorkspace().active == window.owner else { return false }
+        if snapshot.usedVision && (!UserDefaults.standard.bool(forKey:visionKey) || !CGPreflightScreenCaptureAccess()) {
+            return false
+        }
+        return unobscured(window,at:location)
+    }
+
+    private static func topmost(_ window: LearningWindow, at point: CGPoint) -> Bool {
+        currentWindow(window.owner) == window && unobscured(window,at:point)
+    }
+
+    private static func unobscured(_ window: LearningWindow, at point: CGPoint) -> Bool {
+        guard window.frame.contains(point),
+              let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],
+                                                     kCGNullWindowID) as? [[String:Any]] else { return false }
+        for row in rows {
+            guard (row[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
+            guard let data = row[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation:data) else { return false }
+            guard let pid = row[kCGWindowOwnerPID as String] as? pid_t,
+                  let id = row[kCGWindowNumber as String] as? CGWindowID else { return false }
+            if pid == window.owner.pid, row[kCGWindowLayer as String] as? Int == 0, id != window.id { return false }
+            guard frame.contains(point) else { continue }
+            if pid == getpid(), NSApp.window(withWindowNumber:Int(id))?.ignoresMouseEvents == true { continue }
+            return pid == window.owner.pid && id == window.id && frame.integral == window.frame.integral &&
+                   row[kCGWindowLayer as String] as? Int == 0
+        }
+        return false
+    }
+
+    private struct Hit: Sendable, Equatable {
+        var name: String?
+        var control: CGRect?
+        var toolbar: CGRect?
+    }
+
+    nonisolated private static func hit(_ point: CGPoint, in window: LearningWindow, checking crop: CGRect? = nil) async -> Hit? {
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.40
+        let pid = window.owner.pid
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,0.018)
+        var found: AXUIElement?
+        guard let root = focused(pid), bounds(root) == window.frame,
+              AXUIElementCopyElementAtPosition(app,Float(point.x),Float(point.y),&found) == .success,
+              var node = found else { return nil }
+        var result = Hit()
+        var control: AXUIElement?
+        for _ in 0..<14 {
+            guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+            AXUIElementSetMessagingTimeout(node,0.018)
+            var owner: pid_t = 0
+            guard AXUIElementGetPid(node,&owner) == .success, owner == pid else { return nil }
+            if CFEqual(node,root) {
+                // Read only control names after proving a safe ancestry to this exact window.
+                if let control {
+                    let labels = Set(["AXTitle","AXDescription"].compactMap { key -> String? in
+                        guard let text: String = attribute(control,key) else { return nil }
+                        return label(text)
+                    })
+                    guard labels.count <= 1 else { return nil }
+                    result.name = labels.first
+                }
+                return result
+            }
+            guard let role:String = attribute(node,"AXRole"),
+                  attribute(node,"AXSubrole") as String? != "AXSecureTextField",
+                  attribute(node,"AXEditable") as Bool? != true else { return nil }
+            switch role {
+            case "AXButton","AXRadioButton","AXCheckBox","AXPopUpButton","AXMenuButton","AXSlider","AXDisclosureTriangle","AXTab":
+                guard control == nil, let frame = bounds(node), frame.contains(point), window.frame.contains(frame),
+                      let attached:AXUIElement = attribute(node,"AXWindow"), CFEqual(attached,root) else { return nil }
+                result.control = frame
+                control = node
+            case "AXToolbar":
+                guard let frame = bounds(node), frame.contains(point), window.frame.contains(frame) else { return nil }
+                if let crop {
+                    guard frame.contains(crop), safeToolbar(node,crop:crop,pid:pid,deadline:deadline) else { return nil }
+                }
+                result.toolbar = frame
+            case "AXStaticText","AXImage","AXGroup","AXSplitGroup","AXTabGroup","AXRadioGroup","AXScrollArea","AXLayoutArea":
+                break
+            default: return nil
+            }
+            guard let parent:AXUIElement = attribute(node,"AXParent") else { return nil }
+            node = parent
+        }
+        return nil
+    }
+
+    // Inspect only the toolbar subtree. A failed read, unknown overlapping
+    // element, editable field or partial child list rules out a pixel sample.
+    nonisolated private static func safeToolbar(_ toolbar:AXUIElement, crop:CGRect, pid:pid_t, deadline:TimeInterval) -> Bool {
+        var nodes = [toolbar], index = 0
+        while index < nodes.count {
+            guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            let node = nodes[index]
+            index += 1
+            AXUIElementSetMessagingTimeout(node,0.015)
+            var owner:pid_t = 0
+            guard AXUIElementGetPid(node,&owner) == .success, owner == pid, let frame = bounds(node) else { return false }
+            guard frame.intersects(crop) else { continue }
+            guard let role:String = attribute(node,"AXRole"),
+                  ["AXToolbar","AXGroup","AXRadioGroup","AXTabGroup","AXButton","AXRadioButton","AXCheckBox",
+                   "AXPopUpButton","AXMenuButton","AXSlider","AXDisclosureTriangle","AXTab","AXImage",
+                   "AXStaticText","AXSeparator"].contains(role),
+                  attribute(node,"AXSubrole") as String? != "AXSecureTextField",
+                  attribute(node,"AXEditable") as Bool? != true else { return false }
+            var count = 0
+            switch AXUIElementGetAttributeValueCount(node,"AXChildren" as CFString,&count) {
+            case .success: break
+            case .attributeUnsupported,.noValue:
+                guard !["AXToolbar","AXGroup","AXRadioGroup","AXTabGroup"].contains(role) else { return false }
+                continue
+            default: return false
+            }
+            if count == 0 { continue }
+            var result:CFArray?
+            guard count > 0, count <= 96-nodes.count,
+                  AXUIElementCopyAttributeValues(node,"AXChildren" as CFString,0,count,&result) == .success,
+                  let children = result as? [AXUIElement], children.count == count else { return false }
+            nodes += children
+        }
+        return ProcessInfo.processInfo.systemUptime < deadline
+    }
+
+    nonisolated private static func cursorCrop(_ point:CGPoint, toolbar:CGRect, window:CGRect,
+                                                display:CGRect, scale:CGFloat) -> CGRect? {
+        guard scale.isFinite, (1...4).contains(scale), point.x.isFinite, point.y.isFinite else { return nil }
+        let strip = CGRect(x:window.minX,y:window.minY,width:window.width,height:min(96,window.height*0.2))
+        let region = strip.intersection(toolbar).intersection(display)
+        guard region.contains(point) else { return nil }
+        // Round inward so no source pixels beyond the safe area are sampled.
+        let radius = 256 / scale
+        let x = ceil(max(region.minX,point.x-radius)), y = ceil(max(region.minY,point.y-radius))
+        let crop = CGRect(x:x,y:y,width:floor(min(region.maxX,point.x+radius))-x,
+                          height:floor(min(region.maxY,point.y+radius))-y)
+        guard crop.width >= 8, crop.height >= 8, crop.contains(point), region.contains(crop),
+              crop.width*scale <= 512, crop.height*scale <= 512 else { return nil }
+        return crop
+    }
+
+    nonisolated private static func textFrame(_ box:CGRect, crop:CGRect) -> CGRect? {
+        guard box.width > 0, box.height > 0, CGRect(x:0,y:0,width:1,height:1).contains(box) else { return nil }
+        return CGRect(x:crop.minX+box.minX*crop.width, y:crop.minY+(1-box.maxY)*crop.height,
+                      width:box.width*crop.width,height:box.height*crop.height)
+    }
+
+    nonisolated private static func soleBox(_ boxes:[CGRect], crop:CGRect, point:CGPoint) -> (Int,CGRect)? {
+        var match: (Int,CGRect)?
+        for (index,box) in boxes.enumerated() {
+            guard let frame = textFrame(box,crop:crop) else { return nil }
+            guard frame.contains(point) else { continue }
+            guard match == nil else { return nil }
+            match = (index,frame)
+        }
+        return match
+    }
+
+    nonisolated private static func opticalHit(_ image:CGImage, crop:CGRect, point:CGPoint) async -> Hit? {
+        guard !Task.isCancelled else { return nil }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["en-US"]
+        request.usesLanguageCorrection = false
+        do { try VNImageRequestHandler(cgImage:image,orientation:.up).perform([request]) }
+        catch { return nil }
+        guard !Task.isCancelled, let boxes = request.results, boxes.count <= 100 else { return nil }
+        guard let (index,frame) = soleBox(boxes.map(\.boundingBox),crop:crop,point:point),
+              let text = boxes[index].topCandidates(1).first, text.confidence >= 0.8,
+              let name = label(text.string) else { return nil }
+        return Hit(name:name,control:frame)
+    }
+
+    @available(macOS 14.2, *)
+    private static func readPoint(_ point:CGPoint, window:LearningWindow, hit original:Hit) async throws -> Hit? {
+        func permitted() -> Bool {
+            !Task.isCancelled && UserDefaults.standard.bool(forKey:visionKey) &&
+            CGPreflightScreenCaptureAccess() && topmost(window,at:point)
+        }
+        guard let toolbar = original.toolbar, supportsVision(window.owner.bundle), permitted() else { return nil }
+        let content = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
+        guard let match = content.windows.first(where:{
+            $0.windowID == window.id && $0.owningApplication?.processID == window.owner.pid &&
+            $0.frame.integral == window.frame.integral && $0.windowLayer == 0
+        }), let display = content.displays.first(where:{ $0.frame.contains(point) }) else { return nil }
+        // Include only this window. A display-wide or unfiltered screenshot is never requested.
+        let filter = SCContentFilter(display:display,including:[match])
+        filter.includeMenuBar = false
+        let scale = CGFloat(filter.pointPixelScale)
+        let region = original.control.map { toolbar.intersection($0) } ?? toolbar
+        guard let crop = cursorCrop(point,toolbar:region,window:window.frame,display:display.frame,scale:scale),
+              await hit(point,in:window,checking:crop) == original, permitted() else { return nil }
+        let config = SCStreamConfiguration()
+        config.showsCursor = false
+        config.includeChildWindows = false
+        config.sourceRect = crop.offsetBy(dx:-display.frame.minX,dy:-display.frame.minY)
+        config.width = Int(crop.width*scale)
+        config.height = Int(crop.height*scale)
+        let image = try await SCScreenshotManager.captureImage(contentFilter:filter,configuration:config)
+        guard image.width == config.width, image.height == config.height, permitted(),
+              await hit(point,in:window,checking:crop) == original else { return nil }
+        return await opticalHit(image,crop:crop,point:point)
+    }
+
+    // Capture only the front window number at speech onset. Do not read a title or pixels.
+    static func frontWindowID(_ pid:pid_t) -> CGWindowID? {
+        guard pid > 0, pid != getpid(), !IsSecureEventInputEnabled(),
+              let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],
+                                                      kCGNullWindowID) as? [[String:Any]] else { return nil }
+        return rows.first(where:{
+            ($0[kCGWindowOwnerPID as String] as? pid_t) == pid &&
+            ($0[kCGWindowLayer as String] as? Int) == 0 && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
+        })?[kCGWindowNumber as String] as? CGWindowID
+    }
+
+    static func pointed(at point:CGPoint,pid:pid_t,windowID:CGWindowID,allowVision:Bool) async -> (snapshot:LearningSnapshot,label:String,frame:CGRect)? {
+        guard !Task.isCancelled, pid > 0, pid != getpid(),
+              let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
+              app.activationPolicy == .regular, let owner = MacWorkspace.identity(app),
+              let window = currentWindow(owner), window.id == windowID,
+              NSScreen.screens.contains(where:{ $0.visibleFrame.contains(point) }) else { return nil }
+        let location = CGPoint(x:point.x,y:window.top-point.y)
+        guard topmost(window,at:location), let original = await hit(location,in:window) else { return nil }
+        var target = original
+        let optical = target.name == nil
+        if optical {
+            guard allowVision, #available(macOS 14.2, *),
+                  let found = try? await readPoint(location,window:window,hit:original) else { return nil }
+            target = found
+        }
+        guard let name = target.name, let rect = target.control, rect.contains(location),
+              await hit(location,in:window) == original, !Task.isCancelled else { return nil }
+        let frame = CGRect(x:rect.minX,y:window.top-rect.maxY,width:rect.width,height:rect.height)
+        guard frame.contains(point), NSScreen.screens.contains(where:{ $0.visibleFrame.contains(frame) }) else { return nil }
+        var snapshot = LearningSnapshot(app:String((app.localizedName ?? "Current app").prefix(64)),labels:[name],
+                                        status:optical ? "Local toolbar reading" : "Accessible control",pid:pid,
+                                        targets:[name:CGPoint(x:frame.midX,y:frame.midY)])
+        snapshot.window = window
+        snapshot.usedVision = optical
+        snapshot.pointedAt = location
+        guard isCurrent(snapshot) else { return nil }
+        return (snapshot,name,frame)
+    }
+
     static func check() {
         precondition(label("Piano roll") == "Piano roll" && label("PLAY") == "Play")
         precondition(label("New File…") == "New file" && label("View Channel Rack") == "View channel rack")
@@ -306,5 +542,21 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         precondition(controls.labels == ["Play"] && controls.targets["Play"] == nil)
         let privateApp = AppIdentity(pid:1,path:"/Example",bundle:"com.apple.Passwords",launched:.distantPast)
         precondition(!allowed(privateApp))
+        let display = CGRect(x:-1440,y:-100,width:1440,height:900)
+        let window = CGRect(x:-1500,y:-80,width:1440,height:740)
+        let bar = CGRect(x:-1500,y:-55,width:1440,height:48)
+        let point = CGPoint(x:-840,y:-40)
+        let crop = cursorCrop(point,toolbar:bar,window:window,display:display,scale:2)
+        precondition(crop == CGRect(x:-968,y:-55,width:256,height:48))
+        precondition(cursorCrop(point,toolbar:bar,window:window,display:display,scale:1)?.width == 512)
+        precondition(cursorCrop(CGPoint(x:-1438,y:-40),toolbar:bar,window:window,display:display,scale:2)?.minX == -1440)
+        precondition(cursorCrop(CGPoint(x:-840,y:120),toolbar:window,window:window,display:display,scale:2) == nil)
+        precondition(cursorCrop(point,toolbar:bar,window:window,display:display,scale:0) == nil)
+        let box = CGRect(x:0.25,y:0.5,width:0.5,height:0.25)
+        guard let crop else { preconditionFailure("Expected a valid toolbar crop") }
+        precondition(soleBox([box],crop:crop,point:point)?.1 == CGRect(x:-904,y:-43,width:128,height:12))
+        precondition(soleBox([box,box],crop:crop,point:point) == nil)
+        precondition(soleBox([box],crop:crop,point:CGPoint(x:-840,y:-20)) == nil)
+        precondition(soleBox([box.offsetBy(dx:-0.3,dy:0)],crop:crop,point:point) == nil)
     }
 }

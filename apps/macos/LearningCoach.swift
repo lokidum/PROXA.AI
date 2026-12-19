@@ -332,7 +332,7 @@ import SwiftUI
     @ObservationIgnored private weak var pointer:ProxaPointer?
     @ObservationIgnored private var narration = UUID()
     private func retireAudio(_ owner:App) {
-        guard !speaking, owner.model.mode == .learn, owner.model.continuous,
+        guard !speaking, owner.model.continuous,
               owner.voice.hasLessonAudio, owner.island.phase == .listening else { return }
         owner.voice.cancel()
         owner.waitForDrive()
@@ -576,6 +576,18 @@ import SwiftUI
         guard !library.busy else { return }
         guard raw.utf8.count <= 2048, raw.trimmingCharacters(in:.whitespacesAndNewlines).count <= 500 else {
             audioNotice = "Please ask a shorter question. Nothing was sent."
+            return
+        }
+        owner.pointLesson.cancel()
+        if PointQuestion.matches(text), !library.attached {
+            let mouse = NSEvent.mouseLocation
+            if [owner.panel,owner.rail].contains(where:{ $0.isVisible && $0.frame.contains(mouse) }) {
+                audioNotice = "Hover over the control, then press Return here."
+                return
+            }
+            let pid = manualPID ?? owner.front
+            if submitted { input = "" }
+            owner.pointLesson.begin(owner,at:mouse,pid:pid,windowID:LearningScreen.frontWindowID(pid))
             return
         }
         if reading && !readingGuide.isEmpty {
@@ -949,10 +961,10 @@ import SwiftUI
             if let owner { self.retireAudio(owner) }
         }
     }
-    func announce(_ owner:App,force:Bool = false,wordsOverride:String? = nil) {
-        guard owner.model.mode == .learn, owner.island.page == .drive ||
+    func announce(_ owner:App,force:Bool = false,wordsOverride:String? = nil,pointing:Bool = false) {
+        guard owner.model.mode == .learn || (pointing && (owner.model.mode == .guide || owner.model.continuous)), owner.island.page == .drive ||
               (owner.model.continuous && owner.island.page == .compact) else { return }
-        if pages.count > 0, let context, !LearningScreen.isCurrent(context) {
+        if !pointing, pages.count > 0, let context, !LearningScreen.isCurrent(context) {
             changedApp(owner)
             return
         }

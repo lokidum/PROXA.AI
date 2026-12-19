@@ -97,7 +97,7 @@ import SwiftUI
             HStack(spacing:10) {
                 ForEach(ProxaMode.allCases.filter { $0.teaching == model.mode.teaching },id:\.self) { mode in
                     Button {
-                        if model.mode != mode { owner.tutor.clear() }
+                        if model.mode != mode { owner.pointLesson.cancel(); owner.tutor.clear() }
                         model.mode = mode
                         owner.position()
                         model.driveTopic = ""
@@ -122,7 +122,9 @@ import SwiftUI
                 }
             }
             Group {
-                if model.mode == .learn {
+                if !model.pointHint.isEmpty {
+                    PointLessonCard(owner:owner)
+                } else if model.mode == .learn {
                     LearningCard(owner:owner)
                 } else if model.mode == .selfDrive {
                     VStack(alignment:.leading,spacing:12) {
@@ -150,15 +152,17 @@ import SwiftUI
                 Button {
                     if model.ready {
                         if model.mode == .learn && !owner.tutor.input.isEmpty {
+                            let pointing = PointQuestion.matches(owner.tutor.input)
                             owner.tutor.respond(owner.tutor.input,owner:owner,submitted:true)
+                            if pointing { return }
                         }
                         owner.beginDrive()
                     } else { owner.enable() }
                 } label: {
-                    Label(model.ready ? (model.mode == .learn ? "Talk to Proxa" : model.mode.teaching ? "Start lesson" : "Start Drive") : "Enable voice",systemImage:"mic.fill")
+                    Label(model.ready ? (model.mode == .learn ? "Talk to Proxa" : model.mode.teaching ? (model.driveTopic.isEmpty ? "Ask about a control" : "Start lesson") : "Start Drive") : "Enable voice",systemImage:"mic.fill")
                         .font(.system(size:17,weight:.semibold)).foregroundStyle(.white)
                         .frame(maxWidth:.infinity,minHeight:48).background(Ink.primary,in:.rect(cornerRadius:15))
-                }.disabled(owner.tutor.library.busy || (model.mode == .guide && model.driveTopic.isEmpty && model.ready))
+                }.disabled(owner.tutor.library.busy)
                 .accessibilityHint(model.mode.teaching ? "Listen for lesson questions until Stop." : "Listen until Stop. Ordinary commands run immediately in Drive.")
                 Button { run(model.pointerVisible ? "Hide pointer" : "Show pointer") } label: {
                     Image(systemName:model.pointerVisible ? "cursorarrow.slash" : "cursorarrow")
@@ -172,6 +176,10 @@ import SwiftUI
         .buttonStyle(.plain).padding(22).frame(width:460,height:model.mode == .learn ? 626 : 530).glass(29)
     }
 
+    private var pointerPrompt:String {
+        model.requireWake ? "Point at a button and ask “Proxa, what’s this?”" : "Point at a button and ask “What’s this?”"
+    }
+
     private var footer: String {
         if !model.ready && model.status != "Ready" { return model.status }
         if model.practice { return "Exit practice in the command panel to use Drive." }
@@ -182,9 +190,9 @@ import SwiftUI
             if let diagram = owner.tutor.session.diagram, MusicExample(diagram:diagram) != nil {
                 return "Try “Play the example” or “Speak slower”"
             }
-            return "Ask about any topic · Read-only app hints · Say Stop to end"
+            return pointerPrompt
         }
-        if model.mode.teaching { return "Next · Back · Repeat · Stop" }
+        if model.mode.teaching { return pointerPrompt }
         return "Apps and searches run directly · Say Stop or press ⌥ Esc"
     }
 
