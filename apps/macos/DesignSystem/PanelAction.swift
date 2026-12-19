@@ -73,6 +73,7 @@ struct PanelActionStyle: ButtonStyle {
 }
 
 struct WritingFormatChoice: View {
+    var hint = "Rebuilds the text from your original words."
     let title: String
     let selected: Bool
     let action: () -> Void
@@ -89,7 +90,7 @@ struct WritingFormatChoice: View {
         .buttonStyle(PanelActionStyle(selected ? .primary : .secondary))
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint("Rebuilds the text from your original words.")
+        .accessibilityHint(hint)
     }
 }
 

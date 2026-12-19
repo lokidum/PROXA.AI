@@ -10,19 +10,27 @@ struct DrivePreference:View {
 
 @MainActor extension App {
     func reformat(_ style:DriveWriting) {
+        model.viewingMeetingSource = false
         model.writingError = ""
         model.writingKind = style.rawValue
-        model.writing = style.format(model.writingSource,signature:model.signature)
+        let template = style.format(model.writingSource,signature:model.signature)
+        if model.meetingDraft && (style == .meeting || style == .followUp) {
+            model.writing = meetingEdits.select(style, current:model.writing, template:template)
+        } else {
+            model.writing = template
+        }
     }
 
     func keepWriting() {
-        guard island.page == .writing, writingRevision == model.revision, !model.practice, !model.guided else { return }
+        guard island.page == .writing, !model.viewingMeetingSource, writingRevision == model.revision, !model.practice, !model.guided else { return }
         let text = model.writing.trimmingCharacters(in:.whitespacesAndNewlines)
         var candidate = draft
         guard candidate.append(text) else {
             model.writingError = "Draft full. Shorten the text or copy it before closing."
             return
         }
+        meetingEdits = MeetingEdits()
+        model.meetingDraft = false
         model.writingSource = ""
         model.writing = ""
         writingRevision = nil

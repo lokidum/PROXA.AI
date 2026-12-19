@@ -32,6 +32,15 @@ enum MeetingAnswer {
             (words.first == "what" && (words.contains("deadline") || words.contains("due")))
     }
 
+    static let withdrawalWords: Set<String> = [
+        "postponed", "rescheduled", "changed", "moved", "delayed", "reassigned", "withdrawn",
+        "cancelled", "canceled", "revoked", "withdrew", "incorrect", "wrong", "retracted", "superseded"
+    ]
+
+    static func isWithdrawal(_ terms: [String]) -> Bool {
+        !withdrawalWords.isDisjoint(with: terms) || terms.contains("no") && terms.contains("longer")
+    }
+
     static func resolve(_ question: String, facts: [String]) -> String? {
         let words = tokens(question)
         let deadline = words.first == "when" || words.first == "what"
@@ -48,10 +57,7 @@ enum MeetingAnswer {
                 match = nil
                 ambiguous = !related
             }
-            let withdrawal = terms.contains(where: { ["postponed", "rescheduled", "changed", "moved", "delayed",
-                                         "reassigned", "withdrawn", "cancelled", "canceled", "revoked",
-                                         "incorrect", "wrong", "retracted", "superseded"].contains($0) }) ||
-                terms.contains("no") && terms.contains("longer")
+            let withdrawal = isWithdrawal(terms)
             // A short retraction may refer to the previous statement without naming its subject.
             let refersBack = ["it", "that", "this", "those"].contains(terms.first ?? "")
             // A retraction can name only the date or person from a previous answer.

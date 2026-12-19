@@ -1,6 +1,12 @@
-# Proxa 0.56.0 | Build record
+# Proxa 0.57.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Reviewing meeting drafts
+
+The Source tab and formatter use the same sentence splitter. The source stays read only, and the app rejects Add to draft there even if invoked outside the button. Meeting notes and follow-up email keep independent edits, including deliberate deletions. Stop, Cancel, successful addition and a new review clear both working copies. A failed addition leaves them intact.
+
+The third generated sample in `tools/check-meeting.sh` withdraws a date after an independent decision. Verify both output formats retain that decision and omit the old deadline. Native smoke tests cover cancellation, failed addition, source isolation and temporary draft selection. These checks do not establish a field trial.
 
 ## Evidence for meeting answers
 

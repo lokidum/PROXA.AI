@@ -31,6 +31,7 @@ final class Strip: NSPanel {
     var approvalRetry:Task<Void,Never>?
     var approvalOrigin:AppIdentity?
     var writingRevision:UUID?
+    var meetingEdits = MeetingEdits()
     var driveTask:Task<Void,Never>?
     var driveRecovery = DriveRecovery()
     var guideAfterLaunch = false
@@ -854,6 +855,7 @@ final class Strip: NSPanel {
             guard !model.practice else { report("Practice only. Draft unchanged."); return }
             endDrive()
             let revised = fromVoice && style != .meeting ? model.vocabulary.applying(to:source,limit:8_000) : nil
+            meetingEdits = MeetingEdits()
             model.meetingDraft = style == .meeting
             model.writingSource = source
             writingRevision = model.revision

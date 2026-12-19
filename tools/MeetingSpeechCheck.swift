@@ -54,6 +54,19 @@ import Foundation
         }
         let summary = DriveWriting.meeting.format(latest, signature: "")
         let email = DriveWriting.followUp.format(latest, signature: "")
+        if CommandLine.arguments.contains("--withdrawn") {
+            let clean = [summary, email].allSatisfy { notes in
+                notes.contains("Check this wording") && !notes.contains("Deadlines\n") &&
+                !notes.localizedCaseInsensitiveContains("due on Friday") &&
+                notes.localizedCaseInsensitiveContains("approved the design")
+            }
+            guard finalised, revisions > 0, clean, !email.contains("Suggested follow-up") else {
+                print("Spoken withdrawal failed. Finalised",finalised,"review",clean)
+                exit(1)
+            }
+            print("Spoken withdrawal and independent decision passed for notes and email")
+            return
+        }
         let checks = [
             ("live revisions", revisions > 0 && !preview.isEmpty),
             ("final speech", finalised),

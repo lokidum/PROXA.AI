@@ -196,6 +196,8 @@ import AppKit
             if !discard { position() }
         }
         if discard {
+            model.viewingMeetingSource = false
+            meetingEdits = MeetingEdits()
             model.meetingDraft = false
             model.meetingText = ""
             model.meetingOverview = ""
@@ -271,8 +273,44 @@ import AppKit
         reviewMeeting(followUp:true)
         precondition(model.meetingDraft && model.writing.hasPrefix("Hi,") && model.writing.contains("Owner is Mia."))
         precondition(island.request == nil && !model.meetingLive && !model.meetingConsent && draft.text == original)
+        model.writing = "Reviewed email"
+        reformat(.meeting)
+        model.writing = "Private notes only"
+        model.viewingMeetingSource = true
+        keepWriting()
+        precondition(draft.text == original && model.writing == "Private notes only" && island.page == .writing)
+        reformat(.followUp)
+        precondition(!model.viewingMeetingSource)
+        precondition(model.writing == "Reviewed email")
+        model.writing = ""
+        reformat(.meeting)
+        precondition(model.writing == "Private notes only")
+        reformat(.followUp)
+        precondition(model.writing.isEmpty)
+        model.viewingMeetingSource = true
         stop()
-        precondition(!model.meetingDraft && model.writing.isEmpty && model.writingSource.isEmpty)
+        precondition(!model.viewingMeetingSource)
+        precondition(!model.meetingDraft && model.writing.isEmpty && model.writingSource.isEmpty && meetingEdits.isEmpty)
+        openDrive()
+        openMeeting()
+        model.meetingLive = true
+        meetingAssistant.context = "Private context only"
+        updateMeeting("We approved the design. The proof is due Friday. We cancelled Friday.")
+        reviewMeeting()
+        precondition(model.writing.contains("approved the design") && !model.writing.contains("due Friday"))
+        precondition(!model.writing.contains("Private notes") && !model.writing.contains("Private context"))
+        reformat(.followUp)
+        precondition(!model.writing.contains("Private context") && !model.writing.contains("due Friday"))
+        let beforeKeep = draft
+        model.writing = String(repeating:"x",count:10_001)
+        keepWriting()
+        precondition(!model.writingError.isEmpty && !meetingEdits.isEmpty && draft.text == beforeKeep.text)
+        model.writing = "Reviewed email only"
+        keepWriting()
+        precondition(draft.latest == "Reviewed email only" && meetingEdits.isEmpty && !model.meetingDraft)
+        precondition(model.writingSource.isEmpty && model.writing.isEmpty && island.request == nil)
+        draft = beforeKeep
+        stop()
         openDrive()
         openMeeting()
         model.meetingConsent = true

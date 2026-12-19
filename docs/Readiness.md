@@ -10,9 +10,9 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 | Multi-step planning, approvals and local routing | 15 | 9 | Mixed multi-app actions, trusted confirmation and broader model benchmarks |
 | Canva workflow and connectors | 15 | 2 | End to end design and export trials |
 | Video editing workflow | 10 | 4 | Multiple captions, trimming, playback and music verified with generated clips. Real projects, hands-free file handling and editing app trials remain |
-| Meeting workflow and memory controls | 10 | 3 | Reviewed decisions, tasks and memory management |
+| Meeting workflow and memory controls | 10 | 4 | Live decision and task accuracy, retention controls and field review |
 | Security, onboarding and field acceptance | 15 | 0 | Red team, independent setup and three external testers |
-| **Total** | **100** | **43** | **57 points remaining** |
+| **Total** | **100** | **44** | **56 points remaining** |
 
 Version 0.10.0 started at approximately 15 points. Version 0.11.0 adds one point for local recognition from explicitly selected images and a tested review path. A chosen image cannot identify a live button or authorise a click.
 
@@ -95,3 +95,5 @@ Version 0.54.0 retains 43 out of 100. The command panel and microphone practice 
 Version 0.55.0 retains 43 out of 100. Adaptive approval cards and route steps have fictional previews. True keyboard focus, hardware speech and real multi-app trials remain open.
 
 Version 0.56.0 retains 43 out of 100. Local meeting answers now use explicit responsibility and deadline statements. Generated speech and fictional captions cannot establish real meeting accuracy, independent review or user-controlled retention.
+
+Version 0.57.0 estimates 44 out of 100. One additional meeting point covers local review from numbered source sentences through independent edits and selective addition to the temporary draft. Native checks verify that Source cannot be added, switching formats restores edits, a failed addition preserves the review, and Stop clears it. Generated speech verifies one withdrawn date with an unrelated decision. No credit for a real meeting, long-term memory, speaker attribution or independent use.

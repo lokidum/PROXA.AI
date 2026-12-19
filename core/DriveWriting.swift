@@ -72,70 +72,19 @@ enum DriveWriting: String, CaseIterable {
     }
 
     private static func overview(_ text:String, email:Bool = false) -> String {
-        var sentences = [String]()
-        for line in text.split(whereSeparator:\.isNewline) {
-            let paragraph = String(line)
-            paragraph.enumerateSubstrings(in:paragraph.startIndex...,options:.bySentences) { part,_,_,_ in
-                if let part, let cleaned = clean(part) { sentences.append(cleaned) }
-            }
-        }
-        if sentences.isEmpty { sentences = [text] }
-        let interrogatives: Set<Substring> = [
-            "who","what","when","where","why","which","how","whose","can","could","would","should",
-            "will","do","does","did","has","have","had","is","are","was","were","may","must"
-        ]
-        let uncertain: Set<Substring> = [
-            "no","not","never","neither","nor","without","if","unless","whether","maybe","perhaps",
-            "might","could","would","should","possibly","pending","unconfirmed","proposed","tentative"
-        ]
-        var seen = Set<String>()
-        typealias Evidence = MeetingBrief.Evidence
-        var question: Evidence?
-        var inferredQuestion: Evidence?
-        var correction: Evidence?
-        var decisions = [Evidence]()
-        var actions = [Evidence]()
-        for (index, sentence) in sentences.enumerated().reversed() {
-            let line = Evidence(sentence:sentence, number:index+1)
-            let key = sentence.lowercased().replacingOccurrences(of:"’",with:"'")
-            guard seen.insert(key).inserted else { continue }
-            let words = key.split { !$0.isLetter }
-            guard let first = words.first else { continue }
-            if key.contains("?") {
-                if question == nil { question = line }
-                continue
-            }
-            let nameWithVerb = ["may","will"].contains(first) && words.count > 1 &&
-                ["will","must","needs","agreed","approved","decided"].contains(words[1])
-            if interrogatives.contains(first) && !nameWithVerb {
-                if inferredQuestion == nil { inferredQuestion = line }
-                continue
-            }
-            let negative = key.contains("n't") || !uncertain.isDisjoint(with:words)
-            let revisesCommitment = negative && words.contains {
-                ["agreed","decided","approved","deferred","will","due","deadline","owner"].contains($0)
-            }
-            if first == "correction" || first == "actually" || revisesCommitment {
-                if correction == nil { correction = line }
-                continue
-            }
-            // Earlier commitments may be obsolete. Keep the full transcript for review.
-            guard correction == nil, !negative else { continue }
-            if words.contains(where:{ ["agreed","decided","approved","deferred"].contains($0) }) {
-                if decisions.count < 2 { decisions.append(line) }
-            } else if actions.count < 2 && (key.contains("'ll ") || MeetingBrief.owner(sentence) != nil ||
-                words.contains(where:{ ["will","must","need","needs","due","deadline"].contains($0) })) {
-                actions.append(line)
-            }
-        }
+        let sentences = MeetingEvidence.lines(text)
+        guard let opening = sentences.first else { return "" }
+        let review = MeetingReview(sentences)
+        let question = review.question
+        let actions = review.actions
+        let decisions = review.decisions
         var sections = [String]()
         func add(_ heading:String, _ lines:[String]) {
             guard !lines.isEmpty else { return }
             sections.append(heading + "\n" + lines.map { "• " + $0 }.joined(separator:"\n"))
         }
-        question = question ?? inferredQuestion
         if let question { add("Latest question",[question.excerpt]) }
-        if let correction { add("Check this wording",[correction.excerpt]) }
+        add("Check this wording", review.reviewCues(email:email))
         add("Possible actions",actions.map(\.excerpt))
         add("Possible decisions",decisions.map(\.excerpt))
         if !actions.isEmpty {
@@ -146,18 +95,19 @@ enum DriveWriting: String, CaseIterable {
                 action.reference + " " + (MeetingBrief.deadline(action.sentence) ?? "Please confirm")
             })
         }
-        let opening = sentences[0]
-        if correction == nil && opening != question?.sentence && !actions.contains(where: { $0.sentence == opening })
+        if !review.needsReview && opening != question?.sentence && !actions.contains(where: { $0.sentence == opening })
             && !decisions.contains(where: { $0.sentence == opening }) {
             add("Opening context",[opening + " [1]"])
         }
-        let topic = question ?? correction ?? actions.first ?? decisions.first ?? Evidence(sentence:sentences.last ?? text,number:sentences.count)
         if let question {
             add("Questions to resolve",["Is the question in " + question.reference + " still open?"])
             if !email {
-                add("Suggested response",["“" + MeetingBrief.suggestedReply(to:question.sentence) + "” " + question.reference])
+                let source = review.answer(to:question)
+                let reply = source?.sentence ?? MeetingBrief.suggestedReply(to:question.sentence)
+                add("Suggested response",["“" + reply + "” " + (source ?? question).reference])
             }
-        } else {
+        } else if !email && !review.needsReview {
+            let topic = actions.first ?? decisions.first ?? MeetingBrief.Evidence(sentence:opening,number:1)
             let excerpt = topic.sentence.count > 100 ? String(topic.sentence.prefix(97)) + "…" : topic.sentence
             add("Suggested follow-up",["What still needs confirming about “" + excerpt + "”? " + topic.reference])
         }

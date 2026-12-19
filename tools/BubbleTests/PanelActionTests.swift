@@ -40,6 +40,16 @@ import ViewInspector
         #expect(taps == 2)
     }
 
+    @Test func sourceChoice() throws {
+        var opened = false
+        let choice = WritingFormatChoice(hint:"Read only", title:"Source", selected:true) { opened = true }
+        let button = try choice.body.inspect().button()
+        #expect(try button.accessibilityHint().string() == "Read only")
+        #expect(try button.accessibilityTraits().contains(.isSelected))
+        try button.tap()
+        #expect(opened)
+    }
+
     @Test(arguments: PanelActionStyle.Kind.allCases)
     func disabledActionIsInert(_ kind: PanelActionStyle.Kind) throws {
         var fired = false

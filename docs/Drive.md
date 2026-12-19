@@ -83,6 +83,10 @@ Choose [Meeting](previews/Meeting.png). Explain the sources and obtain everyone�
 
 Enter relevant context, then use Summary and Questions. For example, enter “The proof is due on Friday.” and ask “When is the proof due?” Proxa can quote an explicit deadline or named responsibility from context or captions without a language model. When the topic, name or date is unclear, it asks for clarification. A clear correction that repeats the topic and replacement can supersede the earlier statement. Check each suggestion against the source. This uses English wording patterns and can miss paraphrases. Other questions can use the on-device language model to select an excerpt. Private context is excluded from follow-up drafts. Speakers are not identified. Check decisions and dates before using the editable draft. Capture ends at 15 minutes or 7,500 UTF-16 units. Stop discards temporary notes. Meeting speech cannot run desktop commands.
 
+Choose **Review** or **Draft email** to end capture. **Source** shows the original numbered sentences, including any withdrawn details. Match the numbers in the notes to those sentences. **Check this wording** marks changes or disagreements that need your judgement. The wording checks can miss indirect corrections.
+
+**Meeting notes** and **Follow-up email** keep separate edits while the review is open. Removing something from the notes does not remove it from the email. Check both versions. The signature updates an unedited email when you choose that format. **Add to draft** keeps only the selected version in Proxa and discards the review. **Cancel** discards both versions. Nothing is sent.
+
 ## Next acceptance milestones
 
 1. **Reliable independent operation.** Test real accents, quiet speech, fatigue, background sound, microphone changes, long pauses and interrupted commands with people who rely on voice. Measure how often users must touch the keyboard and the time from spoken Stop to cancellation. Test a physical switch, VoiceOver, high contrast, reduced motion and enlarged labels. Keep the compact option separate from accessibility preferences.

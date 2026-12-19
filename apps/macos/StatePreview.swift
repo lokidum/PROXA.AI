@@ -242,6 +242,19 @@ import SwiftUI
         _ = capture(card,"writing-followup")
         stop()
         openDrive()
+        openMeeting()
+        model.meetingText = "We approved the design. The proof is due Friday. We cancelled Friday. The invoice is due Monday."
+        reviewMeeting()
+        _ = capture(card,"review-notes")
+        model.writing = "The design was approved. I want to check the new proof date."
+        model.viewingMeetingSource = true
+        _ = capture(card,"review-source")
+        reformat(.followUp)
+        _ = capture(card,"review-email")
+        reformat(.meeting)
+        _ = capture(card,"review-edits")
+        stop()
+        openDrive()
         model.mode = .guide
         model.driveTopic = "photos"
         model.driveStep = 1
