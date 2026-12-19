@@ -61,7 +61,8 @@ import AppKit
             return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
         case .meeting: return .init(width:460,height:model.compactMeeting ? 340 : 530)
-        case .writing, .drive: return .init(width:460,height:530)
+        case .writing: return .init(width:460,height:530)
+        case .drive: return .init(width:460,height:model.mode == .learn ? 626 : 530)
         case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
         case .inspector: return .init(width:256,height:278)
         case .compact:
@@ -77,7 +78,7 @@ import AppKit
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
             default:
-                if model.mode == .learn && model.continuous { return .init(width:380,height:254) }
+                if model.mode == .learn && model.continuous { return .init(width:400,height:350) }
                 if model.continuous && model.recording && !model.driveTopic.isEmpty &&
                     (!model.pointerVisible || UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool == false) {
                     return .init(width:355,height:148)
@@ -135,6 +136,7 @@ import AppKit
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        pointer.hideLessonRing()
         // A screen change invalidates coordinates, not a voice session or an app launch.
         if island.windowNumbers != nil || pointerDriver.active { stop() }
         if case .pointer = island.request?.action { stop() }

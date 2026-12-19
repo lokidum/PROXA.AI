@@ -60,10 +60,18 @@ import SwiftUI
         model.mode = .guide
         _ = capture(card,"teaching")
         model.mode = .learn
+        position()
         _ = capture(card,"learning")
         tutor.session.respond("I want to learn music",app:"FL Studio",labels:[])
         tutor.source = "FL Studio · Example lesson"
         _ = capture(card,"music")
+        tutor.session.respond("beat",app:"FL Studio",labels:[])
+        tutor.session.respond("next",app:"FL Studio",labels:["Kick"])
+        _ = capture(card,"rhythm")
+        tutor.session.respond("teach me to trim a video",app:"iMovie",labels:[])
+        tutor.session.respond("next",app:"iMovie",labels:["Timeline"])
+        tutor.source = "iMovie · Example lesson"
+        _ = capture(card,"timeline")
         tutor.clear()
         model.mode = .selfDrive
         present(.idle,page:.preferences)

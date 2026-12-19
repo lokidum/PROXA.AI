@@ -93,6 +93,7 @@ import SwiftUI
                     Button {
                         if model.mode != mode { owner.tutor.clear() }
                         model.mode = mode
+                        owner.position()
                         model.driveTopic = ""
                         model.driveStep = 0
                         model.coachHelp = false
@@ -162,7 +163,7 @@ import SwiftUI
                 .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth:.infinity)
         }
         .onChange(of: [model.driveTopic, String(model.driveStep), String(fixed), String(size), String(enabled)]) { _, _ in owner.refreshCoach() }
-        .buttonStyle(.plain).padding(22).frame(width:460,height:530).glass(29)
+        .buttonStyle(.plain).padding(22).frame(width:460,height:model.mode == .learn ? 626 : 530).glass(29)
     }
 
     private var footer: String {

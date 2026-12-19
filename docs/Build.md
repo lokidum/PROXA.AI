@@ -1,4 +1,4 @@
-# Proxa 0.30.0 | Build record
+# Proxa 0.31.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -245,3 +245,9 @@ An additional one-second quiet tail after noisy speech gave two offline matches 
 The blue microphone opens the Drive choice. On the Drive screen the blue microphone starts Drive. Talk once and the hold shortcut remain single commands. The exact Chrome and new tab shortcuts create reviews only. No change to approval grammar. Display changes still cancel coordinate-based work. Launch verification errors clear the queued request before returning to Drive. Incomplete speech cannot enter the manual run field during Drive.
 
 The native smoke check simulates a display change and the verified launch callback. It checks that another listen is scheduled and that Stop cancels it. Verify the actual handoff separately by starting Drive, saying “Open Chrome”, confirming with “Confirm open now”, then requesting “New tab” without touching the mic. Say “Stop” at the second review. No tab should open.
+
+## Teaching checks for 0.31
+
+Build the local voice check with `swiftc -parse-as-library apps/macos/ReadAloud.swift tools/TeacherVoiceCheck.swift -o /tmp/proxa-teacher-check`. Run `/tmp/proxa-teacher-check` to synthesise one fictional line into memory. This checks local voice availability and audio frames. It cannot assess warmth or microphone echo.
+
+The native smoke suite exercises target placement, click-through behaviour, focus isolation, replacement, dismissal and expiry. Core checks cover diagram choices, label ambiguity, narration overlap and emergency words. Use an empty practice project for live checks. Ask to learn music, choose a beat, say “next”, then “circle it”. Verify the ring follows the actual control, then try Stop during speech and silence the teacher before asking another question. Confirm no desktop command runs.

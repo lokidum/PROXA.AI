@@ -53,6 +53,7 @@ enum ProxaMode:String,CaseIterable {
 @MainActor struct ProxaSettings:View {
     let owner:App
     @AppStorage("proxa.coach.reduce") private var reduced = false
+    @AppStorage("proxa.learning.voice") private var lessonVoice = true
     @AppStorage("proxa.learning.vision") private var vision = false
     @AppStorage("proxa.coach.fixed") private var fixed = false
     @AppStorage("proxa.coach.enabled") private var hints = true
@@ -84,6 +85,9 @@ enum ProxaMode:String,CaseIterable {
                                 UserDefaults.standard.set(value,forKey:"proxa.left")
                                 owner.position()
                             }
+                        Toggle("Speak lesson replies",isOn:$lessonVoice)
+                            .onChange(of:lessonVoice) { _,enabled in if !enabled { owner.tutor.silence(resuming:owner) } }
+                        Text("Uses an installed voice. For typed lessons with VoiceOver, Proxa uses announcements instead.").font(.caption).foregroundStyle(Ink.soft)
                         Toggle("Read creative app controls visually",isOn:$vision)
                         Text("Learning only. Uses local text recognition with Screen Recording permission. No images are saved.").font(.caption).foregroundStyle(Ink.soft)
                         Toggle("Show coaching hints",isOn:$hints)

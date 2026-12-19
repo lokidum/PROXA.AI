@@ -7,6 +7,9 @@ import SwiftUI
     private let grid = PointerPanel()
     private let hint = PointerPanel()
     private let target = PointerPanel()
+    private let lessonRing = PointerPanel()
+    private var ringExpiry: Task<Void, Never>?
+    private var ringID: UUID?
     private var exclusions: [CGRect] = []
     private var pinned = false
     private var card: CoachHint?
@@ -25,6 +28,9 @@ import SwiftUI
             .background(Circle().strokeBorder(.white, lineWidth: 5))
             .frame(width: 34, height: 34))
         target.setContentSize(CGSize(width: 34, height: 34))
+        lessonRing.contentView = NSHostingView(rootView: LessonRing())
+        lessonRing.setContentSize(CGSize(width: 48, height: 48))
+        lessonRing.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         hint.hasShadow = true
     }
 
@@ -63,6 +69,36 @@ import SwiftUI
         if !hint.isVisible { hint.orderFrontRegardless() }
     }
 
+    /// The caller verifies a single control in the focused window. The ring
+    /// has its own lifetime so a routine coach refresh cannot dismiss it.
+    @discardableResult func circleLesson(at point: CGPoint) -> Bool {
+        hideLessonRing()
+        guard point.x.isFinite, point.y.isFinite, cursor.isVisible, !grid.isVisible,
+              NSScreen.screens.contains(where: { $0.visibleFrame.contains(point) }) else { return false }
+        let id = UUID()
+        ringID = id
+        let size = lessonRing.frame.size
+        lessonRing.setFrameOrigin(CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2))
+        lessonRing.orderFrontRegardless()
+        ringExpiry = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
+            self?.expireLessonRing(id)
+        }
+        return true
+    }
+
+    private func expireLessonRing(_ id: UUID) {
+        guard ringID == id else { return }
+        hideLessonRing()
+    }
+
+    func hideLessonRing() {
+        ringID = nil
+        ringExpiry?.cancel()
+        ringExpiry = nil
+        if lessonRing.isVisible { lessonRing.orderOut(nil) }
+    }
+
     func checkOverlay(in area:CGRect) {
         let prior = NSApp.keyWindow
         let point = CGPoint(x:area.midX,y:area.midY)
@@ -70,13 +106,27 @@ import SwiftUI
         coach(title:"Search in Chrome",step:"Step 1 of 3",detail:"Review the search.",avoiding:[])
         precondition(hint.ignoresMouseEvents && !hint.canBecomeKey && !target.canBecomeKey)
         if area.width >= 900 && area.height >= 600 { precondition(coaching && area.contains(hint.frame)) }
+        circleLesson(at:point)
+        precondition(lessonRing.isVisible && lessonRing.ignoresMouseEvents && !lessonRing.canBecomeKey && !lessonRing.canBecomeMain)
+        precondition(abs(lessonRing.frame.midX-point.x) <= 1 && abs(lessonRing.frame.midY-point.y) <= 1)
+        let first = ringID!
+        circleLesson(at:point)
+        expireLessonRing(first)
+        precondition(lessonRing.isVisible && ringID != first && ringExpiry != nil)
+        expireLessonRing(ringID!)
+        precondition(!lessonRing.isVisible && ringID == nil && ringExpiry == nil)
         precondition(NSApp.keyWindow === prior)
         show(at:CGPoint(x:area.minX+8,y:area.maxY-8))
         interruptMotion(at:point)
         precondition(location == point && motion == nil)
+        circleLesson(at:point)
         showGrid(in:area)
-        precondition(!coaching)
+        precondition(!coaching && !lessonRing.isVisible)
+        hideGrid()
+        circleLesson(at:point)
         hide()
+        circleLesson(at:point)
+        precondition(!lessonRing.isVisible && ringExpiry == nil)
     }
 
     func hideCoach() {
@@ -86,12 +136,14 @@ import SwiftUI
     }
 
     func interruptMotion(at point: CGPoint) {
+        hideLessonRing()
         motion?.cancel()
         motion = nil
         if location != nil { show(at: point, animated: false) }
     }
 
     func show(at point: CGPoint, animated: Bool = true) {
+        hideLessonRing()
         motion?.cancel()
         guard point.x.isFinite, point.y.isFinite else { hide(); return }
         guard animated, let start = location, cursor.isVisible,
@@ -116,6 +168,7 @@ import SwiftUI
 
     private func place(_ point: CGPoint) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else {
+            hideLessonRing()
             cursor.orderOut(nil)
             hint.orderOut(nil)
             target.orderOut(nil)
@@ -133,6 +186,7 @@ import SwiftUI
     }
 
     func hide() {
+        hideLessonRing()
         hideCoach()
         motion?.cancel()
         motion = nil
@@ -142,6 +196,7 @@ import SwiftUI
     }
 
     func showGrid(in area: CGRect) {
+        hideLessonRing()
         guard !area.isEmpty, !area.isInfinite, !area.isNull,
               area.origin.x.isFinite, area.origin.y.isFinite else { hideGrid(); return }
         hideCoach()
@@ -151,6 +206,22 @@ import SwiftUI
     }
 
     func hideGrid() { grid.orderOut(nil) }
+}
+
+private struct LessonRing: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let width: CGFloat = contrast == .increased ? 4 : 3
+        ZStack {
+            Circle().stroke(.white, lineWidth: width + 3)
+            Circle().stroke(contrast == .increased ? Ink.base : Ink.accent, lineWidth: width)
+        }
+        .frame(width: 39, height: 39)
+        .frame(width: 48, height: 48)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 private struct CoachHint: View, Equatable {

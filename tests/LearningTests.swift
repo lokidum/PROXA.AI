@@ -42,4 +42,25 @@ func checkLearning() {
     check(lesson.goal == "astronomy" && lesson.needsModel && lesson.target == nil,"arbitrary topic")
     lesson.respond("Why does the Moon look different?",app:"Finder",labels:[])
     check(lesson.prompt.contains("Moon") && lesson.needsModel,"free response available to local tutor")
+    check(lesson.diagram == nil,"no made-up diagram for an unknown topic")
+    for (goal,app,expected) in [
+        ("Make a beat","FL Studio",[LearningSession.Diagram.rack,.kick,.snare]),
+        ("Make a beat","Finder",[.pulse,.taps,.claps]),
+        ("Play a melody","FL Studio",[.rack,.pianoRoll,.returnNote]),
+        ("Hum a melody","Finder",[.firstNote,.higherNote,.returnNote]),
+        ("Trim video","iMovie",[.clip,.timeline,.trim]),
+        ("Write code","Xcode",[.file,.editor,.output])
+    ] {
+        var sample = LearningSession()
+        for (step,diagram) in expected.enumerated() {
+            sample.respond(step == 0 ? goal : "next",app:app,labels:[])
+            check(sample.diagram == diagram && !diagram.description.isEmpty,"accessible diagram for step")
+        }
+        sample.respond("Explain more",app:app,labels:[])
+        check(sample.diagram == nil,"do not imply an unrelated answer has a diagram")
+        sample.respond("draw a diagram",app:app,labels:[])
+        check(sample.diagram == expected.last && !sample.needsModel,"restore diagram without advancing")
+        sample.respond("show me",app:app,labels:[])
+        check(sample.diagram == expected.last,"show the current example again")
+    }
 }

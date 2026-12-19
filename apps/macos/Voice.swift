@@ -77,6 +77,10 @@ final class Voice {
     private var timer: Task<Void, Never>?
     private var permission: Task<Void, Never>?
     private var session = VoiceSession()
+    var teacherSpeaking: () -> Bool = { false }
+    private var overlapsLesson = false
+    var hasLessonAudio:Bool { overlapsLesson && recording }
+    func markLessonAudio() { overlapsLesson = true }
     private var delivery = SpeechDelivery()
     var recoverEmptyDrive: (() -> Bool)?
     var renewSilence:(() -> Void)?
@@ -167,10 +171,15 @@ final class Voice {
     }
 
     private func makeStream(handsFree:Bool,limit:TimeInterval) -> AudioSink? {
+        overlapsLesson = teacherSpeaking()
         delivery = SpeechDelivery()
         let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime, drive:directSpeech)
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
+            if self.overlapsLesson && LessonAudio.interrupts(text) {
+                self.apply(.stop)
+                return
+            }
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)
             if !text.isEmpty && effect != .stop { self.caption(text) }
             if failed && self.installed != nil { self.localFailure() }
@@ -265,6 +274,11 @@ final class Voice {
     }
 
     private func apply(_ effect: VoiceSession.Effect) {
+        if overlapsLesson && LessonAudio.discard(effect), let renew = renewSilence {
+            cancel()
+            renew()
+            return
+        }
         switch effect {
         case .none: break
         case .finishInput:

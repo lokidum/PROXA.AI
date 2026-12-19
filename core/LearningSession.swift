@@ -8,6 +8,35 @@ struct LearningSession {
     private(set) var target:String?
     private(set) var needsModel = false
 
+    private(set) var diagram:Diagram?
+
+    enum Diagram:Equatable {
+        case pulse, taps, claps, rack, kick, snare
+        case firstNote, higherNote, returnNote, pianoRoll
+        case clip, timeline, trim, file, editor, output
+
+        var description:String {
+            switch self {
+            case .pulse: "Count four evenly spaced beats."
+            case .taps: "Tap on beats one and three. Rest on two and four."
+            case .claps: "Tap, clap, tap, clap across four beats."
+            case .rack: "Example Channel rack. Each row holds a different sound."
+            case .kick: "Kick hits on steps 1, 5, 9 and 13 of 16."
+            case .snare: "Four kick hits. Add a snare on steps 5 and 13, beats two and four."
+            case .firstNote: "Hold the first note for two beats."
+            case .higherNote: "Start low, then sing a higher note."
+            case .returnNote: "Start low, go higher, then return to the first pitch."
+            case .pianoRoll: "In the Piano roll, pitch rises upwards. Time moves to the right."
+            case .clip: "Use a copy of the original clip for practice."
+            case .timeline: "A clip on the timeline plays from left to right."
+            case .trim: "Move the right edge to the left. The dotted section is trimmed."
+            case .file: "Start with an empty practice file."
+            case .editor: "In the editor, type print, open parenthesis, double quote, Hello, double quote, close parenthesis."
+            case .output: "The print line produces Hello in the output area."
+            }
+        }
+    }
+
     private enum Topic { case music, video, code, other }
     private struct Step {
         let simple:String
@@ -61,6 +90,13 @@ struct LearningSession {
             if !goal.isEmpty { present(app:app,labels:labels) }
             return
         }
+        if ["draw a diagram","show me","show a diagram","show me a diagram","show the diagram"].contains(key) {
+            guard !goal.isEmpty else { return }
+            followUp = ""
+            recap = false
+            present(app:app,labels:labels)
+            return
+        }
         if ["new goal","change goal","start over","new topic"].contains(key) { self = Self(); return }
         if ["suggest something","give me an idea","surprise me","i don't know","i don’t know","you choose","where should i start"].contains(key) {
             let idea:String
@@ -79,7 +115,7 @@ struct LearningSession {
             begin(answer)
         } else {
             switch key {
-            case "repeat","repeat step","say that again": break
+            case "repeat","repeat that","repeat step","say that again": break
             case "simpler","explain simply","make it simpler": simple = true
             case "where was i","recap": recap = true
             case "next","next step","done","continue","go on":
@@ -138,6 +174,7 @@ struct LearningSession {
 
     private mutating func present(app:String,labels:[String]) {
         target = nil
+        diagram = nil
         needsModel = false
         if clarifying {
             heading = goal
@@ -158,6 +195,18 @@ struct LearningSession {
         prompt = (recap ? "You were learning about " + goal + ". " : "") + question + step.simple
         if !simple { prompt += " " + step.explanation }
         guard !needsModel else { return }
+        let melody = ["melody","piano","tune"].contains(where:goal.lowercased().contains)
+        let visuals:[Diagram]
+        switch topic {
+        case .music where app.lowercased().contains("fl studio"):
+            visuals = melody ? [.rack,.pianoRoll,.returnNote] : [.rack,.kick,.snare]
+        case .music:
+            visuals = melody ? [.firstNote,.higherNote,.returnNote] : [.pulse,.taps,.claps]
+        case .video: visuals = [.clip,.timeline,.trim]
+        case .code: visuals = [.file,.editor,.output]
+        case .other: visuals = []
+        }
+        if visuals.indices.contains(index) { diagram = visuals[index] }
         for name in step.labels {
             let matches = labels.filter { $0.localizedCaseInsensitiveCompare(name) == .orderedSame }
             if matches.count == 1 { target = matches.first; break }

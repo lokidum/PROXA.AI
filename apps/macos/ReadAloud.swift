@@ -4,7 +4,7 @@ import AVFoundation
     private var current: Playback?
     var cancelled: (() -> Void)?
 
-    func start(_ text: String, progress: @escaping (Double) -> Void, finished: @escaping () -> Void) {
+    func start(_ text: String, teaching: Bool = false, progress: @escaping (Double) -> Void, finished: @escaping () -> Void) {
         stop()
         guard !text.isEmpty else { finished(); return }
         let playback = Playback()
@@ -16,7 +16,17 @@ import AVFoundation
             if completed { finished() } else { self.cancelled?() }
         }
         playback.synth.delegate = playback
-        playback.synth.speak(AVSpeechUtterance(string: text))
+        playback.synth.speak(Self.utterance(text,teaching:teaching))
+    }
+
+    static func utterance(_ text:String,teaching:Bool) -> AVSpeechUtterance {
+        let line = AVSpeechUtterance(string:text)
+        if teaching {
+            line.voice = AVSpeechSynthesisVoice(language:"en-AU") ?? AVSpeechSynthesisVoice(language:"en-GB")
+            line.rate = AVSpeechUtteranceDefaultSpeechRate * 0.91
+            line.pitchMultiplier = 1.025
+        }
+        return line
     }
 
     func pause() -> Bool {

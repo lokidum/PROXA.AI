@@ -220,6 +220,7 @@ final class Strip: NSPanel {
             self.marker.show(bounds,pid:pid)
         }
         speech.cancelled = { [weak self] in self?.stop() }
+        voice.teacherSpeaking = { [weak self] in self?.tutor.speaking == true }
         voice.level = { [weak self] value in
             guard let self else { return }
             if value >= 0.18 { self.bindSpeechTarget() }
@@ -480,7 +481,7 @@ final class Strip: NSPanel {
         }
     }
     @objc private func windowAppChanged(_ notification: Notification) {
-        if model.mode == .learn { tutor.changedApp() }
+        if model.mode == .learn { tutor.changedApp(self) }
         if approvalVoice != nil || approvalRetry != nil {
             let active = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             approvalOriginChanged(active.flatMap(MacWorkspace.identity))
