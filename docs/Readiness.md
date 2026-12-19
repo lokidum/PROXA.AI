@@ -49,3 +49,5 @@ Update this record when a capability or its acceptance evidence changes. Include
 Version 0.30.0 estimates 38 points. The three additional points cover limited local history, meeting evidence checks and read-only teaching with synthetic control labels. Live teaching, noisy speech and hardware acceptance remain open.
 
 Version 0.34.0 estimates 39 points. One point for local routing covers bounded document questions, exact quote checks, source browsing and repeated offline model tests. A first model run missed the expected answer. After adjusting the generation settings, five consecutive fictional trials identified the supported time and declined an unsupported price. This does not prove factual accuracy for arbitrary documents. Live file selection, voice follow-ups and independent accessibility trials remain open.
+
+Version 0.34.2 stays at 39 points with 61 remaining. Spoken lesson sections, synthetic navigation and two real local models have been tested. Qwen guessed incorrectly on missing and duplicated targets. Model output is still isolated from the pointer. Real speech navigation of long answers and independent learner trials remain open.

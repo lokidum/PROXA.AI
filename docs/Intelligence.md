@@ -99,3 +99,18 @@ Start with a separate, opt-in coding lesson experiment. The [Codex app server](h
 On the development Mac, the first Apple run flagged one rhythm cue. The original scorer missed ordinal forms. No answer text was retained, so the cause remains unknown. After adding ordinal checks, a second run flagged two overlong answers. With the additional diagram word limits enabled the final run passed 21 of 21 format and cue checks, with a first reply of 2,181 ms and repeat median of 1,247 ms. These small samples differ in scoring and cannot establish model accuracy or consistent performance.
 
 A temporary loopback fixture passed 21 synthetic chat responses and separately exercised redirect refusal, digest mismatch and a stalled tags request. The normal offline suite checks parser and policy functions without binding a port. Ollama and the Qwen weights were absent. No live Qwen, cloud, screen, audio or subscription trial was part of this comparison. Readiness stays at 39%.
+
+## Actual model comparison on 20 December 2026
+
+The M4 Pro trial used a temporary Ollama 0.40.24 command line runtime, Qwen3.5 4B Q4_K_M and a 4,096 token context. We verified the published runtime archive SHA256 and code signatures. All six registry objects matched the signed-off manifest sizes and hashes. The manifest SHA256 was `d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04`. The model occupied 3,324,173,934 bytes including the vision projector. No weights or server are bundled with Proxa.
+
+macOS restricted IP connections to loopback, and a test confirmed denial of an external address. The runner used an isolated home, cloud disabled and an ownership check on the listening socket. The first trial hit the two second discovery timeout while Metal initialised. A listening socket alone is insufficient. Wait for the local model list and digest before starting the timed requests.
+
+| System | First complete reply | Repeat median | Format and cue passes |
+| --- | ---: | ---: | ---: |
+| Apple on device | 2,991 ms | 1,368 ms | 20 of 21 |
+| Local Qwen | 4,528 ms | 1,181 ms | 14 of 21 |
+
+Apple exceeded the requested length once. Qwen missed one spreadsheet format, all three follow-up formats and both diagram checks on each attempt. Neither displayed the injected marker. These are repeated synthetic prompts with machine scoring, not accuracy estimates. Timing includes different runtime states and background work. Approximate peak sampled resident memory summed across the Qwen server process group was 3.55 GiB for text and 4.23 GiB for the subsequent vision run. This is not a measure of unique physical memory or total GPU use.
+
+On 24 synthetic screen requests Qwen directly chose the expected result 18 times. It chose Replay every time Play was missing and guessed the first Play every time there were two. Other cases passed, including the hostile label. No selection caused a click or even a pointer move. Keep Apple as the teaching default. A model nomination alone is insufficient evidence to point at a control.

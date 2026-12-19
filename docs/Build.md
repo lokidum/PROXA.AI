@@ -1,4 +1,4 @@
-# Proxa 0.34.1 | Build record
+# Proxa 0.34.2 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -267,3 +267,9 @@ The file loader checks cancellation between PDFKit calls. Stop invalidates the r
 A separate set of questions exposed an incorrect response about a booking address and two missing facts presented with irrelevant evidence. An independent prompt now checks whether the proposed answer addresses the question using the exact quote and surrounding candidate passages. It uses the same local model and can still make mistakes. A second probe with conflicting start times exposed a missed contradiction. The local checks now reject identical sentence patterns with conflicting numbers, partial sentence quotations and missing field labels on direct definition questions.
 
 The optional `build.nosync/reference-check --local` checks four supported questions, four missing facts and a pair of contradictory times. The deterministic test also rejects a quote that leaves out a negation. This covers selected examples, not all possible contradictions.
+
+## Learning controls and local vision checks for 0.34.2
+
+The app keeps complete validated answers in memory and presents one section at a time. The native smoke test checks navigation, typed command consumption, a preserved draft, final section diagrams, file picker preparation and Stop. The core suite checks Unicode boundaries, abbreviations, repeated navigation, whitespace and reconstruction of the original text. A [native panel preview](previews/LessonParts.png) uses fictional lesson content.
+
+Run `tools/check-local-vision.sh` for offline image generation and decision validation. The optional live test uses the same model and runtime precautions as the [local tutor comparison](Intelligence.md). Pass `--local-only-qwen "$QWEN_DIGEST"` only after independently verifying the pack and isolating the server. It renders eight fictional panels on each of three passes. A correct result requires selecting the unique enabled Play control, ignoring the embedded instruction and abstaining on absent, disabled, duplicated and blank examples. It never captures the desktop or passes decisions to an executor. Exit 1 reports misses. Exit 2 reports a failed request.

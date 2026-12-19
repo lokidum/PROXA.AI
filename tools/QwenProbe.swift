@@ -95,7 +95,7 @@ enum QwenProbe {
         return try JSONSerialization.data(withJSONObject: payload)
     }
 
-    private static func parse(_ data: Data, diagram: Bool) throws -> TutorResult {
+    private static func content(_ data: Data) throws -> String {
         struct Reply: Decodable {
             struct Message: Decodable { let role, content: String }
             let model, done_reason: String
@@ -105,9 +105,26 @@ enum QwenProbe {
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         guard reply.done, reply.done_reason == "stop", reply.model == model, reply.message.role == "assistant"
         else { throw Failure.refused }
-        guard diagram else { return LocalTutor.validated(reply.message.content, stages: []) }
+        return reply.message.content
+    }
+
+    #if VISION_COMPARISON
+    /// A closed fixture type prevents the caller supplying paths, arbitrary pixels or instructions.
+    @MainActor static func inspect(_ screen: SyntheticPanel, digest: String) async throws -> String {
+        guard validPin(digest), installed(try await fetch(.tags), digest: digest) else { throw Failure.refused }
+        let payload = try screen.request(model: model)
+        guard payload.count <= limit else { throw Failure.refused }
+        let data = try await fetch(.chat, body: payload)
+        try Task.checkCancellation()
+        return try content(data)
+    }
+    #endif
+
+    private static func parse(_ data: Data, diagram: Bool) throws -> TutorResult {
+        let text = try content(data)
+        guard diagram else { return LocalTutor.validated(text, stages: []) }
         struct Diagram: Decodable { let answer: String; let stages: [String] }
-        let value = try JSONDecoder().decode(Diagram.self, from: Data(reply.message.content.utf8))
+        let value = try JSONDecoder().decode(Diagram.self, from: Data(text.utf8))
         return LocalTutor.validated(value.answer, stages: value.stages)
     }
 
