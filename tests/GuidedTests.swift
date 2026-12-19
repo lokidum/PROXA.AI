@@ -46,6 +46,18 @@ private func checkSegmentTiming() {
         _ = gate.interruption("Earlier speech",final:true,start:0,end:1)
         check(gate.interruption(phrase,final:true,start:2,end:3) == nil,"segment interruption accepts bare Stop only")
     }
+    typealias Word = GuidedCheck.SegmentStop.Word
+    let search = Word(text:"Search",start:0,end:0.6)
+    let stop = Word(text:"Stop",start:1.2,end:1.5)
+    let signs = Word(text:"signs",start:1.5,end:1.8)
+    var utterance = GuidedCheck.SegmentStop()
+    check(utterance.interruption(words:[search,stop,signs],combined:"Search stop signs",final:false) == nil,"interior Stop stays literal")
+    check(utterance.interruption(words:[stop],combined:"Search Stop",final:false) == nil,"no persistent volatile timing")
+    _ = utterance.interruption(words:[search],combined:"Search",final:true)
+    _ = utterance.interruption(words:[],combined:"Search",final:true)
+    check(utterance.interruption(words:[stop],combined:"Search for coastal walks Stop",final:false) == "Stop","empty final cannot erase an interruption")
+    var wakeWords = GuidedCheck.SegmentStop()
+    check(wakeWords.interruption(words:[Word(text:"Proxa",start:0,end:0.6),stop],combined:"Proxa Stop",final:true) == "Proxa Stop","retain exact wake evidence across a pause")
     var revised = GuidedCheck.SegmentStop()
     check(revised.interruption("Stop",final:false,start:0,end:0.3) == nil,"the initial Stop belongs to normal recognition")
     _ = revised.interruption("Draft",final:true,start:0,end:0.5)

@@ -5,13 +5,15 @@ import AVFoundation
     /// Generated PCM only. There is no microphone, command executor or transcript output.
     func checkNoisyStop(in directory: URL, general:Bool = false) async throws {
         guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
-        enum Expected { case stop, time, chrome, confirmSearch, confirmOpen }
+        enum Expected { case stop, literal, time, chrome, confirmSearch, confirmOpen }
         let cases: [(String, Expected)] = [
             ("lost-long", .stop), ("lost-short", .stop),
             ("release-long", .stop), ("release-short", .stop),
             ("silence-long", .stop), ("silence-short", .stop),
             ("room-long", .stop), ("room-short", .stop),
             ("quiet-long", .stop), ("quiet-short", .stop),
+            ("clean-long", .stop), ("clean-short", .stop),
+            ("control-separate", .stop), ("control-literal", .literal),
             ("control-time", .time), ("control-chrome", .chrome),
             ("control-confirmSearch", .confirmSearch), ("control-confirmOpen", .confirmOpen)
         ]
@@ -69,6 +71,7 @@ import AVFoundation
             capture.execute = { phrase in
                 results += 1
                 switch expected {
+                case .literal: matched = Command.normal(phrase) == "search for bus stop"
                 case .time: matched = Command.parse(phrase) == .time
                 case .chrome:
                     if general && ChromeSuggestion.recognise(phrase) == .openChrome {
@@ -89,13 +92,14 @@ import AVFoundation
             while capture.active && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(50))
             }
+            let exact = evidence == (label.hasSuffix("-long") ? .wake : .bare)
             let success = expected == .stop
-                ? interruptions + broad == 1 && results == 0
+                ? interruptions + broad == 1 && results == 0 && (exact || (!label.hasPrefix("clean-") && label != "control-separate"))
                 : interruptions + broad == 0 && results == 1 && matched
             if success && capture.isClosed && reviews == 0 && !demoted {
                 if recovering { print("Same voice session recognised the next command after silence") }
                 if expected != .stop { print(label + " passed") }
-                else if evidence == (label.hasSuffix("-long") ? .wake : .bare) {
+                else if exact {
                     print(label + " cancelled safely, exact phrase")
                 } else {
                     let kind = evidence == .driveVariant ? "Drive variant" : "phrase unconfirmed"

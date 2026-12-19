@@ -10,6 +10,8 @@ sample() {
 }
 sample long 'Proxa stop'
 sample short 'Stop'
+sample separate 'Search for coastal walks. [[slnc 850]] Stop.'
+sample literal 'Search for bus stop.'
 sample time 'What time is it'
 sample chrome 'Open Chrome'
 sample confirmSearch 'Confirm search now'
@@ -26,7 +28,7 @@ with wave.open(str(root / "empty.wav"), "wb") as silent:
     silent.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
     silent.writeframes(bytes(48000))
 random.seed(32)
-for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen"):
+for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen", "separate", "literal"):
     with wave.open(str(root / (name + ".wav")), "rb") as source:
         assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (48000, 1, 2)
         frames = array.array("h", source.readframes(source.getnframes()))
@@ -41,6 +43,7 @@ for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen"):
     if name in ("long", "short"):
         room = random.Random(32)
         noise = array.array("h", (int(room.uniform(-175, 175)) for _ in range(48000)))
+        write("clean", frames, bytes(96000))
         write("lost", noisy)
         write("release", noisy)
         write("silence", noisy, bytes(96000))

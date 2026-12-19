@@ -63,6 +63,19 @@ import Accelerate
             guard timedOut.isEmpty, installed == [locale] else { exit(1) }
             print("Optional model availability and timeout passed")
             print(LocalTranscriber.supportsDictation(locale) ? "Local dictation" : "Local speech fallback")
+            let early = WakeCompletion()
+            early.finish(clear:true)
+            let allowed = await early.permitsCommand()
+            guard allowed else { exit(1) }
+            for cancel in [true,false] {
+                let late = WakeCompletion()
+                let primary = Task { await late.permitsCommand() }
+                await Task.yield()
+                if cancel { primary.cancel() } else { late.finish(clear:false) }
+                late.finish(clear:true)
+                guard await primary.value == false else { exit(1) }
+            }
+            print("Wake monitor completion, veto and cancellation passed")
             var passed = 0
             for sample in Sample.allCases {
                 let result = try await check(sample,locale:locale)

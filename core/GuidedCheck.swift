@@ -25,6 +25,29 @@ struct GuidedCheck {
     // A separate utterance must not become the tail of an earlier command.
     // Leave adjacent word fragments such as “draft bus” + “stop” intact.
     struct SegmentStop {
+        struct Word {
+            let text: String
+            let start: TimeInterval
+            let end: TimeInterval
+        }
+
+        // Only the trailing word can be an isolated interruption. Inspect
+        // volatile timing on a copy so later revisions replace it completely.
+        mutating func interruption(words:[Word], combined:String, final:Bool) -> String? {
+            guard let last = words.last else { return nil }
+            if StopEvidence(last.text) == .bare && VoiceSession.interrupts(combined) {
+                return combined
+            }
+            var trial = self
+            if words.count > 1 {
+                let previous = words[words.count - 2]
+                trial.lastEnd = validRange(previous.start,previous.end) ? previous.end : nil
+            }
+            let stop = trial.interruption(last.text,final:final,start:last.start,end:last.end)
+            if final || stop != nil { self = trial }
+            return stop
+        }
+
         private var lastEnd: TimeInterval?
         private var delivered = false
 

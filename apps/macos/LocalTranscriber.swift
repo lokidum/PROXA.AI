@@ -13,6 +13,23 @@ extension SpeechTranscriber.Result: LocalSpeechResult {}
 @available(macOS 26, *)
 extension DictationTranscriber.Result: LocalSpeechResult {}
 
+/// One capture, one consumer. Only normal monitor completion releases the
+/// primary transcript. Failure, interruption and task cancellation veto it.
+@MainActor final class WakeCompletion {
+    private let channel = AsyncStream<Bool>.makeStream(bufferingPolicy:.bufferingOldest(1))
+
+    func finish(clear: Bool) {
+        channel.continuation.yield(clear)
+        channel.continuation.finish()
+    }
+
+    func permitsCommand() async -> Bool {
+        var iterator = channel.stream.makeAsyncIterator()
+        let clear = await iterator.next()
+        return clear == true && !Task.isCancelled
+    }
+}
+
 @available(macOS 26, *)
 @MainActor
 final class LocalTranscriber {
@@ -83,6 +100,9 @@ final class LocalTranscriber {
     private nonisolated let continuation: AsyncThrowingStream<Chunk, Error>.Continuation
     private nonisolated let wakeMonitor: LocalTranscriber?
     private let analyzer: SpeechAnalyzer
+    // Only a monitored command waits for this single-use completion. A stop
+    // bypasses the wait. Cancellation terminates a suspended stream iterator.
+    private let monitorResult: WakeCompletion?
     private var task: Task<Void, Never>?
     private var released = false
     private var cancelled = false
@@ -91,6 +111,7 @@ final class LocalTranscriber {
     // recogniser of a running session, even if availability changes.
     private static var dictationLocales = Set<Locale>()
     private static var failedLocales = Set<Locale>()
+    private static var failedMonitors = Set<Locale>()
 
     static func supportsDictation(_ locale:Locale) -> Bool {
         dictationLocales.contains(locale) && !failedLocales.contains(locale)
@@ -160,19 +181,22 @@ final class LocalTranscriber {
             let module = DictationTranscriber(locale:locale,contentHints:rollingCaptions ? [] : [.shortForm],
                 transcriptionOptions:drive ? [] : [.punctuation],reportingOptions:drive
                     ? [.volatileResults,.frequentFinalization,.alternativeTranscriptions]
-                    : [.volatileResults,.frequentFinalization],attributeOptions:[])
+                    : [.volatileResults,.frequentFinalization],attributeOptions:drive ? [.audioTimeRange] : [])
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
+                      commandSegments:mode == .command || drive,
                       interruptSegment:microphoneInterrupt,receive:receive)
         } else {
             var preset = SpeechTranscriber.Preset.progressiveTranscription
+            if mode == .command { preset.attributeOptions.insert(.audioTimeRange) }
             let offerDrafts = mode == .command && monitorWake && draftOptions != nil
             if offerDrafts { preset.reportingOptions.insert(.alternativeTranscriptions) }
             let module = drive
-                ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[])
+                ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[.audioTimeRange])
                 : SpeechTranscriber(locale:locale,preset:preset)
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
+                      commandSegments:mode == .command || drive,
                       draftOptions:offerDrafts ? draftOptions : nil, speechModelFailed:speechModelFailed,
-                      role:monitorWake && mode == .command && Self.supportsDictation(locale) ? .monitoredCommand : .standard,
+                      role:monitorWake && mode == .command && Self.supportsDictation(locale) && !Self.failedMonitors.contains(locale) ? .monitoredCommand : .standard,
                       interruptSegment:microphoneInterrupt,receive:receive)
         }
     }
@@ -180,6 +204,7 @@ final class LocalTranscriber {
     private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor }
 
     private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,
+        commandSegments:Bool = false,
         draftOptions: (@MainActor (DraftAlternatives) -> Void)? = nil,
         speechModelFailed: @escaping @MainActor () -> Void = {},
         role:RecognitionRole = .standard,
@@ -193,12 +218,20 @@ final class LocalTranscriber {
             let helper = DictationTranscriber(locale:locale,contentHints:[.shortForm],
                 transcriptionOptions:[.punctuation],reportingOptions:[.volatileResults,.frequentFinalization],
                 attributeOptions:[])
+            let result = WakeCompletion()
+            monitorResult = result
             wakeMonitor = LocalTranscriber(module:helper,locale:locale,drive:false,rollingCaptions:false,
-                                          role:.wakeMonitor,interruptSegment:nil) { text,_,failed in
-                guard !failed, GuidedCheck.StopEvidence(text) == .wake else { return }
+                                          role:.wakeMonitor,interruptSegment:nil) { text,final,failed in
+                if failed || final {
+                    result.finish(clear:final && !failed)
+                    return
+                }
+                guard GuidedCheck.StopEvidence(text) == .wake else { return }
+                result.finish(clear:false)
                 receive(text,false,false)
             }
         } else {
+            monitorResult = nil
             wakeMonitor = nil
         }
         let analyzer = SpeechAnalyzer(modules: [module])
@@ -213,6 +246,7 @@ final class LocalTranscriber {
                     }
                 }
                 var wake = GuidedCheck.WakeGate()
+                var segmentStop = GuidedCheck.SegmentStop()
                 var confirmed = [String]()
                 var finalOptions = [[String]]()
                 var lastCaption = ContinuousClock.now
@@ -235,6 +269,25 @@ final class LocalTranscriber {
                             receive(exact,false,false)
                         }
                         continue
+                    }
+                    if commandSegments && !phrase.isEmpty {
+                        // Segment ranges can absorb pauses. Prefer word timing,
+                        // falling back to the whole segment if timing is absent.
+                        var words = [GuidedCheck.SegmentStop.Word]()
+                        for run in result.text.runs {
+                            let word = String(result.text[run.range].characters)
+                            guard word.contains(where:{ $0.isLetter || $0.isNumber }) else { continue }
+                            guard let range = run.audioTimeRange else { words.removeAll(); break }
+                            words.append(.init(text:word,start:range.start.seconds,end:range.end.seconds))
+                        }
+                        if words.isEmpty {
+                            words = [.init(text:phrase,start:result.range.start.seconds,end:result.range.end.seconds)]
+                        }
+                        if let stop = segmentStop.interruption(words:words,combined:(confirmed + [phrase]).joined(separator:" "),final:result.isFinal) {
+                            receive(stop,false,false)
+                            self?.cancel()
+                            throw CancellationError()
+                        }
                     }
                     unsettled = !result.isFinal && !phrase.isEmpty
                     if rollingCaptions {
@@ -287,7 +340,14 @@ final class LocalTranscriber {
                 try await analyzer.finalizeAndFinish(through: end)
                 let transcript = try await reader.value
                 guard !Task.isCancelled, self?.cancelled == false else { return }
-                self?.wakeMonitor?.cancel()
+                if let result = self?.monitorResult {
+                    // The primary final can arrive before the last wake segment.
+                    // The existing session watchdog bounds finalisation. Missing
+                    // evidence goes to review and can never release a command.
+                    guard await result.permitsCommand() else { throw Failure.incomplete }
+                    try Task.checkCancellation()
+                    guard self?.cancelled == false else { return }
+                }
                 receive(transcript, true, false)
             } catch {
                 reader.cancel()
@@ -300,7 +360,8 @@ final class LocalTranscriber {
                 case Failure.incomplete, Failure.invalidAudio, Failure.overflow, is CancellationError:
                     break
                 default:
-                    if role != .wakeMonitor {
+                    if role == .wakeMonitor { Self.failedMonitors.insert(locale) }
+                    else {
                         if module is DictationTranscriber { Self.failedLocales.insert(locale) }
                         else { speechModelFailed() }
                     }
