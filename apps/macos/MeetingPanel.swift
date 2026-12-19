@@ -2,7 +2,9 @@ import SwiftUI
 
 @MainActor struct MeetingPanel: View {
     let owner: App
-    @AppStorage("proxa.meeting.readingSize") private var readingSize = 18
+    @Environment(\.colorScheme) private var scheme
+    private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
+    @AppStorage(MeetingLayout.readingKey) private var readingSize = 18
     private var textSize: CGFloat { CGFloat(min(30, max(16, readingSize))) }
     private var model: ConsoleState { owner.model }
     private var hasText: Bool { !model.meetingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -27,17 +29,17 @@ import SwiftUI
 
     var body: some View {
         VStack(alignment: .leading, spacing: model.compactMeeting ? 8 : 12) {
-            HStack(spacing: 10) {
-                WaveMark().frame(width: 36, height: 22)
-                Text("Meeting").font(.system(size: 23, weight: .semibold)).tracking(-0.6)
+            HStack(spacing: 8) {
+                WaveMark().frame(width: 28, height: 24).accessibilityHidden(true)
+                Text("Meeting").font(.title.weight(.semibold)).tracking(-0.6)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Label(sourceStatus,
                       systemImage: model.meetingLive ? "mic.fill" : "mic.slash")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(model.meetingLive ? Ink.rose : Ink.soft)
+                    .font(.headline)
+                    .foregroundStyle(model.meetingLive ? palette.textPrimary : palette.textSecondary)
                     .padding(.horizontal, 12).frame(height: 32)
-                    .background(.white.opacity(0.78), in: Capsule())
+                    .background(palette.surfaceRaised, in: Capsule())
             }
             if model.meetingLive || hasText {
                 captions
@@ -45,23 +47,30 @@ import SwiftUI
                 setup
             }
             if !notice.isEmpty && !(model.compactMeeting && model.meetingLive) {
-                Text(notice).font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Ink.soft).fixedSize(horizontal: false, vertical: true)
+                Text(notice).font(.body)
+                    .foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
             }
             actions
             Text("Stop or ⌥ Esc discards the captions and notes.")
-                .font(.system(size: 13)).foregroundStyle(Ink.soft)
+                .font(.body).foregroundStyle(palette.textPrimary)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
-        .padding(model.compactMeeting ? 14 : 20)
-        .frame(width: 460, height: model.compactMeeting ? 340 : 530)
-        .glass(29)
+        .padding(model.compactMeeting ? 16 : 20)
+        .frame(width: 460)
+        .frame(maxHeight: .infinity)
+        .onChange(of: readingSize) { _, _ in
+            if owner.island.page == .meeting { owner.position() }
+        }
+        .onChange(of: model.meetingLive || hasText) { _, _ in
+            if owner.island.page == .meeting { owner.position() }
+        }
+        .glass(24, adaptive: true)
     }
 
     private var setup: some View {
         @Bindable var model = owner.model
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Menu {
                     Button("Microphone only") { chooseSource(nil) }
@@ -74,21 +83,25 @@ import SwiftUI
                 } label: {
                     Label(assistant.source.map { "Mic + " + ($0.localizedName ?? "call app") } ?? "Microphone only",systemImage:"mic")
                         .lineLimit(1)
+                        .frame(minHeight: 44).contentShape(.rect)
                 }
+                .controlSize(.large)
                 .accessibilityLabel("Meeting audio source")
                 .accessibilityValue(assistant.source?.localizedName ?? "Microphone only")
-            }.frame(height:30)
+            }.frame(minHeight: 44)
             Text(assistant.source == nil ? "Local captions only. No audio file is saved." : "All audio from this app may be heard. Use headphones to avoid echo.")
-                .font(.system(size:14)).foregroundStyle(Ink.soft).fixedSize(horizontal:false,vertical:true)
+                .font(.body).foregroundStyle(palette.textSecondary).fixedSize(horizontal:false,vertical:true)
             Text("Context").font(.headline)
             contextField
-            Toggle("Everyone agrees to these sources and captions", isOn: $model.meetingConsent)
-                .toggleStyle(.checkbox).font(.system(size: 15, weight: .semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 36)
+            Toggle(isOn: $model.meetingConsent) {
+                Text("Everyone agrees to these sources and captions")
+                    .font(.headline).fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44).contentShape(.rect)
+            }
+            .toggleStyle(.checkbox)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.58), in: .rect(cornerRadius: 18))
+        .background(palette.surfaceRaised, in: .rect(cornerRadius: 16, style: .continuous))
     }
 
     private func chooseSource(_ app:NSRunningApplication?) {
@@ -105,17 +118,21 @@ import SwiftUI
             }),axis:.vertical)
             .lineLimit(2...4)
             .textFieldStyle(.plain).font(.system(size:16))
-            .padding(10).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .background(.white.opacity(0.75),in:.rect(cornerRadius:12))
+            .padding(12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .background(palette.surface, in: .rect(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(palette.separator).allowsHitTesting(false)
+            }
             .accessibilityLabel("Meeting context, optional, up to 3000 characters")
     }
 
     private var guidance:some View {
         @Bindable var assistant = owner.meetingAssistant
-        return VStack(alignment:.leading,spacing:6) {
+        return VStack(alignment:.leading,spacing:8) {
             Picker("Meeting tools",selection:$assistant.section) {
                 ForEach(MeetingAssistant.Section.allCases,id: \.self) { item in Text(item.rawValue).tag(item) }
-            }.pickerStyle(.segmented).labelsHidden()
+            }.pickerStyle(.segmented).controlSize(.large).labelsHidden()
             if assistant.section == .context { contextField }
             else {
                 ScrollView {
@@ -123,9 +140,9 @@ import SwiftUI
                         if assistant.section == .summary {
                             Text(model.meetingOverview.isEmpty ? "Waiting for the first caption." : model.meetingOverview)
                         } else if let evidence = assistant.evidence {
-                            Text(evidence.question).bold()
                             Text(assistant.thinking ? "Checking notes on this Mac…" : "Suggested reply").font(.headline)
                             Text(assistant.answer)
+                            Text(evidence.question).fontWeight(.semibold)
                             if !assistant.excerpt.isEmpty {
                                 DisclosureGroup("Related excerpt") { Text(assistant.excerpt).textSelection(.enabled) }
                             }
@@ -133,33 +150,35 @@ import SwiftUI
                     }.font(.system(size:textSize)).textSelection(.enabled)
                         .frame(maxWidth:.infinity,alignment:.leading)
                 }
-                .padding(10).frame(maxHeight:.infinity)
-                .background(.white.opacity(0.58),in:.rect(cornerRadius:14))
+                .padding(12).frame(maxHeight:.infinity)
+                .background(palette.surfaceRaised, in: .rect(cornerRadius: 16, style: .continuous))
             }
         }
     }
 
     private var captions: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 if model.meetingLive {
                     Button(action:owner.openCaptions) {
-                        Image(systemName:"captions.bubble").frame(width:32,height:32)
+                        Image(systemName:"captions.bubble").frame(width: 44, height: 44).contentShape(.rect)
                     }.accessibilityLabel("Float meeting captions").help("Float meeting captions")
                 }
                 Button(action: owner.toggleCompactMeeting) {
                     Label(model.compactMeeting ? "Expand" : "Compact",
                           systemImage: model.compactMeeting ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
-                        .frame(minHeight: 32)
+                        .frame(minHeight: 44).contentShape(.rect)
                 }
                 if model.compactMeeting {
-                    Button(model.showMeetingCues ? "Captions" : "Show cues") { model.showMeetingCues.toggle() }
-                        .frame(minHeight: 32)
+                    Button { model.showMeetingCues.toggle() } label: {
+                        Text(model.showMeetingCues ? "Captions" : "Show cues")
+                            .frame(minHeight: 44).contentShape(.rect)
+                    }
                 }
                 if !model.compactMeeting || !model.showMeetingCues {
                     Button { model.followCaptions.toggle() } label: {
                         Image(systemName: model.followCaptions ? "pause.circle" : "arrow.down.to.line.circle")
-                            .frame(width:32,height:32)
+                            .frame(width: 44, height: 44).contentShape(.rect)
                     }
                     .accessibilityLabel(model.followCaptions ? "Pause caption scrolling" : "Follow latest captions")
                     .help(model.followCaptions ? "Pause scrolling. Captions continue." : "Follow latest captions")
@@ -169,7 +188,7 @@ import SwiftUI
                     .fixedSize()
                     .accessibilityLabel("Caption and cue size")
                     .accessibilityValue("\(readingSize) points")
-            }.font(.headline).foregroundStyle(Ink.accent)
+            }.font(.headline).foregroundStyle(palette.accent)
             if !model.compactMeeting || !model.showMeetingCues {
                 ScrollViewReader { reader in
                     ScrollView {
@@ -190,7 +209,7 @@ import SwiftUI
                     }
                 }
                 .padding(12).frame(maxHeight: .infinity)
-                .background(.white.opacity(0.76), in: .rect(cornerRadius: 14))
+                .background(palette.surfaceRaised, in: .rect(cornerRadius: 16, style: .continuous))
             }
             if !model.compactMeeting || model.showMeetingCues {
                 guidance
@@ -203,17 +222,17 @@ import SwiftUI
         let ready = model.ready
         let available = !model.probing && model.usesAnalyzer && owner.voice.installed != nil
         let title = reviewing ? "Review" : ready || !available ? "Start captions" : "Enable voice"
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             Button(action: owner.stop) {
                 Label(reviewing ? "Stop" : "Cancel", systemImage: reviewing ? "stop.fill" : "xmark")
-                    .foregroundStyle(reviewing ? Ink.rose : Ink.base)
-                    .frame(width: reviewing ? 94 : 140, height: 46)
-                    .background(.white.opacity(0.8), in: .rect(cornerRadius: 14))
+                    .frame(width: reviewing ? 96 : 140, height: 48).contentShape(.rect)
             }
+            .buttonStyle(PanelActionStyle(reviewing ? .destructive : .secondary))
             if reviewing {
-                Button("Draft email") { owner.reviewMeeting(followUp:true) }
-                    .frame(width: 116, height: 46)
-                    .background(.white.opacity(0.82), in: .rect(cornerRadius: 14))
+                Button { owner.reviewMeeting(followUp:true) } label: {
+                    Text("Draft email").frame(width: 116, height: 48).contentShape(.rect)
+                }
+                    .buttonStyle(PanelActionStyle(.secondary))
                     .disabled(!hasText)
                     .accessibilityHint("Ends capture and opens an editable follow-up. Nothing is sent.")
             }
@@ -223,11 +242,11 @@ import SwiftUI
                 else if model.ready && model.meetingConsent { owner.startMeeting() }
             } label: {
                 Label(title, systemImage: reviewing ? "square.and.pencil" : "mic.fill")
-                    .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 46)
-                    .background(Ink.primary, in: .rect(cornerRadius: 14))
+                    .frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect)
             }
+            .buttonStyle(PanelActionStyle(.primary))
             .disabled(reviewing ? !hasText : !available || (ready && !model.meetingConsent))
             .accessibilityHint(reviewing ? "Ends capture and opens a summary to review." : "Requires everyone’s agreement.")
-        }.font(.system(size: 16, weight: .semibold))
+        }.font(.title3.weight(.semibold))
     }
 }

@@ -1,5 +1,17 @@
 import SwiftUI
 
+enum ProxaFinish: String, CaseIterable {
+    case liquid = "Liquid"
+    case frosted = "Frosted"
+    case contrast = "Contrast"
+
+    static let key = "proxa.appearance.finish"
+    static let transparencyKey = "proxa.appearance.transparency"
+    static let fadeKey = "proxa.appearance.fade"
+    static let defaultTransparency = 0.55
+    static let defaultFade = 0.15
+}
+
 enum Ink {
     static let base = Color.proxaInk
     static let accent = Color(.sRGB, red: 62/255, green: 95/255, blue: 201/255)
@@ -28,6 +40,10 @@ struct SurfaceTokens {
     var success: Color { Ink.seaGlass }
     var warning: Color { Ink.honey }
     var danger: Color { .red }
+    var stopText: Color {
+        dark ? Color(.sRGB, red: 1, green: 0.75, blue: 0.74)
+             : Color(.sRGB, red: 0.61, green: 0.13, blue: 0.18)
+    }
 
     // Protect the tint even where an AppKit backdrop is white or unavailable.
     func railOpacity(_ setting:Double) -> Double {

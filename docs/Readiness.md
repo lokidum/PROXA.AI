@@ -85,3 +85,5 @@ Version 0.49.0 retains 43 out of 100. The toolbar now has a reproducible two-app
 Version 0.50.0 retains 43 out of 100. Drive and Guide share tested mode choices. Keyboard focus, VoiceOver and Switch Control still need live checks. The panel needs a separate dark appearance pass.
 
 Version 0.51.0 retains 43 out of 100. Light and dark Drive and lesson previews now include Assisted drive, its Chrome search step and compact guidance. Real desktop navigation, hardware accessibility and independent field trials remain open.
+
+Version 0.52.0 retains 43 out of 100. Adaptive Meeting and Writing panels have synthetic previews. They do not establish accuracy during a real call, live Stop reliability or field accessibility.

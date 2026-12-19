@@ -153,6 +153,31 @@ import SwiftUI
         stop()
         openMeeting()
         _ = capture(card,"meeting")
+        // Fictional display data only. No consent, capture or model request.
+        model.meetingText = "We agreed to review the design on Friday. Who will lead the review?"
+        model.meetingOverview = "Decision · Review the design on Friday."
+        meetingAssistant.context = "Mia will lead the design review on Friday."
+        meetingAssistant.update(model.meetingText, live: false)
+        model.meetingLive = true
+        position()
+        _ = capture(card,"meeting-summary")
+        meetingAssistant.section = .context
+        _ = capture(card,"meeting-context")
+        meetingAssistant.section = .questions
+        _ = capture(card,"meeting-questions")
+        // Exercise a smaller window without changing the Mac display settings.
+        panel.setContentSize(NSSize(width: 460, height: 480))
+        _ = capture(card,"meeting-short")
+        position()
+        toggleCompactMeeting()
+        _ = capture(card,"meeting-compact")
+        model.showMeetingCues = true
+        _ = capture(card,"meeting-cues")
+        model.meetingLive = false
+        toggleCompactMeeting()
+        _ = capture(card,"meeting-review")
+        reviewMeeting(followUp: true)
+        _ = capture(card,"writing-followup")
         stop()
         openDrive()
         model.mode = .guide
@@ -163,6 +188,15 @@ import SwiftUI
         model.driveStep = 0
         run("meeting notes We agreed to review the design on Friday. Who will lead the review?",pid:front)
         _ = capture(card,"writing")
+        model.meetingDraft = false
+        model.writingSource = "Could we meet on Friday to review the design?"
+        reformat(.message)
+        _ = capture(card,"writing-message")
+        reformat(.canva)
+        _ = capture(card,"writing-canva")
+        reformat(.email)
+        model.writing = ""
+        _ = capture(card,"writing-empty")
         stop()
         show()
         if let chrome = LaunchTarget.resolve("Chrome") {

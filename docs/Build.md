@@ -1,12 +1,18 @@
-# Proxa 0.51.0 | Build record
+# Proxa 0.52.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Meeting and Writing
+
+The Meeting and Writing panels follow the Mac appearance. Captions and draft text have solid backgrounds. The action buttons keep the existing consent and draft checks. A tick identifies the current format. Changing format still rebuilds the draft from its original words.
+
+The meeting preview uses fictional captions and local evidence with generation disabled. To exercise the largest reading size, run the debug preview with `--preview -proxa.meeting.readingSize 30`. This process override leaves saved settings alone. Review the compact caption and question screens, Stop, the disabled empty draft, and the four writing formats. Long replies remain scrollable.
 
 ## Mode choices
 
 Drive, Guide and Learning share a native SwiftUI button for choosing a mode. Selecting the current mode again still resets the step. The component follows the Mac contrast and motion settings, the Contrast finish and the coaching motion preference. Learning and active task steps use shorter cards to keep the instructions and actions visible. The entry choices in Drive and Guide keep their visible descriptions at accessibility text sizes.
 
-Drive, Guide, Learning and compact lessons inherit the Mac appearance. The shared window restores Aqua for the original pages. The panel keeps glass on the outer surface and uses solid colours behind lesson text. The Contrast finish and the Mac accessibility settings for contrast or reduced transparency disable the glass. The preview harness includes Assisted drive, the Chrome search step and compact lesson and point cards.
+Drive, Guide, Learning and compact lessons inherit the Mac appearance. The shared window restores Aqua for pages that have not yet been adapted. The panel keeps glass on the outer surface and uses solid colours behind lesson text. The Contrast finish and the Mac accessibility settings for contrast or reduced transparency disable the glass. The preview harness includes Assisted drive, the Chrome search step and compact lesson and point cards.
 
 Run `tools/check-bubble.sh` to exercise selection, reselection, disabled controls, accessibility labels and hints, and the 202 pt layout at standard and accessibility text sizes. On a Mac, enable keyboard navigation and Increase Contrast together. Check that the outer focus ring moves separately from the selected tick. Verify the spoken hint and selection with VoiceOver and Switch Control.
 

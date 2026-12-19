@@ -21,6 +21,7 @@ import ViewInspector
             #expect(ratio(palette.textPrimary, background) >= 7)
             #expect(ratio(palette.textSecondary, background) >= 7)
             #expect(ratio(palette.accent, background) >= 4.5)
+            #expect(ratio(palette.stopText, background) >= 4.5)
         }
         #expect(ratio(.white, Ink.primary) >= 4.5)
     }

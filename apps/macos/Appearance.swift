@@ -1,17 +1,5 @@
 import SwiftUI
 
-enum ProxaFinish: String, CaseIterable {
-    case liquid = "Liquid"
-    case frosted = "Frosted"
-    case contrast = "Contrast"
-
-    static let key = "proxa.appearance.finish"
-    static let transparencyKey = "proxa.appearance.transparency"
-    static let fadeKey = "proxa.appearance.fade"
-    static let defaultTransparency = 0.55
-    static let defaultFade = 0.15
-}
-
 private struct Frost: ViewModifier {
     let radius: CGFloat
     var adaptive = false

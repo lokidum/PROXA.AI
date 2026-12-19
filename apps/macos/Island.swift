@@ -64,7 +64,11 @@ import AppKit
             return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
         case .video: return .init(width:460,height:644)
-        case .meeting: return .init(width:460,height:model.compactMeeting ? 340 : 530)
+        case .meeting:
+            let size = UserDefaults.standard.integer(forKey: MeetingLayout.readingKey)
+            let reviewing = model.meetingLive || !model.meetingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return .init(width: 460, height: MeetingLayout.height(compact: model.compactMeeting,
+                                                                  readingSize: size, reviewing: reviewing))
         case .writing: return .init(width:460,height:530)
         case .drive: return .init(width:460,height:model.mode == .learn ? 626 : 530)
         case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
@@ -138,7 +142,8 @@ import AppKit
         let liveLesson = island.page == .compact && model.continuous &&
             (model.mode == .learn || !model.pointHint.isEmpty) &&
             [.listening, .thinking, .held].contains(island.phase)
-        let appearance = island.page == .drive || liveLesson ? nil : NSAppearance(named: .aqua)
+        let adaptive = [.drive, .meeting, .writing].contains(island.page) || liveLesson
+        let appearance = adaptive ? nil : NSAppearance(named: .aqua)
         if panel.appearance?.name != appearance?.name { panel.appearance = appearance }
         guard island.hasCard else { panel.orderOut(nil); return }
         let size = island.size(model)
