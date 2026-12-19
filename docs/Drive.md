@@ -1,5 +1,17 @@
 # Proxa Drive
 
+## Control a video preview
+
+Open a project in CapCut, Premiere Pro, Final Cut Pro or iMovie. Use Self Drive with Accessibility access. Keep one player visible, focus the editor and move out of text fields.
+
+* Say “Proxa, next frame” or “Proxa, previous frame” to step through the preview.
+* Say “Proxa, toggle playback” for a combined Play/Pause or Play-Stop Toggle button.
+* Say “Proxa, play preview” or “Proxa, pause preview” for a button labelled only Play or Pause.
+
+Always say Proxa for these commands. They require visible English controls exposed through macOS Accessibility. Some versions and layouts may not expose them. If two monitors are visible in Premiere, close the extra panel. Check playback before repeating a command. Proxa never retries a press automatically.
+
+Stop or Option Escape cancels pending Proxa work and ends Drive. It cannot reverse a press already sent. To pause a playing video, use the appropriate playback command before ending Drive.
+
 ## Choose a visible search result
 
 1. Start Self Drive with Accessibility access. Focus a regular Google Chrome window on Google Search or YouTube results. Leave the results visible.

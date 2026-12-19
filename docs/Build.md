@@ -1,6 +1,14 @@
-# Proxa 0.67.0 | Build record
+# Proxa 0.68.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Editor playback
+
+Build 72 adds five wake-prefixed playback commands. An eligible request can send one native AXPress after checking the running editor, its signed installation, focused window, control labels, location and visibility. A new utterance, Stop, focus loss or a display change invalidates pending work. There is no keystroke or pointer fallback. An accepted press does not establish playback success.
+
+The installed CapCut and Premiere Pro bundles resolved locally. English labels came from their installed resources. The offline tree tests cover multiple monitors, conflicting labels, hidden buttons, unrelated interfaces and traversal limits. Generated Australian speech tests exercise the five phrases without operating the desktop. Live control availability, latency and playback effects still need a project in each editor.
+
+All 19 generated Drive phrases passed, including wake Stop after 12 seconds of silence. Both continuous sequences, 37 component tests and 700 Escape trials passed. All 20 noisy interruptions cancelled, with 18 exact matches. The accelerated general speech check returned code 10 because wake Stop cancelled without confirming the complete phrase. This remains an open accuracy issue.
 
 ## Draft correction by voice and alternate wording
 
