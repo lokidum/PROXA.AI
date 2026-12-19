@@ -27,7 +27,7 @@ enum ProxaMode:String,CaseIterable {
 @MainActor extension App {
     func chooseMode(_ mode:ProxaMode) {
         guard !model.continuous, !model.active, !model.checking, !model.guided, !model.recovered,
-              island.page != .meeting, island.page != .writing, island.numbersID == nil,
+              !island.exclusive, island.numbersID == nil,
               island.phase == .idle || island.phase == .completed else { return }
         tutor.clear()
         model.mode = mode

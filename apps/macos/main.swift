@@ -19,6 +19,7 @@ final class Strip: NSPanel {
     var meeting:MeetingCapture?
     let meetingAssistant = MeetingAssistant()
     let tutor = LearningCoach()
+    let video = VideoSession()
     var meetingRefresh:Task<Void,Never>?
     var meetingUpdated:TimeInterval = 0
     var approvalVoice:Voice?
@@ -39,7 +40,7 @@ final class Strip: NSPanel {
     }
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
     func drawer(_ value: ConsoleState.Drawer?) {
-        if value != nil && (island.page == .meeting || island.page == .writing) { return }
+        if value != nil && island.exclusive { return }
         model.refresh()
         model.drawer = value
         if value != nil { island.page = .console }
@@ -171,7 +172,7 @@ final class Strip: NSPanel {
             }
             return
         }
-        diagnosticLaunch = diagnosticLaunch || arguments.contains("--preview")
+        diagnosticLaunch = diagnosticLaunch || arguments.contains("--preview") || arguments.contains("--video-fixture")
         #endif
         if arguments.contains("--instance-check") { exit(InstanceGuard.acquire() ? 0 : 10) }
         if !diagnosticLaunch {
@@ -210,7 +211,7 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Show captions",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Show captions",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Caption a video",#selector(openVideo)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
@@ -229,6 +230,11 @@ final class Strip: NSPanel {
         }
         voice.report = { [weak self] message in
             guard let self else { return }
+            if self.island.page == .video {
+                self.model.refresh()
+                self.video.notice = self.model.ready ? "Voice ready. Select the microphone to speak." : message
+                return
+            }
             if !self.voice.active { self.endDrive() }
             self.report(message)
             if self.voice.active {
@@ -241,13 +247,13 @@ final class Strip: NSPanel {
             }
         }
         voice.caption = { [weak self] text in
-            guard let self else { return }
+            guard let self, self.island.page != .video else { return }
             if self.model.continuous {
                 if !text.isEmpty { self.bindSpeechTarget() }
             } else { self.model.heard = text }
         }
         voice.review = { [weak self] raw in
-            guard let self else { return }
+            guard let self, self.island.page != .video else { return }
             if self.model.continuous {
                 self.retryDriveSpeech(raw, incomplete:true)
                 return
@@ -279,7 +285,7 @@ final class Strip: NSPanel {
             guard let self else { return }
             if id == 2 { if down { self.stop() } }
             else if down && !self.model.continuous { self.start() }
-            else if self.startedByKey { (self.numberVoice ?? self.rehearsal ?? self.voice).release() }
+            else if self.startedByKey { (self.video.capture ?? self.numberVoice ?? self.rehearsal ?? self.voice).release() }
         }
         model.failed = failed
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
@@ -315,6 +321,10 @@ final class Strip: NSPanel {
             exit(measureStop() ? 0 : 1)
         }
         #if DEBUG
+        if let index = arguments.firstIndex(of:"--video-fixture"), arguments.indices.contains(index + 1) {
+            Task { await checkVideoFixture(URL(fileURLWithPath:arguments[index + 1])) }
+            return
+        }
         if CommandLine.arguments.contains("--preview") {
             renderStates()
             quit()
@@ -474,6 +484,7 @@ final class Strip: NSPanel {
             checkLaunchPlan()
             pointerDriver.checkSafety()
             checkDrive()
+            checkVideoStudio()
             checkDirectControl()
             checkMeeting()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
@@ -531,6 +542,7 @@ final class Strip: NSPanel {
     @objc func redoPhrase() { run("redo draft",pid:front) }
     @objc func readPhrase() { run("read draft",pid:front) }
     @objc func copyDraft() {
+        guard !island.exclusive else { return }
         guard !model.practice, !draft.text.isEmpty else { return }
         guard !model.guided, !model.active, !model.checking else { return }
         ticket = UUID()
@@ -540,7 +552,7 @@ final class Strip: NSPanel {
     }
     func report(_ message:String) {
         model.status = message
-        let current = approvalVoice ?? numberVoice ?? rehearsal ?? voice
+        let current = video.capture ?? approvalVoice ?? numberVoice ?? rehearsal ?? voice
         model.active = current.active
         model.recording = current.recording
         model.finishing = current.finishing
@@ -549,7 +561,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
-        if island.page == .writing || island.page == .meeting { return }
+        if island.exclusive { return }
         if model.continuous && island.phase != .approval { stop() }
         model.refresh()
         if island.imageImport != nil { resetIsland(); report("Image reading cancelled") }
@@ -559,7 +571,7 @@ final class Strip: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         model.focus += 1
     }
-    func applicationWillTerminate(_ notification:Notification) { tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
+    func applicationWillTerminate(_ notification:Notification) { video.cancel(); tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
     @objc func quit() { tutor.clear(); endDrive(); pointer.hide(); resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
@@ -603,11 +615,12 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func start(handsFree: Bool = false) {
+        if island.page == .video { listenForCaption(held:!handsFree); return }
         if island.page == .drive && model.mode.teaching && !model.continuous {
             report("Use the lesson microphone")
             return
         }
-        guard island.page != .writing, island.page != .meeting, !pointerDriver.active else { return }
+        guard !island.exclusive, !pointerDriver.active else { return }
         guard island.imageImport == nil, island.phase != .approval else { return }
         if let id = island.numbersID {
             guard validNumbers(id), numberVoice == nil else { return }
@@ -650,7 +663,8 @@ final class Strip: NSPanel {
     @objc func help() { guard !model.guided, island.phase != .approval else { return }; show(); drawer(.guide) }
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
-        guard !model.guided, island.page != .meeting, island.page != .writing, island.numbersID == nil, island.phase != .approval else { return }
+        guard !model.guided, !island.exclusive, island.numbersID == nil, island.phase != .approval else { return }
+        if !model.practice, VideoCaption.opensStudio(text) { openVideo(); return }
         if !model.practice, LessonLibrary.wantsFile(text) { chooseLessonDocument(); return }
         if !model.practice, LearningSession.request(text) != nil {
             stop()

@@ -4,7 +4,7 @@ import AppKit
     @discardableResult
     func navigateCoach(_ command:String) -> Bool {
         guard !model.guided, island.request == nil,
-              island.page != .meeting, island.page != .writing else { return false }
+              !island.exclusive else { return false }
         let starts: [String:DrivePanel.Topic] = [
             "guide me through chrome":.chrome, "guide me through mail":.mail,
             "guide me through photos":.photos, "guide me through news":.news,

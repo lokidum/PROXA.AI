@@ -5,7 +5,7 @@ import SwiftUI
     @objc func openScan() { openPanels(scanning:true) }
 
     private func openPanels(scanning:Bool) {
-        guard island.page != .meeting, island.page != .writing else { return }
+        guard !island.exclusive else { return }
         guard island.numbersID == nil, !model.practice, !model.guided, !model.checking, !model.active,
               island.phase != .approval, island.phase != .working else { return }
         ticket = UUID()

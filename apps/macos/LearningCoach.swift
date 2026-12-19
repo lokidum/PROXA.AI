@@ -125,7 +125,7 @@ import SwiftUI
     func respond(_ raw:String,owner:App,submitted:Bool = false) {
         let text = String(raw.trimmingCharacters(in:.whitespacesAndNewlines).prefix(500))
         guard !owner.model.practice, !owner.model.guided, owner.model.mode == .learn,
-              owner.island.page != .meeting, owner.island.page != .writing else { return }
+              !owner.island.exclusive else { return }
         if Command.parse(text) == .stop { owner.stop(); return }
         guard !library.busy else { return }
         endHint(resuming:owner)

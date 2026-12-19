@@ -9,10 +9,10 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 | Screen understanding, switch and gaze access | 13 | 8 | Verify live lesson targets, test switches and gaze with hardware |
 | Multi-step planning, approvals and local routing | 15 | 9 | Mixed multi-app actions, trusted confirmation and broader model benchmarks |
 | Canva workflow and connectors | 15 | 2 | End to end design and export trials |
-| Video editing workflow | 10 | 0 | Caption, edit and export trials |
+| Video editing workflow | 10 | 2 | One timed caption verified on synthetic clips. Real projects, multiple edits, music and full hands-free export pending |
 | Meeting workflow and memory controls | 10 | 3 | Reviewed decisions, tasks and memory management |
 | Security, onboarding and field acceptance | 15 | 0 | Red team, independent setup and three external testers |
-| **Total** | **100** | **39** | **61 points remaining** |
+| **Total** | **100** | **41** | **59 points remaining** |
 
 Version 0.10.0 started at approximately 15 points. Version 0.11.0 adds one point for local recognition from explicitly selected images and a tested review path. A chosen image cannot identify a live button or authorise a click.
 
@@ -51,3 +51,5 @@ Version 0.30.0 estimates 38 points. The three additional points cover limited lo
 Version 0.34.0 estimates 39 points. One point for local routing covers bounded document questions, exact quote checks, source browsing and repeated offline model tests. A first model run missed the expected answer. After adjusting the generation settings, five consecutive fictional trials identified the supported time and declined an unsupported price. This does not prove factual accuracy for arbitrary documents. Live file selection, voice follow-ups and independent accessibility trials remain open.
 
 Version 0.34.2 stays at 39 points with 61 remaining. Spoken lesson sections, synthetic navigation and two real local models have been tested. Qwen guessed incorrectly on missing and duplicated targets. Model output is still isolated from the pointer. Real speech navigation of long answers and independent learner trials remain open.
+
+Version 0.35.0 estimates 41 points. The first two video points cover a native editor for one caption, generated speech through the local recogniser, independent checks of timed pixels and decoded audio on generated MP4 files, cancellation and exclusive publication. A real microphone, the user’s media, manual file dialogs and third-party editing workflows have not been tested in this phase.

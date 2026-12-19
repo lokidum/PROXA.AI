@@ -1,6 +1,6 @@
-# Proxa 0.34.2 | Build record
+# Proxa 0.35.0 | Build record
 
-19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
 ## Reproduce
 
@@ -275,3 +275,11 @@ The app keeps complete validated answers in memory and presents one section at a
 Run `tools/check-local-vision.sh` for offline image generation and decision validation. The optional live test uses the same model and runtime precautions as the [local tutor comparison](Intelligence.md). Pass `--local-only-qwen "$QWEN_DIGEST"` only after independently verifying the pack and isolating the server. It renders eight fictional panels on each of three passes. A correct result requires selecting the unique enabled Play control, ignoring the embedded instruction and abstaining on absent, disabled, duplicated and blank examples. It never captures the desktop or passes decisions to an executor. Exit 1 reports misses. Exit 2 reports a failed request.
 
 On 20 December 2026, all 200 simulated Escape interruptions completed. Capture cancellation measured 31.63 ms at the 95th percentile and 48.88 ms maximum. Finalisation measured 19.30 ms and 21.96 ms respectively. These tests use generated audio, exclude physical speech recognition and do not establish a 32 ms maximum. The [model comparison](Intelligence.md) includes the results of both vision strategies.
+
+## Native video verification for 0.35.0
+
+Run `python3 tools/check-video.py` with FFmpeg and ffprobe installed. The app uses native AVFoundation and Core Image only. The script builds a separate Swift test program and generates four local fixtures. It checks the SHA256 of each input before and after export, the output dimensions and duration, a decoded 440 Hz tone, absence of an audio track on a silent clip and white text pixels around both caption boundaries. Swift also tests a 100 ms final caption, rejection of a remote destination, cancellation during the render and just before publishing, concurrent creation of the destination and removal of staging files. Export writes to a private folder on the target volume and uses exclusive rename. Normal Quit waits for cancellation cleanup. A forced process kill or loss of power can leave an unfinished private staging folder.
+
+Run `tools/check-video-voice.sh` on a Mac with the local English recogniser and Karen voice available. It streams a generated spoken instruction without using the microphone, renders the [native review panel](previews/Video.png), verifies that an invalid replacement preserves the edit and exports a temporary copy. It bypasses the source and destination sheets. It also checks that changing the text invalidates the review and that Stop discards pending work. The normal smoke test verifies that other commands and incomplete captions never dispatch desktop actions through the video microphone.
+
+The macOS 14 compatibility path uses AVFoundation composition, progress and export APIs deprecated in later SDKs. Current builds emit warnings. The independent tests cover three short SDR MP4 clips and a QuickTime MOV with the same H.264 and AAC streams. Other codecs, HDR, accessibility hardware, very long recordings, live microphones and real save dialogs need additional trials.

@@ -77,6 +77,12 @@ import SwiftUI
             HStack(spacing:12) {
                 ProxaWordmark(size:30)
                 Spacer()
+                if !model.mode.teaching {
+                    Button(action:owner.openVideo) {
+                        Image(systemName:"film").frame(width:44,height:44)
+                    }.accessibilityLabel("Caption a video").help("Caption a video")
+                        .disabled(model.practice || model.recovered || !model.input.isEmpty)
+                }
                 Button { owner.show() } label: {
                     Image(systemName:"keyboard").frame(width:44,height:44)
                 }.accessibilityLabel("Type a command").help("Commands and draft")

@@ -18,7 +18,7 @@ struct LaunchPlan: Equatable {
 @MainActor extension App {
     func executeNavigation(_ action:ActionPolicy.Navigation) {
         guard model.continuous, !model.practice, !model.guided, !model.recovered,
-              !voice.active, island.request == nil, island.page != .meeting,
+              !voice.active, island.request == nil, !island.exclusive,
               island.page != .writing, !pointerDriver.active else { return }
         let previous = canvaFollowUp
         canvaFollowUp = nil

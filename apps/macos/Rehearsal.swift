@@ -4,6 +4,7 @@ import AVFoundation
 /// A separate Voice instance has no route to desktop, draft or clipboard actions.
 @MainActor extension App {
     func openRehearsal() {
+        guard !island.exclusive else { return }
         guard !model.guided, !voice.active, !model.probing else { return }
         ticket = UUID()
         desktop.cancel()

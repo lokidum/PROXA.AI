@@ -114,3 +114,13 @@ The number next to each cue identifies its source sentence in the latest revisio
 In Learning mode, generated answers over 45 words or 450 characters pause between sections. Navigate by saying “More”, “Next part”, “Keep reading”, “Previous part” or “Back”. “Repeat” reads the current section. The counter and buttons appear for longer answers only. Narration includes generated diagram labels on the last section. An unusually long answer over 2,400 characters or 12,000 UTF-8 bytes is declined rather than presented as a complete answer. Document answers use their existing separate source controls.
 
 Speech output remains interruptible with Stop. During narration the microphone accepts emergency interruptions only. Wait for listening to resume before giving navigation commands. Cancelling document selection preserves the lesson. Selecting a document, changing mode or stopping clears it. Returning to a different window invalidates guidance when checked. No pages are saved between sessions.
+
+### Video captions in 0.35.0
+
+In Drive say “Proxa, caption a video”. You can also use the film button or the menu bar. Entering the editor ends continuous Drive. Choose a local self-contained MOV or MP4 of up to one hour with one video track and optionally one audio track. Cloud placeholders, network folders, references to other files and protected media are unsupported.
+
+Use the caption microphone or hold the speech shortcut. Give a complete instruction such as “Caption available now from one to two seconds”. The microphone accepts one caption at a time and the caption text is never interpreted as a desktop command. If you use manual finish, press the tick. An incomplete result leaves your edit untouched. Spoken Stop works during active capture only. The X and Option Escape remain available during rendering.
+
+You can type up to 80 characters and specify a start and end in seconds. The interval must be at least 0.1 seconds. The frame preview uses the export composition. Review the caption and compare the adjacent frames when available. Editing the text or timing invalidates the review. Choose Save copy and a fresh name in a local folder. Finder can reveal the completed MP4. Stop discards the in-memory edit and cancels pending publication. It never removes a completed video.
+
+This version burns one caption into the picture. It does not create editable subtitle tracks, transcribe the clip, trim footage, mix music or control a third-party editing application. Export re-encodes the video and can change its file size, frame rate, colour profile and metadata.

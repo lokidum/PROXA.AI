@@ -107,7 +107,7 @@ private enum ControlLookup {
 @MainActor extension App {
     private func canDirect(_ origin: AppIdentity) -> Bool {
         guard model.continuous, !model.guided, !model.practice, !model.recovered, !model.checking,
-              island.request == nil, !island.paused, island.page != .meeting, island.page != .writing,
+              island.request == nil, !island.paused, !island.exclusive,
               !pointerDriver.active, voiceTarget == origin.pid, origin.pid == front, origin.pid != getpid(),
               appWorkspace.active == origin, !DirectControl.isProtected(origin.bundle),
               NSRunningApplication(processIdentifier:origin.pid)?.activationPolicy == .regular,
@@ -120,7 +120,7 @@ private enum ControlLookup {
     func handleDirectControl(_ raw:String) -> Bool {
         guard let action = DirectControl.parse(raw) else { return false }
         guard model.continuous, !model.practice, !model.guided, !model.recovered, island.request == nil,
-              island.page != .meeting, island.page != .writing else { return true }
+              !island.exclusive else { return true }
         desktop.cancel()
         guard let origin = appWorkspace.active, canDirect(origin) else {
             finish(AXIsProcessTrusted() ? "Check the front app" : "Allow Accessibility in Settings")

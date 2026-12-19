@@ -14,7 +14,7 @@ import Cocoa
     }
 
     @objc func openDrive() {
-        guard island.page != .writing, island.page != .meeting, !model.guided, !model.checking, island.phase != .approval, island.phase != .working,
+        guard !island.exclusive, !model.guided, !model.checking, island.phase != .approval, island.phase != .working,
               island.imageImport == nil, island.numbersID == nil else { return }
         if model.continuous { stop() }
         guard !voice.active else { return }
@@ -25,7 +25,7 @@ import Cocoa
 
     func chooseLessonDocument() {
         guard !model.practice, !model.guided, !model.checking, !model.recovered,
-              island.page != .meeting, island.page != .writing, island.phase != .approval,
+              !island.exclusive, island.phase != .approval,
               island.phase != .working, island.numbersID == nil, island.imageImport == nil else { return }
         stop()
         model.mode = .learn
@@ -89,7 +89,7 @@ import Cocoa
 
     func retryDriveSpeech(_ raw:String, incomplete:Bool) {
         guard model.continuous, !voice.active, !model.practice, !model.guided,
-              island.page != .meeting, island.page != .writing, island.request == nil else { return }
+              !island.exclusive, island.request == nil else { return }
         // A possible missed wake word can prompt a retry, never authorise an action.
         func resemblesCommand(_ text:String) -> Bool {
             Command.parse(text) != nil || PointerCommand.parse(text) != nil ||
@@ -116,7 +116,7 @@ import Cocoa
         guard model.continuous, !voice.active, !model.practice, !model.guided,
               !model.recovered, model.input.isEmpty, !model.checking,
               island.phase == .idle || island.phase == .listening || island.phase == .thinking || island.phase == .completed,
-              island.page != .meeting, island.page != .writing, island.request == nil,
+              !island.exclusive, island.request == nil,
               let delay = driveRecovery.nextDelay() else { return false }
         desktop.cancel()
         model.heard = ""
@@ -142,7 +142,7 @@ import Cocoa
     func driveHeard(_ raw:String) {
         driveRecovery = DriveRecovery()
         guard model.continuous, !model.practice, !model.guided, !model.recovered,
-              island.request == nil, island.page != .meeting, island.page != .writing else { return }
+              island.request == nil, !island.exclusive else { return }
         let addressed = Drive.addressed(raw)
         guard let command = addressed ?? (model.requireWake ? nil : raw) else {
             retryDriveSpeech(raw,incomplete:false)
@@ -151,6 +151,7 @@ import Cocoa
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         let phrase = Command.normal(command)
+        if !model.mode.teaching, VideoCaption.opensStudio(command) { openVideo(); return }
         if LessonLibrary.wantsFile(command) { chooseLessonDocument(); return }
         if model.mode == .learn || LearningSession.request(command) != nil {
             pendingDriveLaunch = nil

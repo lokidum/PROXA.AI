@@ -28,6 +28,7 @@ struct ActivityItem: Identifiable {
     }
 
     func openWords(history:Bool = false) {
+        guard !island.exclusive else { return }
         guard !model.active, !model.checking, !model.guided, island.phase != .approval else { return }
         if island.phase == .working { stop() }
         resetIsland()

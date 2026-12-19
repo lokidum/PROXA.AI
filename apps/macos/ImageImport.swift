@@ -55,7 +55,7 @@ struct ImageReviewState {
     }
 
     @objc func chooseImage() {
-        guard island.page != .meeting, island.page != .writing else { return }
+        guard !island.exclusive else { return }
         guard !model.practice, !model.guided, !model.active, !model.checking, !model.recovered,
               island.phase == .idle || island.phase == .completed,
               island.imageImport == nil, island.numbersID == nil, panel.attachedSheet == nil else { return }

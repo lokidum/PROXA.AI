@@ -28,7 +28,7 @@ private struct RailStyle: ButtonStyle {
     @Environment(\.colorSchemeContrast) private var contrast
     private var locked:Bool {
         model.guided || model.checking || state.numbersID != nil || state.imageImport != nil ||
-        state.page == .meeting || state.page == .writing || state.phase == .approval ||
+        state.exclusive || state.phase == .approval ||
         state.phase == .working || model.active || model.continuous
     }
     private var canDim:Bool {
@@ -51,7 +51,7 @@ private struct RailStyle: ButtonStyle {
             }
             .accessibilityLabel(state.numbersID != nil ? "Stop numbered navigation" : state.expanded ? "Collapse Proxa" : "Open Proxa")
             .help("Drag to either side of a display")
-            .disabled(model.guided || state.phase == .approval || state.imageImport != nil || state.page == .meeting || state.page == .writing || (model.continuous && state.page == .compact))
+            .disabled(model.guided || state.phase == .approval || state.imageImport != nil || state.exclusive || (model.continuous && state.page == .compact))
             .simultaneousGesture(DragGesture(minimumDistance:8).onEnded { _ in
                 if !locked { owner.dockRail(at:NSEvent.mouseLocation) }
             })
@@ -80,7 +80,7 @@ private struct RailStyle: ButtonStyle {
                         .background(model.recording || model.meetingLive ? Ink.seaGlass : Ink.accent,in:Circle())
                 }.accessibilityLabel(model.meetingLive ? "Captions live" : model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Listen" : "Enable voice")
                 .help(model.recording ? "Listening" : "Listen continuously")
-                .disabled((state.page == .drive && model.mode == .guide && model.driveTopic.isEmpty && model.ready) || state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
+                .disabled((state.page == .drive && model.mode == .guide && model.driveTopic.isEmpty && model.ready) || state.exclusive || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
                 Button(action:owner.stop) {
                     StopCross().stroke(navy,style:StrokeStyle(lineWidth:2.7,lineCap:.round,lineJoin:.round))
                         .frame(width:19,height:19).frame(width:42,height:42)
@@ -153,6 +153,7 @@ private struct StopCross:Shape {
             else if let id = state.numbersID, let scan = state.scan { SwitchScanView(owner:owner,id:id,scan:scan).id(id) }
             else if let id = state.numbersID { NumbersView(owner:owner,id:id).id(id) }
         case .words, .history: WordsView(owner:owner,model:model)
+        case .video: VideoPanel(owner:owner)
         case .meeting: MeetingPanel(owner:owner)
         case .writing: WritePanel(owner:owner)
         case .drive: DrivePanel(owner:owner)

@@ -3,7 +3,7 @@ import AppKit
 
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
-    enum Page { case preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
+    enum Page { case video, preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
     enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
@@ -51,6 +51,7 @@ import AppKit
     var queued: (() -> Void)?
     var timer = UUID()
     var canPause: Bool { reading || queued != nil || planRun != nil }
+    var exclusive: Bool { page == .video || page == .meeting || page == .writing }
     var hasCard: Bool { phase != .idle || page != .compact }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
@@ -60,6 +61,7 @@ import AppKit
             if scan != nil { return .init(width:340,height:windowNumbers == nil ? 462 : 300) }
             return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
+        case .video: return .init(width:460,height:608)
         case .meeting: return .init(width:460,height:model.compactMeeting ? 340 : 530)
         case .writing: return .init(width:460,height:530)
         case .drive: return .init(width:460,height:model.mode == .learn ? 626 : 530)
@@ -155,14 +157,14 @@ import AppKit
     func logo() {
         guard island.imageImport == nil else { return }
         if island.numbersID != nil { stop(); return }
-        if island.page == .writing || island.page == .meeting { return }
+        if island.exclusive { return }
         if !island.expanded { island.expanded = true; position() }
         else if island.phase == .idle && !model.guided && !model.checking { present(.idle) }
         else if island.phase == .completed { resetIsland(); present(.idle) }
         else if island.phase != .approval && !model.guided && !model.checking { island.page = .compact; position() }
     }
     func inspect() {
-        guard island.page != .writing, island.page != .meeting else { return }
+        guard !island.exclusive else { return }
         guard island.imageImport == nil else { return }
         endNumbers()
         guard island.phase != .approval, !model.guided else { return }
@@ -170,6 +172,7 @@ import AppKit
         position()
     }
     func resetIsland() {
+        if island.page == .video { video.cancel() }
         stopMeeting(discard:true)
         closeApprovalVoice()
         model.writing = ""

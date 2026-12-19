@@ -102,7 +102,7 @@ import AppKit
 @MainActor extension App {
     func openMeeting() {
         guard island.phase == .idle || island.phase == .completed,
-              island.page != .writing, island.page != .meeting, island.numbersID == nil,
+              !island.exclusive, island.numbersID == nil,
               island.imageImport == nil, !voice.active, !model.continuous, !model.guided, !model.practice,
               !model.recovered, model.input.isEmpty, !model.checking else { return }
         stop()
