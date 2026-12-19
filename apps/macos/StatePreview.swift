@@ -54,6 +54,10 @@ import SwiftUI
         _ = capture(card,"ready")
         openDrive()
         _ = capture(card,"drive")
+        openMeeting()
+        _ = capture(card,"meeting")
+        stop()
+        openDrive()
         model.driveTopic = "photos"
         model.driveStep = 1
         _ = capture(card,"coach")

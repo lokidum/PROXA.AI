@@ -16,6 +16,8 @@ final class Strip: NSPanel {
     let pointer = ProxaPointer()
     let pointerDriver = PointerDriver()
     var pointerPoint = CGPoint.zero
+    var meeting:MeetingCapture?
+    var meetingUpdated:TimeInterval = 0
     var approvalVoice:Voice?
     var writingRevision:UUID?
     var driveTask:Task<Void,Never>?
@@ -30,6 +32,7 @@ final class Strip: NSPanel {
     }
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
     func drawer(_ value: ConsoleState.Drawer?) {
+        if value != nil && (island.page == .meeting || island.page == .writing) { return }
         model.refresh()
         model.drawer = value
         if value != nil { island.page = .console }
@@ -198,7 +201,8 @@ final class Strip: NSPanel {
                 self.present(self.voice.recording ? .listening : self.voice.finishing ? .thinking : .held,
                              page:keepDetails ? .inspector : .compact)
             } else if self.island.phase != .approval && self.island.phase != .working {
-                if self.island.page != .drive { self.present(.idle,page:.console) }
+                if self.island.page == .meeting { self.model.meetingNotice = message }
+                else if self.island.page != .drive { self.present(.idle,page:.console) }
             }
         }
         voice.caption = { [weak self] text in guard let self, !self.model.continuous else { return }; self.model.heard = text }
@@ -429,6 +433,7 @@ final class Strip: NSPanel {
             checkLaunchPlan()
             pointerDriver.checkSafety()
             checkDrive()
+            checkMeeting()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
@@ -487,7 +492,7 @@ final class Strip: NSPanel {
     }
     func report(_ message:String) {
         model.status = message
-        let current = numberVoice ?? rehearsal ?? voice
+        let current = approvalVoice ?? numberVoice ?? rehearsal ?? voice
         model.active = current.active
         model.recording = current.recording
         model.finishing = current.finishing
@@ -496,7 +501,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
-        if island.page == .writing { return }
+        if island.page == .writing || island.page == .meeting { return }
         if model.continuous && island.phase != .approval { stop() }
         model.refresh()
         if island.imageImport != nil { resetIsland(); report("Image reading cancelled") }
@@ -506,7 +511,7 @@ final class Strip: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         model.focus += 1
     }
-    func applicationWillTerminate(_ notification:Notification) { pointerDriver.cancel(); endDrive(); voice.cancel() }
+    func applicationWillTerminate(_ notification:Notification) { stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
     @objc func quit() { endDrive(); pointer.hide(); resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
@@ -542,7 +547,7 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func start(handsFree: Bool = false) {
-        guard island.page != .writing, !pointerDriver.active else { return }
+        guard island.page != .writing, island.page != .meeting, !pointerDriver.active else { return }
         guard island.imageImport == nil, island.phase != .approval else { return }
         if let id = island.numbersID {
             guard validNumbers(id), numberVoice == nil else { return }
@@ -584,7 +589,7 @@ final class Strip: NSPanel {
     @objc func help() { guard !model.guided, island.phase != .approval else { return }; show(); drawer(.guide) }
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
-        guard !model.guided, island.numbersID == nil, island.phase != .approval else { return }
+        guard !model.guided, island.page != .meeting, island.page != .writing, island.numbersID == nil, island.phase != .approval else { return }
         guideAfterLaunch = island.page == .drive && !model.driveTopic.isEmpty && !fromVoice
         if !fromVoice { endDrive() }
         resetIsland()

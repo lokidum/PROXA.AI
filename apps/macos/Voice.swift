@@ -4,7 +4,7 @@ import Accelerate
 import AppKit
 
 // Serialise endAudio with the tap's final append. Never keep a copy of the recording.
-private final class AudioSink: @unchecked Sendable {
+final class AudioSink: @unchecked Sendable {
     private let lock = NSLock()
     private var consume: (@Sendable (AVAudioPCMBuffer) -> Void)?
     private let meter: @Sendable (Double, TimeInterval) -> Void

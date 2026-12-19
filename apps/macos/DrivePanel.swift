@@ -52,7 +52,7 @@ import SwiftUI
                 "Move the pointer onto the headline with “Proxa, move right 20”. Say “Proxa, click” and review."
             ]
             case .youtube: [
-                "Enter a title or artist. Review the search before sending it to YouTube.",
+                "Enter a title or start Drive and say “Proxa, search YouTube for ocean waves”.",
                 "Find the title and channel you want. Say “Proxa, show grid” and choose a region with “Proxa, grid two”.",
                 "Fine-tune with “Proxa, move down 20”. Say “Proxa, click” and review to open the video."
             ]
@@ -67,6 +67,11 @@ import SwiftUI
                 Text("Proxa").font(.system(size: 21, weight: .semibold)).tracking(-0.7)
                 Text("Drive").font(.system(size: 20)).foregroundStyle(Ink.accent)
                 Spacer()
+                Button(action:owner.openMeeting) {
+                    Label("Meeting",systemImage:"waveform").font(.system(size:14,weight:.medium))
+                        .foregroundStyle(Ink.accent).padding(.horizontal,12).frame(height:36)
+                        .background(.white.opacity(0.65),in:Capsule())
+                }.disabled(model.practice || !model.input.isEmpty || model.recovered)
                 Button(action: owner.hide) {
                     Image(systemName: "xmark").frame(width: 40, height: 40).contentShape(.rect)
                 }.accessibilityLabel("Close Drive and stop")

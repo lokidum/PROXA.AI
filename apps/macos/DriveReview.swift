@@ -10,6 +10,7 @@ struct DrivePreference:View {
 
 @MainActor extension App {
     func reformat(_ style:DriveWriting) {
+        model.writingError = ""
         model.writingKind = style.rawValue
         model.writing = style.format(model.writingSource,signature:model.signature)
     }
@@ -17,7 +18,11 @@ struct DrivePreference:View {
     func keepWriting() {
         guard island.page == .writing, writingRevision == model.revision, !model.practice, !model.guided else { return }
         let text = model.writing.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !text.isEmpty, draft.text.utf16.count + text.utf16.count + (draft.text.isEmpty ? 0 : 1) <= 10_000 else { return }
+        var candidate = draft
+        guard candidate.append(text) else {
+            model.writingError = "Draft full. Shorten the text or copy it before closing."
+            return
+        }
         model.writingSource = ""
         model.writing = ""
         writingRevision = nil
@@ -33,7 +38,7 @@ struct DrivePreference:View {
     }
 
     func listenForApproval(_ request:Island.Request) {
-        guard case .launchPlan = request.action, model.continuous, !voice.active,
+        guard !NSWorkspace.shared.isVoiceOverEnabled, case .launchPlan = request.action, model.continuous, !voice.active,
               !model.guided, !model.practice, approvalVoice == nil else { return }
         let capture = Voice()
         let id = request.id
@@ -45,6 +50,7 @@ struct DrivePreference:View {
         capture.report = { [weak self, weak capture] _ in
             guard let self, let capture, self.approvalVoice === capture else { return }
             self.model.approvalListening = capture.recording
+            self.report(capture.recording ? "Listening for confirmation" : "Checking confirmation")
             if !capture.active { self.closeApprovalVoice() }
         }
         capture.spokenStop = { [weak self, weak capture] in

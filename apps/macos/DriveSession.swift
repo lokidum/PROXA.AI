@@ -10,7 +10,7 @@ import Cocoa
     }
 
     @objc func openDrive() {
-        guard island.page != .writing, !model.guided, !model.checking, island.phase != .approval, island.phase != .working,
+        guard island.page != .writing, island.page != .meeting, !model.guided, !model.checking, island.phase != .approval, island.phase != .working,
               island.imageImport == nil, island.numbersID == nil else { return }
         if model.continuous { stop() }
         guard !voice.active else { return }
@@ -38,6 +38,18 @@ import Cocoa
         model.refresh()
         guard model.ready else { endDrive(); report("Check voice access"); show(); return }
         start(handsFree:true)
+    }
+
+    func dismissDriveRequest() {
+        guard model.continuous, island.phase == .approval, let request = island.request else { stop(); return }
+        switch request.action {
+        case .launchPlan, .pointer:
+            ticket = UUID()
+            resetIsland()
+            report("Cancelled")
+            finish("Cancelled · Drive on")
+        default: stop()
+        }
     }
 
     func waitForDrive() {

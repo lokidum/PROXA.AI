@@ -40,6 +40,7 @@ private struct RailStyle: ButtonStyle {
             if state.expanded {
                 VStack(spacing:8) {
                 Button {
+                    if state.page == .meeting || state.page == .writing { return }
                     if model.ready || model.active || state.numbersID != nil { owner.toggle() }
                     else { owner.show(); owner.drawer(.settings); owner.enable() }
                 } label: {
@@ -49,7 +50,7 @@ private struct RailStyle: ButtonStyle {
                         .shadow(color:blue.opacity(0.23),radius:5,y:3)
                 }.accessibilityLabel(model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Talk to Proxa" : "Enable voice")
                     .help(model.continuous ? "End Drive" : model.active ? "Finish" : !model.ready ? "Enable voice" : model.failed.contains(1) ? "Talk" : "Talk · ⌥ Space")
-                    .disabled(model.guided || model.finishing || model.checking || state.phase == .approval || state.imageImport != nil)
+                    .disabled(state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.imageImport != nil)
                 Button(action:owner.inspect) {
                     Image(systemName:"waveform").font(.system(size:23,weight:.medium))
                         .foregroundStyle(state.page == .inspector || model.active ? blue : navy)
@@ -108,6 +109,7 @@ private struct RailStyle: ButtonStyle {
             else if let id = state.numbersID, let scan = state.scan { SwitchScanView(owner:owner,id:id,scan:scan).id(id) }
             else if let id = state.numbersID { NumbersView(owner:owner,id:id).id(id) }
         case .words, .history: WordsView(owner:owner,model:model)
+        case .meeting: MeetingPanel(owner:owner)
         case .writing: WritePanel(owner:owner)
         case .drive: DrivePanel(owner:owner)
         case .console: Console(model:model,owner:owner)
@@ -218,7 +220,7 @@ private struct RailStyle: ButtonStyle {
                 Button {
                     guard state.request?.id == request.id else { return }
                     if request.canKeepOriginal { owner.approve(request.id,original:true) }
-                    else { owner.stop() }
+                    else { owner.dismissDriveRequest() }
                 } label: {
                     Text(request.canKeepOriginal ? "Use original" : request.confirm == "Copy" ? "Keep draft" : "Cancel").frame(maxWidth:.infinity,minHeight:44)
                         .background(.white.opacity(0.55),in:.rect(cornerRadius:12))

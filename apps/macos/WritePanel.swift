@@ -51,7 +51,7 @@ import SwiftUI
                 .background(.white.opacity(0.9), in: .rect(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(border))
                 .accessibilityLabel("Draft text")
-            Text("Kept in Proxa until you quit. Nothing is sent.")
+            Text(model.writingError.isEmpty ? "Kept in Proxa until you quit. Nothing is sent." : model.writingError)
                 .font(.system(size: 14)).foregroundStyle(Ink.soft)
             HStack(spacing: 10) {
                 Button(action: owner.stop) {
