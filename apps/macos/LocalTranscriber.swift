@@ -329,7 +329,7 @@ final class LocalTranscriber {
                     let context = AnalysisContext()
                     context.contextualStrings[.general] = !drive
                         ? ["Proxa","Proxa stop"]
-                        : ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab","Proxa add to draft","add to draft","make a note"]
+                        : ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab","Proxa open the result about","Proxa open result about","Proxa add to draft","add to draft","make a note"]
                     try? await analyzer.setContext(context)
                 }
                 let converter = Resampler(format)

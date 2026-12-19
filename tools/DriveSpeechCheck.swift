@@ -7,6 +7,8 @@ import Accelerate
     enum Sample:String, CaseIterable {
         case chrome = "Open Chrome", tab = "New tab", canva = "Search for Canva"
         case show = "Show results", choose = "Open result two", dismiss = "Dismiss results"
+        case coastal = "Proxa open result about coastal walks"
+        case piano = "Proxa open the result about piano lessons"
         case follow = "Open the link"
         case combined = "Open Chrome and open a new tab and search for Canva then open the link"
         case posters = "Search for Canva poster templates"
@@ -34,6 +36,12 @@ import Accelerate
             case .show: return ResultCommand.parse(command) == .show
             case .choose: return ResultCommand.parse(command) == .open(2)
             case .dismiss: return ResultCommand.parse(command) == .dismiss
+            case .coastal, .piano:
+                guard Drive.addressed(text) != nil, Drive.validWake(text),
+                      case .about(let phrase) = ResultCommand.parse(command) else { return false }
+                let titles = ["Piano lessons for beginners","Coastal walks in Sydney","Piano music"]
+                return phrase == (self == .coastal ? ["coastal","walks"] : ["piano","lessons"]) &&
+                    ResultCommand.titleMatches(phrase,titles:titles) == [self == .coastal ? 1 : 0]
             case .follow: return ActionPolicy.navigation(command) == .followCanva
             case .combined: return ActionPolicy.navigation(command) == .browser(.searchCanva(.home,follow:true))
             case .posters: return ActionPolicy.navigation(command) == .browser(.searchCanva(.posters,follow:false))
