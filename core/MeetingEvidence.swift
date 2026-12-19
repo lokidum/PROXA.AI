@@ -20,6 +20,7 @@ struct MeetingChannels {
 struct MeetingEvidence: Equatable, Sendable {
     let question:String
     let candidates:[String]
+    let requiresDirectAnswer:Bool
 
     static func lines(_ text:String) -> [String] {
         var result = [String]()
@@ -44,18 +45,24 @@ struct MeetingEvidence: Equatable, Sendable {
         let spoken = Self.lines(captions)
         let prompts = ["who ","how ","when ","what ","why ","where ","which ","can we ","could we ","do we "]
         func isQuestion(_ s:String) -> Bool {
-            s.hasSuffix("?") || prompts.contains(where:s.lowercased().hasPrefix)
+            s.hasSuffix("?") || MeetingAnswer.isDirect(s) || prompts.contains(where:s.lowercased().hasPrefix)
         }
         guard let q = spoken.suffix(12).last(where:isQuestion) else { return nil }
         question = String(q.prefix(400))
+        requiresDirectAnswer = MeetingAnswer.isDirect(q)
+        if requiresDirectAnswer {
+            // Do not let a display limit hide contradictory facts from the resolver.
+            let facts = Self.lines(context) + spoken
+            let answer = MeetingAnswer.resolve(q, facts: facts.filter { !isQuestion($0) })
+            candidates = answer.map { [$0] } ?? []
+            return
+        }
         let keys = Self.words(q)
         var results = [String]()
         let facts = Self.lines(context) + Array(spoken.suffix(30))
         for fact in facts.reversed() where !isQuestion(fact) && fact.count <= 450 {
             let related = !Self.words(fact).isDisjoint(with:keys)
-            let typed = (q.lowercased().hasPrefix("when ") && MeetingBrief.deadline(fact) != nil) ||
-                (q.lowercased().hasPrefix("who ") && MeetingBrief.owner(fact) != nil)
-            guard related || (typed && keys.isEmpty) else { continue }
+            guard related else { continue }
             if !results.contains(fact) { results.append(fact) }
             if results.count == 4 { break }
         }

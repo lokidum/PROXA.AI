@@ -212,6 +212,21 @@ import SwiftUI
         _ = capture(card,"meeting-context")
         meetingAssistant.section = .questions
         _ = capture(card,"meeting-questions")
+        let sampleContext = meetingAssistant.context
+        let sampleCaptions = model.meetingText
+        meetingAssistant.context = "The proof is due on Friday."
+        for (name, captions) in [
+            ("deadline", "When is the proof due?"),
+            ("conflict", "The proof is due on Monday. When is the proof due?"),
+            ("correction", "Correction: the proof is due on Tuesday. When is the proof due?")
+        ] {
+            model.meetingText = captions
+            meetingAssistant.update(captions, live:false)
+            _ = capture(card,"meeting-" + name)
+        }
+        model.meetingText = sampleCaptions
+        meetingAssistant.context = sampleContext
+        meetingAssistant.update(sampleCaptions, live:false)
         // Exercise a smaller window without changing the Mac display settings.
         panel.setContentSize(NSSize(width: 460, height: 480))
         _ = capture(card,"meeting-short")

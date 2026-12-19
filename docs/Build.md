@@ -1,6 +1,12 @@
-# Proxa 0.55.0 | Build record
+# Proxa 0.56.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Evidence for meeting answers
+
+Run `tools/check-meeting.sh` with an installed English speech model on macOS 26 or later. The second sample asks about a deadline. It passes through the local transcriber and the same meeting assistant as the Questions panel. A unique date should produce an exact quotation. Changing the context to conflicting dates must clear it. The harness has no microphone input or desktop executor and prints only check outcomes.
+
+The core tests cover corrected and conflicting evidence beyond the display limits. Native smoke checks exercise context changes, clearing stale suggestions before the summary refresh, Stop and keeping private context out of follow-up drafts. These are fictional examples. Check real voices and reviewed decisions with consenting participants separately.
 
 ## Action approvals
 

@@ -153,6 +153,10 @@ import AppKit
             model.meetingNotice = "Caption limit reached. Review the last complete update."
             return
         }
+        // A revised or withdrawn fact must not stay visible during the summary debounce.
+        if meetingAssistant.evidence?.requiresDirectAnswer == true, model.meetingText != text {
+            meetingAssistant.update(text, live:model.meetingLive)
+        }
         model.meetingText = text
         subtitles.mirror(text)
         guard meetingRefresh == nil else { return }
@@ -286,7 +290,39 @@ import AppKit
         meetingAssistant.context = "The proof is due on Thursday."
         meetingAssistant.update("When is the proof due?",live:false)
         precondition(meetingAssistant.excerpt.contains("Thursday") && !meetingAssistant.excerpt.contains("Tuesday"))
+        for live in [false, true] {
+            meetingAssistant.context = "The proof is due on Friday."
+            meetingAssistant.update("When is the proof due?",live:live)
+            precondition(meetingAssistant.answer == "From our notes, “The proof is due on Friday.”")
+            precondition(!meetingAssistant.thinking)
+            meetingAssistant.context = "The invoice is due on Friday."
+            meetingAssistant.update("When is the proof due?",live:live)
+            precondition(meetingAssistant.excerpt.isEmpty && !meetingAssistant.answer.contains("Friday"))
+            meetingAssistant.context = "Mia owns billing."
+            meetingAssistant.update("Who owns billing?",live:live)
+            precondition(meetingAssistant.answer == "From our notes, “Mia owns billing.”")
+            meetingAssistant.context = ""
+            meetingAssistant.update("Who owns billing?",live:live)
+            precondition(meetingAssistant.excerpt.isEmpty && !meetingAssistant.answer.contains("Mia"))
+            meetingAssistant.update("The proof is due on Monday. The proof is due on Friday. When is the proof due?",live:live)
+            precondition(meetingAssistant.excerpt.isEmpty && !meetingAssistant.thinking)
+        }
         meetingAssistant.reset()
+        openDrive()
+        openMeeting()
+        model.meetingLive = true
+        meetingAssistant.context = "The proof is due on Tuesday."
+        meetingUpdated = 0
+        updateMeeting("When is the proof due?")
+        precondition(meetingAssistant.answer.contains("Tuesday"))
+        meetingUpdated = ProcessInfo.processInfo.systemUptime
+        updateMeeting("When is the proof due? Actually, that date is wrong.")
+        precondition(meetingAssistant.excerpt.isEmpty && !meetingAssistant.answer.contains("Tuesday"))
+        precondition(island.request == nil && island.launchPlan == nil && !voice.active)
+        reviewMeeting(followUp:true)
+        precondition(!model.writing.contains("Tuesday") && !model.writingSource.contains("Tuesday"))
+        precondition(meetingAssistant.context.isEmpty && meetingAssistant.answer.isEmpty)
+        stop()
         var channels = MeetingChannels()
         _ = channels.update("We agreed on Friday.",from:.mic)
         _ = channels.update("What happens on Friday?",from:.call)

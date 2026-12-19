@@ -33,6 +33,25 @@ import Foundation
         pipe.finish()
         let deadline = ContinuousClock.now + .seconds(VoiceSession.finalLimit)
         while !finished && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        if CommandLine.arguments.contains("--deadline") {
+            let assistant = MeetingAssistant()
+            assistant.context = "The proof is due on Friday."
+            assistant.update(latest, live:true)
+            let supported = assistant.answer == "From our notes, “The proof is due on Friday.”" &&
+                assistant.excerpt == assistant.context && !assistant.thinking
+            assistant.context = "The proof is due on Friday. The proof is due on Monday."
+            assistant.update(latest, live:true)
+            let withheld = assistant.excerpt.isEmpty && !assistant.answer.contains("Friday") &&
+                !assistant.answer.contains("Monday") && !assistant.thinking
+            assistant.reset()
+            guard finalised, revisions > 0, supported, withheld, assistant.evidence == nil,
+                  assistant.answer.isEmpty, assistant.context.isEmpty else {
+                print("Spoken deadline check failed. Finalised", finalised, "supported", supported, "withheld", withheld)
+                exit(1)
+            }
+            print("Spoken deadline, conflicting context and cleared answer passed")
+            return
+        }
         let summary = DriveWriting.meeting.format(latest, signature: "")
         let email = DriveWriting.followUp.format(latest, signature: "")
         let checks = [

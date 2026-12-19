@@ -53,6 +53,15 @@ import FoundationModels
         excerpt = ""
         guard let next else { return }
         answer = MeetingBrief.suggestedReply(to:next.question)
+        // Ownership and deadline questions have an explicit evidence policy.
+        // A model must never undo its decision to ask for clarification.
+        if next.requiresDirectAnswer {
+            if next.candidates.count == 1, let quote = next.candidates.first {
+                excerpt = quote
+                answer = "From our notes, “" + quote + "”"
+            }
+            return
+        }
         excerpt = next.candidates.first ?? ""
         guard live, !next.candidates.isEmpty else { return }
         #if canImport(FoundationModels)

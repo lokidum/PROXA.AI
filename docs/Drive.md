@@ -81,7 +81,7 @@ Check the [local preview](previews/Writing.png). Switching format regenerates th
 
 Choose [Meeting](previews/Meeting.png). Explain the sources and obtain everyone’s agreement first. Use the microphone alone or add one selected call process. A separate helper process may carry the actual call audio. “Waiting for call” means there is no measured call signal yet. System-wide audio is never a fallback. No audio file is saved. Captions require local English speech on macOS 26 or later.
 
-Enter relevant context, then use Summary and Questions. An available on-device language model can select a supporting statement. Otherwise review the excerpt and clarification cue. Speakers are not identified. Check decisions and dates before using the editable draft. Capture ends at 15 minutes or 7,500 UTF-16 units. Stop discards temporary notes. Meeting speech cannot run desktop commands.
+Enter relevant context, then use Summary and Questions. For example, enter “The proof is due on Friday.” and ask “When is the proof due?” Proxa can quote an explicit deadline or named responsibility from context or captions without a language model. When the topic, name or date is unclear, it asks for clarification. A clear correction that repeats the topic and replacement can supersede the earlier statement. Check each suggestion against the source. This uses English wording patterns and can miss paraphrases. Other questions can use the on-device language model to select an excerpt. Private context is excluded from follow-up drafts. Speakers are not identified. Check decisions and dates before using the editable draft. Capture ends at 15 minutes or 7,500 UTF-16 units. Stop discards temporary notes. Meeting speech cannot run desktop commands.
 
 ## Next acceptance milestones
 
