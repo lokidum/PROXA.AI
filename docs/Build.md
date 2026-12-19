@@ -1,4 +1,4 @@
-# Proxa 0.17.0 | Build record
+# Proxa 0.18.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,16 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Ordered switches and microphone checks in 0.18.0
+
+All destinations come from a single snapshot. Each switch has its own approval and process checks. The entire sequence shares a two minute deadline, with the last two seconds reserved for verification. A short “Switch to” transcript is also reviewed, including when recovered text is submitted manually. An explicit “Open” command retains its separate launch semantics.
+
+On the previous build the live microphone detected sound. The speaker time sample matched but the Stop sample returned incomplete speech. The user reported unsuccessful spoken attempts. Simulated varying background noise reproduced a failure to end capture. The guided time check now requests a final transcript after the expected phrase stays stable for 850 ms or when a partial remains one second before the limit. A speaker check ends input 850 ms after the known playback duration unless capture already ended. These changes never dispatch a partial. A failed Stop attempt suggests a shorter retry without displaying or retaining a transcript.
+
+The installed update verified Preview then Finder in order, requesting approval twice. The MacBook speaker time sample passed through the built-in microphone. The longer Stop sample finalised but reported additional words with Stop. On retry the guided panel reported both checks passed and the microphone closed 16 ms after recognition. This timing excludes speech recognition itself. The practice result does not identify which reserved Stop phrase was recognised. The longer sample remains a live failure.
+
+All 1,445 core checks and 136 integration checks passed. Native smoke, strict signature verification, 25 generated 48 kHz cases and four offline recognition checks passed. There were no failures in 100 local simulated Escape trials and 200 streamed Escape trials. The streamed 95th percentiles were 19.39 ms during capture and 22.20 ms during finalisation. These measurements do not establish physical key latency.
 
 ## Running app navigation in 0.17.0
 
