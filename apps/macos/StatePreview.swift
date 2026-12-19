@@ -59,6 +59,12 @@ import SwiftUI
         _ = capture(rail.contentView!,"toolbar")
         model.mode = .guide
         _ = capture(card,"teaching")
+        model.mode = .learn
+        _ = capture(card,"learning")
+        tutor.session.respond("I want to learn music",app:"FL Studio",labels:[])
+        tutor.source = "FL Studio · Example lesson"
+        _ = capture(card,"music")
+        tutor.clear()
         model.mode = .selfDrive
         present(.idle,page:.preferences)
         _ = capture(card,"preferences")

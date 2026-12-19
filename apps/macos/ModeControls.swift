@@ -20,7 +20,7 @@ enum ProxaMode:String,CaseIterable {
         case .selfDrive: "Give commands and I’ll act."
         case .assisted: "Choose a goal and I’ll help."
         case .guide: "Follow along, one step at a time."
-        case .learn: "Practise at your own pace."
+        case .learn: "Tell me what you want to learn."
     } }
 }
 
@@ -29,6 +29,7 @@ enum ProxaMode:String,CaseIterable {
         guard !model.continuous, !model.active, !model.checking, !model.guided, !model.recovered,
               island.page != .meeting, island.page != .writing, island.numbersID == nil,
               island.phase == .idle || island.phase == .completed else { return }
+        tutor.clear()
         model.mode = mode
         model.driveTopic = ""
         model.driveStep = 0
@@ -52,6 +53,7 @@ enum ProxaMode:String,CaseIterable {
 @MainActor struct ProxaSettings:View {
     let owner:App
     @AppStorage("proxa.coach.reduce") private var reduced = false
+    @AppStorage("proxa.learning.vision") private var vision = false
     @AppStorage("proxa.coach.fixed") private var fixed = false
     @AppStorage("proxa.coach.enabled") private var hints = true
     @AppStorage("proxa.coach.size") private var size = 16.0
@@ -82,6 +84,8 @@ enum ProxaMode:String,CaseIterable {
                                 UserDefaults.standard.set(value,forKey:"proxa.left")
                                 owner.position()
                             }
+                        Toggle("Read creative app controls visually",isOn:$vision)
+                        Text("Learning only. Uses local text recognition with Screen Recording permission. No images are saved.").font(.caption).foregroundStyle(Ink.soft)
                         Toggle("Show coaching hints",isOn:$hints)
                         Toggle("Keep hints in one place",isOn:$fixed)
                         Toggle("Reduce pointer motion",isOn:$reduced)

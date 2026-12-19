@@ -77,6 +77,7 @@ import AppKit
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
             default:
+                if model.mode == .learn && model.continuous { return .init(width:380,height:254) }
                 if model.continuous && model.recording && !model.driveTopic.isEmpty &&
                     (!model.pointerVisible || UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool == false) {
                     return .init(width:355,height:148)
@@ -117,6 +118,9 @@ import AppKit
     }
 
     func position() {
+        if !model.continuous && island.page != .drive && model.mode == .learn {
+            tutor.clear()
+        }
         defer { refreshCoach() }
         let area = (rail.isVisible ? rail.screen : NSScreen.main)?.visibleFrame ?? NSScreen.main?.visibleFrame ?? rail.frame
         var rect = Self.railFrame(in:area,expanded:island.expanded)

@@ -18,6 +18,7 @@ final class Strip: NSPanel {
     var pointerPoint = CGPoint.zero
     var meeting:MeetingCapture?
     let meetingAssistant = MeetingAssistant()
+    let tutor = LearningCoach()
     var meetingRefresh:Task<Void,Never>?
     var meetingUpdated:TimeInterval = 0
     var approvalVoice:Voice?
@@ -457,6 +458,7 @@ final class Strip: NSPanel {
             island.deadline = ProcessInfo.processInfo.systemUptime - 1
             approve(late.id)
             precondition(island.request == nil && model.status.contains("expired"))
+            LearningScreen.check()
             checkHistory()
             checkWordFlow()
             checkNumbers()
@@ -478,6 +480,7 @@ final class Strip: NSPanel {
         }
     }
     @objc private func windowAppChanged(_ notification: Notification) {
+        if model.mode == .learn { tutor.changedApp() }
         if approvalVoice != nil || approvalRetry != nil {
             let active = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             approvalOriginChanged(active.flatMap(MacWorkspace.identity))
@@ -572,6 +575,7 @@ final class Strip: NSPanel {
         guideAfterLaunch = false
         model.coachHelp = false
         model.simpleGuide = false
+        tutor.clear()
         model.mode = .selfDrive
         model.driveTopic = ""
         model.driveStep = 0
@@ -598,6 +602,10 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func start(handsFree: Bool = false) {
+        if island.page == .drive && model.mode.teaching && !model.continuous {
+            report("Use the lesson microphone")
+            return
+        }
         guard island.page != .writing, island.page != .meeting, !pointerDriver.active else { return }
         guard island.imageImport == nil, island.phase != .approval else { return }
         if let id = island.numbersID {
@@ -642,6 +650,13 @@ final class Strip: NSPanel {
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         guard !model.guided, island.page != .meeting, island.page != .writing, island.numbersID == nil, island.phase != .approval else { return }
+        if !model.practice, LearningSession.request(text) != nil {
+            stop()
+            model.mode = .learn
+            openDrive()
+            tutor.respond(text,owner:self)
+            return
+        }
         guideAfterLaunch = island.page == .drive && !model.driveTopic.isEmpty && !fromVoice
         if !fromVoice { endDrive() }
         resetIsland()

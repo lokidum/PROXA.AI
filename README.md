@@ -1,4 +1,4 @@
-# Proxa 0.29.0 | Voice control for Mac
+# Proxa 0.30.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -12,7 +12,7 @@ Select **Self-drive** and **Start Drive** once. When the mic is listening, say *
 
 ![Proxa Drive](docs/previews/Drive.png)
 
-**Assisted drive** offers tasks and accepts goals such as “Help me edit a photo”. **Guide mode** walks through a task. **Learning mode** explains the concepts behind it. Choose a lesson and say “Next”, “Back”, “Repeat” or “Simpler”. Say “Do it for me” to transfer to Drive. Some later steps still need your input.
+**Assisted drive** offers tasks and accepts goals such as “Help me edit a photo”. **Guide mode** walks through a task. **Learning mode** asks what you want to learn. Say “I wanna learn music”, then choose a beat or melody. Try “Next”, “Back”, “Repeat” or “Simpler”. Dismissing a lesson stops listening. Some later steps still need your input.
 
 **Meeting** starts only after consent. Select microphone only or add a call app, enter context and review captions, suggested answers and the summary on your Mac. [Read the controls and limits](docs/Drive.md).
 

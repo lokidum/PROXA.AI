@@ -1,5 +1,6 @@
 import Foundation
 var checks = 0
+checkLearning()
 func check(_ result: Bool, _ name:String) {
     precondition(result,name)
     checks += 1

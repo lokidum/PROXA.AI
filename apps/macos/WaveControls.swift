@@ -60,7 +60,7 @@ private struct RailStyle: ButtonStyle {
                     owner.chooseMode(.selfDrive)
                 }.disabled(locked)
                 tool("book.closed","Guide",active:model.mode.teaching && (model.continuous || state.page == .drive)) {
-                    owner.chooseMode(.guide)
+                    owner.chooseMode(.learn)
                 }.disabled(locked)
                 tool("person.2","Meeting",active:state.page == .meeting) { owner.openMeeting() }
                     .disabled(locked || model.practice || !model.input.isEmpty || model.recovered)
@@ -80,7 +80,7 @@ private struct RailStyle: ButtonStyle {
                         .background(model.recording || model.meetingLive ? Ink.seaGlass : Ink.accent,in:Circle())
                 }.accessibilityLabel(model.meetingLive ? "Captions live" : model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Listen" : "Enable voice")
                 .help(model.recording ? "Listening" : "Listen continuously")
-                .disabled((state.page == .drive && model.mode.teaching && model.driveTopic.isEmpty && model.ready) || state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
+                .disabled((state.page == .drive && model.mode == .guide && model.driveTopic.isEmpty && model.ready) || state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
                 Button(action:owner.stop) {
                     StopCross().stroke(navy,style:StrokeStyle(lineWidth:2.7,lineCap:.round,lineJoin:.round))
                         .frame(width:19,height:19).frame(width:42,height:42)
@@ -180,7 +180,9 @@ private struct StopCross:Shape {
             case .working: working.transition(entrance)
             case .completed: completed.transition(entrance)
             default:
-                if let step = owner.currentInstruction, model.recording, (!model.pointerVisible || UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool == false) {
+                if model.mode == .learn && model.continuous {
+                    LearningCard(owner:owner,compact:true).glass(24)
+                } else if let step = owner.currentInstruction, model.recording, (!model.pointerVisible || UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool == false) {
                     VStack(alignment:.leading,spacing:8) {
                         Label(model.mode.shortTitle + " · Listening",systemImage:"mic.fill")
                             .font(.headline).foregroundStyle(Ink.accent)

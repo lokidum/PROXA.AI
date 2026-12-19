@@ -84,11 +84,14 @@ import SwiftUI
                     Image(systemName:"xmark").frame(width:44,height:44)
                 }.accessibilityLabel("Close and stop")
             }.font(.system(size:18,weight:.medium))
-            Text(model.mode.teaching ? "How would you like to learn?" : "Who’s driving?")
+            if model.mode != .learn {
+                Text(model.mode.teaching ? "How would you like to learn?" : "Who’s driving?")
                 .font(.system(size:27,weight:.semibold)).tracking(-0.75)
+            }
             HStack(spacing:10) {
                 ForEach(ProxaMode.allCases.filter { $0.teaching == model.mode.teaching },id:\.self) { mode in
                     Button {
+                        if model.mode != mode { owner.tutor.clear() }
                         model.mode = mode
                         model.driveTopic = ""
                         model.driveStep = 0
@@ -101,8 +104,10 @@ import SwiftUI
                                 if mode == model.mode { Image(systemName:"checkmark.circle.fill") }
                             }.foregroundStyle(Ink.accent).frame(height:22)
                             Text(mode.rawValue).font(.system(size:16,weight:.semibold))
-                            Text(mode.detail).font(.system(size:13)).foregroundStyle(Ink.soft).lineLimit(2)
-                        }.padding(14).frame(maxWidth:.infinity,minHeight:108,alignment:.topLeading)
+                            if model.mode != .learn {
+                                Text(mode.detail).font(.system(size:13)).foregroundStyle(Ink.soft).lineLimit(2)
+                            }
+                        }.padding(14).frame(maxWidth:.infinity,minHeight:model.mode == .learn ? 76 : 108,alignment:.topLeading)
                         .background(mode == model.mode ? Ink.haze.opacity(0.26) : .white.opacity(0.53),in:.rect(cornerRadius:18))
                         .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(mode == model.mode ? Ink.accent : .white.opacity(0.7),lineWidth:1.3))
                         .contentShape(.rect)
@@ -110,10 +115,12 @@ import SwiftUI
                 }
             }
             Group {
-                if model.mode == .selfDrive {
+                if model.mode == .learn {
+                    LearningCard(owner:owner)
+                } else if model.mode == .selfDrive {
                     VStack(alignment:.leading,spacing:12) {
                         Text("Try saying").font(.system(size:14,weight:.medium)).foregroundStyle(Ink.soft)
-                        ForEach(["Open Chrome","New tab","Search for coastal walks"],id:\.self) { example in
+                        ForEach(["Open Chrome","New tab","I want to learn music"],id:\.self) { example in
                             HStack(spacing:12) {
                                 Image(systemName:"waveform").foregroundStyle(Ink.accent).frame(width:22)
                                 Text("“" + (model.requireWake ? "Proxa, " : "") + example + "”").font(.system(size:16,weight:.medium))
@@ -134,13 +141,18 @@ import SwiftUI
             .background(.white.opacity(0.52),in:.rect(cornerRadius:19))
             HStack(spacing:10) {
                 Button {
-                    if model.ready { owner.beginDrive() } else { owner.enable() }
+                    if model.ready {
+                        if model.mode == .learn && !owner.tutor.input.isEmpty {
+                            owner.tutor.respond(owner.tutor.input,owner:owner)
+                        }
+                        owner.beginDrive()
+                    } else { owner.enable() }
                 } label: {
-                    Label(model.ready ? (model.mode.teaching ? "Start lesson" : "Start Drive") : "Enable voice",systemImage:"mic.fill")
+                    Label(model.ready ? (model.mode == .learn ? "Talk to Proxa" : model.mode.teaching ? "Start lesson" : "Start Drive") : "Enable voice",systemImage:"mic.fill")
                         .font(.system(size:17,weight:.semibold)).foregroundStyle(.white)
                         .frame(maxWidth:.infinity,minHeight:48).background(Ink.primary,in:.rect(cornerRadius:15))
-                }.disabled(model.mode.teaching && model.driveTopic.isEmpty && model.ready)
-                .accessibilityHint("Listen until Stop. Ordinary commands run immediately in Drive.")
+                }.disabled(model.mode == .guide && model.driveTopic.isEmpty && model.ready)
+                .accessibilityHint(model.mode.teaching ? "Listen for lesson questions until Stop." : "Listen until Stop. Ordinary commands run immediately in Drive.")
                 Button { run(model.pointerVisible ? "Hide pointer" : "Show pointer") } label: {
                     Image(systemName:model.pointerVisible ? "cursorarrow.slash" : "cursorarrow")
                         .font(.system(size:19)).frame(width:48,height:48).background(.white.opacity(0.6),in:.rect(cornerRadius:15))
@@ -157,6 +169,7 @@ import SwiftUI
         if !model.ready && model.status != "Ready" { return model.status }
         if model.practice { return "Exit practice in the command panel to use Drive." }
         if model.recovered || !model.input.isEmpty { return "Choose Type to review your pending command." }
+        if model.mode == .learn { return "Ask about any topic · Read-only app hints · Say Stop to end" }
         if model.mode.teaching { return "Next · Back · Repeat · Stop" }
         return "Apps and searches run directly · Say Stop or press ⌥ Esc"
     }

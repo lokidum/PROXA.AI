@@ -5,14 +5,14 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 | Capability | Weight | Earned | Remaining evidence or work |
 | --- | ---: | ---: | --- |
 | Local voice, dictation, Stop and Mac controls | 12 | 9 | Reliable live transcription, physical Stop latency, ten real desktop tasks |
-| Numbered navigation, vocabulary, history and undo | 10 | 7 | Wider controls, command accuracy and real editing coverage |
-| Screen understanding, switch and gaze access | 13 | 7 | Expand beyond TextEdit, test switches and gaze with hardware |
+| Numbered navigation, vocabulary, history and undo | 10 | 8 | Wider controls, command accuracy and real editing coverage |
+| Screen understanding, switch and gaze access | 13 | 8 | Verify live lesson targets, test switches and gaze with hardware |
 | Multi-step planning, approvals and local routing | 15 | 8 | Mixed multi-app actions, trusted confirmation, offline benchmarks |
 | Canva workflow and connectors | 15 | 2 | End to end design and export trials |
 | Video editing workflow | 10 | 0 | Caption, edit and export trials |
-| Meeting workflow and memory controls | 10 | 2 | Reviewed decisions, tasks and memory management |
+| Meeting workflow and memory controls | 10 | 3 | Reviewed decisions, tasks and memory management |
 | Security, onboarding and field acceptance | 15 | 0 | Red team, independent setup and three external testers |
-| **Total** | **100** | **35** | **65 points remaining** |
+| **Total** | **100** | **38** | **62 points remaining** |
 
 Version 0.10.0 started at approximately 15 points. Version 0.11.0 adds one point for local recognition from explicitly selected images and a tested review path. A chosen image cannot identify a live button or authorise a click.
 
@@ -45,3 +45,5 @@ Version 0.26 keeps the score at 35. The real Chrome trial on 0.25 correctly reco
 Version 0.27 keeps the score at 35. The installed app showed a new Chrome tab review with spoken confirmation available, then returned to Drive listening. This observation alone cannot establish how the review was dismissed or whether the user restarted the mic. The launch callback and interrupted speech recovery passed native checks. Four noisy long Stop fixtures cancelled safely without matching the full phrase. All seven generated meeting checks passed. A hands-free Chrome sequence, spoken Stop and consented meeting trial still need field confirmation.
 
 Update this record when a capability or its acceptance evidence changes. Include the current percentage and remaining estimate in every build report, even when the score stays unchanged.
+
+Version 0.30.0 estimates 38 points. The three additional points cover limited local history, meeting evidence checks and read-only teaching with synthetic control labels. Live teaching, noisy speech and hardware acceptance remain open.

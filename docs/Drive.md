@@ -1,5 +1,13 @@
 # Proxa Drive
 
+## Learn by asking
+
+Choose Learning mode or say “I want to learn music” in Drive. Answer by voice or type in the lesson card. Try “a beat”, “suggest something”, “simpler”, “next”, “back”, “look again” or “new topic”. Stop clears the lesson. Use the lesson microphone instead of Option Space. Lessons cannot click or execute requests.
+
+Proxa checks the front app on each turn. Accessibility can identify familiar controls. Optional local toolbar recognition in supported creative apps requires macOS 14.2 or later and existing screen access. It checks at most the top 20 percent of the window, capped at 96 points high. It cannot understand the entire canvas. Built-in exercises cover music, video and code. Broader explanations depend on an available on-device Apple language model. Check instructions against your app.
+
+[Learning panel](previews/Learning.png) · [Example music conversation](previews/Music.png)
+
 ## Start with one task
 
 Open the Hurricane P, choose Drive, then select **Self-drive** or **Assisted drive**. Start Drive once. The microphone listens again after each action. Wait for the listening indicator. **Talk once** in the command panel ends after a single command. The mic never starts at login.

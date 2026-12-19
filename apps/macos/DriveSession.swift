@@ -24,14 +24,14 @@ import Cocoa
     }
 
     func beginDrive() {
-        guard !model.mode.teaching || DrivePanel.Topic(rawValue:model.driveTopic) != nil else { return }
+        guard model.mode != .guide || DrivePanel.Topic(rawValue:model.driveTopic) != nil else { return }
         guard !model.practice, !model.guided, !model.checking, !voice.active, !model.recovered,
               model.input.isEmpty, island.phase == .idle, island.page == .drive else { return }
         model.refresh()
         guard model.ready else { enable(); return }
         endDrive()
         model.continuous = true
-        voice.directSpeech = true
+        voice.directSpeech = model.mode != .learn
         voice.renewSilence = { [weak self] in
             self?.driveRecovery = DriveRecovery()
             self?.waitForDrive()
@@ -67,8 +67,13 @@ import Cocoa
         desktop.cancel()
         model.heard = ""
         report("Drive ready")
-        present(.idle)
-        rearmDrive()
+        if model.mode == .learn {
+            island.phase = .idle
+            listenAgain()
+        } else {
+            present(.idle)
+            rearmDrive()
+        }
     }
 
     func retryDriveSpeech(_ raw:String, incomplete:Bool) {
@@ -135,6 +140,23 @@ import Cocoa
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         let phrase = Command.normal(command)
+        if model.mode == .learn || LearningSession.request(command) != nil {
+            pendingDriveLaunch = nil
+            canvaFollowUp = nil
+            model.driveTopic = ""
+            model.driveStep = 0
+            pointer.hideCoach()
+            if ["exit learning","dismiss","dismiss lesson","stop lesson"].contains(phrase) {
+                stop()
+                model.mode = .selfDrive
+                return
+            }
+            model.mode = .learn
+            voice.directSpeech = false
+            tutor.respond(command,owner:self)
+            waitForDrive()
+            return
+        }
         if model.mode.teaching && phrase == "do it for me" {
             guard let topic = DrivePanel.Topic(rawValue:model.driveTopic) else { finish("Choose a lesson"); return }
             model.mode = .assisted
@@ -347,6 +369,19 @@ import Cocoa
         precondition(!model.continuous && driveTask == nil && !pointerDriver.active && !voice.active)
         model.continuous = true
         model.mode = .learn
+        driveHeard("Proxa dismiss")
+        precondition(model.mode == .selfDrive && tutor.session.goal.isEmpty && !model.continuous && driveTask == nil)
+        for mode in [ProxaMode.learn, .guide] {
+            model.mode = mode
+            present(.idle,page:.drive)
+            start()
+            precondition(!voice.active && model.status == "Use the lesson microphone")
+            tutor.input = "temporary"
+            present(.idle)
+            if mode == .learn { precondition(tutor.input.isEmpty) }
+        }
+        model.continuous = true
+        model.mode = .guide
         model.driveTopic = "chrome"
         driveHeard("Proxa open Chrome")
         precondition(island.launchPlan == nil && island.request == nil && island.result == "Next, back or repeat")
