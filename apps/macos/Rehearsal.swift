@@ -20,7 +20,13 @@ import AVFoundation
         model.heard = ""
         model.plan = ""
         drawer(nil)
-        report("Choose Start, then say “What time is it?”")
+        if model.ready {
+            report("Choose Start mic check, then say “What time is it?”")
+        } else if model.mic == .denied {
+            report("Choose Mic settings to allow microphone access.")
+        } else {
+            report("Choose Enable voice to check access. Recording starts separately.")
+        }
     }
 
     func beginRehearsal(held: Bool = false, speaker: Bool = false) {

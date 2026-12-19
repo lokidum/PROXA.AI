@@ -273,7 +273,7 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Live captions",#selector(openCaptions)),("Commands and draft",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Legacy clip studio",#selector(openVideo)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Voice setup",#selector(showVoiceSetup)),("Live captions",#selector(openCaptions)),("Commands and draft",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Legacy clip studio",#selector(openVideo)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
@@ -388,7 +388,9 @@ final class Strip: NSPanel {
         NSApp.mainMenu = mainMenu
         if !diagnosticLaunch {
             showPointerAtLaunch()
-            present(.idle,page:failed.isEmpty ? (UserDefaults.standard.bool(forKey:"proxa.compact") ? .compact : .drive) : .console)
+            let page = launchPage()
+            present(.idle, page: page)
+            if page == .welcome { panel.makeKeyAndOrderFront(nil) }
         }
         if CommandLine.arguments.contains("--stop-benchmark") {
             exit(measureStop() ? 0 : 1)
@@ -405,6 +407,7 @@ final class Strip: NSPanel {
         #endif
         if CommandLine.arguments.contains("--smoke") {
             checkBubbleState()
+            checkVoiceSetup()
             present(.idle)
             precondition(rail.isVisible && rail.frame.height == 70 && !panel.isVisible)
             logo()
@@ -829,6 +832,7 @@ final class Strip: NSPanel {
     }
 
     func start(handsFree: Bool = false) {
+        guard island.page != .welcome else { return }
         if island.page == .video { listenForCaption(held:!handsFree); return }
         if island.page == .drive && model.mode.teaching && !model.continuous {
             report("Use the lesson microphone")

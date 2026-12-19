@@ -3,7 +3,7 @@ import AppKit
 
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
-    enum Page { case video, preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
+    enum Page { case welcome, video, preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
     enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
@@ -65,6 +65,7 @@ import AppKit
     var hasCard: Bool { phase != .idle || page != .compact }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
+        case .welcome: return .init(width:400,height:500)
         case .preferences: return .init(width:400,height:530)
         case .numbers:
             if let apps { return .init(width:344,height:CGFloat(min(5,apps.choices.count)*54+160)) }
@@ -160,7 +161,7 @@ import AppKit
             [.listening, .thinking, .held].contains(island.phase)
         let adaptiveReview = island.page == .compact && island.phase == .approval &&
             island.request?.adaptiveReview == true
-        let adaptive = [.drive, .meeting, .writing, .preferences, .words, .history, .console].contains(island.page) || liveLesson || adaptiveReview
+        let adaptive = [.welcome, .drive, .meeting, .writing, .preferences, .words, .history, .console].contains(island.page) || liveLesson || adaptiveReview
         let appearance = adaptive ? nil : NSAppearance(named: .aqua)
         if panel.appearance?.name != appearance?.name { panel.appearance = appearance }
         guard island.hasCard else { panel.orderOut(nil); return }

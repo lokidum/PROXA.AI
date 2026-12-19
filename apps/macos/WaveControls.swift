@@ -141,7 +141,7 @@ private struct RailStyle: ButtonStyle {
                 .accessibilityLabel(micAction)
                 .accessibilityValue(liveMic ? "Microphone on" : "Microphone off")
                 .help(micAction)
-                .disabled(state.exclusive || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
+                .disabled(state.page == .welcome || state.exclusive || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
                 Button(action:owner.stop) {
                     StopCross().stroke(palette.textPrimary,style:StrokeStyle(lineWidth:2.7,lineCap:.round,lineJoin:.round))
                         .frame(width:19,height:19).frame(width:42,height:42)
@@ -229,6 +229,12 @@ private struct StopCross:Shape {
         case .video: VideoPanel(owner:owner)
         case .meeting: MeetingPanel(owner:owner)
         case .writing: WritePanel(owner:owner)
+        case .welcome:
+            ScrollView {
+                SetupContent(practise: { owner.chooseSetup(practise: true) },
+                             skip: { owner.chooseSetup(practise: false) }, probing: model.probing)
+                    .padding(24)
+            }.frame(width:400, height:500).glass(24, adaptive:true)
         case .drive: DrivePanel(owner:owner)
         case .preferences: ProxaSettings(owner:owner)
         case .console:
