@@ -24,6 +24,10 @@ import Foundation
         precondition(sequence?.ordered == true && sequence?.passages.map(\.location) == ["Line 2","Line 3"])
         precondition(sequence?.sources == Array(repeating:"Docs/Getting Started.md",count:2))
         print("Verified ordered lesson in previously unknown app with publisher access disabled")
+        let similar = await engine.evidence(question:"How do I line up my clips in Practice Studio?",appURL:app,
+            appName:"Practice Studio",publisher:nil,authorised:{false},current:{true})
+        precondition(similar?.ordered == true && similar?.passages == sequence?.passages && similar?.sources == sequence?.sources)
+        print("On-device paraphrase matched the same verified steps and lines")
         for (question, expected) in [("How do I enable magnetic snapping?", "timeline"), ("How do I display the rhythm grid in Practice Studio?", "view")] {
             guard let evidence = await engine.evidence(question:question,appURL:app,appName:"Practice Studio",publisher:nil,authorised:{ false },current:{ true }) else { fatalError("No reference") }
             let result = await ReferenceTutor.answer(question,passages:evidence.passages)

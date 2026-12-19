@@ -212,3 +212,9 @@ A choice expires after 90 seconds. Stop, app changes and disabling publisher loo
 In Learning mode ask how to do a task. For example, ask “How do I align clips?” while an editor is in front. Proxa looks for relevant app help automatically. A matching, complete list can become a walkthrough with one instruction and source location per step. Publisher access remains optional and limited to the supported catalogue.
 
 Say “Next step” or “Previous step” to change steps. During a long explanation, “Next part” and “Previous part” change pages within the explanation. “Resume lesson” takes you back to the current step. Proxa waits for you to advance. It cannot tell from a manual alone whether a step succeeded.
+
+## Describing a task in your own words
+
+Try “Could you please teach me how to line up my clips?” in Learning mode. Proxa can recognise the heading “Align clips” when the app supplies a suitable numbered guide. If you then ask “How do I group clips?”, Proxa starts a fresh lookup even though both tasks involve clips. “Why select the clips?” stays with the current step.
+
+The model can recognise alternate action words, such as “silence the channel” for “Mute channel”. It still needs the object and its qualifiers to match. If it cannot identify one task, describe the operation and the specific item again. Exact questions still work on Macs without the local model.

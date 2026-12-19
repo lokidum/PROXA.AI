@@ -1,4 +1,4 @@
-# Proxa 0.44.0 | Voice control for Mac
+# Proxa 0.45.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -15,6 +15,8 @@ Ask **“How do I split a strip in Blender?”** or **“How do I make a beat in
 Midway through a lesson, try **“Simpler”**, **“Why do I do that?”** or **“What is a playhead?”**. Say **“Resume lesson”** to return to the step. Proxa uses the current step or supporting passage as context. This is temporary memory. It does not retrain the model.
 
 When a guide has a matching task heading and two to six short numbered instructions, Proxa can walk you through them in order. Try **“How do I align clips?”** in an app with an **Align clips** section. Say **“Next step”**, **“Previous step”**, **“Repeat”** or **“Show source”**. You can ask **“Why?”** and say **“Resume lesson”** afterwards. **Stop** clears the lesson. The guide cannot perform actions on your Mac.
+
+You can also ask **“How do I line up my clips?”**. On a Mac with the on-device model available, Proxa can match that wording to **Align clips**. The model chooses among existing task headings. Proxa reads the documented steps and keeps their source locations. If the wording changes the object, app or direction, Proxa can decline the match. Exact matches still work without the model.
 
 For unfamiliar apps, ask about the task in your own words. Proxa checks several local guides and help topics automatically. Say **“Show source”** to see which file and passage supported the answer. If Proxa detects conflicting instructions, it shows the excerpts so you can see why it held back. If there is no relevant material, the tutor can offer separately labelled general guidance.
 

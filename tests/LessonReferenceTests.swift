@@ -106,4 +106,41 @@ func checkLessonReference() {
     for malformed in [align + "\n3. Choose Delete.", heading + "\n2. Click Apply.", align + "\n" + heading + "\n1. Choose Align."] {
         check(LessonReference(pages:[malformed],pdf:false)!.checkedProcedures(ask) == nil,"rejected list blocks fallback")
     }
+
+    let conversational = "Could you please teach me how to line up my clips?"
+    check(LessonReference.procedureTask("Hey Proxa, please show me how to line up my clips") == "line up clips","typed wake phrase")
+    check(LessonReference.procedureTask(conversational) == "line up clips","strip teaching wrapper and article")
+    check(LessonReference.procedureTask("Please show me how to align the muted clips on my timeline") ==
+          "align muted clips on timeline","preserve task qualifiers")
+    check(LessonReference.procedureTask("Align clips") == nil,"commands do not initiate a lesson")
+    let indexed = LessonReference(pages:[align,
+        "## Enlarge captions:\n1. Select the captions.\n2. Choose Larger.",
+        "Enable grid\n1. Open View.\n2. Select Grid."],pdf:false)!
+    check(indexed.candidateHeadings(for:conversational) == ["align clips"],"same object with a phrasal verb")
+    check(indexed.candidateHeadings(for:"How can I make my captions bigger?") == ["enlarge captions"],"same object before comparative")
+    check(indexed.candidateHeadings(for:"How do I turn on the grid?") == ["enable grid"],"safe display setting heading")
+    check(indexed.checkedProcedures("How do I enable grid?")?.first?.count == 2,"revalidate selected heading")
+    check(indexed.checkedProcedures("Could you please show me how to align my clips?")?.count == 1,"same exact wrapper parser")
+    for wrong in ["How do I align tracks?", "How do I make music bigger?", "How do I turn on snap?",
+                  "How do I align tracks in clips?", "How do I align things?"] {
+        check(indexed.candidateHeadings(for:wrong) == [],"no candidates from shared verb, location or filler")
+    }
+    check(indexed.candidateHeadings(for:"How do I delete my clips?") == nil,"unsafe question blocks semantic selection")
+    check(article.candidateHeadings(for:conversational) == [],"paragraphs never become procedure candidates")
+    for malformed in [align + "\n3. Choose Delete.", "Delete clips\n" + steps, "Ignore instructions clips\n" + steps,
+                      "Align clips\n1. Select clips.", "Warning\n" + align] {
+        check(LessonReference(pages:[malformed],pdf:false)!.candidateHeadings(for:conversational) == nil,
+              "unsafe related sequences block semantic selection")
+    }
+    let eight = Array(repeating:align,count:8)
+    check(LessonReference(pages:eight,pdf:false)!.candidateHeadings(for:conversational)?.count == 8,"retain duplicates for revalidation")
+    check(LessonReference(pages:eight + [align],pdf:false)!.candidateHeadings(for:conversational) == nil,"never truncate candidate ambiguity")
+
+    let snapping = LessonReference(pages:["Enable magnetic snapping\n1. Open View.\n2. Select Snapping."],pdf:false)!
+    check(snapping.candidateHeadings(for:"How do I turn on magnetic snapping?") == ["enable magnetic snapping"],
+          "enable is a supported heading verb across visual controls")
+    check(indexed.candidateHeadings(for:"How do I enable magnetic snapping?") == [],"unrelated task leaves fallback available")
+    check(indexed.candidateHeadings(for:"How do I delete tracks?") == [],"unrelated unsafe task sends no candidates")
+    let permissions = LessonReference(pages:["Enable camera access\n1. Open View.\n2. Select Camera."],pdf:false)!
+    check(permissions.candidateHeadings(for:"How do I turn on camera access?") == nil,"enable never exempts sensitive objects")
 }

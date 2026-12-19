@@ -40,6 +40,74 @@ import Foundation
         precondition(remote?.ordered == true && remote?.publisher == true && remote?.sources.count == 2)
         research.clear()
         print("Ordered app and publisher steps, duplicate manuals and incomplete sources passed")
+        let lineUp = "Show me how to line up my clips in Practice Studio"
+        let group = "Group clips\n1. Select the clips.\n2. Choose Group."
+        let noAI:TaskMatcher.Select = { _,_ in fatalError("Unexpected semantic match") }
+        func semantic(_ question:String,_ texts:[String],_ selector:@escaping TaskMatcher.Select) async -> GuideResearch.Evidence? {
+            let docs = texts.enumerated().map { (LessonReference(pages:[$0.element],pdf:false)!, "Help \($0.offset)") }
+            return await research.evidence(question:question,appURL:url,appName:"Practice Studio",publisher:nil,
+                authorised:{false},current:{true},select:selector,
+                local:{ _ in .init(documents:docs,incomplete:false) },download:{_ in fatalError("Unexpected network")})
+        }
+        let exact = await semantic(how,[align],noAI)
+        precondition(exact?.ordered == true)
+        let matched = await semantic(lineUp,[group,align]) { task,titles in
+            precondition(task == "line up clips" && titles == ["group clips","align clips"])
+            return 2
+        }
+        precondition(matched?.sources == ["Help 1","Help 1"] && matched?.passages == sequence?.passages)
+        for id in [Int.min,-1,0,2,Int.max] {
+            let invalid = await semantic(lineUp,[align]) { _,_ in id }
+            precondition(invalid?.issue == .uncertain && invalid?.passages.isEmpty == true)
+        }
+        let wrong = await semantic("How do I line up shapes?",[align],noAI)
+        precondition(wrong == nil)
+        let repeated = await semantic(lineUp,[align,align],noAI)
+        precondition(repeated?.issue == .alternatives)
+        let bad = await semantic(lineUp,[align,unsafe],noAI)
+        precondition(bad?.issue == .rejected)
+        let late = await semantic(lineUp,[align]) { _,_ in await research.clear(); return 1 }
+        precondition(late == nil)
+        precondition(TaskMatcher.compatible("put clips into group",with:"group clips"))
+        precondition(!TaskMatcher.compatible("put selected clips into group",with:"group clips"))
+        let wrongAction = await semantic(lineUp,[group,align]) { _,_ in 1 }
+        precondition(wrongAction?.issue == .uncertain)
+        for scope in ["muted clips","clips in Another Editor","clips on the timeline","clips in reverse"] {
+            let drift = await semantic("How do I line up " + scope + "?",[align]) { _,_ in 1 }
+            precondition(drift?.issue == .uncertain && drift?.passages.isEmpty == true)
+        }
+        let constrained = await semantic("How do I line up clips vertically?",[align]) { _,_ in 1 }
+        precondition(constrained?.issue == .uncertain)
+        precondition(!TaskMatcher.compatible("turn off grid",with:"enable grid"))
+        precondition(!TaskMatcher.compatible("make captions bigger",with:"shrink captions"))
+        precondition(!TaskMatcher.compatible("help with clips",with:"align clips"))
+        print("Local heading IDs, literal sources, scope, abstention, competing guides and stale AI results passed")
+        let chapter = PublisherChapter(.iMovie)
+        let online = await research.evidence(question:"How do I line up my clips in iMovie?",appURL:nil,
+            publisher:chapter,authorised:{true},current:{true},select:{ _,_ in 1 },
+            download:{ _ in LessonReference(pages:[align],pdf:false)! })
+        precondition(online?.publisher == true && online?.ordered == true && online?.sources.first == chapter.url.absoluteString)
+        var consent = true
+        let withdrawn = await research.evidence(question:"How do I line up clips?",appURL:nil,publisher:chapter,
+            authorised:{consent},current:{true},select:{ _,_ in await MainActor.run { consent = false }; return 1 },
+            download:{_ in fatalError("Unexpected repeat download")})
+        precondition(withdrawn == nil)
+        research.clear()
+        precondition(!TaskMatcher.compatible("make captions louder",with:"make captions quieter"))
+        let aliasResult = await research.evidence(question:"How do I line up clips in Blender?",appURL:nil,
+            publisher:PublisherChapter(.blender),authorised:{true},current:{true},select:{ task,_ in
+                precondition(task == "line up clips")
+                return 1
+            },download:{ _ in LessonReference(publisherText:align,names:["blender 5 0","blender"])! })
+        precondition(aliasResult?.publisher == true && aliasResult?.ordered == true)
+        research.clear()
+        let rotation = "Rotate clips\n1. Select the clips.\n2. Choose Rotate."
+        let fallback = await research.evidence(question:"How do I rotate clips?",appURL:url,
+            publisher:chapter,authorised:{true},current:{true},select:noAI,
+            local:{_ in .init(documents:[(LessonReference(pages:[group],pdf:false)!,"Other")],incomplete:false)},
+            download:{ _ in LessonReference(pages:[rotation],pdf:false)! })
+        precondition(fallback?.publisher == true && fallback?.ordered == true)
+        research.clear()
         let fifth = await localCheck("What is the rhythm tempo?",[
             "The rhythm tempo is 120 beats per minute.",
             "The rhythm tempo is shown on screen.",

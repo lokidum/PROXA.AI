@@ -31,6 +31,40 @@ func checkLearning() {
     check(LearningSession.request("Hey, I wanna learn music, how do I do it?") == "music","spoken learning request")
     check(LearningSession.request("Proxa, teach me to trim a video.") == "to trim a video","addressed lesson")
     check(LearningSession.request("How do I make a beat?") == "make a beat","free question")
+    for prefix in ["How to", "Steps to", "Walk me through how to", "What are the steps to"] {
+        let phrase = prefix + " align clips?"
+        check(LearningSession.request(phrase) == "align clips" && LearningSession.isQuestion(phrase),
+              "enter a procedure from Drive: " + prefix)
+        let addressed = "Hey, Proxa, please " + phrase
+        check(LearningSession.request(addressed) == "align clips", "spoken procedure after wake phrase")
+        var procedure = LearningSession()
+        procedure.respond(addressed, app:"Practice", labels:[])
+        check(procedure.goal == "align clips" && procedure.needsModel && procedure.target == nil,
+              "forward an unfamiliar task to guide lookup")
+        procedure.respond(prefix + " move tracks", app:"Practice", labels:[])
+        check(procedure.goal == "align clips" && procedure.prompt.contains("move tracks"),
+              "keep the original lesson during a procedural follow-up")
+    }
+    for (phrase, task) in [("Could you please teach me how to line up my clips?", "line up my clips"),
+                           ("Could you show me how to align clips?", "align clips"),
+                           ("Help me align clips", "align clips"),
+                           ("Proxa, can you please help me align clips?", "align clips"),
+                           ("Would you show me how to align clips please?", "align clips")] {
+        check(LearningSession.request(phrase) == task && LearningSession.isQuestion(phrase),
+              "polite task question enters Drive and Learn")
+        var lesson = LearningSession()
+        lesson.respond(phrase, app:"Practice", labels:[])
+        check(lesson.goal == task && lesson.needsModel, "keep the spoken task and its qualifiers")
+    }
+    check(LearningSession.request("Help me learn music") == "music", "keep existing learning starter")
+    for phrase in ["align clips", "could you align clips", "please open Chrome", "help me", "help me please",
+                   "teach me how to line up as Align", "type help me align clips", "search for help me align clips",
+                   "how to", "steps to", "walk me through how to", "search for how to align clips",
+                   "type steps to align clips", "teach me steps to align clips as align",
+                   "teach how to align clips as align", "I said walk me through how to align clips"] {
+        check(LearningSession.request(phrase) == nil && !LearningSession.isQuestion(phrase),
+              "require an anchored lesson with a task")
+    }
     for phrase in ["open Chrome","new tab","search for how do I make music","type teach me piano","stop","teach me as Mia","scroll down","I said I want to learn music"] {
         check(LearningSession.request(phrase) == nil,"do not steal a command or dictation")
     }

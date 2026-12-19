@@ -71,11 +71,35 @@ struct LearningSession {
         return text
     }
 
+    // Drive and Learn use the same anchored wording. Keep the original task text
+    // for the lesson and leave dictionary, search and dictation prefixes alone.
+    private static let taskQuestions = [
+        "how do i ", "how can i ", "how to ", "steps to ", "walk me through how to ", "what are the steps to "
+    ]
+
+    private static func spokenTask(_ text:String) -> String? {
+        var phrase = text
+        if let courtesy = ["could you ", "can you ", "would you "].first(where:phrase.lowercased().hasPrefix) {
+            phrase.removeFirst(courtesy.count)
+            if phrase.lowercased().hasPrefix("please ") { phrase.removeFirst("please ".count) }
+        }
+        let key = phrase.lowercased()
+        guard !key.hasPrefix("help me learn "),
+              !(key.hasPrefix("teach me ") && key.contains(" as ")),
+              let prefix = ["teach me how to ", "show me how to ", "help me "].first(where:key.hasPrefix)
+        else { return nil }
+        var task = String(phrase.dropFirst(prefix.count))
+        if task.lowercased().hasSuffix(" please") { task.removeLast(" please".count) }
+        guard task.split(separator:" ").count >= 2 else { return nil }
+        return task
+    }
+
     static func isQuestion(_ raw:String) -> Bool {
         let key = withoutAddress(raw).lowercased()
         if ["what is the time","what's the time","what’s the time","what is my current app",
             "what is the current app","what is the active app","what is the time now"].contains(key) { return false }
-        return ["how do i ","how can i ","how does ","how do ","how is ","why ","what is ",
+        if taskQuestions.contains(where:key.hasPrefix) || spokenTask(key) != nil { return true }
+        return ["how does ","how do ","how is ","why ","what is ",
                 "what are ","what’s ","what's ","what does ","can you explain ",
                 "could you explain ","explain "].contains(where:key.hasPrefix)
     }
@@ -84,15 +108,16 @@ struct LearningSession {
     static func request(_ raw:String) -> String? {
         let text = withoutAddress(raw)
         let key = text.lowercased()
+        if let task = spokenTask(text) { return task }
         if ["draw a diagram of ","draw a diagram showing ","show me a diagram of ","draw a flowchart of ",
             "illustrate ","visualise ","visualize "].contains(where:key.hasPrefix) { return text }
-        if isQuestion(text) && !key.hasPrefix("how do i ") && !key.hasPrefix("how can i ") {
+        if isQuestion(text) && !taskQuestions.contains(where:key.hasPrefix) {
             return text
         }
         if ["learning mode","start learning mode","teach me","i want to learn","i wanna learn","learn"].contains(key) { return "" }
         let starters = ["i want to learn ","i wanna learn ","i’d like to learn ","i'd like to learn ",
                         "i would like to learn ","can you teach me ","could you teach me ","teach me ",
-                        "help me learn ","show me how to ","how do i ","how can i ","learn "]
+                        "help me learn ","show me how to ","learn "] + taskQuestions
         guard let prefix = starters.first(where:key.hasPrefix) else { return nil }
         if prefix == "teach me ", key.contains(" as ") { return nil }
         var result = clean(String(text.dropFirst(prefix.count)))

@@ -44,6 +44,8 @@ struct LessonContinuity {
     }
 
     static func aboutCurrentStep(_ question:String,step:String) -> Bool {
+        // A fresh task can share its object with the current step.
+        if LessonReference.procedureTask(question) != nil { return false }
         guard GuideLesson.product(in:question) == nil, GuideLesson.allowsForeground(in:question) else { return false }
         let key = Command.normal(question)
         guard ["why ","how ","what ","where ","can you explain ","could you explain "].contains(where:key.hasPrefix) else { return false }

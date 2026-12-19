@@ -1,4 +1,4 @@
-# Proxa 0.44.0 | Build record
+# Proxa 0.45.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -311,7 +311,7 @@ The app uses a transient URLSession with no cookie, credential or response store
 The default suite exercises topic selection, conflicting products, version mismatches, dynamic evidence lookup, source precedence, cancellation, cached reuse and revocation without network access. Run the following optional integration test on a Mac with Apple Intelligence available. It creates a temporary fictional app with a Markdown guide, asks two questions, validates quoted evidence and removes the fixture. It does not require a real app window, Accessibility access or a microphone.
 
 ```sh
-swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/UnfamiliarAppCheck.swift -o build.nosync/unfamiliar
+swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/TaskMatcher.swift apps/macos/GuideResearch.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/UnfamiliarAppCheck.swift -o build.nosync/unfamiliar
 build.nosync/unfamiliar
 ```
 
@@ -332,7 +332,7 @@ The regular suite checks source limits, duplicate text, safe labels, isolated HT
 For a separate cancellation stress check on macOS 15 or later, run the following from the project folder. The benchmark times the software invalidation request only. It waits separately for every worker and fails if any result escapes after cancellation. It does not measure a physical key or microphone.
 
 ```sh
-swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift tools/GuideCancellationCheck.swift -o build.nosync/guide-cancellation
+swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/TaskMatcher.swift apps/macos/GuideResearch.swift tools/GuideCancellationCheck.swift -o build.nosync/guide-cancellation
 build.nosync/guide-cancellation
 ```
 
@@ -366,3 +366,18 @@ Learning mode checks the active app’s help catalogue first. A single matching 
 The reader matches task wording after removing common articles and supported question prefixes. This intentionally misses paraphrases, long or nested workflows and many publisher layouts. The on-device model can explain a cited step. Extracting and navigating it needs no model. No weights are updated. Publisher lookups require the existing opt-in, and neither questions nor screen content enter the article URL.
 
 The unfamiliar app check above now includes a second guide containing a numbered procedure. Test the source line on each step, a long explanation followed by Next step, and Stop. The public chapter check measures exact source retrieval only. It does not certify end-to-end walkthroughs.
+
+## On-device heading matching in 0.45.0
+
+A clean miss can trigger an on-device comparison of up to eight related procedure headings. Inputs are the normalised task and heading names, with no steps, paths, screenshots or tools. An independent session compares the two descriptions. Scope checks preserve object modifiers and destinations, and the chosen heading must pass lookup again against the same catalogue. Selection cannot supply actions or change a publisher URL. A publisher comparison uses only the authorised article already in memory.
+
+Missing models, malformed lists, unsafe requests, rejected IDs and ambiguous evidence can prevent a walkthrough. If a related local procedure cannot be verified, the app holds that answer instead of silently switching sources. New tasks that mention the same object no longer automatically become explanations of the earlier instruction.
+
+The optional model evaluation uses a synthetic, fixed development set. Run it on a Mac with the system language model available. Read the counts for missed tasks as well as incorrect matches. This is separate from the offline regression suite and cannot establish performance on unseen manuals.
+
+```sh
+swiftc -parse-as-library core/LessonReference.swift apps/macos/TaskMatcher.swift tools/TaskMatcherCheck.swift -o build.nosync/task-matcher
+build.nosync/task-matcher
+```
+
+The first 0.45.0 run on the corrected model matched nine development requests and declined 17 unsupported requests. A separate exploratory set in `tools/TaskMatcherExploration.swift` matched six of ten proposed paraphrases and declined all ten negative examples. It missed “place shapes in the middle”, “playback in reverse”, “arrange rows” and “pin columns”. The examples reflect possible learner intent. Context may change whether those phrases mean exactly the same thing. Keep this distinction when reporting results. Neither set measures microphone performance.

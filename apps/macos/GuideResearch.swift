@@ -5,9 +5,11 @@ import Foundation
     static let key = "proxa.learning.publisherLookup"
     struct Evidence: Sendable {
         enum Issue: Sendable {
-            case conflict, incomplete, alternatives, rejected
+            case conflict, incomplete, alternatives, rejected, uncertain, unavailable
             var message:String {
                 switch self {
+                case .unavailable: "The on-device model isn’t available to compare related tasks. Exact guide questions still work."
+                case .uncertain: "I found related tasks, but I couldn’t tell which one you meant. What would you like to change?"
                 case .rejected: "I couldn’t verify the full sequence, so I won’t suggest individual steps."
                 case .alternatives: "I found several sets of steps. Ask about a more specific task."
                 case .conflict: "The guides disagree. Check which version matches your app before trying this."
@@ -151,8 +153,47 @@ import Foundation
         return question
     }
 
+    // Both exact and semantic passes see the same immutable, complete snapshot.
+    private nonisolated static func related(_ question:String, catalogue:BundledManual.Catalogue,
+                                            select:TaskMatcher.Select?, allowOtherSource:Bool = false) async throws -> Evidence? {
+        guard let task = catalogue.documents.first?.reference.scopedTask(question) else { return nil }
+        func hold(_ issue:Evidence.Issue) -> Evidence {
+            Evidence(title:"App help · Unverified",sources:[],passages:[],issue:issue,publisher:false)
+        }
+        var headings = [String]()
+        for document in catalogue.documents {
+            try Task.checkCancellation()
+            guard let names = document.reference.candidateHeadings(for:question) else { return hold(.rejected) }
+            for name in names {
+                guard headings.count < 8, !headings.contains(name) else { return hold(.alternatives) }
+                headings.append(name)
+            }
+        }
+        guard !headings.isEmpty else { return nil }
+        try Task.checkCancellation()
+        guard headings.contains(where:{ TaskMatcher.compatible(task,with:$0) }) else {
+            return allowOtherSource ? nil : hold(.uncertain)
+        }
+        if select == nil && !TaskMatcher.available { return hold(.unavailable) }
+        let id:Int
+        if let select { id = await select(task,headings) }
+        else { id = await TaskMatcher.choose(task,headings) }
+        try Task.checkCancellation()
+        guard (1...headings.count).contains(id), TaskMatcher.compatible(task,with:headings[id-1]) else {
+            return hold(.uncertain)
+        }
+        let selected = headings[id-1]
+        guard var lesson = try lookup("How do I " + selected,catalogue:catalogue) else { return hold(.uncertain) }
+        if lesson.issue != nil { return lesson }
+        guard lesson.ordered else { return hold(.uncertain) }
+        lesson = Evidence(title:"App help · Unverified · " + selected,sources:lesson.sources,
+                          passages:lesson.passages,issue:nil,publisher:false,ordered:true)
+        return lesson
+    }
+
     func evidence(question:String, appURL:URL?, appName:String = "", publisher:PublisherChapter?,
                   authorised: @MainActor () -> Bool, current: @MainActor () -> Bool,
+                  select: TaskMatcher.Select? = nil,
                   local: @escaping @Sendable (URL) throws -> BundledManual.Catalogue = { try BundledManual.catalogue(in:$0) },
                   download: @escaping @Sendable (PublisherChapter) async throws -> LessonReference = { try await PublisherManual.fetch(chapter:$0) }) async -> Evidence? {
         let token = UUID()
@@ -160,8 +201,11 @@ import Foundation
         func valid() -> Bool { !Task.isCancelled && revision == token && current() }
         guard valid() else { return nil }
         if let url = appURL {
-            let worker = Task.detached(priority:.userInitiated) {
-                try Self.lookup(Self.localQuestion(question,app:appName),catalogue:local(url))
+            let worker = Task.detached(priority:.userInitiated) { () throws -> Evidence? in
+                let catalogue = try local(url)
+                let scoped = Self.localQuestion(question,app:appName)
+                if let exact = try Self.lookup(scoped,catalogue:catalogue) { return exact }
+                return try await Self.related(scoped,catalogue:catalogue,select:select,allowOtherSource:publisher != nil)
             }
             do {
                 let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
@@ -203,7 +247,18 @@ import Foundation
         }
         let passages = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
         guard valid(), authorised() else { return nil }
-        guard cache.reference.truncated || !passages.isEmpty else { return nil }
+        if !cache.reference.truncated && passages.isEmpty {
+            // Reuse only the already authorised article. No follow-up requests.
+            let semantic = Task.detached(priority:.userInitiated) {
+                let scoped = Self.localQuestion(question,app:publisher.title.components(separatedBy:" · ")[0])
+                let catalogue = BundledManual.Catalogue(documents:[(cache.reference,id)],incomplete:false)
+                return try? await Self.related(scoped,catalogue:catalogue,select:select)
+            }
+            let result = await withTaskCancellationHandler { await semantic.value } onCancel: { semantic.cancel() }
+            guard valid(), authorised(), let result else { return nil }
+            return Evidence(title:publisher.title,sources:result.sources,passages:result.passages,
+                            issue:result.issue,publisher:true,ordered:result.ordered)
+        }
         return Evidence(title:publisher.title,sources:Array(repeating:id,count:passages.count),passages:passages,
                         issue:cache.reference.truncated ? .incomplete : nil,publisher:true)
     }

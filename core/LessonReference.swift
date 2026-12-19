@@ -237,33 +237,88 @@ extension LessonReference {
         checkedProcedures(question) ?? []
     }
 
-    /// Nil means a matching numbered list was unsafe or incomplete. Callers must
-    /// not fall back to quoting fragments from that list as an ordinary answer.
-    func checkedProcedures(_ question: String) -> [[Passage]]? {
-        guard question.utf8.count <= 2048, question.count <= 500 else { return [] }
-        var phrase = Self.procedureWords(question)
+    /// Retain word order, modifiers and scope. A bare command is not a request for a lesson.
+    static func procedureTask(_ question: String) -> String? {
+        guard question.utf8.count <= 2048, question.count <= 500 else { return nil }
+        var phrase = procedureWords(question)
+        for courtesy in ["hey ", "proxa ", "please ", "can you ", "could you ", "would you ", "please "] where phrase.hasPrefix(courtesy) {
+            phrase.removeFirst(courtesy.count)
+        }
+        if phrase.hasSuffix(" please") { phrase.removeLast(" please".count) }
+        let requests = ["how do i ", "how can i ", "how to ", "show me how to ", "teach me how to ",
+                        "walk me through how to ", "steps to ", "what are the steps to ", "help me ",
+                        "i want to learn how to ", "i d like to learn how to ", "i wanna learn how to "]
+        guard let prefix = requests.first(where: phrase.hasPrefix) else { return nil }
+        let task = taskWords(String(phrase.dropFirst(prefix.count)))
+        guard (2...12).contains(task.count) else { return nil }
+        return task.joined(separator: " ")
+    }
+
+    func scopedTask(_ question: String) -> String? {
+        guard var phrase = Self.procedureTask(question) else { return nil }
         for name in publisherNames {
             for suffix in [" in " + name, " using " + name] where phrase.hasSuffix(suffix) {
                 phrase.removeLast(suffix.count)
             }
         }
-        let requests = ["how do i ", "how can i ", "how to ", "show me how to ", "teach me how to ",
-                        "walk me through how to ", "steps to ", "what are the steps to "]
-        guard let prefix = requests.first(where: phrase.hasPrefix) else { return [] }
-        let task = Self.taskWords(String(phrase.dropFirst(prefix.count)))
-        guard (2...12).contains(task.count) else { return [] }
+        return phrase
+    }
 
-        var runs = [[Passage]]()
+    /// Nil means a matching numbered list was unsafe or incomplete. Callers must
+    /// not fall back to quoting fragments from that list as an ordinary answer.
+    func checkedProcedures(_ question: String) -> [[Passage]]? {
+        guard let task = scopedTask(question) else { return [] }
+        return matchingRuns { $0 == task }?.map(\.steps)
+    }
+
+    /// Only task names leave this index. No step text, filenames or arbitrary prose.
+    func candidateHeadings(for question: String) -> [String]? {
+        guard let task = scopedTask(question) else { return [] }
+        guard let object = Self.object(of: task) else { return [] }
+        guard let runs = matchingRuns(limit: 8, matching: { Self.object(of: $0) == object }) else { return nil }
+        guard !runs.isEmpty else { return [] }
+        return Self.safeTask(task) ? runs.map(\.name) : nil
+    }
+
+    // Compare the head noun of a simple object phrase. Neither a shared verb,
+    // adjective nor location ("in the timeline") identifies the thing being edited.
+    private static func object(of task: String) -> Substring? {
+        let words = task.split(separator: " ").dropFirst().drop(while: { particles.contains($0) })
+        let direct = words.prefix { !prepositions.contains($0) }
+        return direct.last { $0.count >= 3 && !nonObjects.contains($0) && !particles.contains($0) }
+    }
+
+    private static let particles: Set<Substring> = ["up","on","off","in","out","down","to","into","from","for","at"]
+    private static let prepositions: Set<Substring> = ["in","on","at","from","to","with","using","into","for","by","inside","under","over"]
+    private static let nonObjects: Set<Substring> = [
+        "make","use","create","add","get","set","select","choose","open","show","find","change","align",
+        "turn","adjust","them","these","those","this","that","something","anything","everything","things",
+        "larger","smaller","bigger","wider","taller","shorter","longer","faster","slower","louder","quieter",
+        "together","apart","automatically","manually","again","here","there","left","right","horizontally","vertically"
+    ]
+
+    private static func safeTask(_ task: String) -> Bool {
+        let words = task.split(separator: " ")
+        guard (2...12).contains(words.count) else { return false }
+        // A heading can describe enabling a display feature. Still check its
+        // object, and never extend this exception to the literal instructions.
+        return safeWords(words.first == "enable" ? Array(words.dropFirst()) : words)
+    }
+
+    private func matchingRuns(limit: Int = .max, matching: (String) -> Bool) -> [(name: String, steps: [Passage])]? {
+        var runs = [(name: String, steps: [Passage])]()
         for index in passages.indices {
             if Task.isCancelled { return nil }
             let heading = passages[index]
-            guard heading.text.utf8.count <= 400, !heading.text.contains(where: \.isNewline),
-                  !heading.text.hasSuffix("."), heading.text.first?.isNumber == false,
-                  Self.taskWords(Self.procedureWords(heading.text)) == task else { continue }
             guard index+1 < passages.count, !pageStarts.contains(index+1),
-                  passages[index+1].text.first?.isNumber == true else { continue }
+                  passages[index+1].text.first?.isNumber == true,
+                  heading.text.first?.isNumber == false, !heading.text.contains(where: \.isNewline) else { continue }
+            let name = Self.taskWords(Self.procedureWords(heading.text)).joined(separator: " ")
+            guard matching(name) else { continue }
             // A malformed duplicate must never resolve ambiguity in favour of another heading.
-            guard !truncated, Self.safeWords(task),
+            guard !truncated, runs.count < limit, Self.safeTask(name),
+                  heading.text.utf8.count <= 400, !heading.text.hasSuffix("."),
+                  heading.text.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || [32,35,45,58].contains($0) }),
                   pageStarts.contains(index) || (passages[index-1].location != heading.location &&
                     !Self.warning(passages[index-1].text)) else { return nil }
             var steps = [Passage]()
@@ -278,7 +333,7 @@ extension LessonReference {
                     let nextList = next+1 < passages.count && passages[next+1].text.hasPrefix("1. ")
                     guard row.text.count <= 96, row.text.first?.isLetter == true || row.text.hasPrefix("#"),
                           row.text.hasPrefix("#") || nextList,
-                          Self.safeWords(Self.procedureWords(row.text).split(separator: " ")) else { return nil }
+                          Self.safeTask(Self.taskWords(Self.procedureWords(row.text)).joined(separator: " ")) else { return nil }
                     break
                 }
                 guard steps.count < 6, let line = Int(previous.location.dropFirst(5)),
@@ -288,7 +343,7 @@ extension LessonReference {
                 previous = row
             }
             guard steps.count >= 2 else { return nil }
-            runs.append(steps)
+            runs.append((name,steps))
         }
         return runs
     }
@@ -318,7 +373,9 @@ extension LessonReference {
         "accessibility","administrator","admin","root","system","developer","commands","scripts","keys",
         "passwords","tokens","secrets","camera","microphone","record","disconnect","connect",
         "cancel","close","quit","restart","shutdown","return","escape","option","control","shift","alt",
-        "yes","ok","continue","submit","enable","trust","agree","clear","archive","unsubscribe"
+        "yes","ok","continue","submit","enable","trust","agree","clear","archive","unsubscribe",
+        "macros","macro","tracking","sharing","remote","network","firewall","location","contacts","storage",
+        "automation","plugins","plugin","extension","extensions","data","telemetry","recording","downloads"
     ]
 
     private static func safeWords(_ words: [Substring]) -> Bool {
