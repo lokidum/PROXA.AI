@@ -4,6 +4,49 @@ func runVoiceTests() {
     var session = VoiceSession()
     func start(_ tap: Bool = false) -> UUID { session.start(handsFree: tap, now: 0) }
     var id = start()
+    for phrase in ["Prox a stop", "Prox-ah, stop", "Pro xa stop!", "Draft hello Pro ksa stop now",
+                   "Proximity stop", "Hey proxying stop."] {
+        for final in [true, false] {
+            id = start(true)
+            check(session.receive(phrase,final:final,failed:false,id:id,now:1) == .stop,"spoken Stop variation")
+            check(session.receive("open Notes",final:true,failed:false,id:id,now:2) == .none,"cancelled speech stays closed")
+        }
+    }
+    for phrase in ["draft stop", "type bus stop", "dictate bus stop", "plan draft stop", "create plan stop",
+                   "teach me stop", "save spelling stop", "change to stop", "forget stop", "find bus stop",
+                   "search bus stop", "Chrome search stop", "draft prox bus stop", "draft aprox a stop",
+                   "a long unrecognised phrase stop", "prox a stopped", "proxy stock"] {
+        check(!VoiceSession.interrupts(phrase),"protect payloads and require an exact Stop token")
+    }
+    for pause in VoiceSession.Pause.allCases {
+        for handsFree in [true,false] {
+            id = session.start(handsFree:handsFree,now:0,pause:pause)
+            _ = session.receive("open Notes",final:false,failed:false,id:id,now:1)
+            var endpoint: Double?
+            for n in 1...70 {
+                let now = 1 + Double(n)/10
+                if session.audio(n.isMultiple(of:2) ? 0.012 : 0.020,duration:0.1,id:id,now:now) == .finishInput {
+                    endpoint = now
+                }
+            }
+            if handsFree, let limits = pause.limits {
+                check(endpoint.map { $0 >= 1+limits.background+1.8 && $0 <= 1+limits.background+1.91 } == true,"noise respects pause duration")
+                check(session.receive("open Finder",final:true,failed:false,id:id,now:8.1) == .review("open Finder"),"noisy final requires review")
+            } else {
+                check(endpoint == nil && session.phase == .capturing,"noise cannot end held or manual capture")
+            }
+        }
+    }
+    id = start(true)
+    _ = session.receive("open Notes",final:false,failed:false,id:id,now:1)
+    _ = session.receive("open Finder",final:false,failed:false,id:id,now:4)
+    check(session.audio(0.018,duration:0.1,id:id,now:5) == .none,"revision resets noisy fallback")
+    check(session.audio(0.018,duration:0.1,id:id,now:8) == .finishInput,"new stable phrase ends noisy capture")
+    check(session.receive("Prox a stop",final:false,failed:true,id:id,now:8.1) == .stop,"Stop still wins during noisy finalisation")
+    id = start(true)
+    _ = session.receive("draft hello",final:false,failed:false,id:id,now:1)
+    _ = session.release(now:2)
+    check(session.receive("draft hello",final:true,failed:false,id:id,now:3) == .run("draft hello"),"review flag is session scoped")
     for pause in VoiceSession.Pause.allCases {
         for noise in [0.0,0.006] {
             id = session.start(handsFree:true,now:0,pause:pause)

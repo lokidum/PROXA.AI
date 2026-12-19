@@ -21,6 +21,7 @@ struct VoiceSession {
     private(set) var id = UUID()
     private(set) var transcript = ""
     private var guidedTime = false
+    private var requiresReview = false
     private var handsFree = false
     private var lastBuffer: TimeInterval?
     private var heardSound = false
@@ -55,18 +56,35 @@ struct VoiceSession {
         complete(transcript.isEmpty ? .failed(reason) : .review(transcript))
     }
 
+    // Only the reserved wake phrase interrupts a longer utterance. A short
+    // command ending in Stop can also be a mistranscribed app name. Never
+    // infer that from a payload, including a still-incomplete command.
+    static func interrupts(_ text: String) -> Bool {
+        let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+        for i in words.indices where words[i] == "stop" && i > 0 {
+            let name = words[i-1]
+            if name == "proxa" || name == "proxy" || name == "proxes" { return true }
+            if i >= 2 {
+                let first = words[i-2]
+                if first == "prox" && (name == "a" || name == "ah") { return true }
+                if first == "pro" && (name == "xa" || name == "ksa") { return true }
+            }
+        }
+        let command = Command.parse(text)
+        if command == .stop { return true }
+        guard command == nil, (2...3).contains(words.count), words.last == "stop",
+              let first = words.first else { return false }
+        switch first {
+        case "draft", "type", "dictate", "plan", "create", "teach", "change",
+             "save", "forget", "find", "search", "google", "chrome", "open":
+            return false
+        default: return true
+        }
+    }
+
     mutating func receive(_ text: String, final: Bool, failed: Bool, id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase != .idle else { return .none }
-        // Speech callbacks can contain the entire utterance, including
-        // words after the interruption. Reserve this pair only for speech.
-        let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
-        // Australian English rendered the name as Proxy alone and Proxes mid-command.
-        let interrupted = zip(words, words.dropFirst()).contains { name, action in
-            (name == "proxa" || name == "proxy" || name == "proxes") && action == "stop"
-        }
-        if interrupted || Command.parse(text) == .stop {
-            return complete(.stop)
-        }
+        if Self.interrupts(text) { return complete(.stop) }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // A recogniser can queue another callback before the tap closes.
         // A duplicate must not extend the release window. A correction or
@@ -83,6 +101,7 @@ struct VoiceSession {
             return recover("No local transcript. Check speech settings.")
         }
         guard final else { return .none }
+        if requiresReview { return complete(.review(clean)) }
         if phase == .finishing || (handsFree && pause != .manual) { return complete(.run(clean)) }
         phase = .heldFinal
         deadline = now + 8
@@ -110,6 +129,14 @@ struct VoiceSession {
         if handsFree, !transcript.isEmpty, let limits = pause.limits,
             (quietDuration >= limits.quiet && stable >= limits.quiet) ||
             (background.steadyDuration >= limits.background && stable >= limits.background) {
+            return release(now: now)
+        }
+        // In a noisy room neither quiet detector may settle. Ask for a
+        // final rather than waiting the full 35 seconds. A stationary text
+        // hypothesis does not prove a pause, so even the final needs review.
+        if handsFree, !guidedTime, !transcript.isEmpty, let limits = pause.limits,
+           stable >= limits.background + 1.8 {
+            requiresReview = true
             return release(now: now)
         }
         return .none
