@@ -6,6 +6,17 @@ Choose Learning mode or say “I want to learn music” in Drive. Answer by voic
 
 Proxa checks the front app on each turn. Accessibility can identify familiar controls. Optional local toolbar recognition in supported creative apps requires macOS 14.2 or later and existing screen access. It checks at most the top 20 percent of the window, capped at 96 points high. It cannot understand the entire canvas. Built-in exercises cover music, video and code. Broader explanations depend on an available on-device Apple language model. Check instructions against your app.
 
+### Learn from one file
+
+Select the paperclip in Learning mode or say “Learn from a file” in Drive. Selecting a document starts a new, temporary lesson. The microphone stays off while you choose. Type your question or select Talk to Proxa to resume voice. A file lesson uses the chosen file independently of the front app. It does not scan the screen or run desktop commands.
+
+- Use a local PDF with selectable text up to 100 pages and 8 MiB, or a UTF-8 TXT or Markdown file up to 1 MiB. Encrypted files, links, cloud-only content and image-only PDFs are unsupported. If the card says “Part of file only”, try a shorter document. The search covers up to 120,000 characters and 512 passages.
+- Use words from the source. Proxa ranks up to four matching passages locally. The model can explain one passage. The app checks the quotation against the source and supplies the page or line number. Check the meaning yourself. A matching quotation does not guarantee the explanation is accurate.
+- “Show source” shows a candidate passage. “Next” and “Back” move through the candidates. Before your first search they browse the original passages. “Explain that” asks about the current passage. “Read aloud” reads the answer or the passage being browsed. “Read source” reads the quotation. For exact spoken wording, turn the mic off and use the speaker button on a typed lesson. While listening, the voice substitutes some emergency words to avoid triggering Stop.
+- File answers are silent until requested. Use “Remove file” to return to Learning. Stop clears the reference, pending answers and lesson context. No permanent library is created. Original files are unchanged.
+
+[Example source card](previews/Reference.png)
+
 ### Spoken and illustrated lessons
 
 Proxa speaks lesson replies by default, including replies to typed questions. For private use, turn off **Speak lesson replies** in Settings before entering text. The speaker button reads a step or silences the voice. During narration, the lesson microphone accepts Stop only. Wait for Listening before answering. The app drops recognition results that overlap its own speech. Use Option Escape if speech fails. With VoiceOver enabled, typed lessons use accessibility announcements.

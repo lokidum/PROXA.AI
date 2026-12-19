@@ -559,8 +559,8 @@ final class Strip: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         model.focus += 1
     }
-    func applicationWillTerminate(_ notification:Notification) { stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
-    @objc func quit() { endDrive(); pointer.hide(); resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
+    func applicationWillTerminate(_ notification:Notification) { tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
+    @objc func quit() { tutor.clear(); endDrive(); pointer.hide(); resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
         let ok = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
@@ -651,6 +651,7 @@ final class Strip: NSPanel {
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         guard !model.guided, island.page != .meeting, island.page != .writing, island.numbersID == nil, island.phase != .approval else { return }
+        if !model.practice, LessonLibrary.wantsFile(text) { chooseLessonDocument(); return }
         if !model.practice, LearningSession.request(text) != nil {
             stop()
             model.mode = .learn

@@ -1,4 +1,4 @@
-# Proxa 0.33.0 | Build record
+# Proxa 0.34.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -255,3 +255,9 @@ The native smoke suite exercises target placement, click-through behaviour, focu
 ## Music checks for 0.32
 
 The teacher check now decodes nine examples in AVAudioPlayer without playing them. It also compares all three speech rates and confirms the draft rate stays unchanged. Core tests inspect WAV lengths, amplitude, rests and pitched intervals. The smoke test cancels a lesson example before audio output starts, verifies the mic stays off and exercises stale progress and completion callbacks. Live speaker, microphone and VoiceOver checks are still required.
+
+## Document checks for 0.34
+
+Run `./test.sh` to create temporary local fixtures and verify file limits, exact excerpts and page numbering. The native smoke suite exercises removal, Stop, command isolation and source browsing. On a supported Mac run `build.nosync/reference-check --local` for the optional model test. It supplies a fictional instruction, a practice time and an unsupported question about price. It never reads a personal document.
+
+The file loader checks cancellation between PDFKit calls. Stop invalidates the result immediately. A synchronous PDFKit call already running can finish on the worker before its memory is released. An independent ten second deadline clears the loading state.

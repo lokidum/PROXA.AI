@@ -4,6 +4,7 @@ import SwiftUI
 /// This coach cannot call an action executor. Prompts, replies and window
 /// observations live only in this session. Stop invalidates every pending turn.
 @MainActor @Observable final class LearningCoach {
+    let library = LessonLibrary()
     var session = LearningSession()
     var input = ""
     var source = "Use the front app for context"
@@ -40,7 +41,11 @@ import SwiftUI
     }
     var reading = false
     var thinking = false
-    var message:String { reply.isEmpty ? session.prompt : reply }
+    var message:String {
+        if library.loading { return "Reading on this Mac…" }
+        if !library.answer.isEmpty { return library.answer }
+        return reply.isEmpty ? session.prompt : reply
+    }
     private var revision = UUID()
     @ObservationIgnored private var pending:Task<Void,Never>?
     @ObservationIgnored private var context:LearningSnapshot?
@@ -48,8 +53,20 @@ import SwiftUI
     @ObservationIgnored private let request = TutorRequest()
     var stages:[String] = []
 
-    func clear() {
+    func prepareForPicker() {
         endHint()
+        context = nil
+        revision = UUID()
+        pending?.cancel()
+        pending = nil
+        request.cancel()
+        if thinking { reply = "Ask again when you’re ready." }
+        reading = false
+        thinking = false
+    }
+    func clear(resuming owner:App? = nil) {
+        library.clear()
+        endHint(resuming:owner)
         revision = UUID()
         request.cancel()
         stages = []
@@ -84,14 +101,28 @@ import SwiftUI
         guard !owner.model.practice, !owner.model.guided, owner.model.mode == .learn,
               owner.island.page != .meeting, owner.island.page != .writing else { return }
         if Command.parse(text) == .stop { owner.stop(); return }
+        guard !library.busy else { return }
         endHint(resuming:owner)
         pointer = owner.pointer
         input = ""
         audioNotice = ""
+        let key = Command.normal(text)
+        if library.attached && ["remove file","forget document","detach document","remove document","new topic","new goal","start over","change goal"].contains(key) {
+            clear(resuming:owner)
+            return
+        }
+        if !library.attached && !library.answer.isEmpty { library.clear() }
         if let pace = TeacherPace.requested(text) {
             UserDefaults.standard.set(pace.rawValue,forKey:TeacherPace.key)
             audioNotice = "Teacher pace · " + pace.rawValue
             announce(owner,wordsOverride:audioNotice)
+            return
+        }
+        if library.attached {
+            if ["read aloud","read that aloud","read this step","read answer","repeat","repeat that","read source"].contains(key) {
+                let content = key == "read source" ? library.quote : library.spokenText
+                if !content.isEmpty { announce(owner,force:true,wordsOverride:content) }
+            } else { library.ask(text) }
             return
         }
         if TeacherPace.playRequest(text) {
@@ -175,6 +206,8 @@ import SwiftUI
                     self.reply = answer
                     self.stages = nodes
                     self.remember(.teacher,([answer] + nodes).joined(separator:" "))
+                case .referenced:
+                    self.reply = "Please ask again."
                 case .unavailable(let reason):
                     self.source = "Local tutor unavailable"
                     self.reply = reason
@@ -243,8 +276,8 @@ import SwiftUI
         guard owner.model.mode == .learn, owner.island.page == .drive ||
               (owner.model.continuous && owner.island.page == .compact) else { return }
         let diagram = session.diagram.map { " " + $0.description } ?? ""
-        let words = wordsOverride ?? (message + diagram + (stages.isEmpty ? "" : ". " + stages.joined(separator:", then ")))
-        if NSWorkspace.shared.isVoiceOverEnabled && !owner.model.continuous {
+        let words = wordsOverride ?? (library.attached ? library.spokenText : message + diagram + (stages.isEmpty ? "" : ". " + stages.joined(separator:", then ")))
+        if NSWorkspace.shared.isVoiceOverEnabled && !owner.model.continuous && !library.attached {
             NSAccessibility.post(element:owner.panel,notification:.announcementRequested,
                 userInfo:[.announcement:words,.priority:NSAccessibilityPriorityLevel.medium.rawValue])
             return
@@ -256,7 +289,7 @@ import SwiftUI
             self?.finishOutput(owner,token:token)
         }
         narrator.cancelled = done
-        narrator.start(LessonAudio.line(words),teaching:true,progress:{ _ in },finished:done)
+        narrator.start(library.attached && !owner.model.continuous ? words : LessonAudio.line(words),teaching:true,progress:{ _ in },finished:done)
     }
 }
 
@@ -269,9 +302,20 @@ import SwiftUI
             HStack(spacing:8) {
                 Image(systemName:owner.model.recording ? "mic.fill" : "book")
                     .foregroundStyle(Ink.accent)
-                Text(tutor.session.heading).font(.system(size:16,weight:.semibold)).lineLimit(1)
+                Text(tutor.library.attached ? tutor.library.name : tutor.session.heading).font(.system(size:16,weight:.semibold)).lineLimit(1)
                 Spacer()
-                if tutor.reading || tutor.thinking { ProgressView().controlSize(.small) }
+                if tutor.reading || tutor.thinking || tutor.library.loading || tutor.library.answering { ProgressView().controlSize(.small) }
+                if !compact || tutor.library.attached {
+                    Button {
+                        if tutor.library.attached { tutor.respond("remove file",owner:owner) }
+                        else { tutor.library.choose(owner) }
+                    } label: {
+                        Image(systemName:tutor.library.attached ? "xmark.circle" : "paperclip")
+                            .foregroundStyle(Ink.accent).frame(width:44,height:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(tutor.library.busy)
+                        .accessibilityLabel(tutor.library.attached ? "Remove file and clear lesson" : "Learn from a file")
+                        .help(tutor.library.attached ? "Remove file and clear lesson" : "Choose a local PDF, TXT or Markdown file")
+                }
                 if let diagram = tutor.session.diagram, MusicExample(diagram:diagram) != nil {
                     Button {
                         if tutor.playingExample { tutor.silence(resuming:owner) }
@@ -294,15 +338,24 @@ import SwiftUI
                     Text(tutor.speaking && owner.model.recording ? "Stop only" : owner.model.recording ? "Listening" : "Mic off").font(.caption).foregroundStyle(Ink.soft)
                 }
             }
-            if !tutor.session.goal.isEmpty || tutor.reading || !tutor.audioNotice.isEmpty {
+            if tutor.library.attached {
+                Label(tutor.library.truncated ? "Part of file only · On this Mac" : "File only · Read aloud on request",systemImage:"lock.fill")
+                    .foregroundStyle(Ink.soft).font(.caption)
+            } else if !tutor.session.goal.isEmpty || tutor.reading || !tutor.audioNotice.isEmpty {
                 Text(tutor.reading ? "Checking the front app…" : !tutor.audioNotice.isEmpty ? tutor.audioNotice : tutor.source)
                     .foregroundStyle(Ink.soft).font(.caption).lineLimit(2)
             }
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
-                Text(tutor.message).font(.system(size:17)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
+                Text(verbatim:tutor.message).font(.system(size:17)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                     .frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
-                if !tutor.stages.isEmpty {
+                if tutor.library.attached && !tutor.library.quote.isEmpty {
+                    VStack(alignment:.leading,spacing:6) {
+                        Label(tutor.library.browsing ? tutor.library.location : "AI answer · Check " + tutor.library.location,systemImage:"doc.text").font(.caption.bold()).foregroundStyle(Ink.accent)
+                        Text(verbatim:tutor.library.quote).font(.system(size:15)).textSelection(.enabled)
+                            .fixedSize(horizontal:false,vertical:true)
+                    }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Ink.mist,in:.rect(cornerRadius:12))
+                } else if !tutor.stages.isEmpty {
                     ConceptDiagram(stages:tutor.stages)
                 } else if let diagram = tutor.session.diagram {
                     LessonDiagram(diagram:diagram,slot:tutor.slot)
@@ -311,14 +364,14 @@ import SwiftUI
             }.id(tutor.message)
             if !compact {
                 HStack {
-                    TextField("I want to learn music",text:$tutor.input)
+                    TextField(tutor.library.attached ? "Ask about this file" : "I want to learn music",text:$tutor.input)
                         .textFieldStyle(.plain).onSubmit { send() }
                     Button(action:send) { Image(systemName:"arrow.up.circle.fill").font(.system(size:25)).foregroundStyle(Ink.accent).frame(width:40,height:42) }
                         .accessibilityLabel("Ask Proxa").disabled(tutor.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                }.padding(.leading,12).background(.white.opacity(0.86),in:.rect(cornerRadius:13))
+                }.disabled(tutor.library.busy).padding(.leading,12).background(.white.opacity(0.86),in:.rect(cornerRadius:13))
             } else {
                 HStack {
-                    ForEach(["Back","Repeat","Next","Look again"],id:\.self) { label in
+                    ForEach(tutor.library.attached ? ["Back","Read aloud","Next","Show source"] : ["Back","Repeat","Next","Look again"],id:\.self) { label in
                         Button(label) { owner.tutor.respond(label,owner:owner) }.buttonStyle(.plain)
                             .frame(maxWidth:.infinity,minHeight:40).contentShape(.rect)
                     }

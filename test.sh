@@ -13,3 +13,7 @@ swiftc -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/ImageReader
 build.nosync/image-fixture
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/LocalTutor.swift apps/macos/TutorRequest.swift tools/TutorCheck.swift -o build.nosync/tutor-check
 build.nosync/tutor-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift apps/macos/LessonFile.swift tools/LessonFileCheck.swift -o build.nosync/lesson-file-check
+build.nosync/lesson-file-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/ReferenceTutorCheck.swift -o build.nosync/reference-check
+build.nosync/reference-check

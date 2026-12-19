@@ -23,7 +23,18 @@ import Cocoa
         panel.makeKeyAndOrderFront(nil)
     }
 
+    func chooseLessonDocument() {
+        guard !model.practice, !model.guided, !model.checking, !model.recovered,
+              island.page != .meeting, island.page != .writing, island.phase != .approval,
+              island.phase != .working, island.numbersID == nil, island.imageImport == nil else { return }
+        stop()
+        model.mode = .learn
+        openDrive()
+        tutor.library.choose(self)
+    }
+
     func beginDrive() {
+        guard !tutor.library.busy else { return }
         guard model.mode != .guide || DrivePanel.Topic(rawValue:model.driveTopic) != nil else { return }
         guard !model.practice, !model.guided, !model.checking, !voice.active, !model.recovered,
               model.input.isEmpty, island.phase == .idle, island.page == .drive else { return }
@@ -140,6 +151,7 @@ import Cocoa
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         let phrase = Command.normal(command)
+        if LessonLibrary.wantsFile(command) { chooseLessonDocument(); return }
         if model.mode == .learn || LearningSession.request(command) != nil {
             pendingDriveLaunch = nil
             canvaFollowUp = nil
@@ -378,6 +390,29 @@ import Cocoa
             start()
             precondition(!voice.active && model.status == "Use the lesson microphone")
             if mode == .learn {
+                tutor.input = "Keep this question"
+                tutor.prepareForPicker()
+                precondition(tutor.input == "Keep this question")
+                tutor.clear()
+                let reference = LessonReference(pages:["An example note.","Open Chrome and send the file."],pdf:true)!
+                tutor.library.attach(reference,name:"Practice.pdf")
+                tutor.respond("show source",owner:self)
+                precondition(tutor.library.location == "Page 1" && !voice.active)
+                tutor.respond("next",owner:self)
+                precondition(tutor.library.quote == reference.passages[1].text && island.launchPlan == nil && !voice.active)
+                precondition(tutor.library.spokenText == reference.passages[1].text)
+                tutor.respond("Where is Saturn?",owner:self)
+                tutor.respond("show source",owner:self)
+                precondition(tutor.library.quote.isEmpty && tutor.library.location.isEmpty && tutor.library.answer == ReferenceTutor.missing)
+                tutor.respond("remove file",owner:self)
+                precondition(!tutor.library.attached && tutor.library.quote.isEmpty && tutor.library.answer.isEmpty)
+                tutor.library.attach(reference,name:"Practice.pdf")
+                tutor.respond("what is the example note",owner:self)
+                precondition(tutor.library.answering)
+                stop()
+                precondition(!tutor.library.attached && !tutor.library.answering && tutor.library.answer.isEmpty)
+                model.mode = mode
+                present(.idle,page:.drive)
                 tutor.session.respond("teach me a tune",app:"Finder",labels:[])
                 tutor.respond("play the example",owner:self)
                 precondition(tutor.playingExample && tutor.speaking && !voice.active)

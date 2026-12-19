@@ -16,6 +16,10 @@ Use the Mac’s own model now. Add one optional local vision model after compari
 - The app keeps lesson history in memory. Stop, a new goal or a mode change clears lesson context. Window changes invalidate pending answers. A 12 second deadline prevents an unresponsive model from holding the lesson open. Speech recognition and Stop remain independent of language generation. The model never receives a desktop executor.
 - Open questions need a compatible local model. Without it, Proxa explains the limitation and keeps built-in exercises usable. Current model requests return a complete answer before narration begins.
 
+## File lessons in 0.34
+
+One explicitly chosen local document now supplies temporary knowledge. Matching is lexical. The model receives at most four matching passages with the question, without app or screen context. Proxa derives the location from the selected passage and verifies the quoted text literally. Source browsing also works without the model. This covers single-file lessons. Semantic retrieval across manuals, persistent indexes and folder permissions remain future work.
+
 ## Hardware and selection
 
 On the development Mac, an M4 Pro with 24 GiB of unified memory, the system reported about 21 GiB of free disk. The installed Apple model was available. No separate model was installed for these tests. Those figures describe one machine and will change.

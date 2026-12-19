@@ -152,7 +152,7 @@ import SwiftUI
                     Label(model.ready ? (model.mode == .learn ? "Talk to Proxa" : model.mode.teaching ? "Start lesson" : "Start Drive") : "Enable voice",systemImage:"mic.fill")
                         .font(.system(size:17,weight:.semibold)).foregroundStyle(.white)
                         .frame(maxWidth:.infinity,minHeight:48).background(Ink.primary,in:.rect(cornerRadius:15))
-                }.disabled(model.mode == .guide && model.driveTopic.isEmpty && model.ready)
+                }.disabled(owner.tutor.library.busy || (model.mode == .guide && model.driveTopic.isEmpty && model.ready))
                 .accessibilityHint(model.mode.teaching ? "Listen for lesson questions until Stop." : "Listen until Stop. Ordinary commands run immediately in Drive.")
                 Button { run(model.pointerVisible ? "Hide pointer" : "Show pointer") } label: {
                     Image(systemName:model.pointerVisible ? "cursorarrow.slash" : "cursorarrow")
@@ -171,6 +171,7 @@ import SwiftUI
         if model.practice { return "Exit practice in the command panel to use Drive." }
         if model.recovered || !model.input.isEmpty { return "Choose Type to review your pending command." }
         if model.mode == .learn {
+            if owner.tutor.library.attached { return "“Show source” · “Read aloud” · “Remove file”" }
             if let diagram = owner.tutor.session.diagram, MusicExample(diagram:diagram) != nil {
                 return "Try “Play the example” or “Speak slower”"
             }

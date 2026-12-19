@@ -1,4 +1,4 @@
-# Proxa 0.33.0 | Voice control for Mac
+# Proxa 0.34.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -7,6 +7,10 @@ Open Proxa in your personal Applications folder. The **Hurricane P logo** in the
 [MVP readiness and remaining work](docs/Readiness.md)
 
 [Local AI plan, provider options and automated tests](docs/Intelligence.md)
+
+## Learn from a document
+
+Choose the paperclip in Learning mode, or say “Learn from a file”. Select a local PDF, TXT or Markdown file. Ask a question using a term from your document. Check the supporting quote, then say “Explain that” or “Show source”. [File lesson guide](docs/Drive.md#learn-from-one-file)
 
 ## Proxa Drive
 

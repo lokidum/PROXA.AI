@@ -7,6 +7,7 @@ enum TutorResult:Sendable {
     case lesson(String,[String])
     case unavailable(String)
     case timedOut
+    case referenced(String,Int,String)
 }
 
 /// This is a text-only boundary. No desktop, network or file tools are passed to the model.

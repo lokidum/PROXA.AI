@@ -58,7 +58,7 @@ import Foundation
             switch result {
             case .lesson(let title, _): events.append(title)
             case .timedOut: events.append("timeout")
-            case .unavailable: preconditionFailure("Unexpected availability result")
+            case .unavailable, .referenced: preconditionFailure("Unexpected availability result")
             }
         }
         for scenario in ["stop", "timeout", "supersede"] {

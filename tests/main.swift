@@ -1,6 +1,7 @@
 import Foundation
 var checks = 0
 checkLearning()
+checkLessonReference()
 checkMusicExamples()
 check(TeacherPace.requested("Speak more slowly.") == .gentle,"spoken gentle pace")
 check(TeacherPace.requested("speed up") == .quick,"brisk pace")

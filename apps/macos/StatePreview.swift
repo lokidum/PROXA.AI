@@ -84,6 +84,12 @@ import SwiftUI
         tutor.stages = ["Pedals turn","Chain moves","Rear wheel turns"]
         _ = capture(card,"concept")
         tutor.clear()
+        let manual = LessonReference(pages:["A bar has four beats in common time.","For a simple backbeat, place the snare on beats two and four."],pdf:true)!
+        tutor.library.attach(manual,name:"Rhythm basics.pdf")
+        tutor.library.ask("next")
+        tutor.library.ask("next")
+        _ = capture(card,"reference")
+        tutor.clear()
         model.mode = .selfDrive
         present(.idle,page:.preferences)
         _ = capture(card,"preferences")
