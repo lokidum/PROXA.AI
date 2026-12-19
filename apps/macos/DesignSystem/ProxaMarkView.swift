@@ -68,6 +68,8 @@ struct MarkTransition {
             let src = previous[i], dst = target[i]
             target[i].pos = dst.pos + (src.pos-dst.pos)*remaining
             target[i].alpha += (src.alpha-dst.alpha)*remaining
+            target[i].listeningWeight += (src.listeningWeight-dst.listeningWeight)*remaining
+            target[i].blade += (src.blade-dst.blade)*remaining
             target[i].radius += (src.radius-dst.radius)*remaining
             if remaining > 0.5 { target[i].strand = src.strand }
         }
@@ -124,7 +126,38 @@ struct MarkFrame: View {
             let scale = 42*2.6/max(1.4,2.6-z)
             return Node(p:CGPoint(x:rx*scale,y:ry*scale),z:z,r:sample.radius*scale,a:sample.alpha,strand:sample.strand)
         }
-        let order = nodes.indices.sorted { nodes[$0].z == nodes[$1].z ? $0 < $1 : nodes[$0].z < nodes[$1].z }
+        // Only a nearly complete branded silhouette has safe contour topology.
+        // Blend through the ordinary stroke renderer during unrelated morphs.
+        let coverage = min(1,max(0,((points.first?.blade ?? 0)-0.86)/0.14))
+        ctx.clip(to:disc)
+        if coverage > 0 {
+            let light = sin(t*1.4 + yaw*2 + pitch)
+            // Use the interpolated waveform opacity so the meter also fades
+            // continuously through an interrupted listening transition.
+            let listening = points[0].listeningWeight
+            let strength = nodes[96].a * listening
+            if strength > 0 {
+                let power = max(0,min(1,(strength-0.72)/0.28))
+                var meter = Path()
+                for index in 0..<48 {
+                    let angle = Double(index)*Double.pi/24
+                    let x = cos(angle), y = sin(angle)
+                    guard abs(y) > 0.28 else { continue }
+                    let length = 1.4 + power*(3.2 + 2.4*sin(angle*6-t*6))
+                    meter.move(to:CGPoint(x:x*29,y:y*29))
+                    meter.addLine(to:CGPoint(x:x*(29+length),y:y*(29+length)))
+                }
+                let tint = high ? Color.white : MarkPalette.aqua
+                ctx.stroke(meter,with:.color(tint.opacity(coverage*strength*(high ? 1 : 0.78))),
+                           style:StrokeStyle(lineWidth:1.65,lineCap:.round))
+            }
+            for range in [40..<68,68..<96,0..<40] {
+                drawBlade(&ctx,nodes:nodes,range:range,light:light,strength:coverage,listening:listening)
+            }
+        }
+        let first = coverage == 1 ? 96 : 0
+        if first == 96 && nodes[first].a == 0 { return }
+        let order = (first..<nodes.count).sorted { nodes[$0].z == nodes[$1].z ? $0 < $1 : nodes[$0].z < nodes[$1].z }
         // Draw connected spans with rounded joins. Never bridge separate ribbons.
         func span(_ i:Int) -> Path {
             let n = nodes[i]
@@ -140,11 +173,10 @@ struct MarkFrame: View {
             line.addLine(to:CGPoint(x:n.p.x+0.01,y:n.p.y))
             return line
         }
-        ctx.clip(to:disc)
         if !high {
             for i in order where nodes[i].a > 0.04 {
                 let n = nodes[i]
-                ctx.stroke(span(i),with:.color(base.opacity(n.a*0.10)),style:StrokeStyle(lineWidth:n.r*3.8,lineCap:.round))
+                ctx.stroke(span(i),with:.color(base.opacity(n.a*0.10*(i < 96 ? 1-coverage : 1))),style:StrokeStyle(lineWidth:n.r*3.8,lineCap:.round))
             }
         }
         let tint = Gradient(colors:[edge,.white,base,base.opacity(0.72)])
@@ -161,9 +193,70 @@ struct MarkFrame: View {
             let ny = length > 0.001 ? dx/length : 1.0
             let start = CGPoint(x:n.p.x-r*nx,y:n.p.y-r*ny)
             let end = CGPoint(x:n.p.x+r*nx,y:n.p.y+r*ny)
-            ctx.opacity = n.a * (high ? 1 : intensity)
+            ctx.opacity = n.a * (high ? 1 : intensity) * (i < 96 ? 1-coverage : 1)
             ctx.stroke(path,with:high ? .color(.white) : .linearGradient(tint,startPoint:start,endPoint:end),
                        style:StrokeStyle(lineWidth:2*r,lineCap:.round))
         }
+    }
+
+    /// A closed strip follows each projected centreline. Each edge and its
+    /// reflection share normals, so the highlight stays on the blade in orbit.
+    private func drawBlade(_ context: inout GraphicsContext, nodes: [Node],
+                           range: Range<Int>, light: Double, strength: Double, listening: Double) {
+        var ctx = context
+        ctx.opacity = strength
+        var centres = [CGPoint]()
+        var normals = [CGPoint]()
+        centres.reserveCapacity(range.count)
+        normals.reserveCapacity(range.count)
+        for i in range {
+            let before = nodes[max(range.lowerBound,i-1)].p
+            let after = nodes[min(range.upperBound-1,i+1)].p
+            let dx = after.x-before.x, dy = after.y-before.y
+            let length = hypot(dx,dy)
+            let u = Double(i-range.lowerBound)/Double(range.count-1)
+            let tip = min(1, min(u,1-u)*12)
+            let width = nodes[i].r * (high ? 1.42 : 1.32) * tip
+            centres.append(nodes[i].p)
+            normals.append(length < 0.001 ? .zero : CGPoint(x:-dy*width/length,y:dx*width/length))
+        }
+        func edge(_ i:Int, _ offset:Double) -> CGPoint {
+            CGPoint(x:centres[i].x+normals[i].x*offset,y:centres[i].y+normals[i].y*offset)
+        }
+        func strip(_ low:Double,_ high:Double) -> Path {
+            var path = Path()
+            path.move(to:edge(0,low))
+            for i in centres.indices.dropFirst() { path.addLine(to:edge(i,low)) }
+            for i in centres.indices.reversed() { path.addLine(to:edge(i,high)) }
+            path.closeSubpath()
+            return path
+        }
+        let body = strip(-1,1)
+        if high {
+            ctx.fill(body,with:.color(.white))
+            return
+        }
+        let gleam = MarkPalette.cyan
+        let deep = Color.proxaBlue
+        let top = CGPoint(x:-25+light*9,y:-36)
+        let bottom = CGPoint(x:22,y:34)
+        let bodyTint = Gradient(colors:[deep,gleam,MarkPalette.ink,deep,gleam])
+        ctx.fill(strip(-1.32,1.32),with:.color(gleam.opacity(0.10)))
+        ctx.fill(body,with:.linearGradient(bodyTint,startPoint:top,endPoint:bottom))
+        let sheen = Gradient(colors:[.white,gleam,deep.opacity(0.5),MarkPalette.aqua,.white])
+        ctx.fill(strip(-0.92,0.34),with:.linearGradient(sheen,startPoint:top,endPoint:bottom))
+        if listening > 0 {
+            let wash = Gradient(colors:[.proxaSeaGlass,MarkPalette.aqua.opacity(0.34),.proxaSeaGlass])
+            var reflection = ctx
+            reflection.opacity *= listening*0.82
+            reflection.fill(body,with:.linearGradient(wash,startPoint:top,endPoint:bottom))
+        }
+        let glint = CGPoint(x:light*19,y:-10+light*11)
+        ctx.fill(strip(-0.84,-0.59),with:.radialGradient(Gradient(colors:[.white,gleam.opacity(0.32),.white.opacity(0.8)]),
+                 center:glint,startRadius:1,endRadius:32))
+        ctx.fill(strip(0.60,0.87),with:.linearGradient(Gradient(colors:[gleam,.white.opacity(0.22),MarkPalette.haze]),
+                 startPoint:top,endPoint:bottom))
+        ctx.stroke(body,with:.linearGradient(Gradient(colors:[.white,gleam.opacity(0.44),.white.opacity(0.8)]),
+                   startPoint:top,endPoint:bottom),lineWidth:0.62)
     }
 }

@@ -5,6 +5,8 @@ struct RibbonPoint: Sendable {
     var radius: Double
     var alpha: Double
     var strand: Int
+    var blade: Double = 0
+    var listeningWeight: Double = 0
 }
 
 /// Centred, y down. Every pose has the same sample budget. Paths only join
@@ -43,38 +45,69 @@ enum ProxaGeometry {
             }
         }
         switch state {
-        case .idle, .offline:
-            let idle = state == .idle
-            let breath = idle ? (1 - cos(time * pi / 2)) / 2 : 0
-            let size = idle ? 0.97 + 0.05 * breath : 0.88
-            let alpha = idle ? 1.0 : 0.68
+        case .idle, .listening:
+            let listening = state == .listening
+            let breath = (1 - cos(time*pi/2)) / 2
+            let size = listening ? 0.64 + 0.025*level : 0.97 + 0.05*breath
+            // The stem and two crescents share the same winding and point
+            // identities in both poses. Leave the centre of the eye open.
+            func curve(_ u: Double, _ a: SIMD2<Double>, _ b: SIMD2<Double>,
+                       _ c: SIMD2<Double>, _ d: SIMD2<Double>) -> SIMD2<Double> {
+                let v = 1 - u
+                let first = a*(v*v*v) + b*(3*v*v*u)
+                let last = c*(3*v*u*u) + d*(u*u*u)
+                return first + last
+            }
+            func blade(_ position: SIMD2<Double>, _ u: Double, _ depth: Double) -> RibbonPoint {
+                let z = depth + 0.065*sin(tau*u + time*0.85)
+                let width = 0.026 + 0.098*pow(max(0, sin(pi*u)), 0.78)
+                var point = p(position.x*size, position.y*size, z, max(0.025, width*min(1,size)))
+                point.blade = 1
+                point.listeningWeight = listening ? 1 : 0
+                return point
+            }
+            sample(40) { u in
+                let position = u < 0.58
+                    ? curve(u/0.58, [-0.52,0.88], [-0.27,0.69], [-0.49,0.30], [-0.39,-0.04])
+                    : curve((u-0.58)/0.42, [-0.39,-0.04], [-0.32,-0.29], [-0.14,-0.45], [0.07,-0.41])
+                return blade(position, u, 0.10)
+            }
+            for side in [1.0, -1.0] {
+                sample(28) { u in
+                    let arc = u < 0.56
+                        ? curve(u/0.56, [-0.78,0.19], [-0.83,-0.29], [-0.55,-0.72], [-0.10,-0.72])
+                        : curve((u-0.56)/0.44, [-0.10,-0.72], [0.24,-0.72], [0.47,-0.45], [0.29,-0.16])
+                    let centre = SIMD2<Double>(0,-0.17)
+                    return blade(centre + (arc-centre)*side, u, -0.04)
+                }
+            }
+            // Keep the hidden flanks in place so the waveform grows from
+            // silence without crossing the logo when listening starts.
+            for side in [-1.0, 1.0] {
+                sample(24) { u in
+                    let envelope = sin(pi*u)
+                    let wave = sin(4*pi*u + time*6)
+                    let amplitude = listening ? level*0.24 : 0
+                    return p(side*(0.59 + 0.39*u), amplitude*envelope*wave, 0,
+                             0.026 + 0.008*envelope, listening ? 0.72 + 0.28*level : 0)
+                }
+            }
+        case .offline:
+            let size = 0.88, alpha = 0.68
             sample(32) { u in
                 p(size * (-0.34 - 0.06*sin(pi*u)), size * (-0.22 + u*1.12),
                   sin(u*pi)*0.14, 0.11 - 0.08*u, alpha)
             }
             for arm in 0..<2 {
-                sample(idle ? 56 : 44) { u in
-                    let twist = idle ? sin(time*0.6)*0.12 : 0
-                    let angle = u*pi*1.44 + Double(arm)*pi + twist - 0.6
+                sample(44) { u in
+                    let angle = u*pi*1.44 + Double(arm)*pi - 0.6
                     let radius = 0.155 + u*0.49
-                    let z = 0.18*sin(angle*2 + (idle ? time*0.8 : 0))
+                    let z = 0.18*sin(angle*2)
                     return p(size*(0.04 + radius*cos(angle)), size*(-0.22 + radius*sin(angle)),
                              z, 0.025 + 0.079*sin(pi*u), alpha)
                 }
             }
-            if !idle { line(24, [(-0.64,0.61),(0.64,-0.61)], 0.052, arrival) }
-        case .listening:
-            sample(72) { u in
-                let a = tau*u
-                let r = 0.52 + level*(0.075 + 0.046*cos(a*8 + time*6))
-                return p(r*cos(a), r*sin(a), 0.08*cos(a*2 + time*3), 0.039)
-            }
-            sample(72) { u in
-                let x = u*2-1
-                let gain = (0.10 + 0.34*level) * sin(pi*u)
-                let wave = sin(x*17 - time*6) * (0.65 + 0.35*cos(x*9 + time*3))
-                return p(0.94*x, gain*wave, 0.18, 0.043)
-            }
+            line(24, [(-0.64,0.61),(0.64,-0.61)], 0.052, arrival)
         case .transcribing:
             sample(96) { u in
                 p(1.84*u-0.92, -0.1 + 0.29*sin(tau*1.65*u - 4*time)*sin(u*pi),

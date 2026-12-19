@@ -101,3 +101,5 @@ Version 0.57.0 estimates 44 out of 100. One additional meeting point covers loca
 Version 0.58.0 retains 44 out of 100. The early Canva follow-up has simulated coverage. A live search, interrupted search and spoken follow-up across listening sessions still need verification.
 
 Version 0.59.0 retains 44 out of 100. Drive now distinguishes more writing payloads from interruptions. Generated cancellation, literal wake recognition and live microphone reliability are separate checks. Live evidence is still outstanding.
+
+Version 0.60.0 retains 44 out of 100. A new Ready and Listening silhouette and motion tests do not establish accessibility field results or live voice reliability.

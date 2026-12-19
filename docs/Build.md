@@ -1,6 +1,12 @@
-# Proxa 0.59.0 | Build record
+# Proxa 0.60.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## The Hurricane P in the dock
+
+Ready and Listening share three tapered blades. The same 96 samples describe the stem and crescents, with 48 more for the sound waves. The renderer fills each blade using its projected edges. The stem stays in front during tilt. Reflections and the meter ease in as listening starts. Other poses keep depth-sorted strokes. A dedicated listening weight prevents unrelated transitions from lighting up the meter.
+
+The implementation uses the existing SwiftUI Canvas and Proxa palette. It adds no dependencies. The meter uses synthetic input in the preview. Verify gain, interrupted transitions, Increase Contrast, Reduce Motion and the overlapping completion tick independently of microphone quality.
 
 ## Stop and dictation
 

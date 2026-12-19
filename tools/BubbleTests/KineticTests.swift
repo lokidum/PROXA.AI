@@ -19,7 +19,8 @@ struct KineticTests {
                         max(abs(p.x), abs(p.y), abs(p.z)) > 1 ||
                         !point.alpha.isFinite || !(0...1).contains(point.alpha) ||
                         !point.radius.isFinite || !(0.025...0.125).contains(point.radius) ||
-                        !(0..<144).contains(point.strand)
+                        !(0..<144).contains(point.strand) ||
+                        !point.blade.isFinite || !(0...1).contains(point.blade)
                 }
                 #expect(bad == nil, context)
             }
@@ -91,6 +92,62 @@ extension KineticTests {
             #expect(actual.map(\.pos) == expected.map(\.pos))
             #expect(actual.map(\.alpha) == expected.map(\.alpha))
             #expect(actual.map(\.radius) == expected.map(\.radius))
+        }
+    }
+}
+
+extension KineticTests {
+    @Test func hurricaneKeepsItsBladeTopology() {
+        let expected = [40, 28, 28, 24, 24].enumerated().flatMap { strand, count in
+            Array(repeating: strand, count: count)
+        }
+        for state in ProxaState.allCases {
+            let points = ProxaGeometry.points(for:state,t:0.4,audioLevel:0.8)
+            if state == .idle || state == .listening {
+                #expect(points.map(\.strand) == expected)
+                #expect(points.prefix(96).allSatisfy { $0.blade == 1 && $0.alpha == 1 })
+                #expect(points.suffix(48).allSatisfy { $0.blade == 0 })
+            } else {
+                #expect(points.allSatisfy { $0.blade == 0 })
+            }
+        }
+    }
+
+    @Test func listeningFlanksFollowGainAndRestAtSilence() {
+        for time in [0.0, 0.11, 0.45, 1.25, 4.0] {
+            func flanks(_ state: ProxaState, _ gain: Double) -> ArraySlice<RibbonPoint> {
+                ProxaGeometry.points(for:state,t:time,audioLevel:gain).suffix(48)
+            }
+            let idle = flanks(.idle,1)
+            let silence = flanks(.listening,0)
+            let half = flanks(.listening,0.5)
+            let peak = flanks(.listening,1)
+            #expect(idle.allSatisfy { $0.alpha == 0 })
+            #expect(silence.allSatisfy { $0.alpha > 0 && $0.pos.y == 0 })
+            #expect(peak.allSatisfy { abs($0.pos.x) >= 0.59 })
+            #expect(peak.contains { abs($0.pos.y) > 0.16 })
+            #expect(zip(half,peak).allSatisfy { $0.pos.y * 2 == $1.pos.y })
+        }
+    }
+}
+
+extension KineticTests {
+    @Test func interruptedGlassMorphPreservesItsCoverage() {
+        for target in [ProxaState.thinking, .listening, .working] {
+            for time in [0.0, 0.09, 0.11, 0.45] {
+                var motion = MarkTransition()
+                let start = motion.start
+                motion.change(from:.idle,to:target,at:start,level:0.8,still:false)
+                let now = start.addingTimeInterval(time)
+                let visible = MarkTransition.sample(target,motion.elapsed(now),0.8,motion.origin)
+                motion.change(from:target,to:.listening,at:now,level:0.8,still:false)
+                #expect(motion.origin.map(\.blade) == visible.map(\.blade))
+                let next = MarkTransition.sample(.listening,0,0.8,motion.origin)
+                #expect(zip(visible,next).allSatisfy { abs($0.blade-$1.blade) < 0.000001 })
+                #expect(zip(visible,next).allSatisfy { abs($0.listeningWeight-$1.listeningWeight) < 0.000001 })
+                if target != .listening { #expect(visible.allSatisfy { $0.listeningWeight == 0 }) }
+                #expect(next.allSatisfy { (0...1).contains($0.blade) })
+            }
         }
     }
 }
