@@ -2,6 +2,7 @@ import SwiftUI
 
 @MainActor struct DrivePanel: View {
     let owner: App
+    @AppStorage(ProxaFinish.key) private var finish = ProxaFinish.liquid
     @AppStorage("proxa.coach.fixed") private var fixed = false
     @AppStorage("proxa.coach.size") private var size = 16.0
     @AppStorage("proxa.coach.reduce") private var reduceMotion = false
@@ -94,31 +95,18 @@ import SwiftUI
                 Text(model.mode.teaching ? "How would you like to learn?" : "Who’s driving?")
                 .font(.system(size:27,weight:.semibold)).tracking(-0.75)
             }
-            HStack(spacing:10) {
+            HStack(spacing:12) {
                 ForEach(ProxaMode.allCases.filter { $0.teaching == model.mode.teaching },id:\.self) { mode in
-                    Button {
+                    ModeChoice(title: mode.rawValue, detail: mode.detail, icon: mode.icon,
+                               selected: mode == model.mode, compact: model.mode == .learn,
+                               highContrast: finish == .contrast, reduceMotion: reduceMotion) {
                         if model.mode != mode { owner.pointLesson.cancel(); owner.tutor.clear() }
                         model.mode = mode
                         owner.position()
                         model.driveTopic = ""
                         model.driveStep = 0
                         model.coachHelp = false
-                    } label: {
-                        VStack(alignment:.leading,spacing:6) {
-                            HStack {
-                                Image(systemName:mode.icon).font(.system(size:19,weight:.medium))
-                                Spacer()
-                                if mode == model.mode { Image(systemName:"checkmark.circle.fill") }
-                            }.foregroundStyle(Ink.accent).frame(height:22)
-                            Text(mode.rawValue).font(.system(size:16,weight:.semibold))
-                            if model.mode != .learn {
-                                Text(mode.detail).font(.system(size:13)).foregroundStyle(Ink.soft).lineLimit(2)
-                            }
-                        }.padding(14).frame(maxWidth:.infinity,minHeight:model.mode == .learn ? 76 : 108,alignment:.topLeading)
-                        .background(mode == model.mode ? Ink.haze.opacity(0.26) : .white.opacity(0.53),in:.rect(cornerRadius:18))
-                        .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(mode == model.mode ? Ink.accent : .white.opacity(0.7),lineWidth:1.3))
-                        .contentShape(.rect)
-                    }.accessibilityAddTraits(mode == model.mode ? .isSelected : [])
+                    }
                 }
             }
             Group {

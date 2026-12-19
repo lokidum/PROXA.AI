@@ -1,6 +1,12 @@
-# Proxa 0.49.0 | Build record
+# Proxa 0.50.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Mode choices
+
+Drive, Guide and Learning share a native SwiftUI button for choosing a mode. Selecting the current mode again still resets the step. The component follows the Mac contrast and motion settings, the Contrast finish and the coaching motion preference. Learning uses shorter cards. Other modes keep their visible description at accessibility text sizes. The enclosing panel continues to use Aqua, even on a dark desktop.
+
+Run `tools/check-bubble.sh` to exercise selection, reselection, disabled controls, accessibility labels and hints, and the 202 pt layout at standard and accessibility text sizes. On a Mac, enable keyboard navigation and Increase Contrast together. Check that the outer focus ring moves separately from the selected tick. Verify the spoken hint and selection with VoiceOver and Switch Control.
 
 ## Status bubble
 
