@@ -1,4 +1,4 @@
-# Proxa 0.14.0 | Build record
+# Proxa 0.15.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,14 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Image regions in 0.15.0
+
+Vision and the review card share the same oriented thumbnail. The reader limits results to 500 observations and 30,000 UTF-16 units including newlines. Normalised rectangles are flipped vertically and fitted to the preview. Invalid geometry gets no outline. Numbers are omitted where they would obscure text or another number. The image is never used to derive a desktop click.
+
+Line indices preserve duplicate text and Vision order. The preview is rebuilt for the selected lines only. The existing 10,000 unit and 500 part draft limits still apply. Every selection and review transition replaces the approval ID. One three minute timer covers the session. A stale ID, draft revision change, Stop or expiry prevents insertion. Text is literal and the selected lines are added as one undoable edit. Image review and TextEdit transfer remain separate.
+
+The signed build passed 1,253 core checks, 46 identity checks, 25 simulated window checks, 28 simulated transfer checks, 13 Vision checks and native smoke tests. All 21 generated speech cases, four offline phrases, two guided stages and 300 synthetic Stop events passed. The installed file picker opened a generated PNG. None disabled review. Choosing the second line showed only that line. Back retained the selection. All restored both lines in order. “Open Finder” and “Stop now” appeared as literal draft text and one Undo cleared them. Live microphone, physical switch, VoiceOver and external TextEdit actions remain unverified.
 
 ## TextEdit window scanning in 0.14.0
 

@@ -1,4 +1,4 @@
-# Proxa 0.14.0 | Voice control for Mac
+# Proxa 0.15.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -25,7 +25,9 @@ While it runs, **Pause** holds the plan, **Review steps** takes you back for fre
 
 ## Read text from an image
 
-Open **Draft** and choose **Read image**, or type or say **“read an image”**. Choose a downloaded PNG or JPEG. Proxa reads it on this Mac without capturing your screen. Check the [review card](docs/previews/ImageReview.png) for mistakes, especially names, numbers and reading order. Choose **Add to draft** or **Discard** within three minutes.
+Open **Draft** and choose **Read image**, or type or say **“read an image”**. Choose a downloaded PNG or JPEG. Proxa reads it on this Mac without capturing your screen. The [line selector](docs/previews/ImageSelection.png) outlines selected text on the original image. It adds matching numbers where they fit. Use the numbered rows to include or exclude individual lines. **None** clears the selection and **All** restores it. If the text is too long, select fewer lines.
+
+Choose **Review text** and check names, numbers and reading order in the [final preview](docs/previews/ImageReview.png). Choose **Back to lines** to revise the selection, **Discard** on the selection screen to cancel, or **Add to draft** to keep the preview. Both screens share one three minute limit. The image itself is never added to the draft.
 
 The text goes into your temporary draft as one edit. Undo removes the whole addition. Words in the image never run as commands. Stop cancels reading or review. Complex layouts, small print and some languages may give poor results. Try a clearer crop if necessary.
 
