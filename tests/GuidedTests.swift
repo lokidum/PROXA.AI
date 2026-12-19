@@ -1,6 +1,25 @@
 import Foundation
 
 func runGuidedTests() {
+    for split in [true,false] {
+        var gate = GuidedCheck.WakeGate()
+        for text in ["Draft bus stop", "Proxy stop", "Stop", "Open Chrome", "Proxa stop tomorrow"] {
+            check(gate.interruption(text,final:true,start:0,end:1) == nil,"secondary recogniser cannot act on an ordinary segment")
+        }
+        if split { check(gate.interruption("Proxa,",final:true,start:0,end:1) == nil,"wake alone is not a cancellation") }
+        check(gate.interruption(split ? "Stop!" : "Proxa stop",final:false,start:1,end:2) == (split ? "Proxa, Stop!" : "Proxa stop"),"wake interrupts after previous final segments")
+        check(gate.interruption("Proxa stop",final:true,start:0,end:1) == nil,"wake delivered once")
+    }
+    var wakeSequence = GuidedCheck.WakeGate()
+    check(wakeSequence.interruption("Proxa",final:false,start:0,end:1) == nil && wakeSequence.interruption("Stop",final:true,start:1,end:2) == nil,"revised partial cannot create wake evidence")
+    check(wakeSequence.interruption("Proxa",final:true,start:0,end:1) == nil && wakeSequence.interruption("Draft",final:true,start:1,end:1.2) == nil &&
+          wakeSequence.interruption("Stop",final:true,start:1.2,end:2) == nil,"intervening segments break the wake pair")
+    for blank in [false,true] {
+        var gate = GuidedCheck.WakeGate()
+        _ = gate.interruption("Proxa",final:true,start:0,end:1)
+        if blank { _ = gate.interruption("",final:true,start:1,end:1.1) }
+        check(gate.interruption("Stop",final:true,start:blank ? 1.1 : 3,end:4) == nil,"empty or distant segments break exact wake evidence")
+    }
     var voice = VoiceSession()
     let recording = voice.start(handsFree:true,now:0,limit:15)
     check(voice.release(now:14.9) == .finishInput, "finish just before rehearsal deadline")

@@ -149,6 +149,7 @@ final class LocalTranscriber {
     }
 
     convenience init(locale: Locale, mode:Mode, monitorWake:Bool = false,
+         speechModelFailed: @escaping @MainActor () -> Void = {},
          interruptSegment: (@MainActor (String) -> Bool)? = nil,
          receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
         let drive = mode == .drive
@@ -166,6 +167,7 @@ final class LocalTranscriber {
                 ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[])
                 : SpeechTranscriber(locale:locale,preset:.progressiveTranscription)
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
+                      speechModelFailed:speechModelFailed,
                       role:monitorWake && mode == .command && Self.supportsDictation(locale) ? .monitoredCommand : .standard,
                       interruptSegment:microphoneInterrupt,receive:receive)
         }
@@ -174,6 +176,7 @@ final class LocalTranscriber {
     private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor }
 
     private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,
+        speechModelFailed: @escaping @MainActor () -> Void = {},
         role:RecognitionRole = .standard,
         interruptSegment: (@MainActor (String) -> Bool)?,
         receive: @escaping @MainActor (String, Bool, Bool) -> Void) where Module.Result: LocalSpeechResult {
@@ -185,11 +188,9 @@ final class LocalTranscriber {
             let helper = DictationTranscriber(locale:locale,contentHints:[.shortForm],
                 transcriptionOptions:[.punctuation],reportingOptions:[.volatileResults,.frequentFinalization],
                 attributeOptions:[])
-            var delivered = false
             wakeMonitor = LocalTranscriber(module:helper,locale:locale,drive:false,rollingCaptions:false,
                                           role:.wakeMonitor,interruptSegment:nil) { text,_,failed in
-                guard !failed, !delivered, GuidedCheck.StopEvidence(text) == .wake else { return }
-                delivered = true
+                guard !failed, GuidedCheck.StopEvidence(text) == .wake else { return }
                 receive(text,false,false)
             }
         } else {
@@ -206,6 +207,7 @@ final class LocalTranscriber {
                         writer.finish(throwing: Failure.incomplete)
                     }
                 }
+                var wake = GuidedCheck.WakeGate()
                 var confirmed = [String]()
                 var finalOptions = [[String]]()
                 var lastCaption = ContinuousClock.now
@@ -219,6 +221,15 @@ final class LocalTranscriber {
                     if !phrase.isEmpty, interruptSegment?(phrase) == true {
                         self?.cancel()
                         throw CancellationError()
+                    }
+                    // A new segment can be a complete interruption even after
+                    // earlier dictation has finalised. Never forward its payload.
+                    if role == .wakeMonitor {
+                        if let exact = wake.interruption(phrase,final:result.isFinal,
+                                                        start:result.range.start.seconds,end:result.range.end.seconds) {
+                            receive(exact,false,false)
+                        }
+                        continue
                     }
                     unsettled = !result.isFinal && !phrase.isEmpty
                     if rollingCaptions {
@@ -242,6 +253,7 @@ final class LocalTranscriber {
                     let combined = unsettled ? confirmed + [phrase] : confirmed
                     if !combined.isEmpty { receive(combined.joined(separator: " "), false, false) }
                 }
+                if role == .wakeMonitor { return "" }
                 guard !unsettled, !confirmed.isEmpty else { throw Failure.incomplete }
                 return drive ? ActionPolicy.preferredFinal(confirmed,alternatives:finalOptions) : confirmed.joined(separator:" ")
             }
@@ -274,10 +286,13 @@ final class LocalTranscriber {
                 // Never submit failed or partial audio to another engine.
                 // Silence, buffer loss and invalid input are not model failures.
                 self?.wakeMonitor?.cancel()
-                if role != .wakeMonitor && module is DictationTranscriber {
-                    switch error {
-                    case Failure.incomplete, Failure.invalidAudio, Failure.overflow: break
-                    default: Self.failedLocales.insert(locale)
+                switch error {
+                case Failure.incomplete, Failure.invalidAudio, Failure.overflow, is CancellationError:
+                    break
+                default:
+                    if role != .wakeMonitor {
+                        if module is DictationTranscriber { Self.failedLocales.insert(locale) }
+                        else { speechModelFailed() }
                     }
                 }
                 receive("", false, true)

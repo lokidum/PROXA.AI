@@ -15,6 +15,29 @@ import AVFoundation
             ("control-time", .time), ("control-chrome", .chrome),
             ("control-confirmSearch", .confirmSearch), ("control-confirmOpen", .confirmOpen)
         ]
+        let recovery = Voice()
+        if general {
+            // Complete a silent utterance, then exercise the same recognition
+            // mode on spoken commands. Silence must not demote the engine.
+            let silent = try AVAudioFile(forReading:directory.appendingPathComponent("empty.wav"))
+            let voice = recovery
+            voice.installed = locale
+            var unexpected = false
+            voice.localFailure = { unexpected = true }
+            voice.execute = { _ in unexpected = true }
+            voice.review = { _ in unexpected = true }
+            voice.spokenStop = { unexpected = true }
+            defer { voice.cancel() }
+            var started = false
+            try await voice.streamTestAudio(silent,handsFree:false,monitorWake:true) { started = true }
+            guard started, voice.recording, silent.length > 0, silent.framePosition == silent.length else {
+                throw TestFailure.unavailable
+            }
+            voice.release()
+            for _ in 0..<120 where voice.active { try await Task.sleep(for:.milliseconds(50)) }
+            guard !unexpected, voice.isClosed else { throw TestFailure.unexpectedAction }
+            print("Silent release preserved local recognition")
+        }
         var failures = [Int]()
         for (index, sample) in cases.enumerated() {
             let (label, expected) = sample
@@ -23,8 +46,11 @@ import AVFoundation
             let file = try AVAudioFile(forReading: directory.appendingPathComponent(label + ".wav"))
             guard file.processingFormat.sampleRate == 48_000, file.processingFormat.channelCount == 1,
                   file.length > 0, file.length <= 480_000 else { throw TestFailure.unavailable }
-            let capture = Voice()
-            capture.installed = locale
+            let recovering = general && expected == .time
+            let capture = recovering ? recovery : Voice()
+            if !recovering { capture.installed = locale }
+            var demoted = false
+            capture.localFailure = { demoted = true }
             capture.directSpeech = !general && expected != .confirmOpen && expected != .confirmSearch
             defer { capture.cancel() }
             var interruptions = 0, broad = 0, reviews = 0, results = 0
@@ -66,7 +92,8 @@ import AVFoundation
             let success = expected == .stop
                 ? interruptions + broad == 1 && results == 0
                 : interruptions + broad == 0 && results == 1 && matched
-            if success && capture.isClosed && reviews == 0 {
+            if success && capture.isClosed && reviews == 0 && !demoted {
+                if recovering { print("Same voice session recognised the next command after silence") }
                 if expected != .stop { print(label + " passed") }
                 else if evidence == (label.hasSuffix("-long") ? .wake : .bare) {
                     print(label + " cancelled safely, exact phrase")

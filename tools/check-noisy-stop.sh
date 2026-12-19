@@ -22,6 +22,9 @@ import sys
 import wave
 
 root = pathlib.Path(sys.argv[1])
+with wave.open(str(root / "empty.wav"), "wb") as silent:
+    silent.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+    silent.writeframes(bytes(48000))
 random.seed(32)
 for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen"):
     with wave.open(str(root / (name + ".wav")), "rb") as source:

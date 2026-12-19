@@ -201,12 +201,11 @@ final class Voice {
         #if compiler(>=6.2)
         if #available(macOS 26, *), let installed {
             let mode:LocalTranscriber.Mode = directSpeech ? .drive : practiceRecognition ? .practice : .command
-            let usingDictation = mode.prefersDictation && LocalTranscriber.supportsDictation(installed)
-            let pipeline = LocalTranscriber(locale:installed,mode:mode,monitorWake:monitorWake) { [weak self] text,final,failed in
-                guard let self, self.session.id == id else { return }
-                if failed && !usingDictation { self.localFailure() }
-                receive(text,final,failed)
-            }
+            let pipeline = LocalTranscriber(locale:installed,mode:mode,monitorWake:monitorWake,
+                speechModelFailed:{ [weak self] in
+                    guard let self, self.session.id == id else { return }
+                    self.localFailure()
+                },receive:receive)
             consume = { pipeline.append($0) }
             completeInput = { pipeline.finish() }
             cancelLocal = { pipeline.cancel() }

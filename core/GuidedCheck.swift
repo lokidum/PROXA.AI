@@ -18,6 +18,31 @@ struct GuidedCheck {
         }
     }
 
+    /// The secondary recogniser has no command authority. Only an exact
+    /// wake interruption may leave it, once per capture.
+    struct WakeGate {
+        private var delivered = false
+
+        private var previousWake:(text:String,end:TimeInterval)?
+
+        mutating func interruption(_ segment:String, final:Bool, start:TimeInterval, end:TimeInterval) -> String? {
+            guard !delivered else { return nil }
+            let candidate = if let previousWake, start >= previousWake.end,
+                               start - previousWake.end < 1.2, StopEvidence(segment) == .bare {
+                previousWake.text + " " + segment
+            } else { segment }
+            if StopEvidence(candidate) == .wake {
+                delivered = true
+                return candidate
+            }
+            if final {
+                let words = segment.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+                previousWake = words == ["proxa"] && end.isFinite && end >= start ? (segment,end) : nil
+            }
+            return nil
+        }
+    }
+
     // File checks must distinguish literal recognition from a safe cancellation.
     enum StopEvidence: Equatable {
         case bare, wake, recognisedVariant, driveVariant, other
