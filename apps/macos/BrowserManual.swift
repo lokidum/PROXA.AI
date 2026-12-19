@@ -10,7 +10,7 @@ enum BrowserManual {
         await readPage(pid: pid, chromeOnly: false) { try collect($0) }
     }
 
-    @MainActor private static func readPage<Output: Sendable>(
+    @MainActor static func readPage<Output: Sendable>(
         pid: pid_t, chromeOnly: Bool, collect: @escaping @Sendable (LiveTree) throws -> Output?
     ) async -> Output? {
         guard !Task.isCancelled, pid > 0, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
@@ -78,7 +78,7 @@ enum BrowserManual {
         let viewport: CGRect
     }
 
-    private static func safe<T: Tree>(_ tree: T, _ node: T.Node, button: Bool = false) throws -> Bool {
+    static func safe<T: Tree>(_ tree: T, _ node: T.Node, button: Bool = false) throws -> Bool {
         let subrole = try tree.text(node, "AXSubrole") ?? ""
         guard !["AXSecureTextField", "AXSearchField", "AXTextEntryArea", "AXSecureTextArea"].contains(subrole),
               try !tree.flag(node, "AXEditable"), try !tree.flag(node, "AXHidden"),
@@ -164,19 +164,19 @@ enum BrowserManual {
         return (reference, label)
     }
 
-    private struct LiveTree: Tree {
+    struct LiveTree: Tree {
         typealias Node = AXUIElement
         let pid: pid_t
         var deadline = ContinuousClock.now.advanced(by: .seconds(3))
         var timeout: Float = 0.025
 
-        private func prepare(_ node: Node) throws {
+        func prepare(_ node: Node) throws {
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline, !IsSecureEventInputEnabled(),
                   AXUIElementSetMessagingTimeout(node, timeout) == .success else { throw Failure.rejected }
         }
 
-        private func attribute(_ node: Node, _ key: String) throws -> CFTypeRef? {
+        func attribute(_ node: Node, _ key: String) throws -> CFTypeRef? {
             try prepare(node)
             var value: CFTypeRef?
             switch AXUIElementCopyAttributeValue(node, key as CFString, &value) {
@@ -480,10 +480,10 @@ extension BrowserManual {
 
     // Keep the original document handles only for the duration of one utterance.
     struct CanvaPageBinding: @unchecked Sendable {
-        fileprivate let window: AXUIElement
-        fileprivate let area: AXUIElement
-        fileprivate let address: String
-        fileprivate let viewport: CGRect
+        let window: AXUIElement
+        let area: AXUIElement
+        let address: String
+        let viewport: CGRect
     }
 
     @MainActor static func bindCanva(pid: pid_t) async -> CanvaPageBinding? {
@@ -589,6 +589,7 @@ extension BrowserManual {
 
     private struct PreparedCanva: @unchecked Sendable {
         let match: CanvaMatch<AXUIElement>
+        let inventory: CanvaInventory<AXUIElement>?
         let focus: AXUIElement
         let windowFrame: CGRect
         let expiry: ContinuousClock.Instant
@@ -608,23 +609,26 @@ extension BrowserManual {
         return AXUIElementCopyActionNames(match.node,&actions) == .success && (actions as? [String])?.contains("AXPress") == true
     }
 
-    @MainActor static func pressCanva(_ action: CanvaControl, binding: CanvaPageBinding, pid: pid_t,
-                                      authorised: @escaping @MainActor (CGPoint,CGRect) -> Bool) async -> Bool {
+    @MainActor static func pressCanva(_ action: CanvaControl, binding: CanvaPageBinding, pid: pid_t, text: String?,
+                                      authorised: @escaping @MainActor (CGPoint,CGRect) -> Bool) async -> CanvaOutcome {
+        let pressBy = ContinuousClock.now.advanced(by:.milliseconds(text == nil ? 3000 : 1800))
         let prepared: PreparedCanva? = await readPage(pid:pid,chromeOnly:true) { tree in
             let start = try snapshot(tree,controls:true)
             guard start.window == binding.window, start.area == binding.area, start.address == binding.address,
                   start.viewport == binding.viewport, let match = try findCanva(tree,action:action) else { return nil }
+            let inventory = text == nil ? nil : try canvaInventory(tree,area:binding.area)
+            if text != nil && inventory == nil { return nil }
             let page = try snapshot(tree,controls:true)
             guard page.window == binding.window, page.area == binding.area, page.address == binding.address,
                   page.viewport == binding.viewport, let frame = try tree.frame(page.window),
                   try visible(tree,match) else { return nil }
             let focus = try tree.focused().focus
-            return PreparedCanva(match:match,focus:focus,windowFrame:frame.integral,expiry:.now.advanced(by:.milliseconds(120)))
+            return PreparedCanva(match:match,inventory:inventory,focus:focus,windowFrame:frame.integral,expiry:.now.advanced(by:.milliseconds(120)))
         }
-        guard let prepared else { return false }
+        guard let prepared else { return .unavailable }
         let match = prepared.match
         let centre = CGPoint(x:match.frame.midX,y:match.frame.midY)
-        guard authorised(centre,prepared.windowFrame) else { return false }
+        guard authorised(centre,prepared.windowFrame) else { return .unavailable }
         let tree = LiveTree(pid:pid,deadline:min(prepared.expiry,.now.advanced(by:.milliseconds(32))),timeout:0.004)
         do {
             let (window,focus) = try tree.focused()
@@ -632,8 +636,11 @@ extension BrowserManual {
                   try !tree.flag(binding.area,"AXBusy"),
                   try revalidateCanva(tree,match:match,action:action,area:binding.area),
                   try visible(tree,match), authorised(centre,prepared.windowFrame),
-                  !Task.isCancelled, ContinuousClock.now < tree.deadline else { return false }
-            return AXUIElementPerformAction(match.node,kAXPressAction as CFString) == .success
-        } catch { return false }
+                  !Task.isCancelled, ContinuousClock.now < min(pressBy,tree.deadline) else { return .unavailable }
+            guard AXUIElementPerformAction(match.node,kAXPressAction as CFString) == .success else { return .uncertain }
+            guard let text, let inventory = prepared.inventory else { return .sent }
+            return await fillCanva(action:action,text:text,binding:binding,pid:pid,inventory:inventory,
+                                   previousFocus:prepared.focus,button:match.node,authorised:authorised)
+        } catch { return .unavailable }
     }
 }

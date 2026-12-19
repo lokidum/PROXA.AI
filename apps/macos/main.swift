@@ -838,6 +838,20 @@ final class Strip: NSPanel {
         }
         model.wordings = nil
         wordingCapture = nil
+        if model.continuous, model.mode == .selfDrive, let request = CanvaDictation.parse(text) {
+            guard !VoiceSession.interrupts(text,driveInput:true) else { stop(); return }
+            switch request {
+            case .insert(let action,let literal): runCanvaControl(action,text:literal)
+            case .invalid:
+                editorSession.cancel()
+                clearResults()
+                canvaFollowUp = nil
+                pendingDriveLaunch = nil
+                bubble.showRetryCue("Try “Proxa, add a heading saying Hello”")
+                waitForDrive()
+            }
+            return
+        }
         if model.continuous, model.mode == .selfDrive, let action = CanvaControl.parse(text) {
             runCanvaControl(action)
             return

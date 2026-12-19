@@ -68,7 +68,7 @@ import Carbon
         }
     }
 
-    func runCanvaControl(_ action: CanvaControl) {
+    func runCanvaControl(_ action: CanvaControl, text: String? = nil) {
         let origin = editorSession.origin
         let binding = editorSession.binding
         let window = speechWindowID
@@ -101,10 +101,10 @@ import Carbon
                                          current:LearningScreen.frontWindowID(origin.pid),deadline:deadline)
         }
         editorSession.press = Task { [weak self] in
-            let pressed = await BrowserManual.pressCanva(action,binding:binding,pid:origin.pid,authorised:authorised)
+            let outcome = await BrowserManual.pressCanva(action,binding:binding,pid:origin.pid,text:text,authorised:authorised)
             guard let self, editorSession.token == id, !Task.isCancelled else { return }
             editorSession.cancel()
-            if editorEnabled { bubble.showRetryCue(pressed ? "Sent to Canva" : "Check Canva before repeating") }
+            if editorEnabled { bubble.showRetryCue(outcome.rawValue) }
         }
     }
 
@@ -170,7 +170,7 @@ import Carbon
         present(.listening)
         island.results = Self.sampleResults()
         resultSession.token = UUID()
-        for phrase in ["Proxa customise this template", "Proxa show Canva text", "Proxa add a heading", "Proxa add a text box"] {
+        for phrase in ["Proxa add a heading saying Coastal walks", "Proxa add a text box saying Open on Sunday", "Proxa customise this template", "Proxa show Canva text", "Proxa add a heading", "Proxa add a text box"] {
             routeVoiceFinal(phrase)
             precondition(model.continuous && driveTask != nil && editorSession.token == nil &&
                          editorSession.press == nil && bubble.retryCue == "Focus Canva in Chrome and try again")

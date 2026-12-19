@@ -2,6 +2,8 @@ import Foundation
 
 @main struct BrowserManualCheck {
     private final class Fixture: BrowserManual.Tree {
+        var parents = [Int:Int]()
+        var main: Int?
         var roles = [0:"AXWindow", 1:"AXToolbar", 2:"AXWebArea", 3:"AXGroup", 4:"AXStaticText", 5:"AXTextField",
                      6:"AXGroup", 7:"AXWebArea", 8:"AXStaticText", 9:"AXStaticText", 10:"AXStaticText",
                      11:"AXStaticText", 12:"AXStaticText", 13:"AXStaticText", 14:"AXGroup", 15:"AXStaticText"]
@@ -30,7 +32,7 @@ import Foundation
             switch key {
             case "AXRole": roles[node]
             case "AXTitle": node == 0 ? title : titles[node]
-            case "AXSubrole": node == 0 ? "AXStandardWindow" : node == 11 ? "AXSecureTextField" : nil
+            case "AXSubrole": node == main ? "AXLandmarkMain" : node == 0 ? "AXStandardWindow" : node == 11 ? "AXSecureTextField" : nil
             case "AXDOMTag": tags[node] ?? (node == 14 ? "form" : node == 3 && dialog ? "DIALOG" : nil)
             case "AXURL": node == 2 ? (reads > 1 ? secondURL ?? url : url) : addresses[node]
             case "AXValue": value(node)
@@ -42,10 +44,10 @@ import Foundation
             return node == 4 ? "Open the piano roll." : node == 9 ? "Adjust the notes." : "private"
         }
         func flag(_ node: Int, _ key: String) -> Bool {
-            (key == "AXEnabled" && enabled.contains(node)) || (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && node == 12) ||
+            (key == "AXFocused" && active == node) || (key == "AXEnabled" && enabled.contains(node)) || (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && node == 12) ||
                 (key == "AXPrivateBrowsing" && privateMode)
         }
-        func parent(_ node: Int) -> Int? { node == 4 ? 3 : 2 }
+        func parent(_ node: Int) -> Int? { parents[node] ?? (node == 4 ? 3 : 2) }
         func children(_ node: Int, limit: Int) throws -> [Int] {
             let result = links[node] ?? []
             guard result.count <= limit else { throw BrowserManual.Failure.rejected }
@@ -53,6 +55,56 @@ import Foundation
         }
         func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
         func writable(_ node: Int) -> Bool { node == 13 }
+    }
+
+    private static func checkCanvaInsertion() throws {
+        func example() -> Fixture {
+            let tree = Fixture()
+            tree.main = 3
+            tree.roles[4] = "AXGroup"
+            tree.titles[4] = "Page 1 of 2"
+            tree.links = [2:[3],3:[4],4:[12]]
+            tree.roles[12] = "AXTextArea"
+            tree.roles[30] = "AXTextArea"
+            tree.tags[30] = "DIV"
+            tree.enabled = [30]
+            tree.parents = [30:4,4:3,3:2]
+            tree.active = 30
+            return tree
+        }
+        let tree = example()
+        guard let inventory = try BrowserManual.canvaInventory(tree,area:2) else { preconditionFailure() }
+        precondition(inventory.original.contains(12) && !inventory.original.contains(30))
+        func valid(_ tree:Fixture) throws -> Bool {
+            try BrowserManual.designField(tree,field:30,area:2,inventory:inventory,viewport:tree.frame(2)!) != nil
+        }
+        let accepted = try valid(tree)
+        precondition(accepted && tree.values.isEmpty)
+        tree.links[4] = [12,30]
+        let old = try BrowserManual.canvaInventory(tree,area:2)!
+        let refused = try BrowserManual.designField(tree,field:30,area:2,inventory:old,viewport:tree.frame(2)!)
+        precondition(refused == nil)
+        for change:(Fixture)->Void in [
+            { $0.active = 3 }, { $0.main = nil }, { $0.enabled = [] }, { $0.parents[30] = 3 },
+            { $0.titles[30] = "Add a comment" }, { $0.titles[3] = "Comments" },
+            { $0.roles[30] = "AXTextField" }, { $0.tags[30] = "INPUT" }, { $0.tags[3] = "form" },
+            { $0.roles[3] = "AXWebArea" }, { $0.roles[3] = "AXToolbar" }, { $0.parents[30] = 11 },
+            { $0.frames[30] = CGRect(x:500,y:0,width:50,height:20) }, { $0.titles[4] = "Page notes" }
+        ] {
+            let bad = example()
+            change(bad)
+            let ok = try valid(bad)
+            precondition(!ok && bad.values.isEmpty)
+        }
+        for (action,value) in [(CanvaControl.heading,"Add a heading"),(.textBox,"Your paragraph text")] {
+            let full = NSRange(location:0,length:value.utf16.count)
+            precondition(BrowserManual.replaceable(value,selection:full,action:action))
+            precondition(!BrowserManual.replaceable(value,selection:NSRange(location:0,length:1),action:action))
+            precondition(!BrowserManual.replaceable(value,selection:full,action:action == .heading ? .textBox : .heading))
+            precondition(BrowserManual.replaceable("",selection:NSRange(location:0,length:0),action:action))
+            precondition(!BrowserManual.replaceable("Existing",selection:NSRange(location:0,length:8),action:action))
+        }
+        print("Canva field identity, ancestry, privacy, focus, visibility and selection checks passed")
     }
 
     private static func checkControls() throws {
@@ -261,10 +313,35 @@ import Foundation
         print("Offline Chrome result visibility, ordering, scope and destination checks passed")
     }
 
+    @MainActor private static func checkWrites() async {
+        for (allowed,previous,sent,result,expected) in [
+            (true,"",true,"Café",BrowserManual.CanvaOutcome.verified),
+            (false,"",true,"Café",.placeholder), (true,"Café",true,"Café",.placeholder),
+            (true,"",false,"Café",.uncertain), (true,"",true,"Cafe\u{301}",.uncertain),
+            (true,"",true,"Different",.uncertain)
+        ] {
+            var writes = 0, reads = 0
+            let outcome = await BrowserManual.commitCanva(text:"Café",previous:previous,authorised:{ allowed },
+                send:{ writes += 1; return sent },readback:{ reads += 1; return result })
+            precondition(outcome == expected && writes == (expected == .placeholder ? 0 : 1))
+            precondition(reads == (sent ? writes : 0))
+        }
+        let cancelled = Task { @MainActor in
+            await BrowserManual.commitCanva(text:"Hello",previous:"",authorised:{ true },
+                send:{ preconditionFailure("Cancelled write") },readback:{ nil })
+        }
+        cancelled.cancel()
+        let outcome = await cancelled.value
+        precondition(outcome == .placeholder)
+        print("Canva cancellation, single write, timeout and exact UTF-16 readback passed")
+    }
+
     static func main() async throws {
+        await checkWrites()
         try checkResults()
         try checkTemplates()
         try checkControls()
+        try checkCanvaInsertion()
         let example = Fixture()
         example.active = 4
         let result = try BrowserManual.collect(example)

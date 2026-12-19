@@ -29,6 +29,17 @@ private func checkLiteralNotes() {
 }
 
 func runVoiceTests() {
+    var canva = VoiceSession()
+    for value in ["bus stop","open Chrome","publish now"] {
+        let phrase = "Proxa add a heading saying " + value
+        let id = canva.start(handsFree:true,now:0,drive:true)
+        check(canva.receive(phrase,final:false,failed:false,id:id,now:0.1) == .none, "Canva partial cannot press")
+        check(canva.receive(phrase,final:true,failed:false,id:id,now:0.2) == .run(phrase), "single complete Canva phrase")
+        check(canva.receive(phrase,final:true,failed:false,id:id,now:0.3) == .none, "no duplicate Canva insertion")
+        let next = canva.start(handsFree:true,now:0,drive:true)
+        check(canva.receive(phrase + " Proxa stop",final:false,failed:false,id:next,now:0.1) == .stop, "Canva interruption")
+        check(canva.receive(phrase,final:true,failed:false,id:next,now:0.2) == .none, "no late Canva write")
+    }
     checkLiteralNotes()
     // Compare the partial and final paths with the original alias rules.
     // Keep this list independent of Command.stops so omissions are caught.

@@ -64,6 +64,41 @@ private func checkTemplateChoices() {
     }
 }
 
+private func checkCanvaDictation() {
+    check(CanvaDictation.parse("Proxa add a heading say in Coastal Walks") == .insert(.heading,"Coastal Walks"),
+          "Australian split separator")
+    check(CanvaDictation.parse("Proxa add a heading saying Say in your own words") == .insert(.heading,"Say in your own words"),
+          "do not correct literal words")
+    for phrase in ["Proxa add a heading say in", "Proxa add a heading say it Hello", "Add a heading say in Hello"] {
+        check(CanvaDictation.parse(phrase) == .invalid, "require complete addressed separator")
+    }
+    for (phrase, control) in [("add a heading", CanvaControl.heading), ("add a text box", .textBox)] {
+        let prefix = "Proxa, " + phrase + " saying "
+        for text in ["Open on Sunday.", "Café  10:30!", "こんにちは", "open Chrome then share", "bus stop",
+                     "Coastal walks 🌊", String(repeating:"🌊",count:120)] {
+            check(CanvaDictation.parse(prefix + text) == .insert(control,text), "preserve literal Canva wording")
+        }
+        check(CanvaDictation.parse("PROXA  " + phrase.uppercased() + "  SAYING  Blue  Sky") == .insert(control,"Blue  Sky"),
+              "variable command spacing does not alter payload spacing")
+        check(CanvaDictation.parse("Proxa " + phrase + ".") == nil, "keep existing placeholder action")
+        for text in ["", "  ", "Hello\nthere", "\t", "A\u{2028}B", "A\u{200B}B", "A\u{202E}B",
+                     String(repeating:"🌊",count:120) + "X"] {
+            check(CanvaDictation.parse(prefix + text) == .invalid, "invalid Canva wording must not create a placeholder")
+        }
+        for wake in ["", "Hey ", "!Proxa ", "Proxa,, ", "Proxa\n", "Proxa\t"] {
+            check(CanvaDictation.parse(wake + phrase + " saying Hello") == .invalid, "reject invalid Canva wake")
+        }
+        for tail in [" saying", " saying:", " then open Chrome", " say Hello"] {
+            check(CanvaDictation.parse("Proxa " + phrase + tail) == .invalid, "reject malformed Canva requests")
+        }
+        check(VoiceSession.interrupts(prefix + "hello Proxa stop",driveInput:true), "Stop takes priority over Canva wording")
+    }
+    for text in ["Proxa open Chrome", "Proxa show Canva text", "Proxa customise this template", "Draft add a heading saying hi",
+                 "Proxa search for add a text box saying hi", "Proxa add to draft a heading"] {
+        check(CanvaDictation.parse(text) == nil, "leave unrelated requests to their original handler")
+    }
+}
+
 private func checkCanvaControls() {
     let commands: [(String, CanvaControl)] = [
         ("customise this template", .customise), ("customize this template", .customise),
@@ -86,6 +121,7 @@ private func checkCanvaControls() {
 }
 
 func checkDriveLaunch() {
+    checkCanvaDictation()
     checkCanvaControls()
     checkResultTitles()
     checkTemplateChoices()
