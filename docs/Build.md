@@ -1,6 +1,14 @@
-# Proxa 0.73.0 | Build record
+# Proxa 0.74.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Optional voice setup
+
+Build 78 introduces a one-time welcome card on full launch, including after an upgrade. Compact mode and shortcut warnings take precedence. The Proxa menu offers Voice setup again when idle. Opening the card, skipping and entering practice leave the microphone off. A pending permission callback cannot replace a reopened card. Practice remains isolated from desktop actions and stays on after Stop. The local preference records the choice only.
+
+The signed app passed smoke checks for launch priority, Stop, stale choices, recovered input, voice availability checks and leaving practice. All 6,115 core checks and 45 component tests passed. Both practice steps completed with generated speech. All 700 simulated Escape trials and three continuous Drive sequences passed. The longest observed command restart was 10.916 ms. This measures internal rearming only.
+
+All 26 generated Stop interruptions cancelled safely. Two general command cases lacked an exact match. The accelerated general “Proxa stop” check separately returned code 10 for unconfirmed wording. Practice and rolling recognition matched it. General Chrome reached review only. Live microphone, physical keys, new-user permissions and assistive technology trials remain open.
 
 ## Premiere navigation and teaching
 

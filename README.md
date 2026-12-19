@@ -1,6 +1,10 @@
-# Proxa 0.73.0 | Voice control for Mac
+# Proxa 0.74.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+On your first full launch after this update, choose **Practise voice and Stop** or **Skip for now**. Both leave the microphone off. Reopen **Voice setup** from the Proxa menu when idle. Compact launch keeps the logo only. If a shortcut is unavailable, Proxa shows the shortcut warning first.
+
+In practice, choose **Enable voice** if prompted, then **Start mic check** and say “What time is it?” For the second check, choose **Start Stop check** and say “Proxa stop”. The toolbar X and Option Escape stop the check immediately. After practice, choose **Exit practice**, **Drive**, then **Start Drive** when you want to control apps.
 
 Say “Proxa, teach me to navigate cuts in Premiere Pro” to learn where the controls are. In Self Drive, try [moving between cuts](docs/Drive.md#move-between-cuts-in-premiere-pro) with “Proxa, next cut”.
 

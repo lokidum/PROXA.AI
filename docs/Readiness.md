@@ -123,3 +123,5 @@ Version 0.68.0 holds at 44%. Editor playback has synthetic coverage. Verify actu
 Version 0.69.0 holds at 44%. Both generated interrupted searches now cancel while connected speech retains “bus stop”. Live checks with varied speech rates, natural pauses and room noise remain outstanding.
 
 Version 0.70.0 holds at 44%. Spoken wording choices support recovery by voice. First-pass accuracy, live VoiceOver use, varied speech and desktop acceptance remain unverified.
+
+Version 0.74.0 holds at 44%. The welcome card, permission guidance and optional practice path are available. Independent first use remains open. Check a new installation with no prior permissions, a refused microphone request, recovery through Settings, both spoken checks and an unassisted switch from practice to Drive. Verify keyboard and VoiceOver navigation with a participant.
