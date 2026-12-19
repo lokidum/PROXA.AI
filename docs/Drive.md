@@ -31,9 +31,16 @@ The reader supports www.google.com and www.google.com.au search pages and www.yo
 
 ## Review other wordings
 
-On macOS 26 or later, use Talk once or hold Option Space and say “Draft” followed by your words. When the local recogniser returns another suitable interpretation, select **Wording** beside **Undo**. You can also open Show draft from the menu bar within a minute. Compare the phrase already added with up to three suggestions. Select one to replace that phrase, or keep the current wording. Undo reverses a replacement.
+On macOS 26 or later, the local recogniser may offer up to three other ways it heard the last phrase.
 
-Only the first transcript enters the command system. A wording such as “Open Chrome” stays in the draft. Suggestions are temporary and expire after a minute. Starting another capture, changing the draft, closing the review or using Stop clears them. Suggestions that conflict with saved spellings are excluded. The feature does not apply to meetings, typed commands, direct typing into other apps or continuous Drive.
+1. In Self Drive, say “Proxa, make a note” or “Proxa, add to draft” followed by your words. In Talk once, say “Draft” followed by your words.
+2. Say “Proxa, show wordings” or “Proxa, show alternatives”. Drive keeps listening. With Talk once, start the microphone yourself for each request. You can also select **Wording** beside **Undo** or open Show draft within a minute.
+3. Compare the numbered choices with the original. Say “Proxa, use wording two” to choose the second one, or “Proxa, keep wording” to leave the draft alone. You can also select a row. Close stops listening.
+4. To reverse the replacement in Self Drive say “Proxa, undo draft”. In Talk once, select **Undo**.
+
+While the choices are open for voice selection, unrelated speech leaves the wording unchanged and cannot perform another action. Stop cancels the review. Choices expire one minute after the phrase was added. Changing the draft or ending Drive clears them.
+
+Only the first transcript enters the command system. A wording such as “Open Chrome” stays in the draft. Suggestions that conflict with saved spellings are excluded. Meetings, typed commands and direct typing into other apps do not offer choices.
 
 ## Make and correct a local note
 

@@ -1,4 +1,4 @@
-# Proxa 0.69.0 | Voice control for Mac
+# Proxa 0.70.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 

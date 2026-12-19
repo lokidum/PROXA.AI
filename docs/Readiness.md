@@ -121,3 +121,5 @@ Version 0.67.0 holds at 44%. End-of-phrase correction and optional alternatives 
 Version 0.68.0 holds at 44%. Editor playback has synthetic coverage. Verify actual controls and uninterrupted listening with a test project, including changed focus, two monitors and Stop during lookup.
 
 Version 0.69.0 holds at 44%. Both generated interrupted searches now cancel while connected speech retains “bus stop”. Live checks with varied speech rates, natural pauses and room noise remain outstanding.
+
+Version 0.70.0 holds at 44%. Spoken wording choices support recovery by voice. First-pass accuracy, live VoiceOver use, varied speech and desktop acceptance remain unverified.

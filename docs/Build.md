@@ -1,6 +1,18 @@
-# Proxa 0.69.0 | Build record
+# Proxa 0.70.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Hands-free wording review
+
+Build 74 uses on-device alternatives for a Self Drive note or a Talk once draft. Each offer is tied to the original text, revision, capture, mode and one-minute expiry. Each new recording gets a fresh choice ID. Talk once does not restart automatically. After the list opens, only a wording response or Stop can complete that recording. A failed or expired selection cannot become a runnable command.
+
+Generated Australian speech rendered “use wording two” as “use wording to”. Only the complete addressed phrase is a synonym and the second row must be displayed before it can change text. The continuous sequence seeds two fictional suggestions to keep the list deterministic. This checks spoken selection independently of the recogniser’s decision to offer alternatives.
+
+The same sequence then uses a genuine alternative. On this Mac the generated “new site” became “new side”, with “new site” offered first. The next spoken choice corrected it and Drive continued through silence and Stop. This is a model-specific fixture. Another English model may give the correct first result and never offer that choice.
+
+In a separate generated Australian batch, adding local context strings for draft commands raised “add to draft” prefix recognition from zero to all 18 samples. Ten entire transcripts matched, ignoring case. Names and homophones remain difficult. The general dictation suite passed 40 of 42 first attempts. Both “Draft bus stop” samples returned the correct wording as an alternative.
+
+All 26 Drive phrases, 39 component checks and 700 Escape trials passed. All 26 generated interruptions cancelled, including 24 exact matches. The accelerated general wake fixture still returned code 10 after cancelling on a variant. No live microphone, VoiceOver, switch or external application trial was conducted.
 
 ## Separate spoken interruptions
 
