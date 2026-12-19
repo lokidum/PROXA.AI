@@ -2,6 +2,13 @@ import SwiftUI
 
 @MainActor final class WindowBadges {
     private var panels = [NSPanel]()
+    func lock() {
+        for panel in panels {
+            panel.contentView = NSHostingView(rootView:Image(systemName:"lock.fill")
+                .font(.system(size:10,weight:.bold)).foregroundStyle(.white)
+                .frame(width:18,height:18).background(Color.indigo,in:Circle()))
+        }
+    }
     func hide() {
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
@@ -50,12 +57,16 @@ import SwiftUI
 
 @MainActor extension App {
     func discoverWindow(pid:pid_t,ticket id:UUID, requested:WindowChoice? = nil) {
+        guard AXIsProcessTrusted() else {
+            dismissWindow("In Proxa Settings, choose Allow TextEdit control. No action ran.")
+            return
+        }
         present(.thinking)
         desktop.prepareNumbers(pid:pid) { [weak self] snapshot in
             guard let self, self.ticket == id, self.island.phase == .thinking else { return }
             guard let snapshot, self.front == pid, snapshot.pid == pid, snapshot.hasValidGeometry,
                   snapshot.deadline > ProcessInfo.processInfo.systemUptime + 1.6 else {
-                self.dismissWindow("Check Accessibility and focus a standard TextEdit document.")
+                self.dismissWindow("Place the caret in a TextEdit document and try again.")
                 return
             }
             self.displayWindow(snapshot)
@@ -133,6 +144,7 @@ import SwiftUI
             guard self.island.windowNumbers?.id == snapshot.id,
                   snapshot.accepts(choice,id:snapshot.id,pid:self.front,now:ProcessInfo.processInfo.systemUptime)
             else { self.dismissWindow("Window controls expired. Try again."); return }
+            self.windowBadges.hide()
             self.island.windowNumbers = nil
             self.island.progress = 0.67
             self.report("Checking TextEdit")
@@ -188,7 +200,7 @@ private struct WindowBadge:View {
                 }
             }
             Text(owner.model.status == "Choose a window control" ?
-                 (owner.model.ready ? "Select a row or use Talk and say “choose number \(window.frames[.zoom] == nil ? "two" : "one")”." : "Select a row to review the action.") : owner.model.status)
+                 (owner.model.ready ? "Select a row or use Talk and say “choose number \(window.frames[.zoom] == nil ? "two" : "one")”." : "Click a number or select a row to review the action.") : owner.model.status)
                 .font(.callout).frame(maxWidth:.infinity,minHeight:42).multilineTextAlignment(.center)
         }.padding(.horizontal,19).frame(maxWidth:.infinity,maxHeight:.infinity).buttonStyle(.plain).glass(26)
     }

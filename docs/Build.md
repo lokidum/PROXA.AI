@@ -1,4 +1,4 @@
-# Proxa 0.8.1 | Build record
+# Proxa 0.9.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -26,11 +26,17 @@ app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
 
+## TextEdit controls in 0.9.0
+
+The local build passed 969 core checks, 14 insertion checks, 25 simulated desktop checks, native smoke, strict signature verification and four offline samples. The 13 generated 48 kHz cases included “show window controls”, “choose number one” and “choose number two”. Both guided stages and 200 simulated Escape interruptions passed during capture and finalisation. A separate 100 simulated Escape events revoked queued work. These are software checks. Live microphone capture, physical shortcuts and real TextEdit button presses still need hardware and permission checks.
+
+The numbered TextEdit panel uses the captured document, selection and AX buttons for at most 15 seconds. Approval reserves time for the 1.5 second countdown. The desktop queue checks the original window, control identity, bounds, availability and cancellation token before one press. Only a verified resize or minimisation gets a success receipt. No coordinate clicks, screenshots or document contents are used for window controls.
+
 ## Numbered panels
 
 The 48 kHz Australian English voice produced “choose to” for two and “choose for” for four. Only the active numbered menu accepts those exact homophones. It also accepts “choose number two”. Neither homophone is an app-wide command. The menu has no external execution path.
 
-A separate Voice instance handles numbers. It does not capture a desktop target. A choice is valid only for the active panel and its 60 second lifetime. Changing panels, Stop, sleep and timeout cancel the isolated capture. Tests exercise all five mappings, unrelated utterances, incomplete transcripts, panel changes and late results. The initial scope excludes numbering or clicking controls in other apps.
+A separate Voice instance handles numbers. It does not capture a desktop target. A choice is valid only for the active panel and its 60 second lifetime. Changing panels, Stop, sleep and timeout cancel the isolated capture. Tests exercise all five mappings, unrelated utterances, incomplete transcripts, panel changes and late results. TextEdit controls use a separate, stricter set of choices and always require confirmation.
 
 ## Vocabulary and speaking pace
 

@@ -15,6 +15,14 @@ import Cocoa
         precondition(layout[.zoom]?.midY == 544 && layout[.minimise]?.midX == 41)
         precondition(WindowBadges.layout(sample,top:600,screens:[screen],avoid:[layout[.zoom]!]) == nil)
         precondition(WindowBadges.layout(sample,top:600,screens:[],avoid:[]) == nil)
+        let other = WindowNumbers(id:UUID(),pid:front,deadline:sample.deadline,
+                                  frames:[.zoom:CGRect(x:-100,y:-100,width:12,height:12)])
+        let external = CGRect(x:-800,y:600,width:800,height:600)
+        let badge = WindowBadges.layout(other,top:600,screens:[screen,external],avoid:[])?[.zoom]
+        precondition(badge?.midX == -94 && badge?.midY == 694)
+        let crowded = WindowNumbers(id:UUID(),pid:front,deadline:sample.deadline,
+                                   frames:[.zoom:CGRect(x:48,y:50,width:12,height:12),.minimise:sample.frames[.minimise]!])
+        precondition(WindowBadges.layout(crowded,top:600,screens:[screen],avoid:[]) == nil)
         model.practice = true
         run("show window controls",pid:front)
         precondition(island.windowNumbers == nil && island.request == nil)

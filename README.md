@@ -1,4 +1,4 @@
-# Proxa 0.8.1 | Voice control for Mac
+# Proxa 0.9.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -18,7 +18,13 @@ Review clipboard replacement and TextEdit insertion or undo in the confirmation 
 
 Choose the **#** button in the command panel or say **“show numbers”**. The [numbered menu](docs/previews/Numbers.png) opens for one minute. Click a row, press a digit from 1 to 5, or start Talk and say **“choose two”** to open Words. The other choices are Draft (1), Activity (3), Commands (4) and Settings (5). Escape or Stop closes the menu.
 
-Numbers only open panels inside Proxa. A number cannot approve a request or send an action to another app. A recording started inside the menu ends when you leave it. Practice mode disables the menu.
+This menu only opens Proxa panels. A number cannot approve a request. A recording started inside the menu ends when you leave it. Practice mode disables the menu.
+
+### TextEdit window controls
+
+With a document focused in TextEdit, say or type **“show window controls”**. Proxa needs Accessibility access for this command. The [TextEdit panel](docs/previews/WindowControls.png) lists available controls. **1** means Zoom and **2** means Minimise. If one is missing, the other keeps its number.
+
+Click a blue badge or a row, press the corresponding digit while the panel has focus, or start Talk and say **“choose number two”**. Review the action and confirm or cancel. The direct commands **“press zoom”** and **“press minimise”** also require confirmation. Stop cancels pending work. Moving the window, changing the selection or switching apps can invalidate the controls. You have at most 15 seconds including the short countdown. Repeat the command if it expires.
 
 ## Personal spellings and corrections
 

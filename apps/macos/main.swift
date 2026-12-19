@@ -217,6 +217,10 @@ final class Strip: NSPanel {
                      NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(sessionBoundary),name:name,object:nil)
         }
+        if !diagnosticLaunch {
+            NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(windowAppChanged),
+                name:NSWorkspace.didActivateApplicationNotification,object:nil)
+        }
         if !failed.isEmpty {
             NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(retryKeys),
                 name:NSWorkspace.didTerminateApplicationNotification,object:nil)
@@ -379,6 +383,12 @@ final class Strip: NSPanel {
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
+    }
+    @objc private func windowAppChanged(_ notification: Notification) {
+        guard let snapshot = island.windowNumbers,
+              let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.processIdentifier != snapshot.pid else { return }
+        stop()
     }
     @objc private func sessionBoundary(_ notification: Notification) {
         stop()

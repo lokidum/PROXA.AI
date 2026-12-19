@@ -33,7 +33,10 @@ import SwiftUI
             island.windowNumbers = nil
             desktop.cancel()
         }
-        windowBadges.hide()
+        // Keep intercepting a second click over the native title bar until
+        // the review closes. The consumed session ID rejects further choices.
+        if keepingWindow { windowBadges.lock() }
+        else { windowBadges.hide() }
         numberVoice?.cancel()
         numberVoice = nil
         startedByKey = false

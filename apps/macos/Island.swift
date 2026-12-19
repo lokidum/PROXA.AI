@@ -109,7 +109,11 @@ import AppKit
         position()
     }
     func resetIsland() {
-        if island.windowNumbers != nil, island.numbersID == nil { island.windowNumbers = nil; desktop.cancel() }
+        if island.windowNumbers != nil, island.numbersID == nil {
+            windowBadges.hide()
+            island.windowNumbers = nil
+            desktop.cancel()
+        }
         endNumbers()
         marker.hide()
         island.timer = UUID()

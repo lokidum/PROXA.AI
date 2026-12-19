@@ -6,3 +6,6 @@ swiftc -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift tests/*.s
 build.nosync/checks
 swiftc -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/Desktop.swift tests/desktop/Identity.swift -o build.nosync/identity
 build.nosync/identity
+# Test-only Accessibility stand-ins must remain isolated from the app build.
+swiftc -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/Desktop.swift tests/desktop/WindowFixture.swift -o build.nosync/window-fixture
+build.nosync/window-fixture
