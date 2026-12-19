@@ -2,6 +2,7 @@ import Foundation
 
 func runDraftCorrectionTests() {
     checkDriveDraftEdits()
+    checkLastWords()
     var draft = Draft()
     check(draft.latest == nil && !draft.replaceLatest(with: "First"), "no correction on an empty draft")
     check(draft.append("First") && draft.append(" new nick"), "add two phrases")
@@ -72,4 +73,35 @@ private func checkDriveDraftEdits() {
     check(Vocabulary.uniqueCorrection(overlapping, in: "go go go") == nil, "overlapping matches are ambiguous")
     let same = Vocabulary.Entry(heard: "hello", spelling: "Hello", saved: false)!
     check(Vocabulary.uniqueCorrection(same, in: "Hello!") == nil, "no change leaves history intact")
+}
+
+private func checkLastWords() {
+    for (noun,count) in [("word",1),("two words",2),("2 words",2),("three words",3),("3 words",3)] {
+        check(DriveDraftEdit.parse("Replace last \(noun) with Friday.") == .replaceWords(count,"Friday"), "preserve case, drop dictated terminal punctuation")
+        check(DriveDraftEdit.parse("replace the last \(noun) with, open Chrome!") == .replaceWords(count,"open Chrome"), "a spoken command can be literal text")
+    }
+    for bad in ["replace last word", "replace last word with", "replace last word with .", "replace last word with Sam...",
+                "replace last four words with Friday", "replace last word with x\ny", "replace last word with x\u{200B}y",
+                "replace last word with " + String(repeating:"a",count:81)] {
+        check(DriveDraftEdit.parse(bad) == .invalid,"reject ambiguous or unsafe positional edit")
+    }
+    check(Vocabulary.replacingLastWords(1,with:"Friday",in:"Friday   “Today!”  ") == "Friday   “Friday!”  ","preserve quotes and spaces")
+    check(Vocabulary.replacingLastWords(2,with:"bus stop",in:"Go to (this  shop).") == "Go to (bus stop).","two words in brackets")
+    check(Vocabulary.replacingLastWords(3,with:"Jean-Luc O’Brien",in:"Dear Sam and Joe,") == "Dear Jean-Luc O’Brien,","a name can replace three words")
+    check(Vocabulary.replacingLastWords(1,with:"Café",in:"Shop shop") == "Shop Café","repeated words are unambiguous by position")
+    for text in ["", " ", "Hi 123", "Hi x_y", "Hi a@b.com", "Hi https://example.com", "Hi user-name", "Hi #tag",
+                 "Hi \u{200B}name", "Hi\nJoe", "Hi Joe\t", "Hi O’Brien", "Hi 🙂", "Hi name"] {
+        check(Vocabulary.replacingLastWords(1,with:"name",in:text) == nil,"never skip an unsafe ending or record a no-op")
+    }
+    for text in ["Only", "See. Tomorrow", "Hi, Sam", "hi @name today", "a_b today"] {
+        check(Vocabulary.replacingLastWords(2,with:"Monday",in:text) == nil,"never cross a boundary or change an identifier")
+    }
+    for count in [-1,0,4] {
+        check(Vocabulary.replacingLastWords(count,with:"Hi",in:"one two three four") == nil,"bounded word count")
+    }
+    for replacement in ["", "  ", " Sam", "Sam ", "foo.com", "a\nb", "x\u{200B}y", "-Sam", "Sam'", "A--B"] {
+        check(Vocabulary.replacingLastWords(1,with:replacement,in:"Hi Jo") == nil,"only plain replacement words")
+    }
+    let full = String(repeating:"a",count:9_998) + " b"
+    check(Vocabulary.replacingLastWords(1,with:"Joe",in:full) == nil,"word replacement respects draft limit")
 }

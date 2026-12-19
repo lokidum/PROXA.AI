@@ -89,6 +89,35 @@ struct Vocabulary {
         return body
     }
 
+    static func validReplacementWords(_ text:String) -> Bool {
+        guard !text.isEmpty, text.utf16.count <= 80, text.first != " ", text.last != " " else { return false }
+        return text.split(separator:" ").allSatisfy { token in
+            token.split(omittingEmptySubsequences:false,whereSeparator:{ "'’‐-".contains($0) })
+                .allSatisfy { !$0.isEmpty && $0.allSatisfy(Entry.isLetter) }
+        }
+    }
+
+    /// Count backwards from the last token. Do not skip protected tokens or
+    /// cross a sentence boundary, even if an earlier word would be editable.
+    static func replacingLastWords(_ count:Int, with replacement:String, in text:String) -> String? {
+        guard (1...3).contains(count), validReplacementWords(replacement), text.utf16.count <= 10_000,
+              text.rangeOfCharacter(from:.controlCharacters.union(.newlines)) == nil,
+              !text.unicodeScalars.contains(where:{ $0.properties.isDefaultIgnorableCodePoint })
+        else { return nil }
+        let tail = text.split(whereSeparator:\.isWhitespace).suffix(count)
+        guard tail.count == count, let last = tail.last.flatMap(word) else { return nil }
+        var start = last.startIndex
+        for token in tail.dropLast().reversed() {
+            guard let previous = word(token), text[previous.endIndex..<start].allSatisfy({ $0 == " " })
+            else { return nil }
+            start = previous.startIndex
+        }
+        let target = start..<last.endIndex
+        guard text[target] != replacement else { return nil }
+        let corrected = text.replacingCharacters(in:target,with:replacement)
+        return corrected.utf16.count <= 10_000 ? corrected : nil
+    }
+
     /// Check every possible start, including overlapping matches. Only the
     /// matching words change. Keep surrounding punctuation and spacing intact.
     static func uniqueCorrection(_ entry: Entry, in text: String) -> String? {

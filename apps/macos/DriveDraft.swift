@@ -32,6 +32,15 @@ import Foundation
             guard updated.replaceLatest(with:phrase) else { feedback("No phrase replaced"); return }
             event = .edited
             message = "Phrase replaced"
+        case .replaceWords(let count,let words):
+            guard let last = updated.latest,
+                  let replacement = Vocabulary.replacingLastWords(count,with:words,in:last),
+                  updated.replaceLatest(with:replacement) else {
+                feedback("Check the last words")
+                return
+            }
+            event = .edited
+            message = count == 1 ? "Last word replaced" : "Last words replaced"
         case .change(let entry):
             guard let last = updated.latest,
                   let replacement = Vocabulary.uniqueCorrection(entry,in:last),
@@ -104,12 +113,31 @@ import Foundation
         precondition(draft.text == "Open Chrome bus stop")
         say("Proxa replace last phrase with Hey,   Sam.")
         precondition(draft.latest == "Hey,   Sam.")
+        say("Replace last word with Friday")
+        say("Proxa replace last word with Friday",stale:true)
+        precondition(draft.latest == "Hey,   Sam.")
+        say("Proxa replace last word with Friday.")
+        precondition(draft.latest == "Hey,   Friday.")
+        say("Proxa undo draft")
+        precondition(draft.latest == "Hey,   Sam.")
+        say("Proxa restore draft")
+        precondition(draft.latest == "Hey,   Friday.")
         say("Proxa replace last phrase with one one")
         say("Proxa change one to two")
         precondition(draft.latest == "one one")
+        say("Proxa replace last word with two")
+        precondition(draft.latest == "one two")
+        say("Proxa replace last two words with Open Chrome")
+        precondition(draft.latest == "Open Chrome")
+        say("Proxa replace last three words with bus stop")
+        precondition(draft.latest == "Open Chrome")
         precondition(draft.append("external edit"))
         say("Proxa undo draft")
         precondition(draft.latest == "external edit")
+        driveHeard("Proxa replace last word with Proxa stop")
+        precondition(!model.continuous && driveTask == nil && driveDraftHistory == nil)
+        precondition(draft.latest == "external edit")
+        model.continuous = true
         driveHeard("Proxa add to draft text Proxa stop")
         precondition(!model.continuous && driveTask == nil && driveDraftHistory == nil)
         precondition(draft.latest == "external edit")

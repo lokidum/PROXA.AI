@@ -11,6 +11,8 @@ import AVFoundation
         ("Proxa change Tuesday to Thursday", "meeting on thursday"),
         ("Proxa undo draft", "meeting on tuesday"),
         ("Proxa restore draft", "meeting on thursday"),
+        ("Proxa replace last word with Friday", "meeting on friday"),
+        ("Proxa replace last two words with next week", "meeting next week"),
         ("Proxa replace last phrase with bus stop", "bus stop")
     ]
     private let editing = CommandLine.arguments.contains("--local-draft")
@@ -59,7 +61,7 @@ import AVFoundation
                 guard let addressed = Drive.addressed(raw), let edit = DriveDraftEdit.parse(addressed),
                       edit != .invalid, !VoiceSession.interrupts(raw,driveInput:true) else { self.fail("missing edit") }
                 switch (self.index,edit) {
-                case (0,.add), (1,.change), (2,.undo), (3,.redo), (4,.replace): break
+                case (0,.add), (1,.change), (2,.undo), (3,.redo), (4,.replaceWords(1,_)), (5,.replaceWords(2,_)), (6,.replace): break
                 default: self.fail("wrong edit")
                 }
                 self.lastFinal = self.now
@@ -77,7 +79,7 @@ import AVFoundation
             guard self.actions == self.index, app.driveTask != nil else { self.fail("dispatch count") }
             self.index += 1
         }
-        let deadline = now + 55
+        let deadline = now + (editing ? 75 : 55)
         app.beginDrive()
         while !stopped && now < deadline { try? await Task.sleep(for:.milliseconds(50)) }
         try? await Task.sleep(for:.milliseconds(550))
@@ -85,7 +87,7 @@ import AVFoundation
               !app.model.recording, !app.model.continuous, app.driveTask == nil else { fail("closure or rollover") }
         if editing {
             guard app.driveDraftHistory == nil, Command.normal(app.draft.text) == "bus stop" else { fail("Stop changed draft") }
-            print("Passed. Local note, correction, undo, restore, replacement, silence renewal and exact wake Stop.")
+            print("Passed. Local note, correction, undo, restore, last word, two words, replacement, silence renewal and exact wake Stop.")
             exit(0)
         }
         print("Passed. One retry, four simulated actions, silence renewal and exact wake Stop. Listener closed.")
