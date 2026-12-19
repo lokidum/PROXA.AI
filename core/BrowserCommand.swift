@@ -4,6 +4,7 @@ import Foundation
 enum CanvaPage: String, CaseIterable {
     case home = "Canva"
     case templates = "Canva templates"
+    case instagram = "Canva Instagram post templates"
     case posters = "Canva poster templates"
     case presentations = "Canva presentation templates"
 
@@ -11,6 +12,7 @@ enum CanvaPage: String, CaseIterable {
         switch self {
         case .home: "www.canva.com/"
         case .templates: "www.canva.com/templates/"
+        case .instagram: "www.canva.com/instagram-posts/templates/"
         case .posters: "www.canva.com/posters/templates/"
         case .presentations: "www.canva.com/presentations/templates/"
         }
@@ -110,6 +112,7 @@ enum BrowserCommand: Equatable {
         }
         func canvaPage() -> CanvaPage? {
             guard take("canva") else { return nil }
+            if take("instagram post templates") || take("instagram templates") { return .instagram }
             if take("poster templates") || take("poster template") { return .posters }
             if take("presentation templates") || take("presentation template") { return .presentations }
             if take("templates") { return .templates }
@@ -146,7 +149,7 @@ enum InstalledAppRequest {
         // Reserve the Canva namespace even when a malformed browser command
         // happens to match the filename of an installed application.
         let tokens = name.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-        guard !tokens.contains("canva"), !tokens.contains("youtube"),
+        guard ResultCommand.parse(text) == nil, !tokens.contains("canva"), !tokens.contains("youtube"),
               !tokens.starts(with:["google","news"]) else { return nil }
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn:" +&'-"))
         guard !name.isEmpty, name.unicodeScalars.allSatisfy(allowed.contains),

@@ -34,8 +34,39 @@ private func checkResultTitles() {
     check(ResultCommand.titleMatches(["coastal"],titles:["Coastal walks"]).isEmpty, "single word cannot select a title")
 }
 
+private func checkTemplateChoices() {
+    check(ResultCommand.parse("Show Canva templates.") == .showTemplates, "show the Canva picker")
+    check(ResultCommand.parse("Show templates") == .showTemplates, "gallery shortcut")
+    check(ResultCommand.parse("Hide templates") == .dismissTemplates, "clear gallery shortcut")
+    check(ResultCommand.parse("Dismissed templates") == .dismissTemplates, "clear gallery from observed past tense")
+    check(ResultCommand.parse("Dismiss templates!") == .dismissTemplates, "dismiss the Canva picker")
+    check(ResultCommand.parse("Open template about Ocean Blue!") == .templateAbout(["ocean","blue"]), "select by template title")
+    for (index, cardinal, ordinal) in [(1,"one","first"), (2,"two","second"), (3,"three","third")] {
+        for phrase in ["open template \(cardinal)", "open template \(index)", "click the \(ordinal) template"] {
+            check(InstalledAppRequest.name(phrase) == nil, "picker choices cannot name an installed app")
+            check(ResultCommand.parse(phrase) == .template(index), "bounded template choice")
+            check(ActionPolicy.navigation(phrase) == nil, "a template choice cannot launch an app")
+        }
+    }
+    for phrase in ["open template", "open template4", "launch template two", "open template 03", "open template -1",
+                   "open the fourth template", "open template two then send", "open template about ocean",
+                   "open template about ocean blue and delete", "open template about ocean blue then open Chrome",
+                   "open template about https://example.org", "open template about ocean\nblue", "open templates two",
+                   "show Canva templates then click", "dismiss templates then open Chrome"] {
+        check(InstalledAppRequest.name(phrase) == nil, "invalid template choices cannot name an installed app")
+        check(ResultCommand.parse(phrase) == .invalid, "reject malformed template choice")
+        check(ActionPolicy.navigation(phrase) == nil, "malformed template choices cannot launch apps")
+    }
+    for phrase in ["open Canva templates", "open Canva templates in Chrome", "open Canva poster templates",
+                   "open Canva presentation templates", "search for Canva poster templates", "search for Canva templates"] {
+        check(ResultCommand.parse(phrase) == nil, "leave Canva browser routes intact")
+        check(ActionPolicy.navigation(phrase) != nil, "Canva browser route remains available")
+    }
+}
+
 func checkDriveLaunch() {
     checkResultTitles()
+    checkTemplateChoices()
     for phrase in ["open result two", "open result four", "open result 01", "open the second link"] {
         check(ActionPolicy.navigation(phrase) == nil, "never launch a result phrase as an app")
     }

@@ -33,7 +33,7 @@ func checkBrowserCommands() {
     for phrase in ["open Canva","Chrome open Canva","Go to Canva in Chrome"] {
         check(BrowserCommand.parse(phrase) == .canva(.home),"official Canva destination")
     }
-    for (page,path) in [(CanvaPage.templates,"/templates/"),(.posters,"/posters/templates/"),(.presentations,"/presentations/templates/")] {
+    for (page,path) in [(CanvaPage.templates,"/templates/"),(.instagram,"/instagram-posts/templates/"),(.posters,"/posters/templates/"),(.presentations,"/presentations/templates/")] {
         let name = page.rawValue
         let direct = BrowserCommand.canva(page)
         check(direct.destination.absoluteString == "https://www.canva.com" + path,"official template address")
