@@ -1,0 +1,267 @@
+import Cocoa
+import Carbon
+
+/// Discovery is read-only and off the main thread. Only geometry and a label
+/// cross back. A fresh hit test is mandatory before any effect.
+private enum ControlLookup {
+    struct Match: Sendable {
+        let frame: CGRect
+        let role: String
+        let labels: [String]
+        var centre: CGPoint { CGPoint(x:frame.midX,y:frame.midY) }
+    }
+    static func frame(_ element: AXUIElement) -> CGRect? {
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard let p:AXValue = attribute(element,"AXPosition"), let s:AXValue = attribute(element,"AXSize"),
+              AXValueGetValue(p,.cgPoint,&origin), AXValueGetValue(s,.cgSize,&size),
+              origin.x.isFinite, origin.y.isFinite, (1...100_000).contains(size.width),
+              (1...100_000).contains(size.height) else { return nil }
+        return CGRect(origin:origin,size:size)
+    }
+    static func window(_ app:AXUIElement) -> AXUIElement? {
+        AXUIElementSetMessagingTimeout(app,0.025)
+        guard let window:AXUIElement = attribute(app,"AXFocusedWindow") else { return nil }
+        AXUIElementSetMessagingTimeout(window,0.025)
+        guard attribute(window,"AXSubrole") as String? == "AXStandardWindow",
+              attribute(window,"AXModal") as Bool? != true else { return nil }
+        var value:CFTypeRef?
+        switch AXUIElementCopyAttributeValue(window,"AXSheets" as CFString,&value) {
+        case .success: guard (value as? [AXUIElement])?.isEmpty == true else { return nil }
+        case .attributeUnsupported,.noValue: break
+        default: return nil
+        }
+        return window
+    }
+    static func hit(_ point:CGPoint, app:AXUIElement, window:AXUIElement) -> AXUIElement? {
+        var target:AXUIElement?
+        guard AXUIElementCopyElementAtPosition(app,Float(point.x),Float(point.y),&target) == .success,
+              let target else { return nil }
+        AXUIElementSetMessagingTimeout(target,0.025)
+        guard let owner:AXUIElement = attribute(target,"AXWindow"), CFEqual(owner,window),
+              attribute(target,"AXSubrole") as String? != "AXSecureTextField" else { return nil }
+        return target
+    }
+    static func describe(_ element: AXUIElement) -> Match? {
+        guard let role:String = attribute(element,"AXRole"),
+              ["AXButton","AXRadioButton","AXTab","AXCheckBox"].contains(role),
+              attribute(element,"AXEnabled") as Bool? == true,
+              let frame = frame(element) else { return nil }
+        let labels = ["AXTitle","AXDescription","AXHelp"].compactMap { attribute(element,$0) as String? }
+            .filter { !$0.isEmpty }
+        return Match(frame:frame,role:role,labels:labels)
+    }
+    static func find(_ target:DirectControl.Target, pid:pid_t) -> Match? {
+        let app = AXUIElementCreateApplication(pid)
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.65
+        guard let window = window(app), let bounds = frame(window) else { return nil }
+        var nodes = [window], index = 0
+        var found:Match?
+        while index < nodes.count {
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+            let node = nodes[index]
+            index += 1
+            AXUIElementSetMessagingTimeout(node,0.025)
+            if let info = describe(node), bounds.contains(info.centre) {
+                let matches = switch target {
+                case .square: DirectControl.isSquare(info.frame.size)
+                case .named(let name): info.labels.contains { $0.lowercased() == name }
+                case .here: false
+                }
+                if matches, let visible = hit(info.centre,app:app,window:window), CFEqual(visible,node) {
+                    guard found == nil else { return nil }
+                    found = info
+                }
+            }
+            var count = 0
+            switch AXUIElementGetAttributeValueCount(node,"AXChildren" as CFString,&count) {
+            case .success: break
+            case .attributeUnsupported,.noValue: continue
+            default: return nil
+            }
+            guard count > 0 else { continue }
+            guard count <= 600 - nodes.count else { return nil }
+            var result:CFArray?
+            guard AXUIElementCopyAttributeValues(node,"AXChildren" as CFString,0,count,&result) == .success,
+                  let children = result as? [AXUIElement], children.count == count else { return nil }
+            nodes += children
+        }
+        return found
+    }
+}
+
+@MainActor extension App {
+    private func canDirect(_ origin: AppIdentity) -> Bool {
+        guard model.continuous, !model.guided, !model.practice, !model.recovered, !model.checking,
+              island.request == nil, !island.paused, island.page != .meeting, island.page != .writing,
+              !pointerDriver.active, voiceTarget == origin.pid, origin.pid == front, origin.pid != getpid(),
+              appWorkspace.active == origin, !DirectControl.isProtected(origin.bundle),
+              NSRunningApplication(processIdentifier:origin.pid)?.activationPolicy == .regular,
+              !IsSecureEventInputEnabled(), NSEvent.pressedMouseButtons == 0,
+              NSEvent.modifierFlags.intersection([.control,.command,.shift,.option]).isEmpty else { return false }
+        return AXIsProcessTrusted() && CGPreflightPostEventAccess()
+    }
+
+    /// Must only be called for a fresh, complete Drive command.
+    func handleDirectControl(_ raw:String) -> Bool {
+        guard let action = DirectControl.parse(raw) else { return false }
+        guard model.continuous, !model.practice, !model.guided, !model.recovered, island.request == nil,
+              island.page != .meeting, island.page != .writing else { return true }
+        desktop.cancel()
+        guard let origin = appWorkspace.active, canDirect(origin) else {
+            finish(AXIsProcessTrusted() ? "Check the front app" : "Allow Accessibility in Settings")
+            return true
+        }
+        switch action {
+        case .desktop(let right):
+            sendDesktopShortcut(right:right,origin:origin)
+        case .scroll(let down):
+            sendScroll(down:down,origin:origin)
+        case .press(.here), .drag:
+            guard model.pointerVisible else { finish("Show the pointer first"); return true }
+            directPointer(action,at:pointerPoint,origin:origin,expected:nil)
+        case .press(let target):
+            let session = ticket
+            present(.thinking)
+            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                let match = ControlLookup.find(target,pid:origin.pid)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.ticket == session, self.model.continuous, self.island.phase == .thinking else { return }
+                    guard self.canDirect(origin), let match, let top = NSScreen.screens.first?.frame.maxY else {
+                        self.finish("Choose a target with Show grid")
+                        return
+                    }
+                    let point = CGPoint(x:match.centre.x,y:top-match.centre.y)
+                    self.directPointer(action,at:point,origin:origin,expected:match)
+                }
+            }
+        }
+        return true
+    }
+
+    private func sendDesktopShortcut(right:Bool, origin:AppIdentity) {
+        // Never replace a customised or disabled Mission Control shortcut.
+        let key = CGKeyCode(right ? kVK_RightArrow : kVK_LeftArrow)
+        let settings = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString,
+                                                "com.apple.symbolichotkeys" as CFString) as? [String:Any]
+        if let entry = settings?[right ? "81" : "79"] as? [String:Any] {
+            guard entry["enabled"] as? Bool == true,
+                  let value = entry["value"] as? [String:Any], let parameters = value["parameters"] as? [Int],
+                  parameters.count == 3, parameters[1] == Int(key), parameters[2] == Int(CGEventFlags.maskControl.rawValue) else {
+                finish("Check Mission Control shortcuts")
+                return
+            }
+        }
+        guard let down = CGEvent(keyboardEventSource:nil,virtualKey:key,keyDown:true),
+              let up = CGEvent(keyboardEventSource:nil,virtualKey:key,keyDown:false), canDirect(origin) else {
+            finish("Desktop unchanged")
+            return
+        }
+        down.flags = .maskControl
+        up.flags = .maskControl
+        down.post(tap:.cghidEventTap)
+        up.post(tap:.cghidEventTap)
+        finish("Desktop shortcut sent")
+    }
+
+    private func sendScroll(down:Bool,origin:AppIdentity) {
+        let app = AXUIElementCreateApplication(origin.pid)
+        guard let window = ControlLookup.window(app), let rect = ControlLookup.frame(window),
+              let top = NSScreen.screens.first?.frame.maxY else { finish("Choose a window"); return }
+        let centre = CGPoint(x:rect.midX,y:top-rect.midY)
+        let tip = CGPoint(x:pointerPoint.x,y:top-pointerPoint.y)
+        let point = model.pointerVisible && rect.insetBy(dx:20,dy:60).contains(tip) ? pointerPoint : centre
+        let location = CGPoint(x:point.x,y:top-point.y)
+        defer { pointerDriver.cancel() }
+        guard !rail.frame.contains(point), !panel.frame.contains(point),
+              let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
+                                  wheel1:down ? -360 : 360,wheel2:0,wheel3:0),
+              pointerDriver.prepare(start:point,end:nil,pid:origin.pid) != nil,
+              let current = ControlLookup.window(app), CFEqual(window,current), canDirect(origin) else {
+            finish("Choose a visible scroll area")
+            return
+        }
+        event.location = location
+        event.flags = []
+        event.postToPid(origin.pid)
+        finish("Scroll sent")
+    }
+
+    private func directPointer(_ action:DirectControl,at point:CGPoint,origin:AppIdentity,expected:ControlLookup.Match?) {
+        let app = AXUIElementCreateApplication(origin.pid)
+        guard let top = NSScreen.screens.first?.frame.maxY, let window = ControlLookup.window(app),
+              !rail.frame.contains(point), !panel.frame.contains(point), canDirect(origin) else {
+            finish("Target obscured or changed")
+            return
+        }
+        let location = CGPoint(x:point.x,y:top-point.y)
+        guard let current = ControlLookup.hit(location,app:app,window:window) else {
+            finish("Choose a visible control")
+            return
+        }
+        if case .drag(let dx,let dy) = action {
+            // Only a scroll thumb moving along its own track is a known
+            // reversible drag. Files, selections and canvas objects need review.
+            let end = CGPoint(x:point.x+CGFloat(dx),y:point.y+CGFloat(dy))
+            if attribute(current,"AXRole") as String? == "AXValueIndicator",
+               let bar:AXUIElement = attribute(current,"AXParent"), attribute(bar,"AXRole") as String? == "AXScrollBar",
+               let bounds = ControlLookup.frame(bar), bounds.contains(CGPoint(x:end.x,y:top-end.y)),
+               (bounds.width > bounds.height ? dy == 0 : dx == 0),
+               let plan = pointerDriver.prepare(start:point,end:end,pid:origin.pid), canDirect(origin) {
+                performPointer(plan)
+            } else {
+                pointerCommand(.drag(dx,dy),pid:origin.pid)
+            }
+            return
+        }
+        let info = ControlLookup.describe(current)
+        if let expected {
+            guard let info, expected.frame == info.frame, expected.labels == info.labels,
+                  expected.role == info.role else { finish("Target changed"); return }
+        }
+        guard let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid), canDirect(origin),
+              let fresh = ControlLookup.hit(location,app:app,window:window), CFEqual(fresh,current) else {
+            pointerDriver.cancel()
+            finish("Target changed")
+            return
+        }
+        pointerPoint = point
+        model.pointerVisible = true
+        pointer.hideGrid()
+        pointer.show(at:point,animated:false)
+        guard let info, DirectControl.canPress(role:info.role,labels:info.labels),
+              let latest = ControlLookup.describe(fresh), latest.labels == info.labels, latest.role == info.role,
+              latest.frame == info.frame, canDirect(origin) else {
+            ask(.init(action:.pointer(plan),title:"Click in "+plan.name+"?",detail:"At the blue pointer",
+                      symbol:"cursorarrow",confirm:"Click"))
+            return
+        }
+        pointerDriver.cancel()
+        let result = AXUIElementPerformAction(fresh,"AXPress" as CFString)
+        finish(result == .success ? "Press sent" : "Check the control")
+    }
+
+    func checkDirectControl() {
+        precondition(DirectControl.parse("Scroll down.") == .scroll(down:true))
+        precondition(DirectControl.parse("Go to my other desktop") == .desktop(right:true))
+        precondition(DirectControl.parse("Previous desktop") == .desktop(right:false))
+        precondition(DirectControl.parse("Click on that square you see on the screen") == .press(.square))
+        precondition(DirectControl.parse("Click the back button") == .press(.named("back")))
+        precondition(DirectControl.parse("Drag right 30") == .drag(30,0))
+        for phrase in ["click send","click confirm","click back and pay","drag left","draft scroll up","click here now"] {
+            precondition(DirectControl.parse(phrase) == nil)
+        }
+        precondition(DirectControl.canPress(role:"AXButton",labels:["Back"]))
+        precondition(!DirectControl.canPress(role:"AXButton",labels:["Back","Send"]))
+        precondition(!DirectControl.canPress(role:"AXCheckBox",labels:["Back"]))
+        precondition(!DirectControl.canPress(role:"AXButton",labels:[]))
+        precondition(DirectControl.isSquare(CGSize(width:25,height:26)))
+        precondition(!DirectControl.isSquare(CGSize(width:24,height:28)))
+        precondition(DirectControl.isProtected("com.apple.Passwords"))
+        precondition(!DirectControl.isProtected("com.google.Chrome"))
+        precondition(!model.continuous)
+        let before = ticket
+        precondition(handleDirectControl("click") && ticket == before && !pointerDriver.active && island.request == nil)
+        print("Direct controls, protected targets, gesture grammar and idle isolation passed")
+    }
+}

@@ -446,6 +446,7 @@ final class Strip: NSPanel {
             checkLaunchPlan()
             pointerDriver.checkSafety()
             checkDrive()
+            checkDirectControl()
             checkMeeting()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()

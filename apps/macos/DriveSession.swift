@@ -141,6 +141,7 @@ import Cocoa
             executeNavigation(navigation)
             return
         }
+        if handleDirectControl(command) { return }
         // Skip unrelated conversation and never treat a fuzzy correction as direct authority.
         if addressed == nil, PointerCommand.parse(command) == nil,
            DriveWriting.parse(command,bundle:nil) == nil, parsed != .time, parsed != .front {
