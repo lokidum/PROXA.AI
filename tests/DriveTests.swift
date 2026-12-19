@@ -2,6 +2,12 @@ import Foundation
 
 func checkDriveCore() {
     checkSpeechSafety()
+    check(ActionPolicy.preferredFinal(["Open","crime."],alternatives:[["Open"],["crime.","Chrome."]]) == "open chrome","only explicit Chrome alternative")
+    check(ActionPolicy.preferredFinal(["Open crime."],alternatives:[["Open crime."]]) == "Open crime.","no unsupported correction")
+    check(ActionPolicy.preferredFinal(["Move lift."],alternatives:[["Move left","Move right"]]) == "Move lift.","reject ambiguous directions")
+    for text in ["Stop","Click send","Search for crime","Draft move lift","Proxa stop","Confirm open now"] {
+        check(ActionPolicy.preferredFinal([text],alternatives:[["Open Chrome","Move left"]]) == text,"isolate alternatives")
+    }
     check(ActionPolicy.navigation("Open Chrome.") == .launch("Chrome"),"direct Chrome")
     check(ActionPolicy.navigation("Open Mail") == .launch("Mail"),"direct Mail")
     check(ActionPolicy.navigation("Open new tab") == .browser(.newTab),"direct tab")

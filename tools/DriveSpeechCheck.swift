@@ -1,0 +1,97 @@
+import Foundation
+import AVFoundation
+import Accelerate
+
+// Exercise the real Drive endpoint and recogniser without constructing an action executor.
+@main @MainActor struct DriveSpeechCheck {
+    enum Sample:String, CaseIterable {
+        case chrome = "Open Chrome", tab = "New tab", canva = "Search for Canva"
+        case left = "Move left", right = "Move right", down = "Scroll down"
+        case wakeStop = "Proxa stop", stop = "Stop"
+
+        func matches(_ text:String) -> Bool {
+            let command = Drive.addressed(text) ?? text
+            switch self {
+            case .chrome: return ActionPolicy.navigation(command) == .launch("Chrome")
+            case .tab: return ActionPolicy.navigation(command) == .browser(.newTab)
+            case .canva: return ActionPolicy.navigation(command) == .browser(.searchCanva(.home,follow:false))
+            case .left: return PointerCommand.parse(command) == .move(-80,0)
+            case .right: return PointerCommand.parse(command) == .move(80,0)
+            case .down: return DirectControl.parse(command) == .scroll(down:true)
+            case .wakeStop: return GuidedCheck.confirmsStop(text) && Command.normal(text) != "stop"
+            case .stop: return Command.normal(text) == "stop"
+            }
+        }
+    }
+
+    static func main() async throws {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *), let locale = await LocalTranscriber.installedLocale() {
+            print("Australian Karen samples. Local recognition",locale.identifier)
+            var passed = 0
+            for sample in Sample.allCases {
+                let result = try await check(sample,locale:locale)
+                print(sample.rawValue,result)
+                if result == "passed" { passed += 1 }
+            }
+            print(passed,"of",Sample.allCases.count,"passed")
+            if passed != Sample.allCases.count { exit(1) }
+            return
+        }
+        #endif
+        print("Requires macOS 26 and installed English speech.")
+        exit(2)
+    }
+
+    #if compiler(>=6.2)
+    @available(macOS 26, *)
+    static func check(_ sample:Sample,locale:Locale) async throws -> String {
+        let file = try AVAudioFile(forReading:URL(fileURLWithPath:sample.rawValue + ".wav"))
+        guard let pcm = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024) else { return "invalid format" }
+        var session = VoiceSession()
+        var result:String?
+        let id = session.start(handsFree:true,now:ProcessInfo.processInfo.systemUptime,drive:true)
+        let transcriber = LocalTranscriber(locale:locale,drive:true) { text,final,failed in
+            guard result == nil else { return }
+            let effect = session.receive(text,final:final,failed:failed,id:id,now:ProcessInfo.processInfo.systemUptime)
+            switch effect {
+            case .stop:
+                if sample != .stop && sample != .wakeStop { result = "unexpected cancellation" }
+                else if sample.matches(text) { result = "passed" }
+                else if sample == .wakeStop && Command.normal(text) == "stop" { result = "cancelled, wake word missing" }
+                else { result = "cancelled, phrase unconfirmed" }
+            case .run(let query):
+                if final && sample != .stop && sample != .wakeStop && sample.matches(query) {
+                    result = "passed"
+                } else if sample == .chrome && ChromeSuggestion.recognise(query) == .openChrome {
+                    result = "Chrome suggestion only, direct action rejected"
+                } else if sample == .chrome && ActionPolicy.navigation(query) == nil {
+                    result = "no direct navigation match"
+                } else { result = "wrong action" }
+            case .review: result = "review required"
+            case .failed: result = "recognition failed"
+            case .none: break
+            default: result = "unexpected session transition"
+            }
+        }
+        defer { transcriber.cancel() }
+        while file.framePosition < file.length && result == nil {
+            try file.read(into:pcm,frameCount:1024)
+            guard pcm.frameLength > 0, let samples = pcm.floatChannelData?[0] else { return "missing audio" }
+            var rms:Float = 0
+            vDSP_rmsqv(samples,vDSP_Stride(pcm.stride),&rms,vDSP_Length(pcm.frameLength))
+            let duration = Double(pcm.frameLength)/file.processingFormat.sampleRate
+            transcriber.append(pcm)
+            let effect = session.audio(Double(rms),duration:duration,id:id,now:ProcessInfo.processInfo.systemUptime)
+            if effect == .finishInput {
+                transcriber.finish()
+                let deadline = ContinuousClock.now + .seconds(VoiceSession.finalLimit)
+                while result == nil && ContinuousClock.now < deadline { try await Task.sleep(for:.milliseconds(25)) }
+                return result ?? "final timed out"
+            }
+            try await Task.sleep(for:.seconds(duration))
+        }
+        return result ?? "no automatic endpoint"
+    }
+    #endif
+}

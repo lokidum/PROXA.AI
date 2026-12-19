@@ -7,6 +7,7 @@ import Cocoa
         driveTask?.cancel()
         driveTask = nil
         model.continuous = false
+        voice.directSpeech = false
         voice.renewSilence = nil
         voice.recoverEmptyDrive = nil
         driveRecovery = DriveRecovery()
@@ -30,6 +31,7 @@ import Cocoa
         guard model.ready else { enable(); return }
         endDrive()
         model.continuous = true
+        voice.directSpeech = true
         voice.renewSilence = { [weak self] in
             self?.driveRecovery = DriveRecovery()
             self?.waitForDrive()

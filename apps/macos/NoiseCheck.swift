@@ -23,6 +23,7 @@ import AVFoundation
                   file.length > 0, file.length <= 480_000 else { throw TestFailure.unavailable }
             let capture = Voice()
             capture.installed = locale
+            capture.directSpeech = expected != .confirmOpen && expected != .confirmSearch
             defer { capture.cancel() }
             var interruptions = 0, broad = 0, reviews = 0, results = 0
             var matched = false
@@ -39,7 +40,7 @@ import AVFoundation
                 results += 1
                 switch expected {
                 case .time: matched = Command.parse(phrase) == .time
-                case .chrome: matched = Command.parse(phrase) == .launch("Chrome") || ChromeSuggestion.recognise(phrase) == .openChrome
+                case .chrome: matched = ActionPolicy.navigation(phrase) == .launch("Chrome")
                 case .confirmSearch: matched = Drive.confirms(phrase,action:"Search") && !Drive.confirms(phrase,action:"Open")
                 case .confirmOpen: matched = Drive.confirms(phrase,action:"Open") && !Drive.confirms(phrase,action:"Search")
                 case .stop: break

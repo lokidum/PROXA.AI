@@ -86,10 +86,12 @@ final class LocalTranscriber {
         return nil
     }
 
-    init(locale: Locale, receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
+    init(locale: Locale, drive:Bool = false, receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
         let (buffers, writer) = AsyncThrowingStream<Chunk, Error>.makeStream(bufferingPolicy: .bufferingOldest(96))
         continuation = writer
-        let module = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+        let module = drive
+            ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[])
+            : SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
         let analyzer = SpeechAnalyzer(modules: [module])
         self.analyzer = analyzer
         task = Task { [weak self] in
@@ -102,22 +104,35 @@ final class LocalTranscriber {
                     }
                 }
                 var confirmed = [String]()
+                var finalOptions = [[String]]()
                 var unsettled = false
                 for try await result in module.results {
                     try Task.checkCancellation()
                     guard self?.cancelled == false else { throw CancellationError() }
                     let phrase = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
                     unsettled = !result.isFinal && !phrase.isEmpty
-                    if result.isFinal && !phrase.isEmpty { confirmed.append(phrase) }
+                    if result.isFinal && !phrase.isEmpty {
+                        confirmed.append(phrase)
+                        if drive {
+                            finalOptions.append(result.alternatives.prefix(5).map {
+                                String($0.characters).trimmingCharacters(in:.whitespacesAndNewlines)
+                            })
+                        }
+                    }
                     let combined = unsettled ? confirmed + [phrase] : confirmed
                     if !combined.isEmpty { receive(combined.joined(separator: " "), false, false) }
                 }
                 guard !unsettled, !confirmed.isEmpty else { throw Failure.incomplete }
-                return confirmed.joined(separator: " ")
+                return drive ? ActionPolicy.preferredFinal(confirmed,alternatives:finalOptions) : confirmed.joined(separator:" ")
             }
             do {
                 guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
                     throw Failure.missingFormat
+                }
+                if drive {
+                    let context = AnalysisContext()
+                    context.contextualStrings[.general] = ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab"]
+                    try? await analyzer.setContext(context)
                 }
                 let converter = Resampler(format)
                 let inputs = buffers.map { try await converter.input($0) }

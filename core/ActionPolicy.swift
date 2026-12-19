@@ -29,6 +29,30 @@ enum ActionPolicy {
         return .launch(name)
     }
 
+    // Only use an actual alternative from the same final segment. Never infer a
+    // click, query, edit, confirmation or Stop from a lower-ranked hypothesis.
+    static func preferredFinal(_ parts:[String],alternatives:[[String]]) -> String {
+        let raw = parts.joined(separator:" ")
+        guard parts.count == alternatives.count, parts.count <= 4, !VoiceSession.interrupts(raw) else { return raw }
+        let allowed:Set<String>
+        switch Command.normal(raw) {
+        case "open crime": allowed = ["open chrome"]
+        case "move lift", "move ride": allowed = ["move left","move right"]
+        default: return raw
+        }
+        var candidates = Set<String>()
+        for index in parts.indices {
+            for alternative in alternatives[index].prefix(5) {
+                var copy = parts
+                copy[index] = alternative
+                let phrase = Command.normal(copy.joined(separator:" "))
+                if allowed.contains(phrase) { candidates.insert(phrase) }
+            }
+        }
+        guard candidates.count == 1, let only = candidates.first else { return raw }
+        return only
+    }
+
     static func shortCommand(_ raw:String) -> Bool {
         let text = Drive.addressed(raw) ?? raw
         if let action = navigation(text) {

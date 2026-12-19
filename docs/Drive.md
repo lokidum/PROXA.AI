@@ -2,31 +2,33 @@
 
 ## Start with one task
 
-Open **Proxa Drive** from the wave menu. Choose a guide or choose **Start Drive**. Drive is opt-in each time. The blue pointer stays on the screen without taking control of your Mac mouse. **Hide pointer** remembers your preference. For a quieter start choose **Type**, **Settings**, then **Start with just the wave**.
+Open the Hurricane P, choose Drive, then select **Self-drive** or **Assisted drive**. Start Drive once. The microphone listens again after each action. Wait for the listening indicator. **Talk once** in the command panel ends after a single command. The mic never starts at login.
 
-The blue microphone opens a choice. **Start Drive** listens again after each command. **Talk once** stops after one command. In Drive, “Open Chrome” and “New tab” can request a review directly. Say “Proxa” before other commands. Wait for the listening indicator before speaking again. A healthy quiet session renews automatically. A command can temporarily close the microphone while Proxa works. Unclear speech is discarded and Drive listens again without replaying it. Persistent hardware errors or missing access need attention. The microphone does not start at login or after a restart.
+By default, ordinary commands need no wake word. The optional wake setting requires “Proxa” before a command. Stop remains available independently. In shared spaces use the wake option or turn the microphone off. Recognition may mistake a nearby voice for yours.
 
 | Say | What happens |
 | --- | --- |
-| Proxa, show grid | Nine regions appear on the current display. |
-| Proxa, grid five | The tip moves to the middle of the screen. |
-| Proxa, move right 50 | The blue tip moves 50 points. Use left, right, up or down. |
-| Proxa, pointer here | The tip moves to your Mac cursor. |
-| Proxa, next screen | The tip moves to the next display. |
-| Proxa, click | Review the target in the front window. |
-| Proxa, drag left 80 | Review a single drag in the same window. |
-| Proxa, open Mail | Check the app and choose Open. |
-| Proxa, open a new tab | Review a blank tab request for Chrome. |
-| Proxa, browse news | Review the Australian edition of Google News. |
-| Proxa, find a song Ocean Eyes | Review the YouTube search. Playback is your choice. |
+| Open Chrome | Launches the verified Chrome installation. |
+| New tab | Requests a blank Chrome tab. |
+| Search for coastal walks | Sends the query to Google in Chrome. |
+| Show grid | Shows nine regions on the current display. |
+| Grid five | Moves the tip to the middle region. |
+| Move right 50 | Moves the tip 50 points. |
+| Scroll down | Scrolls the visible area in the front app. |
+| Next desktop | Sends the standard Mission Control shortcut if available. |
+| Click the back button | Presses an unambiguous supported native navigation control. |
+| Click that square | Looks for a unique accessible square. Use the grid if the target is unclear. |
+| Drag left 80 | Moves a verified scroll thumb directly or opens a review for another drag. |
 
-The pointer moves independently of the physical cursor. Click and drag use the shared Mac mouse after approval. The pointer cannot click through a Proxa card, unlock your Mac or interact with a protected prompt. Keep the target visible, ideally in the centre of the front window. Both endpoints must be in the same standard window. Movement accepts 1 to 500 points and defaults to 80. A drag needs an explicit distance. Use **Type**, **Settings**, **Allow desktop control** to request Accessibility access.
+Desktop controls require Accessibility permission. The independent blue tip moves without moving the Mac mouse. Targeted operations check the foreground process. Web buttons and unclassified targets require review. No unrestricted screen recognition or file deletion is enabled.
 
-## Confirm or stop
+## Stop and review
 
-When the blue mic prompt is visible on an app or search review, say exactly “Confirm open now” or “Confirm search now” as shown. The original “Proxa confirm open” and “Proxa confirm search” also work. Only a new final transcript for the current card can approve it. Quiet sessions and unclear responses renew within the original review deadline. Say “Proxa cancel” to abandon the request and keep listening. Expiry cancels the request and returns to Drive. The card reports microphone problems and retains the manual buttons. Changing the front app invalidates a live confirmation. Spoken approval is disabled with VoiceOver to avoid approving speech from the screen reader. A pointer click or drag always needs the separate on-screen confirmation. A delivered event cannot be recalled.
+The curved X or Option Escape cancels pending work. Spoken Stop works while the mic is listening. Opening an app no longer holds up listening while Proxa waits for it to come forward. A request already delivered to macOS cannot be recalled. Incomplete speech never authorises another action.
 
-**Stop** or **Option Escape** ends Drive and cancels pending work. Say “Proxa stop” while the microphone is listening. The longer phrase can be misheard. Try “Stop” alone. If the mic is off, use the square Stop button or shortcut. Cancelling a single Drive web or pointer card returns to listening. Stop during a drag releases the button at its last location.
+## Lessons
+
+Choose Guide or Learning, then a topic. Next, Back, Repeat and Simpler change the instruction. “Do it for me” switches to Assisted drive. “Dismiss” ends the lesson. Teaching is limited to the available topics. Hidden pointers and disabled hints have a compact instruction fallback.
 
 ## Write in context
 
@@ -36,9 +38,9 @@ Check the [local preview](previews/Writing.png). Switching format regenerates th
 
 ## Meeting captions
 
-Choose [Meeting](previews/Meeting.png) in Drive. Explain the feature to everyone present and confirm agreement before starting. Proxa uses the Mac microphone and installed local English speech model on macOS 26 or later. It cannot hear remote participants through headphones. It does not capture system audio, save audio files or execute spoken commands from the discussion.
+Choose [Meeting](previews/Meeting.png). Explain the sources and obtain everyone’s agreement first. Use the microphone alone or add one selected call process. A separate helper process may carry the actual call audio. “Waiting for call” means there is no measured call signal yet. System-wide audio is never a fallback. No audio file is saved. Captions require local English speech on macOS 26 or later.
 
-Captions can change as the recogniser revises speech. The latest question appears first. Possible actions and decisions are excerpts selected by English keywords. They can miss corrections, irony and unspoken context. Confirm them with the people involved. The suggested follow-up is a local template. A standalone “Stop” after a sentence boundary or “Proxa stop” discards the session. Use Option Escape if recognition misses the boundary. It cannot verify a decision, identify speakers or supply a factual answer on your behalf. **Summary** stops capture and opens a local editable summary using the latest caption. Review can omit the last spoken words. **Stop** discards the temporary meeting session. Capture ends after 15 minutes, 7,500 UTF-16 units or a hardware failure. Review before quitting.
+Enter relevant context, then use Summary and Questions. An available on-device language model can select a supporting statement. Otherwise review the excerpt and clarification cue. Speakers are not identified. Check decisions and dates before using the editable draft. Capture ends at 15 minutes or 7,500 UTF-16 units. Stop discards temporary notes. Meeting speech cannot run desktop commands.
 
 ## Next acceptance milestones
 
@@ -50,7 +52,9 @@ Captions can change as the recogniser revises speech. The latest question appear
 
 [Reference study and next experiments](ReferenceStudy.md)
 
-## Pointer coaching in 0.23
+## Earlier release notes
+
+### Pointer coaching in 0.23
 
 Choose a task or start Drive and say “Proxa, guide me through Chrome”. Mail, Photos, news and YouTube are also available. Say “Proxa, search for coastal walks”, check the query and use “Confirm search now” when prompted. Search dispatch advances the matching guide. It does not establish which result to trust.
 

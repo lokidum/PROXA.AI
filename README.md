@@ -1,36 +1,32 @@
-# Proxa 0.27.0 | Voice control for Mac
+# Proxa 0.29.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
-Open Proxa in your personal Applications folder. The **wave logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
+Open Proxa in your personal Applications folder. The **Hurricane P logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 
 [MVP readiness and remaining work](docs/Readiness.md)
 
 ## Proxa Drive
 
-[Open the Drive guide and development plan](docs/Drive.md). Choose a task, start continuous voice control or open Meeting for consent-based local captions. Try “Proxa, show grid”, “Proxa, grid five” and “Proxa, move right 50”. Use **Option Escape** to stop. Click and drag require Accessibility access and a separate manual review.
+Select **Self-drive** and **Start Drive** once. When the mic is listening, say **“Open Chrome”**, **“New tab”**, then **“Search for coastal walks”**. These commands run directly. Say **“Stop”**, use the curved X or press **Option Escape**. Spoken Stop requires the mic to be listening. Suspected incomplete commands are dropped. A brief gap remains during recognition and restart.
 
 ![Proxa Drive](docs/previews/Drive.png)
 
-## Browse Canva templates
+**Assisted drive** offers tasks and accepts goals such as “Help me edit a photo”. **Guide mode** walks through a task. **Learning mode** explains the concepts behind it. Choose a lesson and say “Next”, “Back”, “Repeat” or “Simpler”. Say “Do it for me” to transfer to Drive. Some later steps still need your input.
 
-Say or type **“Open Canva poster templates”** and choose **Open** to go straight to the official collection in Chrome. **“Open Canva templates”** and **“Open Canva presentation templates”** work the same way.
+**Meeting** starts only after consent. Select microphone only or add a call app, enter context and review captions, suggested answers and the summary on your Mac. [Read the controls and limits](docs/Drive.md).
 
-For the two step route, try **“Search Canva poster templates then open link”**. Check the Google query on the [first card](docs/previews/Browser.png) and choose **Search**. The next card shows the official poster collection address. Choose **Open** to continue or **Cancel** to keep just the search. Proxa does not select a design, edit your account or export anything.
+## Chrome and Canva
 
-## Open Chrome and find Canva
+In Drive, **“Search Canva poster templates then open link”** sends the query to Google and opens the official Canva collection after verifying Chrome. **“Open Canva”** goes straight to the official site. After a standalone Canva search, **“Open link”** uses the matching official address for up to 30 seconds while Chrome is in front. It cannot open arbitrary ranked search results. Typed requests and Talk once retain their own review screens.
 
-Say or type **“Chrome open new tab search Canva open link”**. Choose **Search** on the [review card](docs/previews/Browser.png). Chrome receives the Google search in a new tab. Choose **Open** on the second card to visit www.canva.com. This opens the official address directly. Proxa cannot read the results or click an arbitrary link. Switching away from Chrome cancels the second step.
-
-You can also say **“Open Chrome”**, **“New tab”**, **“Search for coastal photography”** or **“Open Canva”**. After **“Search Canva”**, say **“Open link”** within 30 seconds while Chrome is still in front. Each web request needs approval. An approved search sends the displayed query to Google. Speech recognition stays local.
-
-For other apps, try **“Open”** followed by the exact installed app name. Proxa checks the app location and signature. Additional apps require review. Some system tools, background apps, duplicate names and installations outside standard folders are unavailable. If you see **Exit practice**, choose it before running real commands.
+Speech recognition is local. Search terms go to Google or YouTube. Avoid speaking private data. Enable **Require “Proxa” before commands** in Settings for shared rooms. Use the exact installed app name. Some system utilities, protected apps and ambiguous installations are unavailable.
 
 ## Appearance and voice
 
-Open [Settings](docs/previews/Appearance.png) and choose **Liquid**, **Frosted** or **Contrast**. Adjust **Transparency** and **Idle fade** or choose **Reset**. Increased contrast and reduced transparency keep the wave fully visible. Reduce Motion disables the flowing waveform.
+Open [Settings](docs/previews/Appearance.png) and choose **Liquid**, **Frosted** or **Contrast**. Adjust **Transparency** and **Idle fade** or choose **Reset**. Increased contrast and reduced transparency keep the logo fully visible. Reduce Motion disables the flowing waveform.
 
-Say **“Proxa stop”** while the microphone is listening. Use **Option Escape** or the square Stop button during work and approvals. Stop cancels pending steps. It cannot recall a request already sent to macOS. If room noise prevents a clean pause, check the recovered text and choose **Run** only when it is correct.
+Say **“Proxa stop”** while the microphone is listening. Use **Option Escape** or the curved X during work and approvals. Stop cancels pending steps. It cannot recall a request already sent to macOS. If room noise prevents a clean pause, check the recovered text and choose **Run** only when it is correct.
 
 ## Switch apps in order
 
@@ -40,7 +36,7 @@ Use two to four supported app names. The first destination must differ from the 
 
 ## Switch between running apps
 
-Type or say **“Show running apps”**, or choose **Running apps** from the wave menu. Proxa lists supported Mac apps already running in the background. Select a row, press a number from 1 to 9, or start Talk again and say **“Choose Finder”** or **“Choose two”**. Voice accepts numbers up to twelve. Only displayed choices work.
+Type or say **“Show running apps”**, or choose **Running apps** from the Proxa menu. Proxa lists supported Mac apps already running in the background. Select a row, press a number from 1 to 9, or start Talk again and say **“Choose Finder”** or **“Choose two”**. Voice accepts numbers up to twelve. Only displayed choices work.
 
 For single-switch scanning, use **“Scan running apps”**. The [highlight](docs/previews/RunningApps.png) moves through the list and Exit. Press Space to review the highlighted app. Choose **Switch** separately to bring it forward. You can pause or stop before Proxa sends the request. Once macOS receives a switch request, Stop cannot reverse it.
 
@@ -81,7 +77,7 @@ The text goes into your temporary draft as one edit. Undo removes the whole addi
 
 ## Floating controls
 
-Click the wave at the right edge of the desktop. Select the microphone to talk, the waveform for **Heard**, **Plan** and **Doing**, or the speech bubble for typing, settings and drafts. Click the wave again to collapse idle controls.
+Select the Hurricane P to expand the toolbar. Choose Drive, Guide, Meeting, Listen, Stop or Settings. Drag the logo to dock on either side. Use **Settings > Commands and draft** to type or choose **Talk once**.
 
 The listening capsule uses live microphone levels. Thinking means Proxa is finishing recognition or checking an insertion. A progress card appears for queued actions and read-aloud playback. Pause holds a queued command or pauses playback. It cannot recall a request already sent to another app. Resume starts a fresh countdown for queued work. A long pause can expire the original document target.
 
@@ -130,7 +126,7 @@ Open the speech bubble and choose **Words**. Enter the words you usually hear in
 
 When a spoken draft matches a spelling, compare the [original and proposed text](docs/previews/SpellingReview.png). Choose **Use original** or **Add to draft**. Stop cancels the entire pending addition. Names are never substituted in typed drafts, recovered text, command targets or TextEdit. **Undo draft** reverses the latest change, including a one-off correction. **Redo draft** restores it.
 
-Temporary spellings, drafts and the last 40 recorded activity events disappear on quit. **Save on this Mac** stores only the confirmed pairs as plain text under your private Application Support folder. Avoid secrets. To remove them, use **Words > Clear all** and confirm. [View the vocabulary panel](docs/previews/Vocabulary.png).
+Temporary spellings and drafts disappear on quit. **Settings > History** retains up to 2,000 action labels and dates for seven days on this Mac. Delete individual rows, clear history or turn it off to erase all entries. No queries, transcript content or undo handles are saved in history. **Save on this Mac** stores only the confirmed pairs as plain text under your private Application Support folder. Avoid secrets. To remove them, use **Words > Clear all** and confirm. [View the vocabulary panel](docs/previews/Vocabulary.png).
 
 ## Speaking pace
 

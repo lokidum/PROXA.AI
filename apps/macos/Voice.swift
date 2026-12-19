@@ -80,6 +80,7 @@ final class Voice {
     private var delivery = SpeechDelivery()
     var recoverEmptyDrive: (() -> Bool)?
     var renewSilence:(() -> Void)?
+    var directSpeech = false
     var guidedTime = false
     var pause = VoiceSession.Pause.standard
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -167,7 +168,7 @@ final class Voice {
 
     private func makeStream(handsFree:Bool,limit:TimeInterval) -> AudioSink? {
         delivery = SpeechDelivery()
-        let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime, drive:renewSilence != nil && spokenStop == nil)
+        let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime, drive:directSpeech)
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)
@@ -183,7 +184,7 @@ final class Voice {
         let consume: @Sendable (AVAudioPCMBuffer) -> Void
         #if compiler(>=6.2)
         if #available(macOS 26, *), let installed {
-            let pipeline = LocalTranscriber(locale:installed, receive:receive)
+            let pipeline = LocalTranscriber(locale:installed,drive:directSpeech,receive:receive)
             consume = { pipeline.append($0) }
             completeInput = { pipeline.finish() }
             cancelLocal = { pipeline.cancel() }
