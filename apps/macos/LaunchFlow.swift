@@ -20,6 +20,7 @@ struct LaunchPlan: Equatable {
         guard model.continuous, !model.practice, !model.guided, !model.recovered,
               !voice.active, island.request == nil, !island.exclusive,
               island.page != .writing, !pointerDriver.active else { return }
+        pendingDriveLaunch = nil
         let previous = canvaFollowUp
         canvaFollowUp = nil
         driveTask?.cancel()
@@ -184,6 +185,9 @@ struct LaunchPlan: Equatable {
                 self.verifyLaunch(app,plan:plan,session:session,limit:limit)
             }
         }
+        if direct {
+            pendingDriveLaunch = DriveLaunch(id:plan.id, browser:plan.browser, deadline:limit)
+        }
         // One request per approval. A missing callback never causes a retry.
         if let browser = plan.browser {
             NSWorkspace.shared.open([browser.destination],withApplicationAt:plan.target.url,
@@ -192,11 +196,9 @@ struct LaunchPlan: Equatable {
             NSWorkspace.shared.openApplication(at:plan.target.url,configuration:configuration,completionHandler:callback)
         }
         if direct {
-            resumeAfterDispatch(plan)
+            resumeAfterDispatch()
             DispatchQueue.main.asyncAfter(deadline:.now()+max(0,limit-ProcessInfo.processInfo.systemUptime)) { [weak self] in
-                guard let self, self.pendingDriveLaunch == plan.id else { return }
-                self.pendingDriveLaunch = nil
-                self.report("Check the app. No retry sent.")
+                self?.expireDriveLaunch(plan.id)
             }
             return
         }
@@ -208,14 +210,25 @@ struct LaunchPlan: Equatable {
 
     // A launch callback can take seconds. Resume recognition immediately and
     // observe the result independently. Never reopen the mic from a callback.
-    private func resumeAfterDispatch(_ plan:LaunchPlan) {
-        pendingDriveLaunch = plan.id
+    private func resumeAfterDispatch() {
         island.launchPlan = nil
         finish("Request sent")
     }
 
+    func driveLaunchActivation(_ active:AppIdentity?) {
+        if pendingDriveLaunch?.acceptsActivation(active) == false { pendingDriveLaunch = nil }
+        if let previous = canvaFollowUp?.previousChrome, previous != active { canvaFollowUp = nil }
+    }
+
+    private func expireDriveLaunch(_ id:UUID) {
+        guard pendingDriveLaunch?.id == id else { return }
+        pendingDriveLaunch = nil
+        report("Check the app. No retry sent.")
+    }
+
     private func observeDriveLaunch(_ app:NSRunningApplication?,plan:LaunchPlan,limit:TimeInterval) {
-        guard model.continuous, pendingDriveLaunch == plan.id, !model.guided, !model.practice else { return }
+        guard model.continuous, pendingDriveLaunch?.id == plan.id, pendingDriveLaunch?.validating == false,
+              !model.guided, !model.practice else { return }
         guard let app, !app.isTerminated, ProcessInfo.processInfo.systemUptime < limit else {
             pendingDriveLaunch = nil
             report("Check the app. No retry sent.")
@@ -227,31 +240,47 @@ struct LaunchPlan: Equatable {
             }
             return
         }
-        pendingDriveLaunch = nil
         note(.opened)
         advanceMatchingGuide(plan)
-        if case .searchCanva(let page,let follow) = plan.browser,
-           let identity = MacWorkspace.identity(app), identity == appWorkspace.active {
-            let link = LaunchPlan(target:plan.target,browser:.canva(page),
+        guard case .searchCanva(let page,_) = plan.browser,
+              let identity = MacWorkspace.identity(app), identity == appWorkspace.active,
+              pendingDriveLaunch?.acceptsActivation(identity) == true else {
+            pendingDriveLaunch = nil
+            return
+        }
+        if pendingDriveLaunch?.requested != true {
+            pendingDriveLaunch = nil
+            canvaFollowUp = LaunchPlan(target:plan.target,browser:.canva(page),
                 deadline:min(plan.deadline,ProcessInfo.processInfo.systemUptime+30),previousChrome:identity)
-            canvaFollowUp = link
-            if follow {
-                let token = UUID()
-                pendingDriveLaunch = token
-                DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-                    let valid = link.target.valid()
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.pendingDriveLaunch == token, self.model.continuous else { return }
-                        self.pendingDriveLaunch = nil
-                        guard valid, self.canvaFollowUp == link, self.appWorkspace.active == identity,
-                              ProcessInfo.processInfo.systemUptime < link.deadline else { return }
-                        self.canvaFollowUp = nil
-                        NSWorkspace.shared.open([BrowserCommand.canva(page).destination],withApplicationAt:link.target.url,
-                            configuration:NSWorkspace.OpenConfiguration(),completionHandler:nil)
-                    }
+            return
+        }
+        // The initial speech session has already ended. Validate independently
+        // without cancelling the new listener or dispatching the search again.
+        canvaFollowUp = nil
+        guard pendingDriveLaunch?.beginValidation(id:plan.id,chrome:identity,
+                                                   now:ProcessInfo.processInfo.systemUptime) == true else {
+            pendingDriveLaunch = nil
+            return
+        }
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            let valid = plan.target.valid()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.finishDriveLink(id:plan.id,valid:valid) { page in
+                    NSWorkspace.shared.open([BrowserCommand.canva(page).destination],withApplicationAt:plan.target.url,
+                                            configuration:NSWorkspace.OpenConfiguration(),completionHandler:nil)
                 }
             }
         }
+    }
+
+    private func finishDriveLink(id:UUID,valid:Bool,send:(CanvaPage)->Void) {
+        guard var pending = pendingDriveLaunch, pending.id == id, pending.validating else { return }
+        pendingDriveLaunch = nil
+        guard valid, model.continuous, !model.mode.teaching, !model.practice, !model.guided,
+              !model.recovered, !model.checking, !island.exclusive, island.request == nil,
+              let page = pending.consume(id:id,active:appWorkspace.active,now:ProcessInfo.processInfo.systemUptime) else { return }
+        send(page)
     }
 
     private func verifyLaunch(_ app:NSRunningApplication,plan:LaunchPlan,session:UUID,limit:TimeInterval) {
@@ -303,7 +332,83 @@ struct LaunchPlan: Equatable {
         finish(result,outcome:plan.browser == nil ? .verified : .notice)
     }
 
+    // Exercise the real command router and final dispatch guard with a
+    // fictional front app. The closure only records enum values, never URLs.
+    private func checkDriveFollowTiming() {
+        let prior = appWorkspace
+        let mode = model.mode
+        let fake = SampleWorkspace()
+        appWorkspace = fake
+        let chrome = AppIdentity(pid:5010,path:"/Applications/Google Chrome.app",
+                                 bundle:"com.google.Chrome",launched:.distantPast)
+        fake.active = chrome
+        defer { stop(); appWorkspace = prior; model.mode = mode }
+        var sent = [CanvaPage]()
+        func stage(combined:Bool = false) -> UUID {
+            stop()
+            model.mode = .selfDrive
+            model.continuous = true
+            let id = UUID()
+            pendingDriveLaunch = DriveLaunch(id:id,browser:.searchCanva(.posters,follow:combined),
+                                            deadline:ProcessInfo.processInfo.systemUptime+12)
+            resumeAfterDispatch()
+            return id
+        }
+        func validate(_ id:UUID) {
+            driveLaunchActivation(chrome)
+            precondition(pendingDriveLaunch?.beginValidation(id:id,chrome:chrome,
+                         now:ProcessInfo.processInfo.systemUptime) == true)
+        }
+        func deliver(_ id:UUID,valid:Bool = true) {
+            finishDriveLink(id:id,valid:valid) { sent.append($0) }
+        }
+        let early = stage()
+        let savedWake = model.requireWake
+        model.requireWake = false
+        driveHeard("The weather looks lovely today")
+        model.requireWake = savedWake
+        precondition(pendingDriveLaunch?.id == early && pendingDriveLaunch?.requested == false)
+        driveHeard("Proxa open the link")
+        driveHeard("Proxa open link")
+        precondition(model.continuous && driveTask != nil && pendingDriveLaunch?.requested == true)
+        validate(early)
+        driveHeard("Proxa open first link")
+        deliver(early)
+        deliver(early)
+        precondition(sent == [.posters] && pendingDriveLaunch == nil && driveTask != nil)
+        let cancelled = stage(combined:true)
+        validate(cancelled)
+        driveHeard("Proxa stop")
+        deliver(cancelled)
+        precondition(!model.continuous && driveTask == nil && pendingDriveLaunch == nil)
+        let old = stage(combined:true)
+        validate(old)
+        let next = stage(combined:true)
+        validate(next)
+        expireDriveLaunch(old)
+        deliver(old)
+        precondition(pendingDriveLaunch?.id == next)
+        expireDriveLaunch(next)
+        deliver(next)
+        let switched = stage(combined:true)
+        validate(switched)
+        driveLaunchActivation(fake.origin)
+        driveLaunchActivation(chrome)
+        deliver(switched)
+        let failed = stage(combined:true)
+        validate(failed)
+        deliver(failed,valid:false)
+        deliver(failed)
+        let replaced = stage(combined:true)
+        validate(replaced)
+        driveHeard("Proxa guide me through Chrome")
+        deliver(replaced)
+        precondition(sent == [.posters] && fake.attempts == 0 && pendingDriveLaunch == nil)
+        print("Early Canva link, duplicate, Stop, stale, expiry, activation and validation checks passed")
+    }
+
     func checkLaunchPlan() {
+        checkDriveFollowTiming()
         guard let target = LaunchTarget.resolve("TextEdit") else { preconditionFailure("Missing TextEdit") }
         let now = ProcessInfo.processInfo.systemUptime
         let first = LaunchPlan(target:target,browser:nil,deadline:now+30,previousChrome:nil)
@@ -341,8 +446,9 @@ struct LaunchPlan: Equatable {
         precondition(!model.continuous && driveTask == nil)
         model.continuous = true
         island.launchPlan = opening
-        resumeAfterDispatch(opening)
-        precondition(driveTask != nil && pendingDriveLaunch == opening.id && island.launchPlan == nil)
+        pendingDriveLaunch = DriveLaunch(id:opening.id,browser:nil,deadline:now+12)
+        resumeAfterDispatch()
+        precondition(driveTask != nil && pendingDriveLaunch?.id == opening.id && island.launchPlan == nil)
         stop()
         observeDriveLaunch(nil,plan:opening,limit:now+10)
         precondition(driveTask == nil && pendingDriveLaunch == nil && model.status == "Stopped")

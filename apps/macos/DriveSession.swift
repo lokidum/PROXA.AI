@@ -2,7 +2,10 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
-        if model.continuous { bubble.clearConfirmation() }
+        if model.continuous {
+            bubble.clearConfirmation()
+            canvaFollowUp = nil
+        }
         pendingDriveLaunch = nil
         driveTask?.cancel()
         driveTask = nil
@@ -152,24 +155,31 @@ import Cocoa
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         let phrase = Command.normal(command)
+        let navigation = ActionPolicy.navigation(command)
+        // Ignore room conversation without losing a pending search.
+        func supersedeSearch() {
+            pendingDriveLaunch = nil
+            canvaFollowUp = nil
+        }
+        if model.mode.teaching || (navigation != .followCanva && (navigation != nil || addressed != nil)) {
+            supersedeSearch()
+        }
         pointLesson.cancel()
         model.editorPrompt = ""
         if PointQuestion.matches(command), !tutor.library.attached {
+            supersedeSearch()
             let position = speechPoint
             let pid = voiceTarget
             let windowID = speechWindowID
-            pendingDriveLaunch = nil
-            canvaFollowUp = nil
             waitForDrive()
             if let position { pointLesson.begin(self,at:position,pid:pid,windowID:windowID) }
             return
         }
-        if !model.mode.teaching, LiveCaptions.requested(command) { openCaptions(); return }
+        if !model.mode.teaching, LiveCaptions.requested(command) { supersedeSearch(); openCaptions(); return }
         if !model.mode.teaching, routeEditor(command) { return }
-        if LessonLibrary.wantsFile(command) { chooseLessonDocument(); return }
+        if LessonLibrary.wantsFile(command) { supersedeSearch(); chooseLessonDocument(); return }
         if model.mode == .learn || ManualRequest.parse(command) != nil || LearningSession.request(command) != nil {
-            pendingDriveLaunch = nil
-            canvaFollowUp = nil
+            supersedeSearch()
             model.driveTopic = ""
             model.driveStep = 0
             pointer.hideCoach()
@@ -193,6 +203,7 @@ import Cocoa
             return
         }
         if navigateCoach(phrase) {
+            supersedeSearch()
             if let topic = DrivePanel.Topic(rawValue:model.driveTopic) {
                 let feedback = model.coachHelp ? "Next, back, repeat or dismiss" : topic.title + " · Step " + String(model.driveStep + 1)
                 finish(feedback)
@@ -204,6 +215,7 @@ import Cocoa
             return
         }
         if model.mode == .assisted, let topic = DrivePanel.Topic.goal(phrase) {
+            supersedeSearch()
             model.driveTopic = topic.rawValue
             model.driveStep = 0
             model.coachHelp = false
@@ -212,17 +224,16 @@ import Cocoa
             } else { finish(topic.title) }
             return
         }
-        if let navigation = ActionPolicy.navigation(command) {
-            if navigation == .followCanva && pendingDriveLaunch != nil && canvaFollowUp == nil {
-                finish("Search still opening")
+        if let navigation {
+            if navigation == .followCanva, pendingDriveLaunch?.requestFollow(now:ProcessInfo.processInfo.systemUptime) == true {
+                finish("Opening Canva after search")
                 return
             }
-            pendingDriveLaunch = nil
             executeNavigation(navigation)
             return
         }
         if DirectControl.parse(command) != nil {
-            pendingDriveLaunch = nil
+            supersedeSearch()
             if handleDirectControl(command) { return }
         }
         // Skip unrelated conversation and never treat a fuzzy correction as direct authority.
@@ -231,6 +242,7 @@ import Cocoa
             waitForDrive()
             return
         }
+        supersedeSearch()
         if Command.normal(command).hasPrefix("switch to ") {
             report("Use Open in Drive")
             finish("Try “Proxa, open Mail”")
@@ -249,7 +261,6 @@ import Cocoa
             finish("Try “Proxa, show grid”")
             return
         }
-        pendingDriveLaunch = nil
         run(command,pid:voiceTarget,fromVoice:true)
     }
 

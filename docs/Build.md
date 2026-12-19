@@ -1,6 +1,12 @@
-# Proxa 0.57.0 | Build record
+# Proxa 0.58.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Drive search continuity
+
+An early link request belongs to a single Canva search for up to 12 seconds. Stop, another command, switching away from Chrome or a failed identity check cancels it. Duplicate requests share one dispatch. Ignored conversation does not replace the search. Verification checks the foreground Chrome process and signed application, without inspecting its tab or Google results. Only a known official Canva page can open.
+
+The native smoke check uses a simulated workspace. The Drive speech check uses generated files and no action executor. Record a live two-command Chrome run separately.
 
 ## Reviewing meeting drafts
 
@@ -481,3 +487,5 @@ These timings start at local event dispatch. They exclude hardware key delivery,
 ### Component tests
 
 Run `tools/check-bubble.sh` with Swift 6.2 or later. This test-only SwiftPM package pins [ViewInspector 0.10.5](https://github.com/nalexn/ViewInspector/tree/0.10.5) under the [MIT licence](https://github.com/nalexn/ViewInspector/blob/0.10.5/LICENSE). SwiftPM checks out the licence alongside the dependency. No third-party binary ships with Proxa. The script explicitly supplies the Swift Testing plug-in directory when present because the standalone command line tools can omit it. The tests inspect status labels and compare the real Canvas output at different timestamps, input levels and contrast settings.
+
+On the development Mac, Drive matched 10 of 11 generated phrases. The wake phrase cancelled safely without a confirmed name. Three of four noisy long variants had the same limitation. Standalone Stop passed in all four conditions. The 500 synthetic Escape trials measure event handling, not spoken latency.

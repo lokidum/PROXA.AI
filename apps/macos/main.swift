@@ -60,7 +60,7 @@ final class Strip: NSPanel {
     var scanSpeed = 2
     var scanTick = UUID()
     var highlightedSince:TimeInterval = 0
-    var pendingDriveLaunch: UUID?
+    var pendingDriveLaunch: DriveLaunch?
     var canvaFollowUp: LaunchPlan?
     var rehearsal: Voice?
     var samplePlayer: AVAudioPlayer?
@@ -605,10 +605,8 @@ final class Strip: NSPanel {
         }
         if pointerDriver.active { stop(); return }
         if case .pointer = island.request?.action { stop(); return }
-        if let previous = canvaFollowUp?.previousChrome,
-           (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication).flatMap(MacWorkspace.identity) != previous {
-            canvaFollowUp = nil
-        }
+        let activated = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        driveLaunchActivation(activated.flatMap(MacWorkspace.identity))
         if let previous = island.launchPlan?.previousChrome {
             guard let active = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   MacWorkspace.identity(active) == previous else { stop(); return }

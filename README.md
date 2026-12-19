@@ -1,4 +1,4 @@
-# Proxa 0.57.0 | Voice control for Mac
+# Proxa 0.58.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -58,7 +58,7 @@ Select **Self-drive** and **Start Drive** once. When the mic is listening, say *
 
 ## Chrome and Canva
 
-In Drive, **“Search Canva poster templates then open link”** sends the query to Google and opens the official Canva collection after verifying Chrome. **“Open Canva”** goes straight to the official site. After a standalone Canva search, **“Open link”** uses the matching official address for up to 30 seconds while Chrome is in front. It cannot open arbitrary ranked search results. Typed requests and Talk once retain their own review screens.
+In Drive, **“Search Canva poster templates then open link”** sends the query to Google and opens the official Canva collection after verifying Chrome. **“Open Canva”** goes straight to the official site. You can say “Open the link” while Chrome is still opening the Canva search. Repeating it during verification queues only one opening. After a standalone Canva search, **“Open link”** uses the matching official address for up to 30 seconds while Chrome is in front. It cannot open arbitrary ranked search results. Typed requests and Talk once retain their own review screens.
 
 Speech recognition is local. Search terms go to Google or YouTube. Avoid speaking private data. Enable **Require “Proxa” before commands** in Settings for shared rooms. Use the exact installed app name. Some system utilities, protected apps and ambiguous installations are unavailable.
 

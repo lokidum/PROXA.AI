@@ -6,6 +6,9 @@ import Accelerate
 @main @MainActor struct DriveSpeechCheck {
     enum Sample:String, CaseIterable {
         case chrome = "Open Chrome", tab = "New tab", canva = "Search for Canva"
+        case follow = "Open the link"
+        case combined = "Open Chrome and open a new tab and search for Canva then open the link"
+        case posters = "Search for Canva poster templates"
         case left = "Move left", right = "Move right", down = "Scroll down"
         case wakeStop = "Proxa stop", stop = "Stop"
 
@@ -15,10 +18,15 @@ import Accelerate
             case .chrome: return ActionPolicy.navigation(command) == .launch("Chrome")
             case .tab: return ActionPolicy.navigation(command) == .browser(.newTab)
             case .canva: return ActionPolicy.navigation(command) == .browser(.searchCanva(.home,follow:false))
+            case .follow: return ActionPolicy.navigation(command) == .followCanva
+            case .combined: return ActionPolicy.navigation(command) == .browser(.searchCanva(.home,follow:true))
+            case .posters: return ActionPolicy.navigation(command) == .browser(.searchCanva(.posters,follow:false))
             case .left: return PointerCommand.parse(command) == .move(-80,0)
             case .right: return PointerCommand.parse(command) == .move(80,0)
             case .down: return DirectControl.parse(command) == .scroll(down:true)
-            case .wakeStop: return GuidedCheck.confirmsStop(text) && Command.normal(text) != "stop"
+            case .wakeStop:
+                let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+                return GuidedCheck.confirmsStop(text) && VoiceSession.containsWakeStop(words)
             case .stop: return Command.normal(text) == "stop"
             }
         }

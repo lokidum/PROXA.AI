@@ -97,3 +97,5 @@ Version 0.55.0 retains 43 out of 100. Adaptive approval cards and route steps ha
 Version 0.56.0 retains 43 out of 100. Local meeting answers now use explicit responsibility and deadline statements. Generated speech and fictional captions cannot establish real meeting accuracy, independent review or user-controlled retention.
 
 Version 0.57.0 estimates 44 out of 100. One additional meeting point covers local review from numbered source sentences through independent edits and selective addition to the temporary draft. Native checks verify that Source cannot be added, switching formats restores edits, a failed addition preserves the review, and Stop clears it. Generated speech verifies one withdrawn date with an unrelated decision. No credit for a real meeting, long-term memory, speaker attribution or independent use.
+
+Version 0.58.0 retains 44 out of 100. The early Canva follow-up has simulated coverage. A live search, interrupted search and spoken follow-up across listening sessions still need verification.

@@ -1,5 +1,9 @@
 # Proxa Drive
 
+## Follow a Canva search
+
+Say “Search for Canva poster templates”, then “Open the link”. You can ask while Chrome opens. Keep Chrome in front. Proxa opens Canva’s official poster collection once, without choosing a Google result. Say “Stop” to cancel a pending request. If you require the wake word, start each command with “Proxa”.
+
 ## Ask about a control
 
 Choose Guide or Learning mode and start listening. Leave the app you are learning in front. Hold the Mac cursor still over a button such as Play and ask “Proxa, what does this button do?” You can also type “What am I pointing at?”, move the cursor to the control and press Return. Use the Mac cursor for this question. Proxa’s separate blue pointer stays in place.
