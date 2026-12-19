@@ -47,7 +47,7 @@ private struct RailStyle: ButtonStyle {
                         .font(.system(size:20,weight:.semibold)).foregroundStyle(.white)
                         .frame(width:44,height:44).background(sky,in:Circle())
                         .shadow(color:blue.opacity(0.23),radius:5,y:3)
-                }.accessibilityLabel(model.active ? "Finish listening" : model.ready ? "Talk to Proxa" : "Enable voice")
+                }.accessibilityLabel(model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Talk to Proxa" : "Enable voice")
                     .help(model.active ? "Finish" : !model.ready ? "Enable voice" : model.failed.contains(1) ? "Talk" : "Talk · ⌥ Space")
                     .disabled(model.guided || model.finishing || model.checking || state.phase == .approval || state.imageImport != nil)
                 Button(action:owner.inspect) {
@@ -108,6 +108,7 @@ private struct RailStyle: ButtonStyle {
             else if let id = state.numbersID, let scan = state.scan { SwitchScanView(owner:owner,id:id,scan:scan).id(id) }
             else if let id = state.numbersID { NumbersView(owner:owner,id:id).id(id) }
         case .words, .history: WordsView(owner:owner,model:model)
+        case .drive: DrivePanel(owner:owner)
         case .console: Console(model:model,owner:owner)
         case .inspector: inspector
         case .compact:
@@ -142,9 +143,9 @@ private struct RailStyle: ButtonStyle {
         HStack(spacing:15) {
             WaveMark().frame(width:46,height:29)
             VStack(alignment:.leading,spacing:5) {
-                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? (state.imageImport == nil ? "Thinking" : "Reading image") : "Listening")
+                Text(state.phase == .held ? (owner.startedByKey ? "Release key" : "Finish now") : state.phase == .thinking ? (state.imageImport == nil ? "Thinking" : "Reading image") : model.continuous ? "Drive" : "Listening")
                     .font(.system(size:22,weight:.semibold)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.78)
-                Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
+                Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.continuous && model.recording ? "Say “Proxa…”" : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
                     .font(.system(size:14,weight:.medium)).foregroundStyle(navy.opacity(0.74))
             }
             Divider().frame(height:46)

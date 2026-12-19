@@ -1,0 +1,196 @@
+import Cocoa
+
+@MainActor extension App {
+    func endDrive() {
+        driveTask?.cancel()
+        driveTask = nil
+        model.continuous = false
+        voice.renewSilence = nil
+    }
+
+    @objc func openDrive() {
+        guard !model.guided, !model.checking, island.phase != .approval, island.phase != .working,
+              island.imageImport == nil, island.numbersID == nil else { return }
+        if model.continuous { stop() }
+        guard !voice.active else { return }
+        model.refresh()
+        present(.idle,page:.drive)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func beginDrive() {
+        guard !model.practice, !model.guided, !model.checking, !voice.active, !model.recovered,
+              model.input.isEmpty, island.phase == .idle, island.page == .drive else { return }
+        model.refresh()
+        guard model.ready else { enable(); return }
+        endDrive()
+        model.continuous = true
+        voice.renewSilence = { [weak self] in self?.waitForDrive() }
+        listenAgain()
+    }
+
+    func listenAgain() {
+        guard model.continuous, !voice.active, !model.practice, !model.guided, !model.recovered,
+              model.input.isEmpty, !model.checking, island.numbersID == nil, island.imageImport == nil,
+              !island.paused, !island.reading, island.undo == nil,
+              island.phase == .idle || island.phase == .completed else { endDrive(); return }
+        model.refresh()
+        guard model.ready else { endDrive(); report("Check voice access"); show(); return }
+        start(handsFree:true)
+    }
+
+    func waitForDrive() {
+        guard model.continuous else { return }
+        desktop.cancel()
+        model.heard = ""
+        report("Drive ready")
+        present(.idle)
+        rearmDrive()
+    }
+
+    func rearmDrive() {
+        guard model.continuous else { return }
+        driveTask?.cancel()
+        let session = ticket
+        let delay = island.phase == .completed ? 850 : 160
+        driveTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for:.milliseconds(delay)) } catch { return }
+            guard let self, self.ticket == session, self.model.continuous else { return }
+            self.listenAgain()
+        }
+    }
+
+    func driveHeard(_ raw:String) {
+        guard let command = Drive.addressed(raw) else { waitForDrive(); return }
+        let parsed = Command.parse(command)
+        if parsed == .stop { stop(); return }
+        // Ambient speech can never authorise an edit or an unreviewed app launch.
+        if case .launch(let name) = parsed {
+            desktop.cancel()
+            report("Checking app")
+            resolveLaunch(name,review:true)
+            return
+        }
+        let allowed:Bool
+        switch parsed {
+        case .browser, .time, .front: allowed = true
+        case nil: allowed = PointerCommand.parse(command) != nil || InstalledAppRequest.name(command) != nil ||
+            ["open link","open the link","open first link","open the first link"].contains(Command.normal(command))
+        default: allowed = false
+        }
+        guard allowed else {
+            report("Try a Drive command")
+            finish("Try “Proxa, show grid”")
+            return
+        }
+        run(command,pid:voiceTarget,fromVoice:true)
+    }
+
+    func showPointerAtLaunch() {
+        guard !UserDefaults.standard.bool(forKey:"proxa.pointer.hidden"), let area = NSScreen.main?.visibleFrame else { return }
+        pointerPoint = CGPoint(x:area.midX-100,y:area.midY)
+        pointer.show(at:pointerPoint,animated:false)
+        model.pointerVisible = true
+    }
+
+    func pointerCommand(_ action:PointerCommand,pid:pid_t) {
+        desktop.cancel()
+        let screens = NSScreen.screens
+        guard let screen = screens.first(where:{ $0.frame.contains(pointerPoint) }) ?? NSScreen.main else { return }
+        let area = screen.visibleFrame
+        var point = Drive.clamp(pointerPoint,in:area)
+        var result = "Pointer moved"
+        if action != .grid { pointer.hideGrid() }
+        switch action {
+        case .hide:
+            pointer.hide()
+            model.pointerVisible = false
+            UserDefaults.standard.set(true,forKey:"proxa.pointer.hidden")
+            finish("Pointer hidden")
+            return
+        case .show: result = "Pointer on"
+        case .centre: point = CGPoint(x:area.midX,y:area.midY)
+        case .here: point = NSEvent.mouseLocation
+        case .screen:
+            let next = screens[((screens.firstIndex(of:screen) ?? 0)+1) % screens.count].visibleFrame
+            point = CGPoint(x:next.midX,y:next.midY)
+        case .grid: pointer.showGrid(in:area); result = "Say “Proxa, grid five”"
+        case .dismissGrid: result = "Grid hidden"
+        case .cell(let n): point = Drive.point(n,in:area)
+        case .move(let dx,let dy): point = Drive.clamp(CGPoint(x:point.x+CGFloat(dx),y:point.y+CGFloat(dy)),in:area)
+        case .click, .drag:
+            guard model.pointerVisible, point == pointerPoint else { finish("Show the pointer first"); return }
+            var end:CGPoint?
+            var detail = "At the blue pointer"
+            if case .drag(let x,let y) = action {
+                end = CGPoint(x:point.x+CGFloat(x),y:point.y+CGFloat(y))
+                guard let end, area.contains(end) else { finish("Outside the screen"); return }
+                detail = "From the pointer " + String(abs(x+y)) + " points " + (x == 0 ? (y > 0 ? "up" : "down") : (x > 0 ? "right" : "left"))
+            }
+            guard AXIsProcessTrusted() else {
+                endDrive()
+                show()
+                drawer(.settings)
+                report("Allow desktop control in Settings, then try again.")
+                return
+            }
+            guard pid == front, let plan = pointerDriver.prepare(start:point,end:end,pid:pid) else {
+                finish("Choose a front window")
+                return
+            }
+            let verb = end == nil ? "Click" : "Drag"
+            ask(.init(action:.pointer(plan),title:verb+" in "+plan.name+"?",detail:detail,symbol:"cursorarrow",confirm:verb))
+            return
+        }
+        if !model.pointerVisible { UserDefaults.standard.set(false,forKey:"proxa.pointer.hidden") }
+        model.pointerVisible = true
+        pointerPoint = point
+        pointer.show(at:point)
+        report(result)
+        finish(result)
+    }
+
+    func performPointer(_ plan:PointerDriver.Plan) {
+        let session = ticket
+        let end = plan.end ?? plan.start
+        let path = CGRect(x:min(plan.start.x,end.x),y:min(plan.start.y,end.y),
+                          width:abs(end.x-plan.start.x)+1,height:abs(end.y-plan.start.y)+1)
+        guard !rail.frame.intersects(path), !panel.frame.intersects(path), front == plan.pid,
+              pointerPoint == plan.start, model.pointerVisible else { finish("Target obscured or changed"); return }
+        model.plan = plan.end == nil ? "Click" : "Drag"
+        report("At the pointer")
+        present(.working)
+        guard !panel.frame.intersects(path) else { finish("Target obscured"); return }
+        pointerDriver.perform(plan) { [weak self] ok in
+            guard let self, self.ticket == session, self.island.phase == .working else { return }
+            if ok { self.pointerPoint = end; self.pointer.show(at:end,animated:false) }
+            self.finish(ok ? (plan.end == nil ? "Click sent" : "Drag sent") : "Pointer action stopped")
+        }
+    }
+}
+
+@MainActor extension App {
+    func checkDrive() {
+        stop()
+        openDrive()
+        precondition(island.page == .drive && panel.frame.width == 460 && !voice.active)
+        model.continuous = true
+        let before = draft.text
+        driveHeard("Open Mail")
+        precondition(island.launchPlan == nil && island.request == nil && driveTask != nil)
+        driveHeard("Proxa draft never append this")
+        precondition(draft.text == before && island.phase == .completed)
+        stop()
+        precondition(!model.continuous && driveTask == nil && !pointerDriver.active && !voice.active)
+        model.continuous = true
+        driveHeard("Proxa stop")
+        precondition(!model.continuous && model.status == "Stopped")
+        model.practice = true
+        let origin = pointerPoint
+        run("move left",pid:front)
+        precondition(pointerPoint == origin && island.request == nil)
+        model.practice = false
+        stop()
+        print("Drive, wake prefix, action isolation, Stop, practice and pending restart cancellation passed")
+    }
+}

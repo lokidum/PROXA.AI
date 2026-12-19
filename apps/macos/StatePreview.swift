@@ -52,6 +52,14 @@ import SwiftUI
         model.status = "Ready"
         show()
         _ = capture(card,"ready")
+        openDrive()
+        _ = capture(card,"drive")
+        model.driveTopic = "photos"
+        model.driveStep = 1
+        _ = capture(card,"coach")
+        model.driveTopic = ""
+        model.driveStep = 0
+        show()
         if let chrome = LaunchTarget.resolve("Chrome") {
             reviewLaunch(LaunchPlan(target:chrome,browser:.searchCanva(.posters,follow:true),
                                     deadline:ProcessInfo.processInfo.systemUptime+90,previousChrome:nil))

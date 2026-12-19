@@ -3,8 +3,8 @@ import AppKit
 
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
-    enum Page { case compact, inspector, console, words, history, numbers }
-    enum Action { case launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Page { case drive, compact, inspector, console, words, history, numbers }
+    enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -59,6 +59,7 @@ import AppKit
             if scan != nil { return .init(width:340,height:windowNumbers == nil ? 462 : 300) }
             return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
+        case .drive: return .init(width:460,height:530)
         case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
         case .inspector: return .init(width:256,height:278)
         case .compact:
@@ -119,7 +120,10 @@ import AppKit
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
-        if island.windowNumbers != nil { stop() }
+        if island.windowNumbers != nil || pointerDriver.active || model.continuous { stop() }
+        if case .pointer = island.request?.action { stop() }
+        pointer.hideGrid()
+        if model.pointerVisible { showPointerAtLaunch() }
         position()
     }
     func present(_ phase:Island.Phase, page:Island.Page = .compact) {
@@ -146,6 +150,7 @@ import AppKit
         position()
     }
     func resetIsland() {
+        pointerDriver.cancel()
         island.launchPlan = nil
         island.route = nil
         island.routeStep = 0
@@ -179,6 +184,15 @@ import AppKit
         let timer = UUID()
         island.timer = timer
         present(.completed)
+        if model.continuous { rearmDrive() }
+        if guideAfterLaunch {
+            guideAfterLaunch = false
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.9) { [weak self] in
+                guard let self, self.island.timer == timer, self.island.phase == .completed,
+                      self.island.page == .compact, !self.model.continuous else { return }
+                self.openDrive()
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline:.now() + (undo == nil ? 3 : 6)) {
             guard self.island.timer == timer, self.island.phase == .completed else { return }
             self.island.undo = nil
@@ -189,6 +203,7 @@ import AppKit
     func ask(_ request:Island.Request) {
         let now = ProcessInfo.processInfo.systemUptime
         switch request.action {
+        case .pointer(let plan): island.deadline = plan.deadline
         case .launchPlan(let plan): island.deadline = plan.deadline
         case .switchApp(let apps,_): island.deadline = apps.deadline - 2
         case .search(let snapshot,_): island.deadline = snapshot.deadline
@@ -229,6 +244,7 @@ import AppKit
         if case .image(let review) = request.action, !review.confirming || review.proposal == nil { return }
         island.request = nil
         switch request.action {
+        case .pointer(let plan): performPointer(plan)
         case .launchPlan(let plan): queueLaunch(plan)
         case .switchApp(let apps,let index): queueApp(apps,index:index)
         case .search(let snapshot,let index): queueSearch(snapshot,index:index)

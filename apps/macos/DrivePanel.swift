@@ -1,0 +1,192 @@
+import SwiftUI
+
+@MainActor struct DrivePanel: View {
+    let owner: App
+    private var model: ConsoleState { owner.model }
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private final class Search: ObservableObject { @Published var query = "" }
+    @StateObject private var entry = Search()
+
+    private enum Topic: String, CaseIterable {
+        case mail, photos, news, youtube
+
+        var title: String {
+            switch self {
+            case .mail: "Write an email"
+            case .photos: "Edit a photo"
+            case .news: "Read the news"
+            case .youtube: "Find a song or video"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .mail: "envelope"
+            case .photos: "photo.on.rectangle"
+            case .news: "newspaper"
+            case .youtube: "play.rectangle"
+            }
+        }
+        var launch: String {
+            switch self {
+            case .mail: "Open Mail"
+            case .photos: "Open Photos"
+            case .news: "Browse news"
+            case .youtube: "Search YouTube"
+            }
+        }
+        var steps: [String] {
+            switch self {
+            case .mail: [
+                "Open Mail and choose the account you want to write from.",
+                "Choose New Message. Enter the recipient and subject, then select the message body.",
+                "Write your message. Check the address and attachments before choosing Send yourself."
+            ]
+            case .photos: [
+                "Open your library in Photos. Your original stays untouched when you open the app.",
+                "Double-click the photo you want to change, then choose Edit in the toolbar.",
+                "Try Adjust or Crop. Compare the result with the original and choose Done to keep it."
+            ]
+            case .news: [
+                "Open the headlines in Chrome. Review the destination before continuing.",
+                "Pick a headline. Try “Proxa, show grid”, then “Proxa, grid five” for the centre of the screen.",
+                "Move the pointer onto the headline with “Proxa, move right 20”. Say “Proxa, click” and review."
+            ]
+            case .youtube: [
+                "Enter a title or artist. Review the search before sending it to YouTube.",
+                "Find the title and channel you want. Say “Proxa, show grid” and choose a region with “Proxa, grid two”.",
+                "Fine-tune with “Proxa, move down 20”. Say “Proxa, click” and review to open the video."
+            ]
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                WaveMark().frame(width: 35, height: 21)
+                Text("Proxa").font(.system(size: 21, weight: .semibold)).tracking(-0.7)
+                Text("Drive").font(.system(size: 20)).foregroundStyle(Ink.accent)
+                Spacer()
+                Button(action: owner.hide) {
+                    Image(systemName: "xmark").frame(width: 40, height: 40).contentShape(.rect)
+                }.accessibilityLabel("Close Drive and stop")
+            }
+            Text("What would you like to do?")
+                .font(.system(size: 28, weight: .semibold)).tracking(-0.9)
+                .lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if let topic = Topic(rawValue: model.driveTopic) {
+                    guide(topic)
+                } else {
+                    topics
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.white.opacity(0.52), in: .rect(cornerRadius: 19))
+            .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(.white.opacity(0.8)))
+            .animation(reduced ? nil : .easeOut(duration: 0.16), value: model.driveTopic)
+            HStack(spacing: 6) {
+                utility(model.pointerVisible ? "Hide pointer" : "Show pointer", "cursorarrow") {
+                    run(model.pointerVisible ? "Hide pointer" : "Show pointer")
+                }
+                utility("Show grid", "square.grid.3x3") { run("Show grid") }
+                utility("Type", "keyboard") { owner.show() }
+            }
+            Button {
+                if model.ready { owner.beginDrive() } else { owner.enable() }
+            } label: {
+                Label(model.ready ? "Start Drive" : "Enable voice", systemImage: "mic.fill")
+                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Ink.primary, in: .rect(cornerRadius: 15))
+            }
+            .disabled(model.practice || model.recovered || !model.input.isEmpty || model.probing)
+            Text(footer).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.soft)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .buttonStyle(.plain).padding(20).frame(width: 460, height: 530).glass(29)
+    }
+
+    private var footer: String {
+        if model.practice { return "Exit practice in the command panel to use Drive." }
+        if model.recovered || !model.input.isEmpty { return "Choose Type to review your pending command." }
+        return "Say Proxa before each command · ⌥ Esc to stop"
+    }
+
+    private var topics: some View {
+        VStack(spacing: 0) {
+            ForEach(Topic.allCases, id: \.self) { topic in
+                if topic != .mail { Divider().padding(.leading, 57) }
+                Button {
+                    model.driveStep = 0
+                    model.driveTopic = topic.rawValue
+                } label: {
+                    HStack(spacing: 13) {
+                        Image(systemName: topic.icon).font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(Ink.accent).frame(width: 28)
+                        Text(topic.title).font(.system(size: 16, weight: .medium))
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Ink.soft)
+                    }.padding(.horizontal, 16).frame(maxHeight: .infinity).contentShape(.rect)
+                }
+            }
+        }
+    }
+
+    private func guide(_ topic: Topic) -> some View {
+        let step = min(max(0, model.driveStep), topic.steps.count - 1)
+        let search = entry.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Button {
+                    model.driveTopic = ""
+                    model.driveStep = 0
+                    entry.query = ""
+                } label: {
+                    Label("All tasks", systemImage: "chevron.left").frame(minHeight: 28)
+                }.foregroundStyle(Ink.accent)
+                Spacer()
+                Text("Step \(step + 1) of \(topic.steps.count)").monospacedDigit().foregroundStyle(Ink.soft)
+            }.font(.system(size: 13, weight: .medium))
+            Label(topic.title, systemImage: topic.icon).font(.system(size: 19, weight: .semibold))
+            Text(topic.steps[step]).font(.system(size: 15)).foregroundStyle(Ink.soft)
+                .fixedSize(horizontal: false, vertical: true)
+            if topic == .youtube && step == 0 {
+                TextField("Song, artist or video", text: $entry.query)
+                    .textFieldStyle(.roundedBorder).controlSize(.large)
+            }
+            Spacer(minLength: 0)
+            HStack {
+                if step == 0 {
+                    Button {
+                        run(topic == .youtube ? "Search YouTube for " + search : topic.launch)
+                    } label: {
+                        Label(topic.launch, systemImage: "arrow.up.forward")
+                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 16).frame(height: 38)
+                            .background(Ink.primary, in: .rect(cornerRadius: 12))
+                    }.disabled(model.practice || (topic == .youtube && (search.isEmpty || search.count > 120)))
+                } else {
+                    Button("Back") { model.driveStep = step - 1 }.frame(height: 38)
+                }
+                Spacer()
+                Button(step == topic.steps.count - 1 ? "Done" : "Next") {
+                    if step == topic.steps.count - 1 {
+                        model.driveTopic = ""
+                        model.driveStep = 0
+                    } else { model.driveStep = step + 1 }
+                }.frame(height: 38)
+            }.font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.accent)
+        }.padding(16)
+    }
+
+    private func run(_ text: String) { owner.run(text, pid: owner.front) }
+
+    private func utility(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(.system(size: 13, weight: .medium))
+                .frame(maxWidth: .infinity, minHeight: 40).lineLimit(1).minimumScaleFactor(0.8)
+                .background(.white.opacity(0.6), in: .rect(cornerRadius: 12))
+        }
+    }
+}

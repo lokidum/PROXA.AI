@@ -13,6 +13,11 @@ final class Strip: NSPanel {
     let model = ConsoleState()
     let speech = ReadAloud()
     let island = Island()
+    let pointer = ProxaPointer()
+    let pointerDriver = PointerDriver()
+    var pointerPoint = CGPoint.zero
+    var driveTask:Task<Void,Never>?
+    var guideAfterLaunch = false
     let marker = InsertionMarker()
     let windowBadges = WindowBadges()
     let rail = Strip(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
@@ -43,6 +48,7 @@ final class Strip: NSPanel {
     var sampleAdvanced = false
     private var diagnostic: Task<Void,Never>?
     func practiceChanged() {
+        endDrive()
         canvaFollowUp = nil
         guard !model.guided else { return }
         ticket = UUID()
@@ -166,7 +172,7 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Show captions",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Show captions",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         item.menu = menu
@@ -183,6 +189,7 @@ final class Strip: NSPanel {
         }
         voice.report = { [weak self] message in
             guard let self else { return }
+            if !self.voice.active { self.endDrive() }
             self.report(message)
             if self.voice.active {
                 let keepDetails = self.island.page == .inspector && self.island.phase != .idle
@@ -192,9 +199,15 @@ final class Strip: NSPanel {
                 self.present(.idle,page:.console)
             }
         }
-        voice.caption = { [weak self] in self?.model.heard = $0 }
-        voice.review = { [weak self] text in
+        voice.caption = { [weak self] text in guard let self, !self.model.continuous else { return }; self.model.heard = text }
+        voice.review = { [weak self] raw in
             guard let self else { return }
+            let text:String
+            if self.model.continuous {
+                guard let addressed = Drive.addressed(raw) else { self.waitForDrive(); return }
+                self.endDrive()
+                text = addressed
+            } else { text = raw }
             self.desktop.cancel()
             self.resetIsland()
             self.present(.idle,page:.console)
@@ -213,13 +226,14 @@ final class Strip: NSPanel {
         voice.execute = { [weak self] text in
             guard let self else { return }
             if Command.parse(text) == .stop { self.stop(); return }
+            if self.model.continuous { self.driveHeard(text); return }
             self.run(text,pid:self.voiceTarget,fromVoice:true)
         }
         installSwitchInput()
         let failed = installKeys(global:!diagnosticLaunch) { [weak self] id,down in
             guard let self else { return }
             if id == 2 { if down { self.stop() } }
-            else if down { self.start() }
+            else if down && !self.model.continuous { self.start() }
             else if self.startedByKey { (self.numberVoice ?? self.rehearsal ?? self.voice).release() }
         }
         model.failed = failed
@@ -248,7 +262,10 @@ final class Strip: NSPanel {
         mainMenu.addItem(NSMenuItem())
         mainMenu.addItem(edit)
         NSApp.mainMenu = mainMenu
-        if !diagnosticLaunch { present(.idle,page:failed.isEmpty ? .compact : .console) }
+        if !diagnosticLaunch {
+            showPointerAtLaunch()
+            present(.idle,page:failed.isEmpty ? .drive : .console)
+        }
         if CommandLine.arguments.contains("--stop-benchmark") {
             exit(measureStop() ? 0 : 1)
         }
@@ -408,11 +425,15 @@ final class Strip: NSPanel {
             checkAppSwitcher()
             checkAppRoute()
             checkLaunchPlan()
+            pointerDriver.checkSafety()
+            checkDrive()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
     }
     @objc private func windowAppChanged(_ notification: Notification) {
+        if pointerDriver.active { stop(); return }
+        if case .pointer = island.request?.action { stop(); return }
         if let previous = canvaFollowUp?.previousChrome,
            (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication).flatMap(MacWorkspace.identity) != previous {
             canvaFollowUp = nil
@@ -435,11 +456,13 @@ final class Strip: NSPanel {
     }
     @objc private func sessionBoundary(_ notification: Notification) {
         stop()
+        pointer.hide()
         resetShortcutState()
         startedByKey = false
         panel.orderOut(nil)
         rail.orderOut(nil)
         if notification.name == NSWorkspace.didWakeNotification || notification.name == NSWorkspace.sessionDidBecomeActiveNotification {
+            if model.pointerVisible { pointer.show(at:pointerPoint,animated:false) }
             present(.idle)
         }
     }
@@ -471,6 +494,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
+        if model.continuous && island.phase != .approval { stop() }
         model.refresh()
         if island.imageImport != nil { resetIsland(); report("Image reading cancelled") }
         endNumbers()
@@ -479,7 +503,8 @@ final class Strip: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         model.focus += 1
     }
-    @objc func quit() { resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
+    func applicationWillTerminate(_ notification:Notification) { pointerDriver.cancel(); endDrive(); voice.cancel() }
+    @objc func quit() { endDrive(); pointer.hide(); resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
         let ok = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
@@ -491,6 +516,10 @@ final class Strip: NSPanel {
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }
     private func interrupt(_ message: String) {
+        endDrive()
+        guideAfterLaunch = false
+        pointerDriver.cancel()
+        pointer.hideGrid()
         canvaFollowUp = nil
         if model.guided { closeRehearsal(); return }
         if message == "Stopped" && (voice.active || island.phase == .working || island.phase == .approval) { note(.stopped) }
@@ -537,10 +566,10 @@ final class Strip: NSPanel {
         model.heard = ""
         model.plan = handsFree ? (model.pause == .manual ? "Choose Finish" : "Pause or choose Finish") : "Release to run"
         model.samples = Array(repeating:0,count:53)
-        voice.pause = model.pause
+        voice.pause = model.continuous && model.pause == .manual ? .standard : model.pause
         voice.begin(handsFree:handsFree)
     }
-    @objc func toggle() { if let numberVoice { numberVoice.release() } else if voice.active { voice.release() } else { start(handsFree:true) } }
+    @objc func toggle() { if model.continuous { stop(); return }; if let numberVoice { numberVoice.release() } else if voice.active { voice.release() } else { start(handsFree:true) } }
     @objc func submit() {
         guard !model.guided, !model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
         let text = model.input
@@ -552,6 +581,8 @@ final class Strip: NSPanel {
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         guard !model.guided, island.numbersID == nil, island.phase != .approval else { return }
+        guideAfterLaunch = island.page == .drive && !model.driveTopic.isEmpty && !fromVoice
+        if !fromVoice { endDrive() }
         resetIsland()
         cancelCheck()
         if !fromVoice { desktop.cancel() }
@@ -565,6 +596,12 @@ final class Strip: NSPanel {
         model.heard = text
         let followUp = canvaFollowUp
         canvaFollowUp = nil
+        if let action = PointerCommand.parse(text) {
+            guard !model.practice else { report("Practice is on. Pointer unchanged."); return }
+            guideAfterLaunch = false
+            pointerCommand(action,pid:pid)
+            return
+        }
         if fromVoice, let suggestion = ChromeSuggestion.recognise(text) {
             desktop.cancel()
             guard !model.practice else { report("Practice is on. No app opened."); return }

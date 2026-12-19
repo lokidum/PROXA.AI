@@ -151,6 +151,12 @@ struct VoiceSession {
         return .finishInput
     }
 
+    func canRenewSilence(now:TimeInterval) -> Bool {
+        guard let lastBuffer else { return false }
+        return handsFree && phase == .capturing && transcript.isEmpty &&
+            now - lastBuffer < 1 && now - started >= 11 && now < deadline
+    }
+
     mutating func tick(id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase != .idle else { return .none }
         if phase == .capturing && now - (lastBuffer ?? started) >= 5 {

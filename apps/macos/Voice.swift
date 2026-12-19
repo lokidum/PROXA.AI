@@ -77,6 +77,7 @@ final class Voice {
     private var timer: Task<Void, Never>?
     private var permission: Task<Void, Never>?
     private var session = VoiceSession()
+    var renewSilence:(() -> Void)?
     var guidedTime = false
     var pause = VoiceSession.Pause.standard
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -206,6 +207,11 @@ final class Voice {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
                 guard let self, self.session.id == id else { return }
+                if let renew = self.renewSilence, self.session.canRenewSilence(now:self.now) {
+                    self.cancel()
+                    renew()
+                    return
+                }
                 let effect = self.session.tick(id: id, now: self.now)
                 self.apply(effect)
             }
@@ -239,7 +245,7 @@ final class Voice {
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
-        request.contextualStrings = ["TextEdit", "Proxa stop", "scroll down", "Nunik", "Google Chrome", "Open Chrome", "Canva", "open link"]
+        request.contextualStrings = ["TextEdit", "Proxa stop", "scroll down", "Nunik", "Proxa", "Show grid", "Move right", "Google Chrome", "Open Chrome", "Canva", "open link"]
         recogniser = speech
         task = speech.recognitionTask(with:request) { result,error in
             let text = result?.bestTranscription.formattedString ?? ""

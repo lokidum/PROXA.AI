@@ -5,6 +5,10 @@ import AVFoundation
 
 @Observable final class ConsoleState {
     enum Drawer: String, CaseIterable { case draft = "Draft", guide = "Commands", settings = "Settings" }
+    var continuous = false
+    var pointerVisible = false
+    var driveTopic = ""
+    var driveStep = 0
     var drawer: Drawer?
     var railHovered = false
     var railDimmed = false
@@ -107,7 +111,9 @@ struct Console: View {
         VStack(spacing:12) {
             HStack(spacing:6) {
                 WaveMark().frame(width: 36, height: 21)
-                Text("Proxa").font(.system(size: 22, weight: .semibold)).tracking(-0.85)
+                Button("Drive",action:owner.openDrive)
+                    .font(.system(size: 21, weight: .semibold)).tracking(-0.7).buttonStyle(.plain)
+                    .accessibilityLabel("Proxa Drive").disabled(model.active || model.guided || model.checking)
                 Spacer()
                 if model.practice && !model.guided && !model.active && !model.checking {
                     Button("Exit practice") {
@@ -324,6 +330,9 @@ struct Console: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                     section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
+                    section("Drive", "Choose Drive to keep listening. Say “Proxa” before each command. Say “Stop” to end the session.")
+                    section("Pointer", "Show grid · grid five · move right 60 · click · drag up 100 · pointer here · next screen · hide pointer")
+                    section("Explore", "Open Mail · Open Photos · Browse news · Search YouTube for ocean waves")
                     section("Canva", "Open Canva templates · Open Canva poster templates · Open Canva presentation templates.")
                     section("Chrome", "Open Chrome · Chrome open new tab search Canva open link. Review each web step before it runs.")
                     section("Draft plans", "Create a plan draft good morning then new line then draft welcome back. Review the steps before running. One Undo removes the whole addition.")
@@ -379,7 +388,7 @@ struct Console: View {
                         Stepper("\(Int(model.size)) pt",value:$model.size,in:20...48,step:2)
                             .accessibilityLabel("Caption size").accessibilityValue("\(Int(model.size)) points")
                     }
-                    Button(model.accessibility ? "Desktop access granted" : "Allow TextEdit control",action:owner.access)
+                    Button(model.accessibility ? "Desktop access granted" : "Allow desktop control",action:owner.access)
                         .buttonStyle(Surface()).disabled(model.accessibility || model.practice)
                     HStack {
                         Button("Clear captions",action:owner.clear)

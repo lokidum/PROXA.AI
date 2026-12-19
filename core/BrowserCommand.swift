@@ -21,9 +21,11 @@ enum CanvaPage: String, CaseIterable {
 enum BrowserCommand: Equatable {
     case newTab, canva(CanvaPage), search(String), searchCanva(CanvaPage, follow:Bool)
 
+    case youtube(String), news
+
     var query: String? {
         switch self {
-        case .search(let text): text
+        case .search(let text), .youtube(let text): text
         case .searchCanva(let page,_): page.rawValue
         default: nil
         }
@@ -33,9 +35,11 @@ enum BrowserCommand: Equatable {
         switch self {
         case .newTab: return URL(string:"about:blank")!
         case .canva(let page): return URL(string:"https://" + page.address)!
-        case .search, .searchCanva:
-            var url = URLComponents(string:"https://www.google.com/search")!
-            url.queryItems = [URLQueryItem(name:"q",value:query)]
+        case .news: return URL(string:"https://news.google.com/home?hl=en-AU&gl=AU&ceid=AU%3Aen")!
+        case .search, .searchCanva, .youtube:
+            let youtube = if case .youtube = self { true } else { false }
+            var url = URLComponents(string:youtube ? "https://www.youtube.com/results" : "https://www.google.com/search")!
+            url.queryItems = [URLQueryItem(name:youtube ? "search_query" : "q",value:query)]
             url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
             return url.url!
         }
@@ -44,6 +48,8 @@ enum BrowserCommand: Equatable {
         switch self {
         case .newTab: "New Chrome tab"
         case .canva(let page): "Open " + page.rawValue
+        case .youtube: "Search YouTube"
+        case .news: "Open Google News"
         case .search, .searchCanva: "Search Google"
         }
     }
@@ -51,6 +57,8 @@ enum BrowserCommand: Equatable {
         switch self {
         case .newTab: return "Open a blank tab in Google Chrome."
         case .canva(let page): return page.address + " in Google Chrome"
+        case .news: return "Australian headlines at news.google.com in Chrome."
+        case .youtube(let text): return "Send “" + text + "” to YouTube in Chrome."
         case .search, .searchCanva:
             let text = "Send “" + (query ?? "") + "” to Google in Chrome."
             if case .searchCanva(_,true) = self { return text + " Review the official Canva page next." }
@@ -81,6 +89,25 @@ enum BrowserCommand: Equatable {
             joiner()
         }
         if words.suffix(2).map(key) == ["in","chrome"] { words.removeLast(2) }
+        func safeQuery() -> String? {
+            let query = words.joined(separator:" ")
+            guard !words.isEmpty, query.count <= 120, !words.map(key).contains("then"),
+                  !words.map(key).contains("open"), !query.contains("://") else { return nil }
+            return query
+        }
+        if take("browse news") || take("browse the news") || take("open google news") {
+            return words.isEmpty ? .news : nil
+        }
+        // Explicit local document searches must never be routed to the web.
+        if DocumentSearch.query(raw) != nil { return nil }
+        if take("search youtube") || take("search you tube") {
+            _ = take("for")
+            return safeQuery().map(Self.youtube)
+        }
+        if take("find a song") || take("find a video") {
+            _ = take("called") || take("titled")
+            return safeQuery().map(Self.youtube)
+        }
         func canvaPage() -> CanvaPage? {
             guard take("canva") else { return nil }
             if take("poster templates") || take("poster template") { return .posters }
@@ -104,10 +131,7 @@ enum BrowserCommand: Equatable {
             guard page == .home, !saved.map(key).contains(where:{ $0 == "template" || $0 == "templates" }) else { return nil }
             words = saved
         }
-        let query = words.joined(separator:" ")
-        guard query.count <= 120, !words.map(key).contains("then"),
-              !words.map(key).contains("open"), !query.contains("://") else { return nil }
-        return .search(query)
+        return safeQuery().map(Self.search)
     }
 }
 
@@ -122,7 +146,8 @@ enum InstalledAppRequest {
         // Reserve the Canva namespace even when a malformed browser command
         // happens to match the filename of an installed application.
         let tokens = name.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-        guard !tokens.contains("canva") else { return nil }
+        guard !tokens.contains("canva"), !tokens.contains("youtube"),
+              !tokens.starts(with:["google","news"]) else { return nil }
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn:" +&'-"))
         guard !name.isEmpty, name.unicodeScalars.allSatisfy(allowed.contains),
               !name.lowercased().split(separator:" ").contains("then") else { return nil }

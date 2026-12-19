@@ -88,6 +88,8 @@ struct LaunchPlan: Equatable {
     }
 
     private func launchError(_ message:String) {
+        endDrive()
+        guideAfterLaunch = false
         island.launchPlan = nil
         island.queued = nil
         report(message)
@@ -153,11 +155,14 @@ struct LaunchPlan: Equatable {
         }
         let result = switch plan.browser {
         case .search, .searchCanva: "Search sent to Chrome"
+        case .youtube: "YouTube search sent"
+        case .news: "Google News sent to Chrome"
         case .newTab: "Tab request sent to Chrome"
         case .canva: "Canva sent to Chrome"
         case nil: plan.target.name + " opened"
         }
         report(result)
+        if guideAfterLaunch { model.driveStep = 1 }
         finish(result)
     }
 
@@ -197,6 +202,14 @@ struct LaunchPlan: Equatable {
             stop()
         }
         if let chrome = LaunchTarget.resolve("Chrome") {
+            for action in [BrowserCommand.youtube("ocean waves"), .news] {
+                let plan = LaunchPlan(target:chrome,browser:action,deadline:now+30,previousChrome:nil)
+                reviewLaunch(plan)
+                precondition(island.request?.confirm == (action == .news ? "Open" : "Search"))
+                precondition(island.request?.detail == action.detail && island.queued == nil)
+                stop()
+                precondition(island.launchPlan == nil && island.request == nil)
+            }
             let search = LaunchPlan(target:chrome,browser:.searchCanva(.posters,follow:true),deadline:now+30,previousChrome:nil)
             reviewLaunch(search)
             precondition(island.request?.confirm == "Search" && search.progressLabel == "Step 1 of 2")

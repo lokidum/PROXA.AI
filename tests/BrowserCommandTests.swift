@@ -1,6 +1,24 @@
 import Foundation
 
 func checkBrowserCommands() {
+    for phrase in ["Find a song Ocean Eyes", "Find a video called Ocean Eyes", "Search YouTube for Ocean Eyes", "Chrome new tab search You Tube for Ocean Eyes in Chrome"] {
+        check(Command.parse(phrase) == .browser(.youtube("Ocean Eyes")),"review YouTube search")
+    }
+    check(Command.parse("Find a song Ocean Eyes in TextEdit") == .find("a song Ocean Eyes"),"local find stays local")
+    check(Command.parse("Draft find a song Ocean Eyes") == .draft("find a song Ocean Eyes"),"draft stays literal")
+    let youtube = BrowserCommand.parse("Search YouTube for C++ & blue#2")!
+    let results = URLComponents(url:youtube.destination,resolvingAgainstBaseURL:false)!
+    check(results.scheme == "https" && results.host == "www.youtube.com" && results.path == "/results" && results.fragment == nil,"YouTube results only")
+    check(results.queryItems == [URLQueryItem(name:"search_query",value:"C++ & blue#2")] && results.percentEncodedQuery?.contains("%2B%2B") == true,"one encoded YouTube query")
+    check(youtube.detail.contains("C++ & blue#2") && youtube.detail.contains("YouTube"),"review shows exact recipient and query")
+    for phrase in ["Browse news", "Browse the news in Chrome.", "Chrome, open Google News"] {
+        check(Command.parse(phrase) == .browser(.news),"Australian headlines")
+    }
+    check(BrowserCommand.news.destination.absoluteString == "https://news.google.com/home?hl=en-AU&gl=AU&ceid=AU%3Aen" && BrowserCommand.news.query == nil,"fixed Australian edition")
+    for phrase in ["find a song", "find a video called", "search YouTube for", "search YouTube for https://example.org", "find a song then send", "find a video open link", "browse news then send", "Open Google News and delete","search YouTube for a\nb","search YouTube for "+String(repeating:"x",count:121)] {
+        check(Command.parse(phrase) == nil && InstalledAppRequest.name(phrase) == nil,"no malformed cross-provider fallback")
+    }
+    check(Command.parse("Open Mail") == nil && InstalledAppRequest.name("Open Mail") == "Mail","Mail requires installed app review")
     check(ChromeSuggestion.recognise("Open crime.") == .openChrome && Command.parse("Open crime.") == nil,"voice suggestion only")
     check(ChromeSuggestion.recognise("Chrome open, new tab search, Canver Open Ling.") == .searchCanva,"review known speech variant")
     for phrase in ["draft open crime","open crime then send","search canver","Chrome open new tab search Canva open link now"] {
