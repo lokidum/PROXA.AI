@@ -24,7 +24,7 @@ The pointer moves independently of the physical cursor. Click and drag use the s
 
 ## Confirm or stop
 
-When the blue mic prompt is visible on an app or search review, say exactly “Proxa confirm open” or “Proxa confirm search” as shown. Only a new final transcript for the current card can approve it. The window lasts ten seconds. If the phrase is unclear, the card stays available for manual review. Spoken approval is disabled with VoiceOver to avoid approving speech from the screen reader. A pointer click or drag always needs the separate on-screen confirmation. A delivered event cannot be recalled.
+When the blue mic prompt is visible on an app or search review, say exactly “Proxa confirm open” or “Proxa confirm search” as shown. Only a new final transcript for the current card can approve it. Quiet sessions and unclear responses renew within the original review deadline. Say “Proxa cancel” to abandon the request and keep listening. Expiry cancels the request and returns to Drive. The card reports microphone problems and retains the manual buttons. Changing the front app invalidates a live confirmation. Spoken approval is disabled with VoiceOver to avoid approving speech from the screen reader. A pointer click or drag always needs the separate on-screen confirmation. A delivered event cannot be recalled.
 
 **Stop** or **Option Escape** ends Drive and cancels pending work. Say “Proxa stop” while the microphone is listening. The longer phrase can be misheard. Try “Stop” alone. If the mic is off, use the square Stop button or shortcut. Cancelling a single Drive web or pointer card returns to listening. Stop during a drag releases the button at its last location.
 

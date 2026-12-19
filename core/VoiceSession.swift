@@ -90,6 +90,7 @@ struct VoiceSession {
     mutating func receive(_ text: String, final: Bool, failed: Bool, id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase != .idle else { return .none }
         if Self.interrupts(text) { return complete(.stop) }
+        if inputStalled(now) { requiresReview = true }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // A recogniser can queue another callback before the tap closes.
         // A duplicate must not extend the release window. A correction or
@@ -147,7 +148,13 @@ struct VoiceSession {
         return .none
     }
 
+    private func inputStalled(_ now: TimeInterval) -> Bool {
+        guard phase == .capturing, handsFree, heardSound, let lastBuffer else { return false }
+        return now - lastBuffer >= 1.2
+    }
+
     mutating func release(now: TimeInterval) -> Effect {
+        if inputStalled(now) { requiresReview = true }
         guard phase == .capturing || phase == .heldFinal else { return .none }
         if now >= deadline { return recover("No speech captured. Try again.") }
         if phase == .heldFinal { return complete(.run(transcript)) }
@@ -164,6 +171,11 @@ struct VoiceSession {
 
     mutating func tick(id: UUID, now: TimeInterval) -> Effect {
         guard id == self.id, phase != .idle else { return .none }
+        // A device can disappear just after a spoken interruption. Drain the
+        // recogniser for Stop, but never run an ordinary final after audio loss.
+        if inputStalled(now), now < deadline {
+            return release(now:now)
+        }
         if phase == .capturing && now - (lastBuffer ?? started) >= 5 {
             return recover("No audio. Check the input device.")
         }

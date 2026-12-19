@@ -20,6 +20,7 @@ final class Strip: NSPanel {
     var meetingRefresh:Task<Void,Never>?
     var meetingUpdated:TimeInterval = 0
     var approvalVoice:Voice?
+    var approvalRetry:Task<Void,Never>?
     var writingRevision:UUID?
     var driveTask:Task<Void,Never>?
     var driveRecovery = DriveRecovery()
@@ -131,6 +132,16 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
+        if let index = arguments.firstIndex(of:"--noisy-stop-test"), arguments.indices.contains(index+1) {
+            let directory = URL(fileURLWithPath:arguments[index+1],isDirectory:true)
+            Task {
+                do {
+                    try await checkNoisyStop(in:directory)
+                    exit(0)
+                } catch { print("Noisy Stop check failed"); exit(1) }
+            }
+            return
+        }
         if let index = arguments.firstIndex(of:"--dictation-test") {
             Task {
                 do {
@@ -441,7 +452,7 @@ final class Strip: NSPanel {
         }
     }
     @objc private func windowAppChanged(_ notification: Notification) {
-        if approvalVoice != nil || pointerDriver.active { stop(); return }
+        if approvalVoice != nil || approvalRetry != nil || pointerDriver.active { stop(); return }
         if case .pointer = island.request?.action { stop(); return }
         if let previous = canvaFollowUp?.previousChrome,
            (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication).flatMap(MacWorkspace.identity) != previous {

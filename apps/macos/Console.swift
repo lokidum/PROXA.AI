@@ -20,6 +20,7 @@ import AVFoundation
     var writingSource = ""
     var signature = ""
     var approvalListening = false
+    var approvalStatus = ""
     var continuous = false
     var pointerVisible = false
     var coachHelp = false

@@ -162,7 +162,7 @@ private struct RailStyle: ButtonStyle {
                 WaveMark().frame(width:30,height:22)
                 VStack(alignment:.leading,spacing:5) {
                     Text(state.reading ? "Reading draft" : model.plan).font(.system(size:17,weight:.semibold)).lineLimit(2)
-                    Text(model.status).font(.system(size:14))
+                    Text(model.continuous && !model.recording ? "Mic off · ⌥ Esc to stop" : model.status).font(.system(size:14))
                 }
                 Spacer(minLength:0)
             }
@@ -202,9 +202,20 @@ private struct RailStyle: ButtonStyle {
             Text(request.title).font(.system(size:24,weight:.semibold)).tracking(-0.6).minimumScaleFactor(0.76).lineLimit(2).multilineTextAlignment(.center)
             ScrollView { Label(request.detail,systemImage:request.symbol).font(.system(size:16,weight:.medium)).fixedSize(horizontal:false,vertical:true) }
                 .frame(height:request.isWord ? 132 : request.isLaunch ? 105 : 56).multilineTextAlignment(.center)
-            if model.approvalListening {
-                Label("Say “Proxa confirm " + request.confirm.lowercased() + "”",systemImage:"mic.fill")
-                    .font(.system(size:15,weight:.semibold)).foregroundStyle(blue)
+            if request.isLaunch && model.continuous {
+                VStack(spacing:4) {
+                    if model.approvalListening {
+                        Label("Say “Proxa confirm " + request.confirm.lowercased() + "”",systemImage:"mic.fill")
+                            .font(.system(size:16,weight:.semibold)).foregroundStyle(blue)
+                        Text("Or say “Proxa cancel” to keep driving.")
+                            .font(.system(size:14)).foregroundStyle(navy)
+                    } else {
+                        Label(model.approvalStatus.isEmpty ? "Mic off. Choose a button." : model.approvalStatus,
+                              systemImage:"mic.slash")
+                            .font(.system(size:15,weight:.medium)).foregroundStyle(navy)
+                    }
+                }.multilineTextAlignment(.center).frame(minHeight:46)
+                    .accessibilityElement(children:.combine)
             } else if case .launchPlan(let plan) = request.action, plan.progressLabel != "Checking app" {
                 HStack(spacing:8) {
                     ForEach(0..<2, id: \.self) { index in

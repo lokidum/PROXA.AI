@@ -1,0 +1,65 @@
+#if DEBUG
+import AVFoundation
+
+@MainActor extension App {
+    /// Generated PCM only. There is no microphone, command executor or transcript output.
+    func checkNoisyStop(in directory: URL) async throws {
+        guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
+        enum Expected { case stop, time, chrome }
+        let cases: [(String, Expected)] = [
+            ("lost-long", .stop), ("lost-short", .stop),
+            ("release-long", .stop), ("release-short", .stop),
+            ("silence-long", .stop), ("silence-short", .stop),
+            ("room-long", .stop), ("room-short", .stop),
+            ("quiet-long", .stop), ("quiet-short", .stop),
+            ("control-time", .time), ("control-chrome", .chrome)
+        ]
+        var failures = [Int]()
+        for (index, sample) in cases.enumerated() {
+            let (label, expected) = sample
+            let file = try AVAudioFile(forReading: directory.appendingPathComponent(label + ".wav"))
+            guard file.processingFormat.sampleRate == 48_000, file.processingFormat.channelCount == 1,
+                  file.length > 0, file.length <= 480_000 else { throw TestFailure.unavailable }
+            let capture = Voice()
+            capture.installed = locale
+            defer { capture.cancel() }
+            var interruptions = 0, broad = 0, reviews = 0, results = 0
+            var matched = false
+            capture.spokenStop = { [weak capture] in
+                interruptions += 1
+                capture?.cancel()
+            }
+            capture.unconfirmedStop = { [weak capture] in
+                broad += 1
+                capture?.cancel()
+            }
+            capture.review = { _ in reviews += 1 }
+            capture.execute = { phrase in
+                results += 1
+                switch expected {
+                case .time: matched = Command.parse(phrase) == .time
+                case .chrome: matched = Command.parse(phrase) == .launch("Chrome") || ChromeSuggestion.recognise(phrase) == .openChrome
+                case .stop: break
+                }
+            }
+            let release = label.hasPrefix("release-")
+            try await capture.streamTestAudio(file, handsFree: !release)
+            if release && capture.active { capture.release() }
+            let deadline = ContinuousClock.now + .seconds(10)
+            while capture.active && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let success = expected == .stop
+                ? interruptions + broad == 1 && results == 0
+                : interruptions + broad == 0 && results == 1 && matched
+            if success && capture.isClosed && reviews == 0 {
+                print(label + (broad == 1 ? " cancelled safely, phrase unconfirmed" : " passed"))
+            } else {
+                print("\(label) failed. Stops \(interruptions), broad cancellations \(broad), results \(results), reviews \(reviews), closed \(capture.isClosed)")
+                failures.append(index)
+            }
+        }
+        if let first = failures.first { throw TestFailure.failedStep(first) }
+    }
+}
+#endif

@@ -4,6 +4,21 @@ func runVoiceTests() {
     var session = VoiceSession()
     func start(_ tap: Bool = false) -> UUID { session.start(handsFree: tap, now: 0) }
     var id = start()
+    for manualRelease in [false,true] {
+        id = start(true)
+        _ = session.audio(0.025,duration:0.1,id:id,now:1)
+        if manualRelease { _ = session.release(now:2.25) }
+        check(session.receive("Proxa confirm search",final:true,failed:false,id:id,now:2.3) == .review("Proxa confirm search"),"stale final before first watchdog tick cannot approve")
+    }
+    for stopped in [false,true] {
+        id = start(true)
+        _ = session.audio(0.025,duration:0.1,id:id,now:1)
+        check(session.tick(id:id,now:2.1) == .none,"tolerate a short input gap")
+        check(session.tick(id:id,now:2.3) == .finishInput,"drain pending speech after input loss")
+        let final = stopped ? "Proxa stop" : "Proxa confirm search"
+        check(session.receive(final,final:true,failed:false,id:id,now:2.4) == (stopped ? .stop : .review(final)),"only Stop survives a lost device")
+        check(session.receive("open Chrome",final:true,failed:false,id:id,now:2.5) == .none,"ignore late audio after drain")
+    }
     for phrase in ["Prox a stop", "Prox-ah, stop", "Pro xa stop!", "Draft hello Pro ksa stop now",
                    "Proximity stop", "Hey proxying stop."] {
         for final in [true, false] {

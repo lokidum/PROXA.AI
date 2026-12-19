@@ -66,7 +66,7 @@ import AppKit
         case .compact:
             switch phase {
             case .approval:
-                if request?.isLaunch == true { return .init(width:400,height:324) }
+                if request?.isLaunch == true { return .init(width:400,height:model.continuous ? 362 : 324) }
                 if let route { return .init(width:380,height:CGFloat(220+route.names.count*46)) }
                 if case .search = request?.action { return .init(width:440,height:390) }
                 if case .plan = request?.action { return .init(width:460,height:520) }
@@ -244,6 +244,14 @@ import AppKit
         }
     }
     func expireRequest() {
+        if model.continuous, island.phase == .approval, island.request?.isLaunch == true {
+            ticket = UUID()
+            canvaFollowUp = nil
+            resetIsland()
+            report("Approval expired. Nothing opened.")
+            finish("Expired · Drive on")
+            return
+        }
         stop()
         report("Approval expired. Repeat your command to try again.")
         present(.idle,page:.inspector)

@@ -86,7 +86,7 @@ import Cocoa
         guard model.continuous else { return }
         driveTask?.cancel()
         let session = ticket
-        let delay = retryDelay ?? (island.phase == .completed ? 850 : 160)
+        let delay = retryDelay ?? (island.phase == .completed ? 320 : 160)
         driveTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for:.milliseconds(delay)) } catch { return }
             guard let self, self.ticket == session, self.model.continuous else { return }
@@ -218,6 +218,7 @@ import Cocoa
 
 @MainActor extension App {
     func checkDrive() {
+        checkApprovalRenewal()
         stop()
         if let area = NSScreen.main?.visibleFrame { pointer.checkOverlay(in:area) }
         openDrive()

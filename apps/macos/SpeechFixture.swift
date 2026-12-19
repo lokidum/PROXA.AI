@@ -22,7 +22,9 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time) as
         guard !Task.isCancelled else { return 7 }
         let (results, completion) = AsyncStream<Int32>.makeStream(bufferingPolicy:.bufferingOldest(1))
         let pipeline = LocalTranscriber(locale:locale) { text, final, failed in
-            if failed { completion.yield(5) }
+            // Match the live cancellation path. A partial never passes an ordinary command.
+            if expected == .stop && VoiceSession.interrupts(text) { completion.yield(0) }
+            else if failed { completion.yield(5) }
             else if final { completion.yield(sampleMatches(text,expected) ? 0 : 1) }
         }
         let timeout = Task {
@@ -31,10 +33,12 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time) as
         }
         defer { timeout.cancel(); completion.finish(); pipeline.cancel() }
         audio.framePosition = 0
-        guard let chunk = AVAudioPCMBuffer(pcmFormat:audio.processingFormat,frameCapacity:1024) else { return 4 }
+        // Fit even a ten-second 96 kHz file inside the 96-slot input queue.
+        let capacity = max(4096, AVAudioFrameCount((audio.length + 79) / 80))
+        guard let chunk = AVAudioPCMBuffer(pcmFormat:audio.processingFormat,frameCapacity:capacity) else { return 4 }
         while audio.framePosition < audio.length {
             guard !Task.isCancelled else { return 7 }
-            do { try audio.read(into:chunk,frameCount:1024) } catch { return 4 }
+            do { try audio.read(into:chunk,frameCount:capacity) } catch { return 4 }
             guard chunk.frameLength > 0 else { return 4 }
             pipeline.append(chunk)
             await Task.yield()
@@ -59,7 +63,9 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time) as
     request.contextualStrings = ["TextEdit", "Proxa stop", "scroll down", "Nunik", "Google Chrome", "Open Chrome", "Canva", "open link"]
     let (results, completion) = AsyncStream<Int32>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let recognition = speech.recognitionTask(with: request) { result, error in
-        if error != nil { completion.yield(5) }
+        if expected == .stop, let result, VoiceSession.interrupts(result.bestTranscription.formattedString) {
+            completion.yield(0)
+        } else if error != nil { completion.yield(5) }
         else if let result, result.isFinal {
             completion.yield(sampleMatches(result.bestTranscription.formattedString,expected) ? 0 : 1)
         }

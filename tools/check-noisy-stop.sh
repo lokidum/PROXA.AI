@@ -1,0 +1,47 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'find "$work" -type f -delete; rmdir "$work"' EXIT
+swiftc -j 4 -D DEBUG -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift -o "$work/check"
+sample() {
+    say -v Karen -o "$work/$1.aiff" "$2"
+    afconvert -f WAVE -d LEI16@48000 -c 1 "$work/$1.aiff" "$work/$1.wav"
+}
+sample long 'Proxa stop'
+sample short 'Stop'
+sample time 'What time is it'
+sample chrome 'Open Chrome'
+python3 - "$work" <<'PY'
+import array
+import pathlib
+import random
+import sys
+import wave
+
+root = pathlib.Path(sys.argv[1])
+random.seed(32)
+for name in ("time", "long", "short", "chrome"):
+    with wave.open(str(root / (name + ".wav")), "rb") as source:
+        assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (48000, 1, 2)
+        frames = array.array("h", source.readframes(source.getnframes()))
+        params = source.getparams()
+
+    def write(kind, samples, tail=b""):
+        with wave.open(str(root / (kind + "-" + name + ".wav")), "wb") as out:
+            out.setparams(params)
+            out.writeframes(samples.tobytes() + tail)
+
+    noisy = array.array("h", (int(0.75*x + random.uniform(-175, 175)) for x in frames))
+    if name in ("long", "short"):
+        room = random.Random(32)
+        noise = array.array("h", (int(room.uniform(-175, 175)) for _ in range(48000)))
+        write("lost", noisy)
+        write("release", noisy)
+        write("silence", noisy, bytes(96000))
+        write("room", noisy, noise.tobytes())
+        write("quiet", array.array("h", (int(0.13*x) for x in frames)), bytes(96000))
+    else:
+        write("control", noisy, bytes(384000))
+PY
+"$work/check" --noisy-stop-test "$work"

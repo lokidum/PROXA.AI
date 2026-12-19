@@ -30,45 +30,169 @@ struct DrivePreference:View {
     }
 
     func closeApprovalVoice() {
+        approvalRetry?.cancel()
+        approvalRetry = nil
         let capture = approvalVoice
         approvalVoice = nil
         model.approvalListening = false
+        model.approvalStatus = ""
         capture?.cancel()
         if capture != nil { report("Microphone off") }
     }
 
     func listenForApproval(_ request:Island.Request) {
-        guard !NSWorkspace.shared.isVoiceOverEnabled, case .launchPlan = request.action, model.continuous, !voice.active,
-              !model.guided, !model.practice, approvalVoice == nil else { return }
+        guard case .launchPlan = request.action, model.continuous else { return }
+        closeApprovalVoice()
+        guard let origin = appWorkspace.active, !NSWorkspace.shared.isVoiceOverEnabled else {
+            model.approvalStatus = "Mic off. Choose a button."
+            return
+        }
+        let scope = ApprovalScope(ticket:ticket, requestID:request.id, origin:origin, deadline:island.deadline)
+        beginApproval(scope, failures:0)
+    }
+
+    private struct ApprovalScope {
+        let ticket: UUID
+        let requestID: UUID
+        let origin: AppIdentity
+        let deadline: TimeInterval
+    }
+
+    private func currentApproval(_ scope:ApprovalScope) -> Island.Request? {
+        guard ticket == scope.ticket, model.continuous, !voice.active, !model.guided, !model.practice,
+              island.phase == .approval, let request = island.request, request.id == scope.requestID,
+              case .launchPlan(let plan) = request.action, island.launchPlan == plan,
+              island.deadline == scope.deadline, plan.deadline == scope.deadline else { return nil }
+        guard ProcessInfo.processInfo.systemUptime < scope.deadline else { expireRequest(); return nil }
+        guard appWorkspace.active == scope.origin else { stop(); return nil }
+        guard !NSWorkspace.shared.isVoiceOverEnabled else { closeApprovalVoice(); return nil }
+        return request
+    }
+
+    private func beginApproval(_ scope:ApprovalScope, failures:Int) {
+        guard approvalVoice == nil, currentApproval(scope) != nil else { return }
         let capture = Voice()
-        let id = request.id
-        let session = ticket
-        let origin = appWorkspace.active
-        guard let origin else { return }
+        configureApproval(capture,scope:scope,failures:failures)
+        // Healthy quiet sessions roll over at eleven seconds. Never extend the request deadline.
+        capture.begin(handsFree:true,limit:15)
+    }
+
+    private func retryApproval(_ scope:ApprovalScope, failures:Int, message:String) {
+        closeApprovalVoice()
+        guard currentApproval(scope) != nil else { return }
+        guard failures <= 2 else {
+            model.approvalStatus = "Mic unavailable. Choose a button or press ⌥ Esc."
+            report(model.approvalStatus)
+            return
+        }
+        model.approvalStatus = message
+        let delay = failures == 0 ? 160 : failures == 1 ? 500 : 1_500
+        approvalRetry = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for:.milliseconds(delay)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.approvalRetry = nil
+            self.beginApproval(scope,failures:failures)
+        }
+    }
+
+    private func configureApproval(_ capture:Voice, scope:ApprovalScope, failures:Int) {
         approvalVoice = capture
         capture.installed = voice.installed
         capture.report = { [weak self, weak capture] _ in
             guard let self, let capture, self.approvalVoice === capture else { return }
+            guard capture.active else {
+                self.closeApprovalVoice()
+                self.model.approvalStatus = "Mic unavailable. Choose a button or press ⌥ Esc."
+                return
+            }
             self.model.approvalListening = capture.recording
-            self.report(capture.recording ? "Listening for confirmation" : "Checking confirmation")
-            if !capture.active { self.closeApprovalVoice() }
+            self.model.approvalStatus = capture.recording ? "Listening for confirmation" : "Mic off. Checking confirmation…"
+            self.report(self.model.approvalStatus)
         }
         capture.spokenStop = { [weak self, weak capture] in
             guard let self, let capture, self.approvalVoice === capture else { return }
             self.stop()
         }
+        capture.renewSilence = { [weak self, weak capture] in
+            guard let self, let capture, self.approvalVoice === capture else { return }
+            self.retryApproval(scope,failures:0,message:"Mic off. Listening again shortly…")
+        }
+        capture.recoverEmptyDrive = { [weak self, weak capture] in
+            guard let self, let capture, self.approvalVoice === capture else { return false }
+            self.retryApproval(scope,failures:failures+1,message:"Mic off. Retrying the microphone…")
+            return true
+        }
         capture.review = { [weak self, weak capture] _ in
             guard let self, let capture, self.approvalVoice === capture else { return }
-            self.closeApprovalVoice()
+            self.retryApproval(scope,failures:0,message:"Incomplete phrase. Please try again.")
         }
         capture.execute = { [weak self, weak capture] text in
             guard let self, let capture, self.approvalVoice === capture else { return }
-            self.closeApprovalVoice()
-            guard self.ticket == session, self.model.continuous, self.island.phase == .approval,
-                  self.island.request?.id == id, self.appWorkspace.active == origin,
-                  capture.isClosed, Drive.confirms(text,action:request.confirm) else { return }
-            self.approve(id)
+            guard let request = self.currentApproval(scope), capture.isClosed else {
+                if self.approvalVoice === capture { self.closeApprovalVoice() }
+                return
+            }
+            let words = text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }
+            if words == ["proxa","cancel"] {
+                self.dismissDriveRequest()
+            } else if Drive.confirms(text,action:request.confirm) {
+                self.approve(request.id)
+            } else {
+                self.retryApproval(scope,failures:0,message:"No match. Please try again.")
+            }
         }
-        capture.begin(handsFree:true,limit:10)
+    }
+
+    // Exercise real callbacks without starting an audio engine or dispatching a launch.
+    func checkApprovalRenewal() {
+        let previous = appWorkspace
+        let fake = SampleWorkspace()
+        appWorkspace = fake
+        defer { stop(); appWorkspace = previous }
+        guard let target = LaunchTarget.resolve("TextEdit") else { preconditionFailure("Missing TextEdit") }
+        func stage(failures:Int = 0) -> Voice {
+            stop()
+            let plan = LaunchPlan(target:target,browser:nil,deadline:ProcessInfo.processInfo.systemUptime+60,previousChrome:nil)
+            reviewLaunch(plan)
+            model.continuous = true
+            let scope = ApprovalScope(ticket:ticket,requestID:island.request!.id,origin:fake.origin,deadline:plan.deadline)
+            let capture = Voice()
+            configureApproval(capture,scope:scope,failures:failures)
+            return capture
+        }
+        guard !NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let quiet = stage()
+        let deadline = island.deadline
+        quiet.renewSilence?()
+        precondition(approvalRetry != nil && approvalVoice == nil && island.deadline == deadline)
+        quiet.execute("Proxa confirm open")
+        precondition(island.queued == nil)
+        stop()
+        precondition(approvalRetry == nil && !model.continuous)
+        stage().review("Proxa confirm open")
+        precondition(approvalRetry != nil && island.queued == nil)
+        stage().execute("Proxa confirm search")
+        precondition(approvalRetry != nil && island.queued == nil)
+        let failure = stage(failures:2)
+        precondition(failure.recoverEmptyDrive?() == true && approvalRetry == nil && approvalVoice == nil)
+        precondition(island.request != nil && !model.approvalStatus.isEmpty)
+        stage().execute("Proxa cancel")
+        precondition(island.request == nil && model.continuous && driveTask != nil)
+        let changed = stage()
+        fake.active = fake.candidates[0]
+        changed.execute("Proxa confirm open")
+        precondition(island.queued == nil && !model.continuous)
+        fake.active = fake.origin
+        let stale = stage()
+        expireRequest()
+        stale.execute("Proxa confirm open")
+        precondition(island.request == nil && island.queued == nil && driveTask != nil)
+        stage().spokenStop?()
+        precondition(approvalVoice == nil && !model.continuous && driveTask == nil)
+        stage().execute("Proxa confirm open")
+        precondition(island.phase == .working && island.queued != nil && approvalVoice == nil)
+        stop()
+        precondition(island.queued == nil && fake.attempts == 0)
+        print("Approval silence, retries, exact confirmation, cancellation, origin and expiry passed")
     }
 }
