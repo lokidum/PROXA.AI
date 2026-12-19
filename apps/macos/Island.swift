@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case compact, inspector, console, words, history, numbers }
-    enum Action { case transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Action { case search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -28,6 +28,7 @@ import AppKit
     var imageImport: ImageImport?
     var scan: SwitchScan?
     var numbersID: UUID?
+    var searchPID: pid_t?
     var windowNumbers: WindowNumbers?
     var numbersDeadline: TimeInterval = 0
     var deadline: TimeInterval = 0
@@ -52,6 +53,7 @@ import AppKit
         case .compact:
             switch phase {
             case .approval:
+                if case .search = request?.action { return .init(width:440,height:390) }
                 if case .plan = request?.action { return .init(width:460,height:520) }
                 if case .image(let review) = request?.action, !review.confirming { return .init(width:480,height:580) }
                 if request?.isImage == true || request?.isTransfer == true { return .init(width:440,height:410) }
@@ -126,6 +128,7 @@ import AppKit
         position()
     }
     func resetIsland() {
+        if island.searchPID != nil { island.searchPID = nil; desktop.cancel() }
         island.planRun = nil
         cancelImage()
         if island.windowNumbers != nil, island.numbersID == nil {
@@ -163,6 +166,7 @@ import AppKit
     func ask(_ request:Island.Request) {
         let now = ProcessInfo.processInfo.systemUptime
         switch request.action {
+        case .search(let snapshot,_): island.deadline = snapshot.deadline
         case .window(let snapshot,_): island.deadline = snapshot.deadline - 1.6
         case .desktop, .transfer: island.deadline = capturedAt + 23
         case .plan(let review): island.deadline = review.deadline
@@ -200,6 +204,7 @@ import AppKit
         if case .image(let review) = request.action, !review.confirming || review.proposal == nil { return }
         island.request = nil
         switch request.action {
+        case .search(let snapshot,let index): queueSearch(snapshot,index:index)
         case .plan(let review): beginPlan(review,id:id)
         case .image(let review):
             if let proposal = review.proposal { addImage(proposal) }

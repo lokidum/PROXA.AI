@@ -311,6 +311,19 @@ struct WindowFixture {
             precondition(document.field.writes == 0, "search must never write document text")
             return verified
         }
+        func validateSearch(_ id: UUID) async -> Bool {
+            await withCheckedContinuation { continuation in
+                desktop.validateSearch(id:id) { continuation.resume(returning:$0) }
+            }
+        }
+        let watched = await search()
+        document.field.allowsText = false
+        check(await validateSearch(watched.id), "validate focus without reading the document")
+        document.app.attributes["AXFocusedWindow"] = AXUIElement()
+        check(await validateSearch(watched.id) == false, "dismiss on same-app document switch")
+        document.app.attributes["AXFocusedWindow"] = document.window
+        document.field.allowsText = true
+        check(await selectMatch(watched.id) == false, "returning to the window cannot revive the match")
         let found = await search()
         check(found.matches.map(\.text) == ["Tuesday", "TUESDAY"], "preserve original casing and occurrence order")
         check(await selectMatch(found.id, 1), "verify the second occurrence after a surrogate pair")

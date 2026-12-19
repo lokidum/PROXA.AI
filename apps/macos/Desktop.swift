@@ -430,6 +430,21 @@ extension Desktop {
         }
     }
 
+    /// Check the focused document without fetching any more document text.
+    func validateSearch(id:UUID,completion:@escaping (Bool)->Void) {
+        queue.async { [self] in
+            guard let lease = searchLease, lease.id == id else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            let valid = AXIsProcessTrusted() && isFocused(lease.saved)
+            if !valid { searchLease = nil }
+            DispatchQueue.main.async { [gate,token = lease.saved.token] in
+                completion(valid && gate.accepts(token))
+            }
+        }
+    }
+
     func selectMatch(id: UUID, index: Int, completion: @escaping (Bool) -> Void) {
         queue.async { [self] in
             guard let lease = searchLease, lease.id == id else {

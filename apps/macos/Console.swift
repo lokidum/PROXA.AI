@@ -330,6 +330,7 @@ struct Console: View {
                     section("Words", "Teach new nick as Nunik · save spelling new nick as Nunik · change Tuesday to Thursday · forget new nick · show vocabulary · show activity")
                     section("Mac", "Time · current app · clear captions · open or switch to " + Command.apps.values.sorted().joined(separator:", "))
                     section("Insert draft", "Place the caret in TextEdit without selecting text. Say “insert draft” and review the full text before choosing Insert. Your draft stays in Proxa.")
+                    section("Find text", "Find the meeting in the text editor. Review the match, use Previous or Next, then Select. This changes only the selection.")
                     section("TextEdit", "Open the text editor · type Hello · undo · select all · go to start or end · scroll up or down · scroll to top or bottom · press zoom or minimise")
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }

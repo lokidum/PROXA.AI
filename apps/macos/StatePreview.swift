@@ -90,6 +90,11 @@ import SwiftUI
         displayWindow(sampleWindow(),scanning:true)
         _ = capture(card,"window-scan")
         stop()
+        let search = sampleSearch()
+        island.searchPID = search.pid
+        showMatch(search,index:1)
+        _ = capture(card,"search")
+        stop()
         model.vocabulary.put(.init(heard:"new nick",spelling:"Nunik",saved:false)!)
         model.vocabulary.put(.init(heard:"proxy",spelling:"Proxa",saved:true)!)
         openWords()

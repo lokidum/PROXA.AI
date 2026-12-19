@@ -115,10 +115,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+21) {
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+22) {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+21)]))
+                    try await checkDictation(Array(arguments[(index+1)...(index+22)]))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -391,14 +391,15 @@ final class Strip: NSPanel {
             checkPlanFlow()
             checkTransferFlow()
             checkWindowNumbers()
+            checkSearchFlow()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
     }
     @objc private func windowAppChanged(_ notification: Notification) {
-        guard let snapshot = island.windowNumbers,
+        guard let pid = island.windowNumbers?.pid ?? island.searchPID,
               let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              app.processIdentifier != snapshot.pid else { return }
+              app.processIdentifier != pid else { return }
         stop()
     }
     @objc private func sessionBoundary(_ notification: Notification) {
@@ -603,6 +604,7 @@ final class Strip: NSPanel {
             case .button(let key):
                 guard let choice = WindowChoice.allCases.first(where:{ $0.key == key }) else { return }
                 discoverWindow(pid:pid,ticket:id,requested:choice)
+            case .find(let query): findText(query,pid:pid,ticket:id)
             case .scanWindow: discoverWindow(pid:pid,ticket:id,scanning:true)
             case .windowNumbers: discoverWindow(pid:pid,ticket:id)
             case .insertDraft:

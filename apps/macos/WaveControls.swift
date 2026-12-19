@@ -124,6 +124,9 @@ private struct Levels: View {
             case .approval:
                 if let request = state.request {
                     if case .plan(let review) = request.action { PlanReview(owner:owner,request:request,review:review) }
+                    else if case .search(let snapshot,let index) = request.action {
+                        SearchReview(owner:owner,request:request,snapshot:snapshot,index:index).id(snapshot.id)
+                    }
                     else if case .image(let review) = request.action, !review.confirming {
                         ImageSelectionView(owner:owner,request:request,review:review).id(review.session)
                     }

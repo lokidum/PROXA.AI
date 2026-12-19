@@ -55,11 +55,15 @@ enum DocumentSearch {
             let span = source.range(of:query,options:[.caseInsensitive,.literal],
                                     range:NSRange(location:start,length:source.length-start))
             guard span.location != NSNotFound, span.length > 0 else { break }
+            guard boundaries.contains(span.location), boundaries.contains(NSMaxRange(span)),
+                  let range = Range(span,in:document), valid(String(document[range])) else {
+                // A rejected partial grapheme may overlap the next real match.
+                start = span.location + 1
+                while start < source.length && !boundaries.contains(start) { start += 1 }
+                continue
+            }
             start = NSMaxRange(span)
-            guard boundaries.contains(span.location), boundaries.contains(start),
-                  let range = Range(span,in:document) else { continue }
             let literal = String(document[range])
-            guard valid(literal) else { continue }
             for character in document[counted..<range.lowerBound] where character.isNewline { line += 1 }
             counted = range.lowerBound
             let left = document[..<range.lowerBound].suffix(24)
