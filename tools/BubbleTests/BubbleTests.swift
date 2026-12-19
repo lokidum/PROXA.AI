@@ -99,3 +99,19 @@ private func match(_ a:Data, _ b:Data) -> Bool {
     }
     return outliers <= a.count/1000
 }
+
+extension RailTests {
+    @Test(arguments:[ColorScheme.light,ColorScheme.dark])
+    func selectedControlHasOverlayContrast(_ scheme:ColorScheme) {
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        func luminance(_ colour:Color) -> Double {
+            let c = colour.resolve(in:environment)
+            return 0.2126*Double(c.linearRed) + 0.7152*Double(c.linearGreen) + 0.0722*Double(c.linearBlue)
+        }
+        let palette = SurfaceTokens(scheme:scheme)
+        let background = luminance(palette.selectedFill)
+        let foreground = luminance(palette.selectedIcon)
+        #expect((background+0.05)/(foreground+0.05) >= 7)
+    }
+}

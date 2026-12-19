@@ -131,9 +131,10 @@ private struct RailStyle: ButtonStyle {
                 } label: {
                     Image(systemName: liveMic ? "mic.fill" : "mic")
                         .font(.system(size:20,weight:.medium))
-                        .foregroundStyle(liveMic ? navy : .white)
+                        .foregroundStyle(liveMic ? navy : Ink.mist)
                         .frame(width:42,height:42)
-                        .background(liveMic ? Ink.seaGlass : Ink.accent,in:Circle())
+                        .background(liveMic ? Ink.seaGlass : Ink.base,in:Circle())
+                        .overlay { Circle().strokeBorder(liveMic ? Ink.seaGlass : Ink.haze,lineWidth:1.5) }
                 }
                 .buttonStyle(RailStyle(signal:liveMic))
                 .accessibilityLabel(micAction)
@@ -179,9 +180,9 @@ private struct RailStyle: ButtonStyle {
     func tool(_ symbol:String,_ label:String,active:Bool,_ action:@escaping ()->Void) -> some View {
         Button(action:action) {
             Image(systemName:symbol).font(.system(size:19,weight:.medium))
-                .foregroundStyle(active ? (palette.dark ? Ink.base : Color.white) : palette.textPrimary)
+                .foregroundStyle(active ? palette.selectedIcon : palette.textPrimary)
                 .frame(width:40,height:40)
-                .background(active ? palette.accent : .clear,in:Circle())
+                .background(active ? palette.selectedFill : .clear,in:Circle())
                 .overlay(alignment:.leading) {
                     if active {
                         Capsule().fill(palette.textPrimary).frame(width:3,height:12)

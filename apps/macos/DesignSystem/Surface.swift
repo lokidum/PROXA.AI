@@ -23,6 +23,8 @@ struct SurfaceTokens {
     var textSecondary: Color { dark ? Ink.haze : Ink.soft }
     var separator: Color { textPrimary.opacity(0.18) }
     var accent: Color { dark ? Ink.haze : Ink.accent }
+    var selectedFill: Color { Ink.haze }
+    var selectedIcon: Color { Ink.base }
     var success: Color { Ink.seaGlass }
     var warning: Color { Ink.honey }
     var danger: Color { .red }
