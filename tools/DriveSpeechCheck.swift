@@ -13,6 +13,8 @@ import Accelerate
         case canvaText = "Proxa show Canva text"
         case heading = "Proxa add a heading"
         case textBox = "Proxa add a text box"
+        case dictatedHeading = "Proxa add a heading saying coastal walks"
+        case dictatedTextBox = "Proxa add a text box saying open on Sunday"
         case instagram = "Open Canva Instagram post templates"
         case templateTitle = "Proxa open template about coastal walks"
         case coastal = "Proxa open result about coastal walks"
@@ -54,6 +56,11 @@ import Accelerate
             case .canvaText: return CanvaControl.parse(text) == .text
             case .heading: return CanvaControl.parse(text) == .heading
             case .textBox: return CanvaControl.parse(text) == .textBox
+            case .dictatedHeading, .dictatedTextBox:
+                guard case .insert(let control, var wording) = CanvaDictation.parse(text) else { return false }
+                if let last = wording.last, ".!?".contains(last) { wording.removeLast() }
+                return control == (self == .dictatedHeading ? .heading : .textBox) &&
+                    wording.lowercased() == (self == .dictatedHeading ? "coastal walks" : "open on sunday")
             case .instagram: return ActionPolicy.navigation(command) == .browser(.canva(.instagram))
             case .templateTitle:
                 return Drive.validWake(text) && ResultCommand.parse(command) == .templateAbout(["coastal","walks"])
