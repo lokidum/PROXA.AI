@@ -89,8 +89,8 @@ struct Vocabulary {
         return body
     }
 
-    func applying(to text: String) -> String? {
-        guard !entries.isEmpty else { return text.utf16.count <= 1000 ? text : nil }
+    func applying(to text: String, limit: Int = 1000) -> String? {
+        guard !entries.isEmpty else { return text.utf16.count <= limit ? text : nil }
         let spellings = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.spelling) })
         let longest = spellings.keys.map { $0.split(separator: " ").count }.max() ?? 1
         let tokens = text.split(whereSeparator: \.isWhitespace).map(Self.word)
@@ -113,11 +113,11 @@ struct Vocabulary {
             guard let best else { i += 1; continue }
             output += text[cursor..<first.startIndex]
             output += best.spelling
-            guard output.utf16.count <= 1000 else { return nil }
+            guard output.utf16.count <= limit else { return nil }
             cursor = best.end
             i = best.next
         }
         output += text[cursor...]
-        return output.utf16.count <= 1000 ? output : nil
+        return output.utf16.count <= limit ? output : nil
     }
 }

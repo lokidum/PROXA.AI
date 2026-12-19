@@ -36,7 +36,8 @@ struct Draft {
 
     mutating func replaceLatest(with replacement: String) -> Bool {
         guard let original = latest, !replacement.isEmpty,
-              replacement.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
+              replacement.rangeOfCharacter(from: .controlCharacters.union(.newlines).subtracting(CharacterSet(charactersIn:"\n"))) == nil,
+              original.utf8.filter({ $0 == 10 }).count == replacement.utf8.filter({ $0 == 10 }).count,
               !original.utf16.elementsEqual(replacement.utf16),
               text.utf16.count - original.utf16.count + replacement.utf16.count <= 10_000 else { return false }
         correct(replacement)

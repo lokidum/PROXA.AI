@@ -65,6 +65,36 @@ import Cocoa
         guard case .plan(let invalid) = island.request?.action else { preconditionFailure() }
         precondition(invalid.preview == nil)
         cancelPlan(island.request!.id)
+        draft = Draft()
+        run("plan draft Hello then new line then draft World",pid:front)
+        let originalID = island.request!.id
+        editPlanStep(2,text:"Moon",id:originalID)
+        approve(originalID)
+        precondition(island.planRun == nil && island.request!.id != originalID)
+        approve(island.request!.id)
+        for _ in 0..<3 { advancePlan(island.timer) }
+        precondition(draft.text == "Hello\nMoon")
+        run("change Moon to Earth",pid:front)
+        approve(island.request!.id)
+        precondition(draft.text == "Hello\nEarth")
+        draft.undo()
+        precondition(draft.text == "Hello\nMoon")
+        draft = Draft()
+        _ = draft.append(String(repeating:"x",count:9997))
+        run("plan draft Hi then draft More",pid:front)
+        guard case .plan(let full) = island.request?.action else { preconditionFailure() }
+        precondition(full.preview == nil)
+        togglePlanStep(1,id:island.request!.id)
+        approve(island.request!.id)
+        advancePlan(island.timer)
+        precondition(draft.text.utf16.count == 10000 && draft.text.hasSuffix(" Hi"))
+        draft.undo()
+        let past = PlanReviewState(plan:DraftPlan.parse(phrase)!,revision:model.revision,deadline:0,draft:draft)
+        island.planRun = PlanRun(id:UUID(),ticket:ticket,review:past)
+        island.paused = true
+        present(.working)
+        pauseWork()
+        precondition(island.planRun == nil && draft.text.utf16.count == 9997)
         draft = saved
         stop()
         print("Draft plan review, skip, pause, revision, Stop, atomic undo and redo passed")

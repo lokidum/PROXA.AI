@@ -10,13 +10,19 @@ struct DraftPlan: Equatable {
               raw.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
               !raw.unicodeScalars.contains(where: { $0.properties.isDefaultIgnorableCodePoint }) else { return nil }
         let tokens = raw.split(whereSeparator: \.isWhitespace)
-        guard tokens.first?.lowercased() == "plan" else { return nil }
+        func keyword(_ token:Substring) -> String {
+            let word = token.lowercased()
+            return word.last == "," || word.last == "." || word.last == ":" ? String(word.dropLast()) : word
+        }
+        let prefix = tokens.prefix(3).map(keyword) == ["create","a","plan"] ? 3 : 1
+        guard tokens.count > prefix, prefix == 3 || tokens.first.map(keyword) == "plan",
+              tokens.last.map({ String($0).trimmingCharacters(in:.punctuationCharacters).lowercased() }) != "then" else { return nil }
         var steps = [String]()
-        var start = 1
-        for end in 1...tokens.count where end == tokens.count || tokens[end].lowercased() == "then" {
+        var start = prefix
+        for end in prefix...tokens.count where end == tokens.count || keyword(tokens[end]) == "then" {
             guard steps.count < 6, end - start >= 2 else { return nil }
-            let action = tokens[start].lowercased()
-            if action == "new", end - start == 2, tokens[start + 1].lowercased() == "line" {
+            let action = keyword(tokens[start])
+            if action == "new", end - start == 2, keyword(tokens[start + 1]) == "line" {
                 steps.append("\n")
             } else {
                 guard action == "draft" else { return nil }
@@ -28,6 +34,16 @@ struct DraftPlan: Equatable {
         }
         guard steps.count >= 2, steps.first != "\n", steps.last != "\n" else { return nil }
         return DraftPlan(steps: steps)
+    }
+
+    func editing(_ index:Int, text:String) -> DraftPlan? {
+        guard steps.indices.contains(index), steps[index] != "\n", text.utf16.count <= 1000,
+              !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              text.rangeOfCharacter(from:.controlCharacters.union(.newlines)) == nil,
+              !text.unicodeScalars.contains(where:{ $0.properties.isDefaultIgnorableCodePoint }) else { return nil }
+        var revised = steps
+        revised[index] = text
+        return DraftPlan(steps:revised)
     }
 
     func combined(skipping skipped: Set<Int>) -> String? {

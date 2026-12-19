@@ -1,4 +1,4 @@
-# Proxa 0.11.0 | Build record
+# Proxa 0.12.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,14 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Draft plans in 0.12.0
+
+The parser accepts two to six local draft steps. Each text step is limited to 1,000 UTF-16 units. A combined addition must fit the 10,000 unit draft. The preview and executor share the same joining logic. Edits and skips invalidate the previous approval without extending the three minute deadline. A changed draft revision, Stop or expiry discards staged steps. Corrections can replace words in the resulting multi-line phrase while preserving the line count.
+
+The initial generated speech test heard “Land” for “Plan” without a pause. Proxa deliberately rejects that prefix. Check both the longer “Create a plan” opening and the short opening with a 200 ms pause. The tests use generated audio and never grant permissions. Physical keyboard latency, microphone quality, VoiceOver and control of other apps still need live checks.
+
+The release passed 1,165 core checks, 14 insertion checks, 25 synthetic window checks, 10 Vision checks, native smoke tests and 17 generated 48 kHz speech cases. All 100 synthetic Stop trials and 200 simulated Escape events during streamed capture and finalisation passed. In the installed app an expired review left the draft empty. A fresh review allowed skipping a break and editing a phrase. The two remaining steps completed and one Undo returned the draft to zero characters.
 
 ## Image text in 0.11.0
 

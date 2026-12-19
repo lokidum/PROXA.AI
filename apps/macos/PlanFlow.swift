@@ -53,6 +53,15 @@ struct PlanRun {
         presentPlan(updated)
     }
 
+    func editPlanStep(_ index:Int,text:String,id:UUID) {
+        guard island.phase == .approval, let request = island.request, request.id == id,
+              case .plan(let review) = request.action, !review.skipped.contains(index),
+              let updated = review.plan.editing(index,text:text) else { return }
+        guard validPlan(review) else { abortPlan(); return }
+        presentPlan(PlanReviewState(plan:updated,revision:review.revision,deadline:review.deadline,
+                                    skipped:review.skipped,draft:draft))
+    }
+
     func cancelPlan(_ id:UUID) {
         guard let request = island.request, request.id == id, case .plan = request.action else { return }
         stop()

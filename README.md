@@ -1,10 +1,18 @@
-# Proxa 0.11.0 | Voice control for Mac
+# Proxa 0.12.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
 Open Proxa in your personal Applications folder. The **wave logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 
 [MVP readiness and remaining work](docs/Readiness.md)
+
+## Review a draft plan
+
+Type **Plan draft Hi Mia then new line then draft The samples are ready**. For speech, try **“Create a plan draft good morning then new line then draft welcome back”**. If you use the shorter “Plan” opening, pause briefly before “draft”. Speech recognition can mishear that opening or add punctuation. Check the [review card](docs/previews/PlanReview.png) before running.
+
+Use two to six steps separated by **then**. Start and finish with **draft** followed by text. Use **new line** between phrases. Choose the pencil to change a phrase, then **Apply edit**. You can skip or restore steps. Check the exact text below the steps and choose **Run plan**.
+
+While it runs, **Pause** holds the plan, **Review steps** takes you back for fresh approval and **Stop** discards unfinished work. You have three minutes including edits and pauses. Proxa adds the whole plan to your temporary draft at the end. **Undo** removes the addition in one go. Plans cannot control other apps or send anything.
 
 ## Read text from an image
 

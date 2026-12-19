@@ -36,4 +36,28 @@ func runDraftPlanTests() {
     check(draft.text == "Existing", "one undo removes all planned steps")
     draft.redo()
     check(draft.text == "Existing " + combined, "one redo restores the plan")
+    check(DraftPlan.parse("plan draft Hi then draft Bye then.") == nil, "reject incomplete spoken step")
+    check(plan.editing(2,text:"then open Finder")?.steps.last == "then open Finder", "edits stay literal")
+    check(plan.editing(1,text:"no") == nil && plan.editing(-1,text:"no") == nil, "only text steps are editable")
+    for invalid in ["", "  ", "A\nB", "\u{202e}x", maximum + "x"] {
+        check(plan.editing(0,text:invalid) == nil, "reject invalid step edits")
+    }
+    let spoken = "Create a plan draft, good morning, then new line, then draft, welcome back."
+    check(Command.parse(spoken) == .draftPlan(DraftPlan(steps:["good morning,","\n","welcome back."])), "spoken punctuation and literal comma")
+    check(Command.parse("Land draft hello then draft world") == nil, "do not guess a misheard prefix")
+    check(Command.parse("Create a plan draft, Hi then open Finder") == nil, "reject unsafe spoken plan")
+    for prefix in ["Plan,", "Plan:", "Create a plan,", "Create a plan:", "Create a plan."] {
+        check(Command.parse(prefix + " draft Hi then draft Bye") == .draftPlan(DraftPlan(steps:["Hi","Bye"])), "route punctuated prefix")
+    }
+    var rule = Vocabulary()
+    rule.put(Vocabulary.Entry(heard:"World",spelling:"Earth",saved:false)!)
+    var multi = Draft()
+    let long = String(repeating:"a",count:1000) + "\nWorld"
+    check(multi.append(long) && rule.applying(to:long) == nil, "ordinary vocabulary retains its limit")
+    let revised = rule.applying(to:long,limit:10000)!
+    check(revised.hasSuffix("\nEarth") && multi.replaceLatest(with:revised), "correct long plans")
+    check(!multi.replaceLatest(with:"one") && !multi.replaceLatest(with:"x\ny\nz") &&
+          !multi.replaceLatest(with:"x\ny\t"), "preserve line count and reject controls")
+    multi.undo()
+    check(multi.text == long, "undo multiline correction")
 }

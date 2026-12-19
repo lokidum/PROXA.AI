@@ -5,6 +5,12 @@ import SwiftUI
     let request: Island.Request
     let review: PlanReviewState
 
+    private final class Editor: ObservableObject {
+        @Published var index: Int?
+        @Published var text = ""
+    }
+    @StateObject private var edit = Editor()
+    @FocusState private var textFocused: Bool
     @FocusState private var cancelFocused: Bool
     @Environment(\.colorSchemeContrast) private var contrast
     private let blue = Color(red: 0, green: 0.32, blue: 0.73)
@@ -27,11 +33,15 @@ import SwiftUI
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Label("Text to add to your draft", systemImage: "doc.text")
-                .font(.headline).accessibilityAddTraits(.isHeader)
-            addition
+            if let editing = edit.index {
+                editor(editing)
+            } else {
+                Label("Text to add to your draft", systemImage: "doc.text")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                addition
+            }
 
-            Label("This review expires after 3 minutes.", systemImage: "clock")
+            Label("3 minute limit including pauses and edits", systemImage: "clock")
                 .font(.callout)
             HStack(spacing: 14) {
                 Button { owner.cancelPlan(request.id) } label: {
@@ -46,12 +56,12 @@ import SwiftUI
                         .background(blue.gradient, in: .rect(cornerRadius: 12))
                         .contentShape(.rect)
                 }
-                .disabled(review.preview == nil)
-                .opacity(review.preview == nil ? 0.5 : 1)
+                .disabled(review.preview == nil || edit.index != nil)
+                .opacity(review.preview == nil || edit.index != nil ? 0.5 : 1)
             }.buttonStyle(.plain).font(.title3.weight(.semibold))
         }
         .padding(22)
-        .frame(width: 460, height: 520)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .glass(26)
         .defaultFocus($cancelFocused, true)
         .onAppear { cancelFocused = true }
@@ -75,6 +85,15 @@ import SwiftUI
             .font(.body).strikethrough(skipped)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 8)
+            if text != "\n" && !skipped {
+                Button {
+                    edit.text = text
+                    edit.index = index
+                    textFocused = true
+                } label: {
+                    Image(systemName:"pencil").foregroundStyle(blue).frame(width:44,height:44).contentShape(.rect)
+                }.buttonStyle(.plain).accessibilityLabel("Edit step \(index + 1)")
+            }
             Button { owner.togglePlanStep(index, id: request.id) } label: {
                 Text(action).font(.headline).foregroundStyle(blue)
                     .frame(minWidth: 65, minHeight: 44).contentShape(.rect)
@@ -83,9 +102,31 @@ import SwiftUI
             .accessibilityLabel("\(action) step \(index + 1)")
             .accessibilityValue(skipped ? "Skipped" : "Included")
         }
+        .disabled(edit.index != nil)
         .padding(.leading, 11).padding(.trailing, 5)
         .background(.white.opacity(skipped ? 0.38 : 0.72), in: .rect(cornerRadius: 13))
         .accessibilityElement(children: .contain)
+    }
+
+    private func editor(_ index:Int) -> some View {
+        let valid = review.plan.editing(index,text:edit.text) != nil
+        return VStack(alignment:.leading,spacing:8) {
+            Text("Edit step \(index+1)").font(.headline)
+            TextField("Step text",text:$edit.text,axis:.vertical)
+                .lineLimit(1...3).textFieldStyle(.plain).focused($textFocused)
+                .padding(10).frame(maxWidth:.infinity,minHeight:54,alignment:.leading)
+                .background(.white.opacity(0.86),in:.rect(cornerRadius:12))
+            HStack {
+                Text(valid ? "Text only" : "Use one short line of text.").font(.callout)
+                Spacer()
+                Button("Back") { edit.index = nil; edit.text = "" }.frame(minWidth:52,minHeight:44)
+                Button("Apply edit") {
+                    owner.editPlanStep(index,text:edit.text,id:request.id)
+                    edit.index = nil
+                    edit.text = ""
+                }.disabled(!valid).frame(minWidth:80,minHeight:44)
+            }.foregroundStyle(blue)
+        }.frame(height:150)
     }
 
     private var issue: String {

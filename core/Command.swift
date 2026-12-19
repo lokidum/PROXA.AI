@@ -26,7 +26,7 @@ enum Command: Equatable {
                   payload.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
             return prefix == "draft " ? .draft(payload) : .write(payload)
         }
-        if s.hasPrefix("plan ") { return DraftPlan.parse(raw).map(Command.draftPlan) }
+        if s.hasPrefix("plan") || s.hasPrefix("create a plan") { return DraftPlan.parse(raw).map(Command.draftPlan) }
         if let word = WordCommand.parse(raw) { return .vocabulary(word) }
         if s == "open the text editor" || s == "open text editor" { return .launch("TextEdit") }
         let key = s.replacingOccurrences(of:"text edit",with:"textedit")

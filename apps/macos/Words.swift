@@ -52,7 +52,18 @@ struct ActivityItem: Identifiable {
         case .correct(let entry):
             var rule = Vocabulary()
             rule.put(entry)
-            guard let last = draft.latest, let revised = rule.applying(to:last), revised != last else {
+            guard let last = draft.latest else {
+                report("No matching words in the last phrase.")
+                showDraft()
+                return
+            }
+            let available = 10_000 - draft.text.utf16.count + last.utf16.count
+            guard let revised = rule.applying(to:last,limit:available) else {
+                report("That correction won’t fit in your draft.")
+                showDraft()
+                return
+            }
+            guard revised != last else {
                 report("No matching words in the last phrase.")
                 showDraft()
                 return
