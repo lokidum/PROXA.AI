@@ -18,3 +18,28 @@ func checkVideoCaption() {
     check(VideoCaption.checked("Hi",start:"0",end:"1",duration:.infinity) == nil,"indefinite media")
     check(VideoCaption.opensStudio("Caption a video.") && !VideoCaption.opensStudio("Teach me to caption a video"),"exact studio entry")
 }
+
+func checkVideoEdit() {
+    for value in [91.0/30,152.0/24,59.94] {
+        check(VideoCaption.seconds(String(value)) == value,"fractional video duration round trip")
+    }
+    let first = VideoCaption(text:"One",start:1,end:1.5)
+    let second = VideoCaption(text:"Two",start:1.5,end:2)
+    func valid(_ cues:[VideoCaption],_ start:Double = 1,_ end:Double = 2,_ gain:Double = 0.2) -> Bool {
+        VideoEdit(start:start,end:end,captions:cues,music:nil,gain:gain).isValid(duration:3)
+    }
+    check(valid([first,second]) && valid([]),"adjacent captions and trim only")
+    check(!valid([first,first]) && !valid([second,first]),"reject overlapping or unordered cues")
+    check(!valid([first],1.01) && !valid([second],1,1.99),"trim cannot lose a caption")
+    check(!valid([],-1) && !valid([],1,3.1) && !valid([],1,1.01),"trim limits")
+    check(!valid([],.nan) && !valid([],1,.infinity) && !valid([],1,2,.nan) && !valid([],1,2,1.01),"finite timeline and gain")
+    let many = (0..<13).map { VideoCaption(text:"Label",start:Double($0)/10,end:Double($0+1)/10) }
+    check(!valid(many,0) && valid(Array(many.prefix(12)),0),"bounded timeline")
+    check(VideoInstruction.parse("Trim from one to two seconds",duration:3) == .trim(1,2),"spoken trim")
+    check(VideoInstruction.parse("Proxa music volume twenty five percent",duration:3) == .volume(25),"spoken music gain")
+    check(VideoInstruction.parse("music volume 100%",duration:3) == .volume(100),"full gain")
+    check(VideoInstruction.parse("replace caption One from 1 to 1.5",duration:3) == .caption(first,replace:true),"explicit replacement")
+    for raw in ["trim from 2 to 1","trim from 0 to 5","music volume 101","save copy","open mail","add music from Downloads","trim from 1 to 2 and share"] {
+        check(VideoInstruction.parse(raw,duration:3) == nil,"isolated video grammar")
+    }
+}

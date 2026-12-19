@@ -2,6 +2,23 @@ import AppKit
 
 @main @MainActor struct VideoExportCheck {
     static func main() async throws {
+        if CommandLine.arguments.count == 5 {
+            let arguments = CommandLine.arguments
+            let source = URL(fileURLWithPath:arguments[1])
+            let output = URL(fileURLWithPath:arguments[2])
+            let music = arguments[3] == "none" ? nil : URL(fileURLWithPath:arguments[3])
+            let cues = [VideoCaption(text:"Hi",start:0.7,end:0.8), VideoCaption(text:"Second caption",start:1,end:2)]
+            let edit = VideoEdit(start:0.5,end:2.5,captions:arguments[4] == "mix" ? cues : [],music:music,gain:0.25)
+            let item = try await VideoExporter.playerItem(source,edit:edit)
+            precondition(item.videoComposition != nil && (music == nil || item.audioMix != nil))
+            for instant in [0.75,1.8] {
+                let image = try await VideoExporter.preview(source,edit:edit,at:instant)
+                precondition(image.size.width > 0)
+            }
+            try await VideoExporter.export(source,edit:edit,to:output,progress:{ _ in },valid:{ true })
+            print("Edited timeline rendered")
+            return
+        }
         guard CommandLine.arguments.count == 3 else { exit(64) }
         let source = URL(fileURLWithPath: CommandLine.arguments[1])
         let output = URL(fileURLWithPath: CommandLine.arguments[2])

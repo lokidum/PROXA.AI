@@ -1,4 +1,4 @@
-# Proxa 0.35.0 | Voice control for Mac
+# Proxa 0.36.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -8,11 +8,16 @@ Open Proxa in your personal Applications folder. The **Hurricane P logo** in the
 
 [Local AI plan, provider options and automated tests](docs/Intelligence.md)
 
-## Caption a video
+## Edit a video
 
-Say **“Proxa, caption a video”** in Drive, choose the film icon in Drive or select **Caption a video** in the menu bar. Choose a local MOV or MP4. Select the microphone and say **“Caption available now from one to two seconds”**. You can also type the caption and times. Check the frames before, during and after the caption. Choose **Save copy** and a new MP4 filename.
+Say **“Proxa, edit a video”** in Drive or select the film icon. Choose a local MOV or MP4. Use the microphone for one instruction at a time.
 
-[See the caption editor](docs/previews/Video.png). This version adds one timed caption. File selection and saving use standard Mac panels. The video microphone listens for a single caption. Use the rail X or Option Escape to cancel at any point, including while the microphone is off.
+1. Say **“Caption available now from one to two seconds”**. Add up to 12 separate captions. Use the caption menu to select an earlier one.
+2. Say **“Trim from one to five seconds”** to keep that part of the original video. Captions must fit inside it.
+3. Say **“Add music”**, choose a local audio file and try **“Music volume twenty five percent”**.
+4. Choose **Preview**, then **Play edit** to review the cut with sound. Choose **Save copy** and give the new MP4 a fresh filename.
+
+[See the video editor](docs/previews/Video.png). File selection and saving use standard Mac panels. The rail X and Option Escape cancel pending work, including while the microphone is off.
 
 ## Take a lesson one part at a time
 

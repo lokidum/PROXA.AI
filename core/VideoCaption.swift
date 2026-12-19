@@ -8,7 +8,7 @@ struct VideoCaption: Sendable, Equatable {
 
 extension VideoCaption {
     static func opensStudio(_ text: String) -> Bool {
-        ["caption a video", "caption video", "add a video caption", "open video captions", "edit a video"]
+        ["open video editor", "edit video", "caption a video", "caption video", "add a video caption", "open video captions", "edit a video"]
             .contains(Command.normal(text))
     }
 
@@ -32,7 +32,7 @@ extension VideoCaption {
            whole.rounded() == whole, digit.rounded() == digit, digit < 10 {
             return whole + digit / 10
         }
-        guard words.count == 1, words[0].utf8.count <= 12,
+        guard words.count == 1, words[0].utf8.count <= 64,
               words[0].allSatisfy({ $0.isASCII && $0.isNumber || $0 == "." }),
               let value = Double(words[0]), value.isFinite else { return nil }
         return value

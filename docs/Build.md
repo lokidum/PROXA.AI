@@ -1,4 +1,4 @@
-# Proxa 0.35.0 | Build record
+# Proxa 0.36.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -283,3 +283,11 @@ Run `python3 tools/check-video.py` with FFmpeg and ffprobe installed. The app us
 Run `tools/check-video-voice.sh` on a Mac with the local English recogniser and Karen voice available. It streams a generated spoken instruction without using the microphone, renders the [native review panel](previews/Video.png), verifies that an invalid replacement preserves the edit and exports a temporary copy. It bypasses the source and destination sheets. It also checks that changing the text invalidates the review and that Stop discards pending work. The normal smoke test verifies that other commands and incomplete captions never dispatch desktop actions through the video microphone.
 
 The macOS 14 compatibility path uses AVFoundation composition, progress and export APIs deprecated in later SDKs. Current builds emit warnings. The independent tests cover three short SDR MP4 clips and a QuickTime MOV with the same H.264 and AAC streams. Other codecs, HDR, accessibility hardware, very long recordings, live microphones and real save dialogs need additional trials.
+
+## Timeline checks for 0.36.0
+
+Run `python3 tools/check-video.py` for the original four renders plus five edited timelines. The Swift harness exports a cut from 0.5 to 2.5 seconds. An independent decoder checks all 60 output frames and distinguishes the short and long captions by the amount of visible text. A 100 ms label appears only on frames 6 to 8 and the second appears only on frames 15 to 44. The script checks the original and music input hashes, output duration, delayed source audio, silent video with music, a trim without captions, short music ending without looping and long music stopping at the cut. It compares the 440 Hz and 880 Hz components of the mixed output to the input tones, with an absent frequency as a noise check.
+
+Run `tools/check-video-voice.sh` for a muted native playback test and generated speech. The first scenario injects recognised instructions through the video controller, reviews a trimmed two-caption edit with music, waits for actual playback completion and saves a temporary copy. The second streams a generated Australian caption command through the on-device recogniser. The test does not open a microphone, use personal media or operate file pickers. It requires FFmpeg for generated fixtures. Set PROXA_VIDEO_PREVIEW to an empty test directory for a single debug fixture invocation to capture review.png. The public build includes no fixture renderer.
+
+A first attempt with the SwiftUI video player crashed during runtime class resolution on the development Mac. Hosting AVPlayerView directly passed the same playback and completion test. Compatibility warnings remain for the AVFoundation APIs used to support macOS 14.

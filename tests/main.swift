@@ -3,6 +3,7 @@ var checks = 0
 checkLearning()
 checkLessonPages()
 checkVideoCaption()
+checkVideoEdit()
 checkLessonReference()
 checkMusicExamples()
 check(TeacherPace.requested("Speak more slowly.") == .gentle,"spoken gentle pace")

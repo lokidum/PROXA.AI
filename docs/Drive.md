@@ -124,3 +124,14 @@ Use the caption microphone or hold the speech shortcut. Give a complete instruct
 You can type up to 80 characters and specify a start and end in seconds. The interval must be at least 0.1 seconds. The frame preview uses the export composition. Review the caption and compare the adjacent frames when available. Editing the text or timing invalidates the review. Choose Save copy and a fresh name in a local folder. Finder can reveal the completed MP4. Stop discards the in-memory edit and cancels pending publication. It never removes a completed video.
 
 This version burns one caption into the picture. It does not create editable subtitle tracks, transcribe the clip, trim footage, mix music or control a third-party editing application. Export re-encodes the video and can change its file size, frame rate, colour profile and metadata.
+
+### Video timeline in 0.36.0
+
+Choose **Edit a video** in the menu bar or say “Proxa, edit a video” in Drive. The editor accepts one spoken instruction per microphone activation. Its commands stay separate from desktop commands. Use X or Option Escape when the microphone is off.
+
+- **Captions.** Add up to 12 captions. “Caption opening night from one to three seconds” adds a new interval. “Previous caption” and “Next caption” change selection. “Replace caption doors open from one to three seconds” updates the selected caption. The plus button chooses a free gap and the bin removes the selected caption. Touching intervals are allowed. Overlaps prevent export.
+- **Trim.** “Trim from one to five seconds” keeps four seconds. All times use the original video clock. A caption at original second two appears one second into that cut. A trim conflict keeps your text and blocks preview. Adjust the times or say “Reset trim”.
+- **Music.** “Choose music” opens a local file picker for one WAV, MP3 or M4A track. The track begins at the cut, plays once and ends with the shorter of the music and video. Original sound remains at its original level. Music starts at 20%. Try “Music volume twenty five percent”. Review loud tracks at a comfortable listening level as the mix has no automatic loudness adjustment.
+- **Review.** Preview checks a frame. Play edit uses the same timeline with audio and begins at the start of the cut. Pressing the microphone during playback first stops playback. Select it again to record. Changing the edit invalidates approval. Save copy only publishes to a fresh destination. Changing the clip successfully replaces the in-memory edit.
+
+This version also supports trimming or adding music without captions. File pickers and final saving still require direct interaction. The editor does not transcribe the soundtrack, create separate subtitle files or control third-party video tools.

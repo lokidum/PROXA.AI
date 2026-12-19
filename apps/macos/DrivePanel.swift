@@ -80,7 +80,7 @@ import SwiftUI
                 if !model.mode.teaching {
                     Button(action:owner.openVideo) {
                         Image(systemName:"film").frame(width:44,height:44)
-                    }.accessibilityLabel("Caption a video").help("Caption a video")
+                    }.accessibilityLabel("Edit a video").help("Edit a video")
                         .disabled(model.practice || model.recovered || !model.input.isEmpty)
                 }
                 Button { owner.show() } label: {

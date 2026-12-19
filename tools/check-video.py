@@ -1,5 +1,6 @@
 """Optional Mac integration test using only generated clips and an independent decoder."""
 import array
+import cmath
 import hashlib
 import json
 import math
@@ -53,6 +54,51 @@ def check_clip(tool, path, portrait=False, silent=False):
     assert not list(out.parent.glob(".Proxa-*"))
 
 
+def magnitude(movie, hz, start):
+    raw = ffmpeg("-i", movie, "-map", "0:a", "-af", "aresample=async=1:first_pts=0",
+                 "-ac", "1", "-ar", "16000", "-f", "s16le", "-")
+    samples = array.array("h", raw)[int(start*16000):int(start*16000)+4000]
+    if not samples:
+        return 0
+    return 2 * abs(sum(v*cmath.exp(-2j*math.pi*hz*i/16000) for i,v in enumerate(samples))) / 4000
+
+
+def timeline(tool, source, music, name, original=True, long=False, captions=True, delayed=False):
+    out = source.with_name(name + "-cut.mp4")
+    files = [source] + ([music] if music else [])
+    before = [hashlib.sha256(p.read_bytes()).digest() for p in files]
+    run(tool, source, out, music or "none", "mix" if captions else "plain")
+    assert before == [hashlib.sha256(p.read_bytes()).digest() for p in files]
+    info = streams(out)
+    vid, = [s for s in info if s["codec_type"] == "video"]
+    assert abs(float(vid["duration"]) - 2) < 0.05
+    frames = ffmpeg("-i", out, "-map", "0:v", "-vf", "scale=320:180", "-fps_mode", "passthrough",
+                    "-pix_fmt", "gray", "-f", "rawvideo", "-")
+    stride = 320 * 180
+    counts = [sum(v > 190 for v in frames[i:i+stride]) for i in range(0,len(frames),stride)]
+    visible = [i for i,v in enumerate(counts) if v > 5]
+    expected = [6,7,8] + list(range(15,45)) if captions else []
+    assert len(counts) == 60 and visible == expected, (name,len(counts),visible,counts)
+    if captions:
+        assert counts[7] < counts[35] / 2
+    tones = []
+    for when in [0.1,1.3]:
+        base = magnitude(out,440,when)
+        added = magnitude(out,880,when)
+        tones.append((round(base),round(added)))
+        assert magnitude(out,730,when) < 100
+        if original and (not delayed or when > 1):
+            assert 0.8 < base / magnitude(source,440,1.8) < 1.2, (name,tones)
+        else:
+            assert base < 120, (name,tones)
+        if music and (long or when < 1):
+            assert 0.19 < added / magnitude(music,880,0.1) < 0.31, (name,tones)
+        else:
+            assert added < 80, (name,tones)
+    print(name,"60 frames, early and late tone levels",tones)
+    assert not list(out.parent.glob(".Proxa-*"))
+
+
 with tempfile.TemporaryDirectory(prefix="proxa-movie-") as work:
     folder = Path(work).resolve()
     tool = folder / "video-check"
@@ -71,4 +117,15 @@ with tempfile.TemporaryDirectory(prefix="proxa-movie-") as work:
     check_clip(tool, landscape)
     check_clip(tool, portrait, portrait=True)
     check_clip(tool, silent, silent=True)
+    short = folder / "short.wav"
+    long = folder / "long.m4a"
+    delayed = folder / "delayed.mp4"
+    ffmpeg("-f","lavfi","-i","sine=frequency=880:duration=0.7",short)
+    ffmpeg("-f","lavfi","-i","sine=frequency=880:duration=4",long)
+    ffmpeg("-i",silent,"-itsoffset","1.25","-i",landscape,"-map","0:v","-map","1:a","-t","3","-c","copy",delayed)
+    timeline(tool,landscape,short,"short")
+    timeline(tool,portrait,long,"portrait",long=True)
+    timeline(tool,silent,long,"music-only",original=False,long=True,captions=False)
+    timeline(tool,delayed,short,"delayed",delayed=True)
+    timeline(tool,landscape,None,"trim-only",captions=False)
     print("Video timing, dimensions, sound, silence and unchanged originals passed")

@@ -61,7 +61,7 @@ import AppKit
             if scan != nil { return .init(width:340,height:windowNumbers == nil ? 462 : 300) }
             return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
-        case .video: return .init(width:460,height:608)
+        case .video: return .init(width:460,height:644)
         case .meeting: return .init(width:460,height:model.compactMeeting ? 340 : 530)
         case .writing: return .init(width:460,height:530)
         case .drive: return .init(width:460,height:model.mode == .learn ? 626 : 530)
