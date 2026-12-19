@@ -3,7 +3,7 @@ import Foundation
 func checkWordingCommands() {
     let actions: [(String,WordingCommand)] = [
         ("show wordings",.show), ("show wording choices",.show), ("show alternatives",.show),
-        ("use wording one",.use(1)), ("use wording 2",.use(2)), ("use wording three",.use(3)),
+        ("use wording one",.use(1)), ("use wording 2",.use(2)), ("use wording to",.use(2)), ("use wording three",.use(3)),
         ("keep wording",.keep)
     ]
     for (phrase,action) in actions {

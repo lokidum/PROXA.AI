@@ -19,7 +19,8 @@ enum WordingCommand: Equatable {
         switch phrase {
         case "show wordings", "show wording choices", "show alternatives": return .show
         case "use wording one", "use wording 1": return .use(1)
-        case "use wording two", "use wording 2": return .use(2)
+        // Australian dictation renders the isolated number as “to”.
+        case "use wording two", "use wording 2", "use wording to": return .use(2)
         case "use wording three", "use wording 3": return .use(3)
         case "keep wording": return .keep
         default: return .invalid

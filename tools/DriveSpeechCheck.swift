@@ -16,6 +16,12 @@ import Accelerate
         case toggle = "Proxa toggle playback"
         case nextFrame = "Proxa next frame"
         case previousFrame = "Proxa previous frame"
+        case showWordings = "Proxa show wordings"
+        case useFirst = "Proxa use wording one"
+        case useSecond = "Proxa use wording two"
+        case useThird = "Proxa use wording three"
+        case keepWording = "Proxa keep wording"
+        case alternatives = "Proxa show alternatives"
         case wakeStop = "Proxa stop", stop = "Stop"
 
         func matches(_ text:String) -> Bool {
@@ -38,6 +44,12 @@ import Accelerate
             case .toggle: return EditorTransport.parse(text) == .toggle
             case .nextFrame: return EditorTransport.parse(text) == .nextFrame
             case .previousFrame: return EditorTransport.parse(text) == .previousFrame
+            case .showWordings: return WordingCommand.parse(text) == .show
+            case .useFirst: return WordingCommand.parse(text) == .use(1)
+            case .useSecond: return WordingCommand.parse(text) == .use(2)
+            case .useThird: return WordingCommand.parse(text) == .use(3)
+            case .keepWording: return WordingCommand.parse(text) == .keep
+            case .alternatives: return WordingCommand.parse(text) == .show
             case .wakeStop:
                 return GuidedCheck.StopEvidence(text) == .wake
             case .stop: return GuidedCheck.StopEvidence(text) == .bare
