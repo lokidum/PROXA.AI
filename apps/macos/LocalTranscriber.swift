@@ -3,6 +3,17 @@ import AVFoundation
 import Speech
 
 @available(macOS 26, *)
+private protocol LocalSpeechResult: SpeechModuleResult {
+    var text: AttributedString { get }
+    var alternatives: [AttributedString] { get }
+}
+
+@available(macOS 26, *)
+extension SpeechTranscriber.Result: LocalSpeechResult {}
+@available(macOS 26, *)
+extension DictationTranscriber.Result: LocalSpeechResult {}
+
+@available(macOS 26, *)
 @MainActor
 final class LocalTranscriber {
     private enum Failure: Error { case invalidAudio, overflow, missingFormat, incomplete }
@@ -75,9 +86,34 @@ final class LocalTranscriber {
     private var released = false
     private var cancelled = false
 
+    // Probe once during speech setup. Never download assets or change the
+    // recogniser of a running session, even if availability changes.
+    private static var dictationLocales = Set<Locale>()
+    private static var failedLocales = Set<Locale>()
+
+    static func supportsDictation(_ locale:Locale) -> Bool {
+        dictationLocales.contains(locale) && !failedLocales.contains(locale)
+    }
+
+    // The standard recogniser must remain available when optional inventory hangs.
+    static func optionalLocales(timeout:Duration = .milliseconds(500),
+                                load:@escaping @Sendable () async -> [Locale]) async -> Set<Locale> {
+        let (stream, writer) = AsyncStream<Set<Locale>>.makeStream(bufferingPolicy:.bufferingOldest(1))
+        let lookup = Task { writer.yield(Set(await load())) }
+        let timer = Task {
+            do { try await Task.sleep(for:timeout) } catch { return }
+            writer.yield([])
+        }
+        defer { timer.cancel(); lookup.cancel(); writer.finish() }
+        for await locales in stream { return locales }
+        return []
+    }
+
     static func installedLocale() async -> Locale? {
         guard SpeechTranscriber.isAvailable else { return nil }
+        async let dictation = optionalLocales { await DictationTranscriber.installedLocales }
         let installed = await SpeechTranscriber.installedLocales
+        dictationLocales = await dictation
         for region in ["AU", "US"] {
             if let locale = installed.first(where: { $0.language.languageCode?.identifier == "en" && $0.region?.identifier == region }) {
                 return locale
@@ -100,12 +136,44 @@ final class LocalTranscriber {
         return String(text[start...])
     }
 
-    init(locale: Locale, drive:Bool = false, rollingCaptions:Bool = false, receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
+    enum Mode {
+        case command, drive, practice, macCaptions, meetingMic, meetingCall
+
+        var prefersDictation:Bool {
+            switch self {
+            case .drive, .practice, .macCaptions: true
+            case .command, .meetingMic, .meetingCall: false
+            }
+        }
+    }
+
+    convenience init(locale: Locale, mode:Mode,
+         interruptSegment: (@MainActor (String) -> Bool)? = nil,
+         receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
+        let drive = mode == .drive
+        let rollingCaptions = mode == .macCaptions
+        let microphoneInterrupt = mode == .meetingMic ? interruptSegment : nil
+        if mode.prefersDictation && Self.supportsDictation(locale) {
+            let module = DictationTranscriber(locale:locale,contentHints:rollingCaptions ? [] : [.shortForm],
+                transcriptionOptions:drive ? [] : [.punctuation],reportingOptions:drive
+                    ? [.volatileResults,.frequentFinalization,.alternativeTranscriptions]
+                    : [.volatileResults,.frequentFinalization],attributeOptions:[])
+            self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
+                      interruptSegment:microphoneInterrupt,receive:receive)
+        } else {
+            let module = drive
+                ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[])
+                : SpeechTranscriber(locale:locale,preset:.progressiveTranscription)
+            self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
+                      interruptSegment:microphoneInterrupt,receive:receive)
+        }
+    }
+
+    private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,
+        interruptSegment: (@MainActor (String) -> Bool)?,
+        receive: @escaping @MainActor (String, Bool, Bool) -> Void) where Module.Result: LocalSpeechResult {
         let (buffers, writer) = AsyncThrowingStream<Chunk, Error>.makeStream(bufferingPolicy: .bufferingOldest(96))
         continuation = writer
-        let module = drive
-            ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[])
-            : SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
         let analyzer = SpeechAnalyzer(modules: [module])
         self.analyzer = analyzer
         task = Task { [weak self] in
@@ -125,6 +193,12 @@ final class LocalTranscriber {
                     try Task.checkCancellation()
                     guard self?.cancelled == false else { throw CancellationError() }
                     let phrase = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                    // A standalone microphone Stop loses its boundary when joined
+                    // to an earlier segment without terminal punctuation.
+                    if !phrase.isEmpty, interruptSegment?(phrase) == true {
+                        self?.cancel()
+                        throw CancellationError()
+                    }
                     unsettled = !result.isFinal && !phrase.isEmpty
                     if rollingCaptions {
                         let now = ContinuousClock.now
@@ -154,9 +228,11 @@ final class LocalTranscriber {
                 guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
                     throw Failure.missingFormat
                 }
-                if drive {
+                if drive || module is DictationTranscriber {
                     let context = AnalysisContext()
-                    context.contextualStrings[.general] = ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab"]
+                    context.contextualStrings[.general] = !drive
+                        ? ["Proxa","Proxa stop"]
+                        : ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab"]
                     try? await analyzer.setContext(context)
                 }
                 let converter = Resampler(format)
@@ -173,6 +249,14 @@ final class LocalTranscriber {
                 reader.cancel()
                 await analyzer.cancelAndFinishNow()
                 guard !Task.isCancelled, self?.cancelled == false else { return }
+                // Never submit failed or partial audio to another engine.
+                // Silence, buffer loss and invalid input are not model failures.
+                if module is DictationTranscriber {
+                    switch error {
+                    case Failure.incomplete, Failure.invalidAudio, Failure.overflow: break
+                    default: Self.failedLocales.insert(locale)
+                    }
+                }
                 receive("", false, true)
             }
         }

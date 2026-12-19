@@ -1,5 +1,9 @@
 # Proxa Drive
 
+## Listening on your Mac
+
+Drive, the microphone check and Mac captions use the matching local dictation model when available. No new model download is required. General commands and meeting captions keep the standard speech model. During a meeting, a standalone “Stop” from your microphone ends capture, even after a sentence without punctuation. A brief pause after “Stop” may end capture before you finish a longer sentence. The other app’s audio cannot issue commands.
+
 ## Saying Stop while writing
 
 Say “Write bus stop” or “Proxa, search stop” to use the word as content. Say “Proxa stop” to interrupt, even partway through a draft. That phrase is reserved. Option Escape remains available if the microphone misses you.

@@ -35,6 +35,20 @@ import Accelerate
         #if compiler(>=6.2)
         if #available(macOS 26, *), let locale = await LocalTranscriber.installedLocale() {
             print("Australian Karen samples. Local recognition",locale.identifier)
+            guard !LocalTranscriber.Mode.command.prefersDictation,
+                  !LocalTranscriber.Mode.meetingMic.prefersDictation,
+                  !LocalTranscriber.Mode.meetingCall.prefersDictation,
+                  LocalTranscriber.Mode.drive.prefersDictation,
+                  LocalTranscriber.Mode.practice.prefersDictation,
+                  LocalTranscriber.Mode.macCaptions.prefersDictation else { exit(1) }
+            let timedOut = await LocalTranscriber.optionalLocales(timeout:.milliseconds(20)) {
+                try? await Task.sleep(for:.seconds(2))
+                return [locale]
+            }
+            let installed = await LocalTranscriber.optionalLocales { [locale] }
+            guard timedOut.isEmpty, installed == [locale] else { exit(1) }
+            print("Optional model availability and timeout passed")
+            print(LocalTranscriber.supportsDictation(locale) ? "Local dictation" : "Local speech fallback")
             var passed = 0
             for sample in Sample.allCases {
                 let result = try await check(sample,locale:locale)
@@ -42,7 +56,9 @@ import Accelerate
                 if result == "passed" { passed += 1 }
             }
             print(passed,"of",Sample.allCases.count,"passed")
-            if passed != Sample.allCases.count { exit(1) }
+            let afterSilence = try await check(.wakeStop,locale:locale,filename:"quiet-lead")
+            print("Wake interruption after 12 seconds of silence", afterSilence)
+            if passed != Sample.allCases.count || afterSilence != "passed" { exit(1) }
             return
         }
         #endif
@@ -52,13 +68,13 @@ import Accelerate
 
     #if compiler(>=6.2)
     @available(macOS 26, *)
-    static func check(_ sample:Sample,locale:Locale) async throws -> String {
-        let file = try AVAudioFile(forReading:URL(fileURLWithPath:sample.rawValue + ".wav"))
+    static func check(_ sample:Sample,locale:Locale,filename:String? = nil) async throws -> String {
+        let file = try AVAudioFile(forReading:URL(fileURLWithPath:(filename ?? sample.rawValue) + ".wav"))
         guard let pcm = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024) else { return "invalid format" }
         var session = VoiceSession()
         var result:String?
         let id = session.start(handsFree:true,now:ProcessInfo.processInfo.systemUptime,drive:true)
-        let transcriber = LocalTranscriber(locale:locale,drive:true) { text,final,failed in
+        let transcriber = LocalTranscriber(locale:locale,mode:.drive) { text,final,failed in
             guard result == nil else { return }
             let effect = session.receive(text,final:final,failed:failed,id:id,now:ProcessInfo.processInfo.systemUptime)
             switch effect {

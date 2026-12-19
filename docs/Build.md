@@ -1,6 +1,16 @@
-# Proxa 0.60.0 | Build record
+# Proxa 0.61.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## On-device recognition by mode
+
+Drive, microphone practice and Mac captions prefer the matching installed DictationTranscriber on macOS 26. No asset download is requested. Its optional inventory lookup gets 500 ms in parallel with the standard speech lookup. Without the asset, Proxa uses the existing SpeechTranscriber. A recogniser failure excludes that dictation locale on subsequent sessions until restart. The failed recording is never replayed. Silence, invalid audio and an input buffer overflow do not disable the model.
+
+General commands, selected call audio and the meeting microphone keep SpeechTranscriber. The candidate dictation model converted “new line” to formatting inside draft plans. The existing command parser needs those literal words. Keep the ordinary speech fixture separate from the practice, Drive and rolling caption checks.
+
+Only the meeting microphone may stop capture. It checks each segment before combining it with the previous words. A partial heard as a standalone “Stop” may interrupt before the speaker finishes a longer phrase. The cumulative check still catches a wake phrase across segments. The selected call and Mac captions never receive the segment interrupt handler.
+
+The generated Australian speech run passed 11 Drive commands, the 12 second silence lead-in, all ten noise interruptions with literal matches and four control phrases. All 38 general dictation cases passed after restoring the standard recogniser for that mode. The four fictional meeting runs passed, including Stop after earlier audio. The signed app matched the long phrase in practice and rolling captions. The ordinary command fixture still returned code 10 for “Proxa stop”. It cancelled without an exact phrase match. The 500 simulated Escape checks are independent of speech latency. No physical microphone or real call was used.
 
 ## The Hurricane P in the dock
 

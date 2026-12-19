@@ -14,7 +14,16 @@ import Foundation
         var finished = false
         var finalised = false
         var latest = ""
-        let pipe = LocalTranscriber(locale: locale) { text, final, failed in
+        let interrupt = CommandLine.arguments.contains("--interrupt")
+        var stops = 0
+        var late = 0
+        let pipe = LocalTranscriber(locale:locale,mode:.meetingMic,interruptSegment:{ segment in
+            guard interrupt, GuidedCheck.StopEvidence(segment) == .bare else { return false }
+            stops += 1
+            return true
+        }) { text, final, failed in
+            if stops > 0 { late += 1 }
+
             if !text.isEmpty { latest = text }
             if !final && !failed { revisions += 1 }
             if failed || final {
@@ -23,7 +32,7 @@ import Foundation
             }
         }
         defer { pipe.cancel() }
-        while file.framePosition < file.length {
+        while file.framePosition < file.length && stops == 0 {
             try file.read(into: buffer, frameCount: 1024)
             guard buffer.frameLength > 0 else { exit(2) }
             pipe.append(buffer)
@@ -32,7 +41,18 @@ import Foundation
         let preview = DriveWriting.meeting.format(latest, signature: "")
         pipe.finish()
         let deadline = ContinuousClock.now + .seconds(VoiceSession.finalLimit)
-        while !finished && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        while !finished && stops == 0 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        if interrupt {
+            try await Task.sleep(for:.milliseconds(350))
+            guard stops == 1, revisions > 0, !finished, late == 0,
+                  latest.localizedCaseInsensitiveContains("report"),
+                  !latest.localizedCaseInsensitiveContains("stop") else {
+                print("Meeting interruption failed. Stops",stops,"revisions",revisions,"late",late)
+                exit(1)
+            }
+            print("Meeting segment interruption after prior audio and late caption suppression passed")
+            return
+        }
         if CommandLine.arguments.contains("--deadline") {
             let assistant = MeetingAssistant()
             assistant.context = "The proof is due on Friday."

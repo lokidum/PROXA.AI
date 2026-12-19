@@ -17,3 +17,7 @@ rm -f demo.aiff demo.wav
 say -v Karen -o demo.aiff "We approved the design. [[slnc 550]] The proof is due on Friday. [[slnc 550]] We cancelled Friday. [[slnc 1600]]"
 afconvert -f WAVE -d LEI16@48000 -c 1 demo.aiff demo.wav
 ./meeting --withdrawn
+rm -f demo.aiff demo.wav
+say -v Karen -o demo.aiff "The report is ready. [[slnc 3500]] Stop. [[slnc 1800]]"
+afconvert -f WAVE -d LEI16@48000 -c 1 demo.aiff demo.wav
+./meeting --interrupt

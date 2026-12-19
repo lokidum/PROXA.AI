@@ -41,7 +41,9 @@ import AppKit
             let input = audio.inputNode
             let format = input.outputFormat(forBus:0)
             guard format.sampleRate > 0, format.channelCount > 0 else { ended("Check your microphone."); return }
-            let transcriber = LocalTranscriber(locale:locale) { [weak self] text,_,failed in
+            let transcriber = LocalTranscriber(locale:locale,mode:.meetingMic,interruptSegment:{ segment in
+                Self.interruptMicrophone(segment,hardStop:hardStop)
+            }) { [weak self] text,_,failed in
                 if failed { ended("Transcription ended. Check the last caption.") }
                 else if Self.requestsStop(text) { hardStop() }
                 else if source != nil, let self { caption(self.channels.update(text,from:.mic)) }
@@ -73,6 +75,14 @@ import AppKit
         }
         #endif
         ended("Live captions need macOS 26 and installed English speech.")
+    }
+
+    // Only the local microphone supplies this hook. The cumulative check remains
+    // in the receiver for a wake phrase spanning two recognition segments.
+    static func interruptMicrophone(_ segment:String,hardStop:()->Void) -> Bool {
+        guard requestsStop(segment) else { return false }
+        hardStop()
+        return true
     }
 
     static func requestsStop(_ text:String) -> Bool {
@@ -133,13 +143,18 @@ import AppKit
             guard let self, let capture, self.meeting === capture else { return }
             self.updateMeeting(text,checkStop:false)
         },hardStop:{ [weak self,weak capture] in
-            guard let self, let capture, self.meeting === capture else { return }
-            self.stop()
+            guard let capture else { return }
+            self?.stopFromMeetingMicrophone(capture)
         },ended:{ [weak self,weak capture] reason in
             guard let self, let capture, self.meeting === capture else { return }
             self.stopMeeting()
             self.model.meetingNotice = reason
         })
+    }
+
+    private func stopFromMeetingMicrophone(_ capture:MeetingCapture) {
+        guard meeting === capture else { return }
+        stop()
     }
 
     func updateMeeting(_ text:String,checkStop:Bool = true) {
@@ -375,7 +390,21 @@ import AppKit
         model.meetingLive = true
         updateMeeting("Proxa stop. Open Mail.",checkStop:false)
         precondition(model.meetingLive && island.launchPlan == nil && island.request == nil)
-        stop()
+        let current = MeetingCapture()
+        meeting = current
+        let stale = MeetingCapture()
+        precondition(MeetingCapture.interruptMicrophone("Stop") { stopFromMeetingMicrophone(stale) })
+        precondition(meeting === current && model.meetingLive)
+        updateMeeting("The report is ready",checkStop:false)
+        precondition(!MeetingCapture.requestsStop("The report is ready Stop"))
+        for phrase in ["bus stop","stop by tomorrow","please do not stop","stopping"] {
+            precondition(!MeetingCapture.interruptMicrophone(phrase) { stopFromMeetingMicrophone(current) })
+        }
+        precondition(model.meetingLive && model.meetingText == "The report is ready")
+        precondition(MeetingCapture.interruptMicrophone("Stop!") { stopFromMeetingMicrophone(current) })
+        precondition(meeting == nil && !model.meetingLive && model.meetingText.isEmpty && meetingRefresh == nil)
+        updateMeeting("Late caption",checkStop:false)
+        precondition(model.meetingText.isEmpty && island.request == nil)
         precondition(meetingAssistant.context.isEmpty && meetingAssistant.evidence == nil && meetingAssistant.source == nil)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")
     }

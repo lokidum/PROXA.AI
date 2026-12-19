@@ -55,6 +55,7 @@ import AVFoundation
     func prepareRehearsal(_ id: UUID) -> Voice {
         let capture = Voice()
         rehearsal = capture
+        capture.practiceRecognition = true
         capture.guidedTime = model.check.step == .time
         capture.installed = voice.installed
         capture.localFailure = voice.localFailure

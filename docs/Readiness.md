@@ -103,3 +103,5 @@ Version 0.58.0 retains 44 out of 100. The early Canva follow-up has simulated co
 Version 0.59.0 retains 44 out of 100. Drive now distinguishes more writing payloads from interruptions. Generated cancellation, literal wake recognition and live microphone reliability are separate checks. Live evidence is still outstanding.
 
 Version 0.60.0 retains 44 out of 100. A new Ready and Listening silhouette and motion tests do not establish accessibility field results or live voice reliability.
+
+Version 0.61.0 retains 44 out of 100. The local Drive recogniser has improved on generated Australian speech, including wake interruption after silence. The microphone segment check addresses a meeting interruption gap. Neither substitutes for testing with a person, physical audio hardware and a live call.

@@ -111,7 +111,7 @@ import CoreAudio
               device != 0, try Self.object(for:scope) == process else { throw Failure.unavailable }
         self.source = scope
         self.process = process
-        let speech = LocalTranscriber(locale:locale, rollingCaptions:mac) { [weak self] text,_,failed in
+        let speech = LocalTranscriber(locale:locale,mode:mac ? .macCaptions : .meetingCall) { [weak self] text,_,failed in
             guard let self, self.generation == token else { return }
             if failed {
                 self.stop()

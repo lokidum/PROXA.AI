@@ -86,6 +86,7 @@ final class Voice {
     var renewSilence:(() -> Void)?
     var directSpeech = false
     var guidedTime = false
+    var practiceRecognition = false
     var pause = VoiceSession.Pause.standard
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var bufferReceived: () -> Void = {}
@@ -185,7 +186,7 @@ final class Voice {
             }
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)
             if !text.isEmpty && effect != .stop { self.caption(text) }
-            if failed && self.installed != nil { self.localFailure() }
+
             #if DEBUG
             if effect == .stop { self.stopEvidence?(GuidedCheck.StopEvidence(text)) }
             #endif
@@ -199,7 +200,13 @@ final class Voice {
         let consume: @Sendable (AVAudioPCMBuffer) -> Void
         #if compiler(>=6.2)
         if #available(macOS 26, *), let installed {
-            let pipeline = LocalTranscriber(locale:installed,drive:directSpeech,receive:receive)
+            let mode:LocalTranscriber.Mode = directSpeech ? .drive : practiceRecognition ? .practice : .command
+            let usingDictation = mode.prefersDictation && LocalTranscriber.supportsDictation(installed)
+            let pipeline = LocalTranscriber(locale:installed,mode:mode) { [weak self] text,final,failed in
+                guard let self, self.session.id == id else { return }
+                if failed && !usingDictation { self.localFailure() }
+                receive(text,final,failed)
+            }
             consume = { pipeline.append($0) }
             completeInput = { pipeline.finish() }
             cancelLocal = { pipeline.cancel() }

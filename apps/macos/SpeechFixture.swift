@@ -7,7 +7,7 @@ import Speech
 /// 4 invalid fixture, 5 recognition failed, 6 no final, 7 cancelled,
 /// 8 denied, 9 restricted, 10 cancelled without an exact phrase match.
 @MainActor
-func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, captions:Bool = false, wakeStop:Bool = false) async -> Int32 {
+func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, captions:Bool = false, wakeStop:Bool = false, practice:Bool = false) async -> Int32 {
     let expectedStop: GuidedCheck.StopEvidence = wakeStop ? .wake : .bare
     guard url.isFileURL, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
           let audio = try? AVAudioFile(forReading: url), audio.length > 0,
@@ -22,7 +22,8 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, ca
     if #available(macOS 26, *), let locale {
         guard !Task.isCancelled else { return 7 }
         let (results, completion) = AsyncStream<Int32>.makeStream(bufferingPolicy:.bufferingOldest(1))
-        let pipeline = LocalTranscriber(locale:locale,rollingCaptions:captions) { text, final, failed in
+        let mode:LocalTranscriber.Mode = captions ? .macCaptions : practice ? .practice : .command
+        let pipeline = LocalTranscriber(locale:locale,mode:mode) { text, final, failed in
             // Match the live cancellation path. A partial never passes an ordinary command.
             if !captions && expected == .stop && VoiceSession.interrupts(text) {
                 completion.yield(GuidedCheck.StopEvidence(text) == expectedStop ? 0 : 10)

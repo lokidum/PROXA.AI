@@ -13,4 +13,11 @@ for phrase in "Open Chrome" "New tab" "Search for Canva" "Open the link" \
     say -v Karen -o "$phrase.aiff" "$phrase [[slnc 5000]]"
     afconvert -f WAVE -d LEI16@48000 -c 1 "$phrase.aiff" "$phrase.wav"
 done
+python3 - <<'AUDIO'
+import wave
+with wave.open("Proxa stop.wav", "rb") as source, wave.open("quiet-lead.wav", "wb") as target:
+    assert source.getparams()[:3] == (1, 2, 48000)
+    target.setparams(source.getparams())
+    target.writeframes(bytes(12 * 48000 * 2) + source.readframes(source.getnframes()))
+AUDIO
 ./drive
