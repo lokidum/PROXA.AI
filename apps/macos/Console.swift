@@ -127,6 +127,12 @@ struct Console: View {
                 Spacer()
                 Label(model.recording ? (model.practice ? "Practice · mic on" : "Mic on") : (model.practice ? "Practice" : "On device"), systemImage:model.recording ? "mic.fill" : "lock.fill")
                     .font(.system(size:12,weight:.medium)).foregroundStyle(model.recording ? Ink.accent : Ink.soft)
+                if !model.guided {
+                    Button(action:owner.openNumbers) {
+                        Image(systemName:"number.square").font(.system(size:19)).frame(width:44,height:44).contentShape(.rect)
+                    }.accessibilityLabel("Show numbers").buttonStyle(.plain).help("Show numbered Proxa panels")
+                        .disabled(model.active || model.practice || model.checking || owner.island.phase == .working)
+                }
                 Button { owner.hide() } label: {
                     Image(systemName:"xmark").frame(width:44,height:44).contentShape(.rect)
                 }.accessibilityLabel("Hide Proxa and stop").buttonStyle(.plain).help("Hide Proxa and stop")
@@ -303,6 +309,7 @@ struct Console: View {
                 VStack(alignment:.leading,spacing:10) {
                     section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
                     section("Draft", "Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")
+                    section("Navigation", "Show numbers · choose two · hide numbers. Numbered choices open Proxa panels only.")
                     section("Words", "Teach new nick as Nunik · save spelling new nick as Nunik · change Tuesday to Thursday · forget new nick · show vocabulary · show activity")
                     section("Mac", "Time · current app · clear captions · open or switch to " + Command.apps.values.sorted().joined(separator:", "))
                     section("TextEdit", "Open the text editor · type Hello · undo · select all · go to start or end · scroll up or down · scroll to top or bottom · press zoom or minimise")

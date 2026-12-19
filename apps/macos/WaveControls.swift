@@ -50,7 +50,7 @@ private struct RailStyle: ButtonStyle {
                 .disabled(model.guided || state.phase == .approval)
             if state.expanded {
                 Button {
-                    if model.ready || model.active { owner.toggle() }
+                    if model.ready || model.active || state.numbersID != nil { owner.toggle() }
                     else { owner.show(); owner.drawer(.settings); owner.enable() }
                 } label: {
                     Image(systemName:model.active ? "mic.fill" : "mic")
@@ -111,6 +111,8 @@ private struct Levels: View {
     var model:ConsoleState { owner.model }
     var body:some View {
         switch state.page {
+        case .numbers:
+            if let id = state.numbersID { NumbersView(owner:owner,id:id).id(id) }
         case .words, .history: WordsView(owner:owner,model:model)
         case .console: Console(model:model,owner:owner)
         case .inspector: inspector

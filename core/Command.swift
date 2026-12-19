@@ -1,7 +1,7 @@
 import Foundation
 
 enum Command: Equatable {
-    case vocabulary(WordCommand)
+    case numbers, vocabulary(WordCommand)
     case draft(String), showDraft, hideDraft, undoDraft, redoDraft, readDraft
     case stop, help, front, time, undo, clear
     case launch(String), scroll(String), button(String), write(String), select(String)
@@ -32,6 +32,7 @@ enum Command: Equatable {
             if let app = apps[String(key.dropFirst(prefix.count))] { return .launch(app) }
         }
         switch s {
+        case "show numbers": return .numbers
         case "show draft", "open draft": return .showDraft
         case "hide draft": return .hideDraft
         case "undo draft", "scratch that": return .undoDraft
@@ -52,6 +53,7 @@ enum Command: Equatable {
     }
     var plan: String {
         switch self {
+        case .numbers: return "Show numbered panels"
         case .vocabulary(let word): return word.plan
         case .draft: return "Add to local draft"
         case .showDraft: return "Show local draft"

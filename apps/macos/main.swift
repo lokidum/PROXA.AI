@@ -28,6 +28,7 @@ final class Strip: NSPanel {
         DispatchQueue.main.async { self.position() }
     }
     func hide() { stop(); present(.idle) }
+    var numberVoice: Voice?
     var rehearsal: Voice?
     var samplePlayer: AVAudioPlayer?
     var sampleStarted: TimeInterval?
@@ -107,10 +108,10 @@ final class Strip: NSPanel {
         let arguments = CommandLine.arguments
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
-        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+5) {
+        if let index = arguments.firstIndex(of:"--dictation-test"), arguments.indices.contains(index+10) {
             Task {
                 do {
-                    try await checkDictation(Array(arguments[(index+1)...(index+5)]))
+                    try await checkDictation(Array(arguments[(index+1)...(index+10)]))
                     exit(0)
                 } catch { print("Dictation check failed: \(error)"); exit(1) }
             }
@@ -208,7 +209,7 @@ final class Strip: NSPanel {
             guard let self else { return }
             if id == 2 { if down { self.stop() } }
             else if down { self.start() }
-            else if self.startedByKey { (self.rehearsal ?? self.voice).release() }
+            else if self.startedByKey { (self.numberVoice ?? self.rehearsal ?? self.voice).release() }
         }
         model.failed = failed
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
@@ -372,6 +373,7 @@ final class Strip: NSPanel {
             approve(late.id)
             precondition(island.request == nil && model.status.contains("expired"))
             checkWordFlow()
+            checkNumbers()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
@@ -405,7 +407,7 @@ final class Strip: NSPanel {
     }
     func report(_ message:String) {
         model.status = message
-        let current = rehearsal ?? voice
+        let current = numberVoice ?? rehearsal ?? voice
         model.active = current.active
         model.recording = current.recording
         model.finishing = current.finishing
@@ -414,6 +416,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
+        endNumbers()
         if island.phase == .approval { panel.makeKeyAndOrderFront(nil); return }
         present(island.phase,page:.console)
         panel.makeKeyAndOrderFront(nil)
@@ -449,6 +452,14 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func start(handsFree: Bool = false) {
+        if let id = island.numbersID {
+            guard validNumbers(id), numberVoice == nil else { return }
+            model.refresh()
+            guard model.ready else { report("Voice unavailable. Select a panel or press 1 to 5."); return }
+            startedByKey = !handsFree
+            numberCapture(id).begin(handsFree:handsFree,limit:15)
+            return
+        }
         if model.guided { beginRehearsal(held:!handsFree); return }
         guard !voice.active, !model.checking else { return }
         guard model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
@@ -469,7 +480,7 @@ final class Strip: NSPanel {
         voice.pause = model.pause
         voice.begin(handsFree:handsFree)
     }
-    @objc func toggle() { if voice.active { voice.release() } else { start(handsFree:true) } }
+    @objc func toggle() { if let numberVoice { numberVoice.release() } else if voice.active { voice.release() } else { start(handsFree:true) } }
     @objc func submit() {
         guard !model.guided, !model.input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
         let text = model.input
@@ -480,7 +491,7 @@ final class Strip: NSPanel {
     @objc func help() { guard !model.guided, island.phase != .approval else { return }; show(); drawer(.guide) }
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
-        guard !model.guided else { return }
+        guard !model.guided, island.numbersID == nil, island.phase != .approval else { return }
         resetIsland()
         cancelCheck()
         if !fromVoice { desktop.cancel() }
@@ -504,6 +515,7 @@ final class Strip: NSPanel {
             return
         }
         switch command {
+        case .numbers: openNumbers()
         case .vocabulary(let action): requestWord(action)
         case .draft(let phrase):
             if fromVoice, phrase != "\n" {

@@ -1,4 +1,4 @@
-# Proxa 0.8.0 | Build record
+# Proxa 0.8.1 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,12 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Numbered panels
+
+The 48 kHz Australian English voice produced “choose to” for two and “choose for” for four. Only the active numbered menu accepts those exact homophones. It also accepts “choose number two”. Neither homophone is an app-wide command. The menu has no external execution path.
+
+A separate Voice instance handles numbers. It does not capture a desktop target. A choice is valid only for the active panel and its 60 second lifetime. Changing panels, Stop, sleep and timeout cancel the isolated capture. Tests exercise all five mappings, unrelated utterances, incomplete transcripts, panel changes and late results. The initial scope excludes numbering or clicking controls in other apps.
 
 ## Vocabulary and speaking pace
 

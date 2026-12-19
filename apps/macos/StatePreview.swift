@@ -52,6 +52,9 @@ import SwiftUI
         model.status = "Ready"
         show()
         _ = capture(card,"ready")
+        openNumbers()
+        _ = capture(card,"numbers")
+        stop()
         model.vocabulary.put(.init(heard:"new nick",spelling:"Nunik",saved:false)!)
         model.vocabulary.put(.init(heard:"proxy",spelling:"Proxa",saved:true)!)
         openWords()

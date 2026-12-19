@@ -1,4 +1,4 @@
-# Proxa 0.8.0 | Voice control for Mac
+# Proxa 0.8.1 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
@@ -13,6 +13,12 @@ The listening capsule uses live microphone levels. Thinking means Proxa is finis
 Review clipboard replacement and TextEdit insertion or undo in the confirmation card. Use Stop to cancel. A verified single-line insertion can show a short blue location cue when TextEdit supplies its position. This never moves the system pointer. Undo on a draft addition removes the last phrase. Undo on a verified insertion requires fresh approval and a matching TextEdit document.
 
 [View the six states and activity panel](docs/previews/States.png)
+
+## Numbered navigation
+
+Choose the **#** button in the command panel or say **“show numbers”**. The [numbered menu](docs/previews/Numbers.png) opens for one minute. Click a row, press a digit from 1 to 5, or start Talk and say **“choose two”** to open Words. The other choices are Draft (1), Activity (3), Commands (4) and Settings (5). Escape or Stop closes the menu.
+
+Numbers only open panels inside Proxa. A number cannot approve a request or send an action to another app. A recording started inside the menu ends when you leave it. Practice mode disables the menu.
 
 ## Personal spellings and corrections
 

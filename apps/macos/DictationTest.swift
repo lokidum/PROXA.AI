@@ -29,6 +29,7 @@ import AVFoundation
                 else if index == 3, case let .vocabulary(.correct(entry)) = Command.parse(phrase) {
                     matched = entry.heard.lowercased() == "tuesday" && entry.spelling.lowercased() == "thursday"
                 } else if index == 4 { matched = Command.parse(phrase) == .vocabulary(.show) }
+                else if index >= 5 { matched = NumberChoice.parse(phrase)?.rawValue == index - 4 }
             }
             capture.review = { _ in reviews += 1 }
             capture.spokenStop = { [weak capture] in
@@ -48,7 +49,9 @@ import AVFoundation
                 failures.append(index)
                 continue
             }
-            print(["Draft transcription","Mid-command spoken Stop","Hold and release","Longer pause correction","Vocabulary command"][index] + " passed at 48 kHz")
+            let label = index >= 5 ? "Number choice \(index-4)" :
+                ["Draft transcription","Mid-command spoken Stop","Hold and release","Longer pause correction","Vocabulary command"][index]
+            print(label + " passed at 48 kHz")
         }
         if let first = failures.first { throw TestFailure.failedStep(first) }
     }

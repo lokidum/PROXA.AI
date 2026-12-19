@@ -3,7 +3,7 @@ import AppKit
 
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
-    enum Page { case compact, inspector, console, words, history }
+    enum Page { case compact, inspector, console, words, history, numbers }
     enum Action { case word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
@@ -18,6 +18,8 @@ import AppKit
     var phase = Phase.idle
     var page = Page.compact
     var expanded = false
+    var numbersID: UUID?
+    var numbersDeadline: TimeInterval = 0
     var deadline: TimeInterval = 0
     var request: Request?
     var result = ""
@@ -31,6 +33,7 @@ import AppKit
     var hasCard: Bool { phase != .idle || page != .compact }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
+        case .numbers: return .init(width:310,height:414)
         case .words, .history: return .init(width:460,height:490)
         case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
         case .inspector: return .init(width:256,height:278)
@@ -89,17 +92,20 @@ import AppKit
         if island.hasCard && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func logo() {
+        if island.numbersID != nil { stop(); return }
         if !island.expanded { island.expanded = true; position() }
         else if island.phase == .idle && !model.guided && !model.checking { present(.idle) }
         else if island.phase == .completed { resetIsland(); present(.idle) }
         else if island.phase != .approval && !model.guided && !model.checking { island.page = .compact; position() }
     }
     func inspect() {
+        endNumbers()
         guard island.phase != .approval, !model.guided else { return }
         island.page = island.page == .inspector ? .compact : .inspector
         position()
     }
     func resetIsland() {
+        endNumbers()
         marker.hide()
         island.timer = UUID()
         island.request = nil

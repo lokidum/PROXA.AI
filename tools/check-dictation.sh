@@ -13,4 +13,7 @@ sample interrupt 'Draft the meeting starts [[slnc 200]] Proxa stop. [[slnc 4000]
 sample held 'What time is it? [[slnc 250]]'
 sample change 'Change Tuesday to Thursday. [[slnc 7500]]'
 sample words 'Show vocabulary. [[slnc 4000]]'
-"$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav"
+for number in one two three four five; do
+    sample "$number" "Choose $number. [[slnc 5000]]"
+done
+"$work/check" --dictation-test "$work/draft.wav" "$work/interrupt.wav" "$work/held.wav" "$work/change.wav" "$work/words.wav" "$work/one.wav" "$work/two.wav" "$work/three.wav" "$work/four.wav" "$work/five.wav"
