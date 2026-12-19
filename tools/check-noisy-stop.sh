@@ -11,6 +11,9 @@ sample() {
 sample long 'Proxa stop'
 sample short 'Stop'
 sample separate 'Search for coastal walks. [[slnc 850]] Stop.'
+sample launch 'Open Chrome, Proxa stop.'
+sample note 'Draft the meeting is tomorrow, Proxa stop.'
+sample tabs 'New tab, Proxa stop.'
 sample literal 'Search for bus stop.'
 sample time 'What time is it'
 sample chrome 'Open Chrome'
@@ -28,7 +31,7 @@ with wave.open(str(root / "empty.wav"), "wb") as silent:
     silent.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
     silent.writeframes(bytes(48000))
 random.seed(32)
-for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen", "separate", "literal"):
+for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen", "separate", "literal", "launch", "note", "tabs"):
     with wave.open(str(root / (name + ".wav")), "rb") as source:
         assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (48000, 1, 2)
         frames = array.array("h", source.readframes(source.getnframes()))
@@ -40,7 +43,9 @@ for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen", 
             out.writeframes(samples.tobytes() + tail)
 
     noisy = array.array("h", (int(0.75*x + random.uniform(-175, 175)) for x in frames))
-    if name in ("long", "short"):
+    if name in ("launch", "note", "tabs"):
+        write("interrupt", noisy, bytes(192000))
+    elif name in ("long", "short"):
         room = random.Random(32)
         noise = array.array("h", (int(room.uniform(-175, 175)) for _ in range(48000)))
         write("clean", frames, bytes(96000))

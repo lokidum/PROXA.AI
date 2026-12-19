@@ -13,6 +13,7 @@ import AVFoundation
             ("room-long", .stop), ("room-short", .stop),
             ("quiet-long", .stop), ("quiet-short", .stop),
             ("clean-long", .stop), ("clean-short", .stop),
+            ("interrupt-launch", .stop), ("interrupt-note", .stop), ("interrupt-tabs", .stop),
             ("control-separate", .stop), ("control-literal", .literal),
             ("control-time", .time), ("control-chrome", .chrome),
             ("control-confirmSearch", .confirmSearch), ("control-confirmOpen", .confirmOpen)
@@ -92,14 +93,19 @@ import AVFoundation
             while capture.active && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(50))
             }
-            let exact = evidence == (label.hasSuffix("-long") ? .wake : .bare)
+            // An interrupted command must never reach execute or review.
+            // A sentence containing a wake phrase is not a standalone exact match.
+            let interrupted = label.hasPrefix("interrupt-")
+            let exact = evidence == (label.hasSuffix("-long") || interrupted ? .wake : .bare)
             let success = expected == .stop
                 ? interruptions + broad == 1 && results == 0 && (exact || (!label.hasPrefix("clean-") && label != "control-separate"))
                 : interruptions + broad == 0 && results == 1 && matched
             if success && capture.isClosed && reviews == 0 && !demoted {
                 if recovering { print("Same voice session recognised the next command after silence") }
                 if expected != .stop { print(label + " passed") }
-                else if exact {
+                else if interrupted {
+                    print(label + " interrupted, no action or review")
+                } else if exact {
                     print(label + " cancelled safely, exact phrase")
                 } else {
                     let kind = evidence == .driveVariant ? "Drive variant" : "phrase unconfirmed"
