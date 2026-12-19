@@ -102,6 +102,22 @@ final class Strip: NSPanel {
             }
             return
         }
+        let arguments = CommandLine.arguments
+        var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
+        #if DEBUG
+        diagnosticLaunch = diagnosticLaunch || arguments.contains("--preview")
+        #endif
+        if arguments.contains("--instance-check") { exit(InstanceGuard.acquire() ? 0 : 10) }
+        if !diagnosticLaunch {
+            while !InstanceGuard.acquire() {
+                let alert = NSAlert()
+                alert.messageText = "Proxa couldn’t take control of the shortcuts"
+                alert.informativeText = "Check for another Proxa in the menu bar. Copy any draft you want to keep, quit the older copies, then try again. This window has no microphone or desktop access."
+                alert.addButton(withTitle:"Try again")
+                alert.addButton(withTitle:"Close this copy")
+                guard alert.runModal() == .alertFirstButtonReturn else { exit(0) }
+            }
+        }
         model.refresh()
         Task { useEngine(await Voice.preferredLocale()) }
         voice.localFailure = { [weak self] in
@@ -156,7 +172,7 @@ final class Strip: NSPanel {
             if Command.parse(text) == .stop { self.stop(); return }
             self.run(text,pid:self.voiceTarget,fromVoice:true)
         }
-        let failed = installKeys { [weak self] id,down in
+        let failed = installKeys(global:!diagnosticLaunch) { [weak self] id,down in
             guard let self else { return }
             if id == 2 { if down { self.stop() } }
             else if down { self.start() } else if self.startedByKey { self.voice.release() }
@@ -183,12 +199,13 @@ final class Strip: NSPanel {
         mainMenu.addItem(NSMenuItem())
         mainMenu.addItem(edit)
         NSApp.mainMenu = mainMenu
-        show()
+        if !diagnosticLaunch { show() }
         if CommandLine.arguments.contains("--stop-benchmark") {
             exit(measureStop() ? 0 : 1)
         }
         #if DEBUG
         if CommandLine.arguments.contains("--preview") {
+            show()
             model.failed = []
             func snapshot(_ name:String) {
                 RunLoop.current.run(until:Date().addingTimeInterval(0.24))
@@ -215,6 +232,7 @@ final class Strip: NSPanel {
         }
         #endif
         if CommandLine.arguments.contains("--smoke") {
+            show()
             precondition(panel.frame.width == 460 && panel.frame.height >= 374)
             model.active = true
             model.finishing = true

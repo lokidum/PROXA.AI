@@ -29,7 +29,7 @@ func stopHeldShortcut() {
     Shortcuts.state.reset()
 }
 
-@MainActor func installKeys(_ action: @escaping (UInt32,Bool)->Void) -> [UInt32] {
+@MainActor func installKeys(global: Bool = true, _ action: @escaping (UInt32,Bool)->Void) -> [UInt32] {
     Shortcuts.action = action
     // A local Escape works in the field editor even if a different app owns
     // the global shortcut. No system-wide keyboard monitoring is required.
@@ -44,6 +44,7 @@ func stopHeldShortcut() {
         }
         return nil
     }
+    guard global else { return [] }
     var events = [kEventHotKeyPressed,kEventHotKeyReleased].map {
         EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32($0))
     }
