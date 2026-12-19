@@ -11,7 +11,17 @@ enum Command: Equatable {
                        "notes":"Notes", "preview":"Preview", "calculator":"Calculator",
                        "calendar":"Calendar", "reminders":"Reminders", "music":"Music",
                        "photos":"Photos", "maps":"Maps", "contacts":"Contacts"]
-    static let stops = ["stop","cancel","wait","stop now","please stop","proxa stop"]
+    static let stops = ["stop","cancel","wait","stop now","please stop","proxa stop","stop please"]
+
+    static func isStop(_ words: [Substring]) -> Bool {
+        guard (1...2).contains(words.count) else { return false }
+        return stops.contains(words.joined(separator: " "))
+    }
+
+    static func isStop(normalised text: String) -> Bool {
+        isStop(text.split { $0.isPunctuation || $0.isWhitespace })
+    }
+
     static func normal(_ raw: String) -> String {
         raw.lowercased().split(whereSeparator: \.isWhitespace).joined(separator:" ")
             .trimmingCharacters(in: CharacterSet(charactersIn:".!?"))
@@ -19,8 +29,7 @@ enum Command: Equatable {
     static func parse(_ raw: String) -> Command? {
         let input = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         let s = normal(input)
-        let stopWords = s.split(whereSeparator: { $0.isPunctuation || $0.isWhitespace }).joined(separator: " ")
-        if stops.contains(stopWords) || stopWords == "stop please" { return .stop }
+        if isStop(normalised: s) { return .stop }
         // The local recogniser can insert a comma when someone pauses
         // after Draft. Accept it only for the local, unsent draft.
         for prefix in ["type ", "dictate ", "draft ", "draft, "] where input.lowercased().hasPrefix(prefix) {

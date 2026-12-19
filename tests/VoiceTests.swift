@@ -1,6 +1,31 @@
 import Foundation
 
 func runVoiceTests() {
+    // Compare the partial and final paths with the original alias rules.
+    // Keep this list independent of Command.stops so omissions are caught.
+    let stopAliases = ["stop", "cancel", "wait", "stop now", "please stop", "proxa stop", "stop please"]
+    for alias in stopAliases {
+        for divider in [" ", ", ", "\t", "\r\n", "\u{00A0}", "\u{3000}", "。"] {
+            let phrase = alias.uppercased().replacingOccurrences(of: " ", with: divider)
+            for edge in ["", "?!", ", !!", "\u{200B}", "\u{2028}", "\u{0085}", "“"] {
+                let text = edge + phrase + edge
+                let normalised = Command.normal(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                let expected = stopAliases.contains(normalised.split { $0.isPunctuation || $0.isWhitespace }.joined(separator: " "))
+                check((Command.parse(text) == .stop) == expected, "command alias normalisation")
+                if expected {
+                    check(VoiceSession.interrupts(text), "command alias interrupts speech")
+                    check(VoiceSession.interrupts(text, driveInput: true), "command alias interrupts Drive")
+                }
+            }
+        }
+    }
+    for payload in ["Draft, bus stop.", "Find bus stop", "Search bus stop", "Type stop",
+                    "Draft stop please", "Draft wait", "Draft cancel", "Write bus stop", "“draft” stop",
+                    "draft\u{00A0}bus\u{00A0}stop", "draft \u{200B}stop", "draft 🚌 stop",
+                    String(repeating: "draft a note ", count: 60) + "bus stop"] {
+        check(!VoiceSession.interrupts(payload), "ordinary partial preserves payload")
+        check(!VoiceSession.interrupts(payload, driveInput: true), "Drive partial preserves payload")
+    }
     var session = VoiceSession()
     func start(_ tap: Bool = false) -> UUID { session.start(handsFree: tap, now: 0) }
     check(Command.parse("Draft, bus stop.") == .draft("bus stop."), "pause after Draft keeps local payload")

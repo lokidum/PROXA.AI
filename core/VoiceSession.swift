@@ -88,9 +88,16 @@ struct VoiceSession {
     static func interrupts(_ text: String, driveInput:Bool = false) -> Bool {
         let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
         if containsWakeStop(words) || (driveInput && driveCancellation(words)) { return true }
-        let command = Command.parse(text)
-        if command == .stop { return true }
-        guard command == nil, (2...3).contains(words.count), words.last == "stop" else { return false }
+        // ASCII tokens already match the command parser. Foundation can trim
+        // additional Unicode scalars at the edges, including zero-width space.
+        if text.utf8.allSatisfy({ $0 < 128 }) {
+            if Command.isStop(words) { return true }
+        } else {
+            let normalised = Command.normal(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            if Command.isStop(normalised: normalised) { return true }
+        }
+        guard (2...3).contains(words.count), words.last == "stop",
+              Command.parse(text) == nil else { return false }
         // Only the fallback needs payload context. Keep the original utterance
         // for emergency recognition and for the eventual command or draft.
         let payload = Drive.addressed(text) ?? text
