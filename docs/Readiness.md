@@ -89,3 +89,5 @@ Version 0.51.0 retains 43 out of 100. Light and dark Drive and lesson previews n
 Version 0.52.0 retains 43 out of 100. Adaptive Meeting and Writing panels have synthetic previews. They do not establish accuracy during a real call, live Stop reliability or field accessibility.
 
 Version 0.53.0 retains 43 out of 100. The main Settings, Dictionary and History views adapt to the Mac appearance. Slider and preview checks do not establish live VoiceOver or Switch Control operation.
+
+Version 0.54.0 retains 43 out of 100. The command panel and microphone practice now have adaptive previews for recovery, unavailable shortcuts and constrained heights. Live keyboard, screen reader and noisy microphone trials remain open.

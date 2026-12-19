@@ -8,6 +8,9 @@ struct VoiceRibbon: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduced
     @AppStorage("proxa.coach.reduce") private var quiet = false
     private var reduceMotion: Bool { systemReduced || quiet }
+    @Environment(\.colorScheme) private var scheme
+    private var edge: Color { scheme == .dark ? Ink.haze : Ink.blue }
+    private var centre: Color { scheme == .dark ? Ink.seaGlass : Ink.accent }
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -27,7 +30,7 @@ struct VoiceRibbon: View {
 
     private func ribbons(_ drawing: inout GraphicsContext, size: CGSize, time: Double) {
         let dark = contrast == .increased
-        let colour = Gradient(colors: [Ink.blue.opacity(0.28), Ink.blue, Ink.accent, Ink.blue, Ink.blue.opacity(0.28)])
+        let colour = Gradient(colors: [edge.opacity(0.28), edge, centre, edge, edge.opacity(0.28)])
         let shading = GraphicsContext.Shading.linearGradient(colour, startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
         let count = Int(size.width.rounded(.up))
         guard count > 0 else { return }
@@ -51,7 +54,7 @@ struct VoiceRibbon: View {
     private func meter(_ drawing: inout GraphicsContext, size: CGSize, samples: [Double], time: Double) {
         let bars = size.width < 120 ? 11 : 35
         let pitch = size.width / Double(bars)
-        let colours = Gradient(colors: [Ink.blue, Ink.accent, Ink.blue])
+        let colours = Gradient(colors: [edge, centre, edge])
         let fill = GraphicsContext.Shading.linearGradient(colours, startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
         let peak = samples.suffix(6).max() ?? 0
         for i in 0..<bars {

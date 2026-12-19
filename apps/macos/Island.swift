@@ -71,7 +71,9 @@ import AppKit
                                                                   readingSize: size, reviewing: reviewing))
         case .writing: return .init(width:460,height:530)
         case .drive: return .init(width:460,height:model.mode == .learn ? 626 : 530)
-        case .console: return .init(width:460,height:374 + (model.drawer == nil ? 0 : 215) + (model.failed.isEmpty ? 0 : 30))
+        case .console:
+            return .init(width: 460, height: ConsoleLayout.height(size: model.size, guided: model.guided,
+                                                                 drawer: model.drawer != nil, shortcutWarning: !model.failed.isEmpty))
         case .inspector: return .init(width:256,height:278)
         case .compact:
             switch phase {
@@ -142,7 +144,7 @@ import AppKit
         let liveLesson = island.page == .compact && model.continuous &&
             (model.mode == .learn || !model.pointHint.isEmpty) &&
             [.listening, .thinking, .held].contains(island.phase)
-        let adaptive = [.drive, .meeting, .writing, .preferences, .words, .history].contains(island.page) || liveLesson
+        let adaptive = [.drive, .meeting, .writing, .preferences, .words, .history, .console].contains(island.page) || liveLesson
         let appearance = adaptive ? nil : NSAppearance(named: .aqua)
         if panel.appearance?.name != appearance?.name { panel.appearance = appearance }
         guard island.hasCard else { panel.orderOut(nil); return }

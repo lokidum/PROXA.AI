@@ -76,6 +76,36 @@ import SwiftUI
         model.status = "Ready"
         show()
         _ = capture(card,"ready")
+        // Presentation fixtures only. Never submit the example input or start audio.
+        model.input = "Open Chrome"
+        _ = capture(card,"console-typed")
+        model.recovered = true
+        model.status = "Review the transcript, then press Run"
+        model.plan = "Check text before running"
+        _ = capture(card,"console-recovered")
+        model.failed = [1, 2]
+        position()
+        _ = capture(card,"console-busy")
+        model.failed = []
+        model.input = ""
+        model.recovered = false
+        model.plan = ""
+        model.recording = true
+        model.active = true
+        model.status = "Listening"
+        position()
+        _ = capture(card,"console-listening")
+        let savedCaptionSize = model.size
+        model.size = 48
+        model.heard = "Please find the next train to Central Station"
+        position()
+        _ = capture(card,"console-large")
+        model.size = savedCaptionSize
+        position()
+        model.heard = ""
+        model.status = "Ready"
+        model.recording = false
+        model.active = false
         openDrive()
         model.ready = true
         model.probing = false
@@ -286,10 +316,35 @@ import SwiftUI
         _ = capture(card,"activity-empty")
         model.activity = sampleActivity
         show()
+        drawer(.draft)
+        _ = capture(card,"console-draft")
+        let shortDraft = model.draft
+        _ = model.draft.append(String(repeating: "These are fictional notes for the design review. ", count: 12))
+        _ = capture(card,"console-long-draft")
+        panel.setContentSize(.init(width: 460, height: 480))
+        _ = capture(card,"console-short-draft")
+        model.draft = shortDraft
+        position()
+        drawer(.guide)
+        _ = capture(card,"console-commands")
+        drawer(.draft)
+        drawer(.guide)
         drawer(.settings)
         _ = capture(card,"settings")
+        panel.setContentSize(.init(width: 460, height: 480))
+        _ = capture(card,"console-short")
+        position()
         openRehearsal()
         _ = capture(card,"guide")
+        if let id = model.check.begin() {
+            model.check.audio(id)
+            model.check.receive(.final("What time is it?"), id: id)
+            model.status = "Choose Start, then say “Proxa stop”"
+            model.failed = [1, 2]
+            position()
+            _ = capture(card,"guide-stop")
+            model.failed = []
+        }
         closeRehearsal()
         hide()
         rail.orderOut(nil)
