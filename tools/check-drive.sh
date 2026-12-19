@@ -10,7 +10,7 @@ cd "$work"
 for phrase in "Open Chrome" "New tab" "Show results" "Open result two" "Dismiss results" "Search for Canva" "Open the link" \
     "Open Chrome and open a new tab and search for Canva then open the link" \
     "Search for Canva poster templates" "Move left" "Move right" "Scroll down" \
-    "Proxa show wordings" "Proxa show alternatives" "Proxa use wording one" "Proxa use wording two" "Proxa use wording three" "Proxa keep wording" \
+    "Proxa add to draft blue jeans" "Proxa show wordings" "Proxa show alternatives" "Proxa use wording one" "Proxa use wording two" "Proxa use wording three" "Proxa keep wording" \
     "Proxa play preview" "Proxa pause preview" "Proxa toggle playback" "Proxa next frame" "Proxa previous frame" "Proxa stop" "Stop"; do
     spoken="$phrase"
     if [[ "$phrase" == "Proxa "* && "$phrase" != "Proxa stop" ]]; then spoken="${phrase/#Proxa /Proxa, }"; fi

@@ -13,7 +13,13 @@ import AVFoundation
         ("Proxa restore draft", "meeting on thursday"),
         ("Proxa replace last word with Friday", "meeting on friday"),
         ("Proxa replace last two words with next week", "meeting next week"),
-        ("Proxa replace last phrase with bus stop", "bus stop")
+        ("Proxa replace last phrase with bus stop", "bus stop"),
+        ("Proxa show wordings", "bus stop"),
+        ("Proxa use wording two", "open chrome"),
+        ("Proxa undo draft", "bus stop"),
+        ("Proxa make a note new site", "bus stop new side"),
+        ("Proxa show wordings", "bus stop new side"),
+        ("Proxa use wording one", "bus stop new site")
     ]
     private let editing = CommandLine.arguments.contains("--local-draft")
     private var commands:[String] { editing ? draftSteps.map { $0.0 } : ["Open Chrome", "Open Chrome", "New tab", "Search for Canva", "Open the link"] }
@@ -57,11 +63,23 @@ import AVFoundation
             }
             let fixed = self.commands[self.index]
             if self.editing {
+                if [7,8,11,12].contains(self.index) {
+                    let expected: WordingCommand = self.index == 8 ? .use(2) : self.index == 12 ? .use(1) : .show
+                    guard WordingCommand.parse(raw) == expected else { self.fail("unexpected wording request") }
+                    self.lastFinal = self.now
+                    app.routeVoiceFinal(raw)
+                    guard Command.normal(app.draft.text) == self.draftSteps[self.index].1,
+                          app.driveTask != nil, app.island.request == nil, app.island.undo == nil,
+                          expected == .show ? app.model.wordings?.shown == true : app.model.wordings == nil
+                    else { self.fail("wording or rearm") }
+                    self.index += 1
+                    return
+                }
                 // Only the expected edit can enter the real local draft route.
                 guard let addressed = Drive.addressed(raw), let edit = DriveDraftEdit.parse(addressed),
                       edit != .invalid, !VoiceSession.interrupts(raw,driveInput:true) else { self.fail("missing edit") }
                 switch (self.index,edit) {
-                case (0,.add), (1,.change), (2,.undo), (3,.redo), (4,.replaceWords(1,_)), (5,.replaceWords(2,_)), (6,.replace): break
+                case (0,.add), (1,.change), (2,.undo), (3,.redo), (4,.replaceWords(1,_)), (5,.replaceWords(2,_)), (6,.replace), (9,.undo), (10,.add): break
                 default: self.fail("wrong edit")
                 }
                 self.lastFinal = self.now
@@ -69,6 +87,19 @@ import AVFoundation
                 guard Command.normal(app.draft.text) == self.draftSteps[self.index].1,
                       app.driveTask != nil, app.island.undo == nil, app.island.request == nil,
                       app.historyStore == nil else { self.fail("local draft or rearm") }
+                if self.index == 10 {
+                    guard let choices = app.model.wordings, !choices.shown,
+                          choices.choices.first.map(Command.normal) == "new site"
+                    else { self.fail("missing on-device alternative") }
+                }
+                if self.index == 6 {
+                    // Seed deterministic alternatives. The following two spoken
+                    // requests must display and apply the second one as text.
+                    guard let latest = app.draft.latest,
+                          let options = DraftAlternatives(parts:["Proxa make a note", latest],
+                              options:[[],["bus station","open Chrome"]],drive:true) else { self.fail("fixture") }
+                    app.offerWordings(options)
+                }
                 self.index += 1
                 return
             }
@@ -86,8 +117,8 @@ import AVFoundation
         guard stopped, starts == commands.count + 2, actions == (editing ? 0 : 4), app.voice.isClosed,
               !app.model.recording, !app.model.continuous, app.driveTask == nil else { fail("closure or rollover") }
         if editing {
-            guard app.driveDraftHistory == nil, Command.normal(app.draft.text) == "bus stop" else { fail("Stop changed draft") }
-            print("Passed. Local note, correction, undo, restore, last word, two words, replacement, silence renewal and exact wake Stop.")
+            guard app.driveDraftHistory == nil, Command.normal(app.draft.text) == "bus stop new site" else { fail("Stop changed draft") }
+            print("Passed. Local note, correction, undo, restore, last word, two words, replacement, spoken choice, undo, on-device alternative, silence renewal and exact wake Stop.")
             exit(0)
         }
         print("Passed. One retry, four simulated actions, silence renewal and exact wake Stop. Listener closed.")

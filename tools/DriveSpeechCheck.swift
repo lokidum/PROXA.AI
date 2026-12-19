@@ -22,6 +22,7 @@ import Accelerate
         case useThird = "Proxa use wording three"
         case keepWording = "Proxa keep wording"
         case alternatives = "Proxa show alternatives"
+        case addDraft = "Proxa add to draft blue jeans"
         case wakeStop = "Proxa stop", stop = "Stop"
 
         func matches(_ text:String) -> Bool {
@@ -50,6 +51,7 @@ import Accelerate
             case .useThird: return WordingCommand.parse(text) == .use(3)
             case .keepWording: return WordingCommand.parse(text) == .keep
             case .alternatives: return WordingCommand.parse(text) == .show
+            case .addDraft: return Drive.addressed(text).flatMap(DriveDraftEdit.parse) == .add("blue jeans")
             case .wakeStop:
                 return GuidedCheck.StopEvidence(text) == .wake
             case .stop: return GuidedCheck.StopEvidence(text) == .bare

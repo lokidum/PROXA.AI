@@ -8,7 +8,7 @@ cd "$work"
 for phrase in "Open Chrome" "New tab" "Search for Canva" "Open the link" "Proxa stop" \
     "Proxa make a note meeting on Tuesday" "Proxa change Tuesday to Thursday" "Proxa undo draft" \
     "Proxa restore draft" "Proxa replace last word with Friday" "Proxa replace last two words with next week" \
-    "Proxa replace last phrase with bus stop"; do
+    "Proxa replace last phrase with bus stop" "Proxa show wordings" "Proxa use wording two" "Proxa make a note new site" "Proxa use wording one"; do
     spoken="${phrase/#Proxa /Proxa, }"
     if [ "$phrase" = "Proxa stop" ]; then spoken="$phrase"; fi
     say -v Karen -o "$phrase.aiff" "$spoken [[slnc 5000]]"
