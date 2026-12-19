@@ -7,7 +7,8 @@ swiftc -j 4 -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules"
     core/*.swift apps/macos/LocalTranscriber.swift tools/DriveSpeechCheck.swift -o "$work/drive"
 cd "$work"
 # File output only. No speaker playback, microphone, desktop events or external requests.
-for phrase in "Show templates" "Hide templates" "Show Canva templates" "Open template two" "Dismiss templates" "Open Canva Instagram post templates" "Proxa open template about coastal walks" \
+for phrase in "Proxa customise this template" "Proxa show Canva text" "Proxa add a heading" "Proxa add a text box" \
+    "Show templates" "Hide templates" "Show Canva templates" "Open template two" "Dismiss templates" "Open Canva Instagram post templates" "Proxa open template about coastal walks" \
     "Open Chrome" "New tab" "Show results" "Open result two" "Proxa open result about coastal walks" "Proxa open the result about piano lessons" "Dismiss results" "Search for Canva" "Open the link" \
     "Open Chrome and open a new tab and search for Canva then open the link" \
     "Search for Canva poster templates" "Move left" "Move right" "Scroll down" \

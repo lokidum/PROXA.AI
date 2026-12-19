@@ -9,6 +9,10 @@ import Accelerate
         case show = "Show results", choose = "Open result two", dismiss = "Dismiss results"
         case shortGallery = "Show templates", shortHide = "Hide templates"
         case gallery = "Show Canva templates", template = "Open template two", hideTemplates = "Dismiss templates"
+        case customise = "Proxa customise this template"
+        case canvaText = "Proxa show Canva text"
+        case heading = "Proxa add a heading"
+        case textBox = "Proxa add a text box"
         case instagram = "Open Canva Instagram post templates"
         case templateTitle = "Proxa open template about coastal walks"
         case coastal = "Proxa open result about coastal walks"
@@ -46,6 +50,10 @@ import Accelerate
             case .gallery, .shortGallery: return ResultCommand.parse(command) == .showTemplates
             case .template: return ResultCommand.parse(command) == .template(2)
             case .hideTemplates, .shortHide: return ResultCommand.parse(command) == .dismissTemplates
+            case .customise: return CanvaControl.parse(text) == .customise
+            case .canvaText: return CanvaControl.parse(text) == .text
+            case .heading: return CanvaControl.parse(text) == .heading
+            case .textBox: return CanvaControl.parse(text) == .textBox
             case .instagram: return ActionPolicy.navigation(command) == .browser(.canva(.instagram))
             case .templateTitle:
                 return Drive.validWake(text) && ResultCommand.parse(command) == .templateAbout(["coastal","walks"])
