@@ -360,6 +360,11 @@ final class Strip: NSPanel {
             initialCapture.level(0.2)
             initialCapture.execute("What time is it?")
             precondition(model.check.step == .stop && rehearsal == nil)
+            let missed = prepareRehearsal(model.check.begin()!)
+            missed.level(0.2)
+            missed.unconfirmedStop?()
+            precondition(!model.check.active && model.check.retryStop && rehearsal == nil && missed.isClosed)
+            precondition(Bundle.main.url(forResource:model.check.sampleName,withExtension:"aiff") != nil)
             let second = model.check.begin()!
             let stopCapture = prepareRehearsal(second)
             stopCapture.bufferReceived()
@@ -461,6 +466,7 @@ final class Strip: NSPanel {
         NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
     }
     @objc func show() {
+        model.refresh()
         if island.imageImport != nil { resetIsland(); report("Image reading cancelled") }
         endNumbers()
         if island.phase == .approval { panel.makeKeyAndOrderFront(nil); return }

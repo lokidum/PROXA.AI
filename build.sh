@@ -16,6 +16,8 @@ say -v Karen -o "$app/Contents/Resources/VoiceCheck.aiff" "What time is it" ||
     say -v Samantha -o "$app/Contents/Resources/VoiceCheck.aiff" "What time is it"
 say -v Karen -o "$app/Contents/Resources/StopCheck.aiff" "Proxa stop" ||
     say -v Samantha -o "$app/Contents/Resources/StopCheck.aiff" "Proxa stop"
+say -v Karen -o "$app/Contents/Resources/ShortStopCheck.aiff" "Stop" ||
+    say -v Samantha -o "$app/Contents/Resources/ShortStopCheck.aiff" "Stop"
 cp apps/macos/Info.plist "$app/Contents/"
 codesign --force --sign - --identifier co.nunik.proxa.local "$app"
 codesign --verify --strict "$app"

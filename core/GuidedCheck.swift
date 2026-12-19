@@ -10,6 +10,21 @@ struct GuidedCheck {
     private(set) var retryStop = false
     private var capture: UUID?
 
+    var sampleName: String {
+        switch step {
+        case .time: "VoiceCheck"
+        case .stop: retryStop ? "ShortStopCheck" : "StopCheck"
+        case .passed: ""
+        }
+    }
+
+    // Cancellation is deliberately broader than evidence of a spoken Stop.
+    static func confirmsStop(_ phrase:String) -> Bool {
+        let words = phrase.lowercased().split { $0.isWhitespace || $0.isPunctuation }.joined(separator:" ")
+        return ["stop","stop now","please stop","stop please","proxa stop","proxy stop",
+                "proxes stop","prox a stop","prox ah stop","pro xa stop","pro ksa stop"].contains(words)
+    }
+
     static func stopFeedback(_ phrase:String) -> String {
         let words = phrase.lowercased().split { $0.isWhitespace || $0.isPunctuation }
         if words.contains("stop") { return "Heard Stop with other words. Say just “Stop”." }

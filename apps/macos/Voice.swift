@@ -81,6 +81,7 @@ final class Voice {
     var pause = VoiceSession.Pause.standard
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var bufferReceived: () -> Void = {}
+    var unconfirmedStop: (() -> Void)?
     var spokenStop: (() -> Void)?
     var inputRunning: Bool { engine?.isRunning == true && sink != nil }
     var isClosed: Bool { !active && engine == nil && sink == nil && task == nil && cancelLocal == nil }
@@ -103,6 +104,9 @@ final class Voice {
                 case .denied: settings("Microphone"); return
                 case .restricted: report("Microphone access is restricted"); return
                 default: break
+                }
+                if AVCaptureDevice.authorizationStatus(for:.audio) == .notDetermined {
+                    report("Choose Allow in the macOS microphone prompt.")
                 }
                 let allowed = await AVCaptureDevice.requestAccess(for:.audio)
                 guard !Task.isCancelled else { return }
@@ -166,6 +170,11 @@ final class Voice {
             let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)
             if !text.isEmpty && effect != .stop { self.caption(text) }
             if failed && self.installed != nil { self.localFailure() }
+            if effect == .stop, let unconfirmedStop = self.unconfirmedStop, !GuidedCheck.confirmsStop(text) {
+                unconfirmedStop()
+                if self.engine != nil { self.cancel() }
+                return
+            }
             self.apply(effect)
         }
         let consume: @Sendable (AVAudioPCMBuffer) -> Void

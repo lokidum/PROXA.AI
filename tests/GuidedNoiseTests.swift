@@ -2,9 +2,17 @@ import Foundation
 
 func runGuidedNoiseTests() {
     var guidedCheck = GuidedCheck()
+    check(guidedCheck.sampleName == "VoiceCheck","initial sample")
+    for phrase in ["wait","cancel","random stop","do not stop","draft Proxa stop"] {
+        check(VoiceSession.interrupts(phrase) && !GuidedCheck.confirmsStop(phrase),"cancel safely without granting a pass")
+    }
+    for phrase in ["Stop!", "Proxa, stop.", "Proxy stop", "Pro xa stop", "Prox ah stop", "please stop"] {
+        check(VoiceSession.interrupts(phrase) && GuidedCheck.confirmsStop(phrase),"recognised Stop")
+    }
     let timeID = guidedCheck.begin()!
     guidedCheck.audio(timeID)
     guidedCheck.receive(.final("What time is it?"),id:timeID)
+    check(guidedCheck.sampleName == "StopCheck","long Stop first")
     for miss in ["Proxa stock","some other words","please don't stop the music"] {
         let attempt = guidedCheck.begin()!
         guidedCheck.audio(attempt)
@@ -12,6 +20,7 @@ func runGuidedNoiseTests() {
         check(guidedCheck.retryStop && guidedCheck.step == .stop,"miss keeps Stop pending")
         check(!GuidedCheck.stopFeedback(miss).contains(miss),"feedback omits transcript")
     }
+    check(guidedCheck.sampleName == "ShortStopCheck","short retry matches prompt")
     let retry = guidedCheck.begin()!
     guidedCheck.audio(retry)
     guidedCheck.receive(.spokenStop,id:retry)

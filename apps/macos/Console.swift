@@ -241,7 +241,8 @@ struct Console: View {
         let passed = model.check.step == .passed
         let first = model.check.step == .time
         let phrase = first ? "What time is it?" : model.check.retryStop ? "Stop" : "Proxa stop"
-        let action = passed ? "Done" : model.active ? "Finish" : model.ready ? (first ? "Start mic check" : "Start Stop check") : "Enable voice"
+        let canStart = model.ready
+        let action = passed ? "Done" : model.active ? "Finish" : canStart ? (first ? "Start mic check" : "Start Stop check") : (model.mic == .denied ? "Mic settings" : "Enable voice")
         return VStack(spacing:12) {
             HStack(spacing:10) {
                 Label("1   Microphone",systemImage:first ? "mic.fill" : "checkmark.circle.fill")
@@ -263,7 +264,9 @@ struct Console: View {
             HStack(spacing:10) {
                 Button {
                     if model.active { owner.rehearsal?.release() }
-                    else { owner.beginRehearsal() }
+                    else if passed { owner.closeRehearsal() }
+                    else if canStart { owner.beginRehearsal() }
+                    else { owner.enable() }
                 } label: {
                     Label(action,systemImage:passed || model.active ? "checkmark" : "mic.fill")
                 }.buttonStyle(Surface(fill:Ink.accent,ink:.white)).disabled(model.finishing || model.speakerTest)

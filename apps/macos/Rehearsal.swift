@@ -32,7 +32,7 @@ import AVFoundation
             return
         }
         if speaker {
-            let name = model.check.step == .time ? "VoiceCheck" : "StopCheck"
+            let name = model.check.sampleName
             guard let url = Bundle.main.url(forResource:name,withExtension:"aiff"),
                   let player = try? AVAudioPlayer(contentsOf:url), player.prepareToPlay() else {
                 report("Sample unavailable. Try speaking instead.")
@@ -107,6 +107,9 @@ import AVFoundation
         }
         capture.execute = { [weak self] phrase in
             self?.finishRehearsal(.final(phrase),id:id)
+        }
+        capture.unconfirmedStop = { [weak self] in
+            self?.finishRehearsal(.failed,id:id,reason:"Stopped. The check needs a clear “Stop”.")
         }
         capture.spokenStop = { [weak self] in self?.finishRehearsal(.spokenStop,id:id) }
         return capture
