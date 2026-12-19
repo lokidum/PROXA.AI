@@ -1,8 +1,8 @@
 import Cocoa
 import CryptoKit
 
-/// Only an insertion request reads document text for preparation. Keep
-/// fingerprints in memory instead of holding another copy while awaiting consent.
+/// Explicit insertion and search requests fingerprint document text during
+/// preparation so a pending review need not retain the original document.
 struct WriteIdentity {
     static let maximumLength = 50_000
     private let document: SHA256.Digest
@@ -67,6 +67,13 @@ final class Desktop {
         let buttons: [WindowChoice:AXUIElement]
     }
     private var windowLease: WindowLease?
+    private struct SearchLease {
+        let id: UUID
+        let saved: Target
+        let digest: SHA256.Digest
+        let ranges: [NSRange]
+    }
+    private var searchLease: SearchLease?
     private let gate = CancellationGate()
     func cancellationProbe() -> () -> Bool {
         let token = gate.renew()
@@ -77,6 +84,7 @@ final class Desktop {
         queue.async {
             self.target = nil
             self.windowLease = nil
+            self.searchLease = nil
             if clearUndo { self.undo = nil }
         }
     }
@@ -97,6 +105,7 @@ final class Desktop {
         queue.async {
             self.target = nil
             self.windowLease = nil
+            self.searchLease = nil
             guard self.gate.accepts(token), self.current(pid), AXIsProcessTrusted() else { return }
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app,0.08)
@@ -378,5 +387,84 @@ extension Desktop {
                 DispatchQueue.main.async { completion(message) }
             }
         }
+    }
+}
+
+// Search keeps AX references and selectable ranges on the desktop queue.
+// The caller can approve one preview index, never an arbitrary document range.
+extension Desktop {
+    func prepareSearch(_ query: String, pid: pid_t, completion: @escaping (SearchSnapshot?) -> Void) {
+        queue.async { [self] in
+            searchLease = nil
+            let captured = target
+            target = nil
+            guard let saved = captured, saved.pid == pid, saved.write == nil,
+                  saved.state.count <= WriteIdentity.maximumLength,
+                  ProcessInfo.processInfo.systemUptime < saved.started + 23,
+                  AXIsProcessTrusted(), isFocused(saved),
+                  let original: String = attribute(saved.field,"AXValue"),
+                  original.utf16.count == saved.state.count else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let matches = DocumentSearch.matches(in: original, query: query)
+            let snapshot = SearchSnapshot(id: UUID(), pid: pid, deadline: saved.started + 23,
+                                          matches: matches.map(\.preview))
+            guard isFocused(saved), AXIsProcessTrusted(), gate.accepts(saved.token),
+                  ProcessInfo.processInfo.systemUptime < snapshot.deadline else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            if !matches.isEmpty {
+                searchLease = SearchLease(id: snapshot.id, saved: saved,
+                                          digest: SHA256.hash(data: Data(original.utf8)),
+                                          ranges: matches.map(\.range))
+            }
+            DispatchQueue.main.async { [gate, token = saved.token] in
+                guard gate.accepts(token), ProcessInfo.processInfo.systemUptime < snapshot.deadline else {
+                    completion(nil)
+                    return
+                }
+                completion(snapshot)
+            }
+        }
+    }
+
+    func selectMatch(id: UUID, index: Int, completion: @escaping (Bool) -> Void) {
+        queue.async { [self] in
+            guard let lease = searchLease, lease.id == id else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            searchLease = nil
+            let verified = selectMatch(lease, index: index)
+            DispatchQueue.main.async { [gate, token = lease.saved.token] in
+                completion(verified && gate.accepts(token))
+            }
+        }
+    }
+
+    private func selectMatch(_ lease: SearchLease, index: Int) -> Bool {
+        let saved = lease.saved
+        guard lease.ranges.indices.contains(index), AXIsProcessTrusted(), isFocused(saved) else { return false }
+        let range = lease.ranges[index]
+        var selection = CFRange(location: range.location, length: range.length)
+        guard range.length > 0, let expected = DocumentState(saved.state.count, range),
+              let value = AXValueCreate(.cfRange, &selection),
+              let original: String = attribute(saved.field,"AXValue"),
+              original.utf16.count == saved.state.count,
+              SHA256.hash(data: Data(original.utf8)) == lease.digest,
+              let span = Range(range, in: original),
+              isFocused(saved), AXIsProcessTrusted(), gate.accepts(saved.token),
+              ProcessInfo.processInfo.systemUptime < saved.started + 25,
+              setAttribute(saved.field,"AXSelectedTextRange",value) else { return false }
+        // A failed readback does not mean the setter failed. Never retry it.
+        guard gate.accepts(saved.token), AXIsProcessTrusted(), isFocused(saved, expected:expected),
+              let selected: String = attribute(saved.field,"AXSelectedText"),
+              selected.utf16.elementsEqual(original[span].utf16),
+              let after: String = attribute(saved.field,"AXValue"),
+              after.utf16.count == saved.state.count,
+              SHA256.hash(data: Data(after.utf8)) == lease.digest else { return false }
+        return isFocused(saved, expected:expected) && AXIsProcessTrusted() && gate.accepts(saved.token)
     }
 }

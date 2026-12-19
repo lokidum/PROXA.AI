@@ -7,10 +7,12 @@ final class AXUIElement: NSObject {
     var attributes: [String: AnyObject] = [:]
     var actions = [String]()
     var presses = 0
-    // Only the write tests opt in. Never consult the mutable global document
+    // Only write and search tests opt in. Never consult the mutable global document
     // from a delayed bounds probe after the Desktop completion has fired.
     var allowsText = false
     var writeStatus = AXError.success
+    var selectionWrites = 0
+    var alterSelection = false
     var writes = 0
     var alterWrite = false
 
@@ -116,7 +118,9 @@ func AXUIElementSetAttributeValue(_ node: AXUIElement, _ key: CFString, _ value:
     switch key as String {
     case "AXSelectedTextRange":
         precondition(AXValueGetValue(value as! AXValue, .cfRange, &range))
-        node.load(node.contents, selection: NSRange(location: range.location, length: range.length))
+        node.selectionWrites += 1
+        let actual = node.alterSelection ? NSRange(location: 0, length: 0) : NSRange(location: range.location, length: range.length)
+        node.load(node.contents, selection: actual)
     case "AXSelectedText":
         node.writes += 1
         guard node.writeStatus == .success else { return node.writeStatus }
@@ -283,5 +287,71 @@ struct WindowFixture {
         check(await execute(.undo) == "Cannot safely undo", "refuse undo after same length edit")
         check(document.field.writes == 1, "leave edited document untouched")
         print("\(checks) synthetic Desktop draft transfer checks passed")
+
+        checks = 0
+        let original = "🌊 Tuesday then TUESDAY."
+        let start = NSRange(location: 0, length: 0)
+        func search(_ query: String = "tuesday") async -> SearchSnapshot {
+            document = Document()
+            NSWorkspace.shared.frontmostApplication = RunningFixture()
+            ProcessInfo.processInfo.systemUptime = 100
+            document.field.allowsText = true
+            document.field.load(original, selection: start)
+            desktop.capture(42)
+            let snapshot: SearchSnapshot? = await withCheckedContinuation { continuation in
+                desktop.prepareSearch(query, pid: 42) { continuation.resume(returning: $0) }
+            }
+            precondition(document.field.selectionWrites == 0 && document.field.writes == 0, "review must not mutate a document")
+            return snapshot!
+        }
+        func selectMatch(_ id: UUID, _ index: Int = 0) async -> Bool {
+            let verified: Bool = await withCheckedContinuation { continuation in
+                desktop.selectMatch(id: id, index: index) { continuation.resume(returning: $0) }
+            }
+            precondition(document.field.writes == 0, "search must never write document text")
+            return verified
+        }
+        let found = await search()
+        check(found.matches.map(\.text) == ["Tuesday", "TUESDAY"], "preserve original casing and occurrence order")
+        check(await selectMatch(found.id, 1), "verify the second occurrence after a surrogate pair")
+        var selected = CFRange()
+        precondition(AXValueGetValue(document.field.attributes["AXSelectedTextRange"] as! AXValue, .cfRange, &selected))
+        check(selected.location == "🌊 Tuesday then ".utf16.count && selected.length == 7, "select the exact UTF16 range")
+        check(document.field.contents == original && document.field.selectionWrites == 1, "leave the original text intact")
+        check(await selectMatch(found.id, 1) == false && document.field.selectionWrites == 1, "consume the selection once")
+        let absent = await search("Wednesday")
+        check(absent.matches.isEmpty, "no matches is distinct from an unavailable target")
+        check(await selectMatch(absent.id) == false && document.field.selectionWrites == 0, "never select from an empty result")
+        let stale = await search()
+        let current = await search()
+        check(await selectMatch(stale.id) == false && document.field.selectionWrites == 0, "stale search cannot select a new target")
+        check(await selectMatch(current.id), "a stale ID cannot consume another search")
+        func rejectMatch(_ name: String, index: Int = 0, _ mutate: () -> Void = {}) async {
+            let reviewed = await search()
+            mutate()
+            check(await selectMatch(reviewed.id, index) == false && document.field.selectionWrites == 0, name)
+        }
+        await rejectMatch("reject a negative choice", index: -1)
+        await rejectMatch("reject an out-of-bounds choice", index: 2)
+        await rejectMatch("same-length change outside matched phrase") {
+            document.field.load("🌊 Tuesday when TUESDAY.", selection: start)
+        }
+        await rejectMatch("moved caret invalidates review") {
+            document.field.load(original, selection: NSRange(location: 2, length: 0))
+        }
+        await rejectMatch("sheet appeared during review") { document.window.attributes["AXSheets"] = [AXUIElement()] as NSArray }
+        await rejectMatch("focused field changed during review") { document.app.attributes["AXFocusedUIElement"] = AXUIElement() }
+        await rejectMatch("expired search target") { ProcessInfo.processInfo.systemUptime += 25 }
+        await rejectMatch("Stop cancels the reviewed search") { desktop.cancel() }
+        let revoked = await search()
+        document.trusted = false
+        check(await selectMatch(revoked.id) == false && document.field.selectionWrites == 0, "permission revoked")
+        document.trusted = true
+        check(await selectMatch(revoked.id) == false && document.field.selectionWrites == 0, "permission restoration cannot revive approval")
+        let altered = await search()
+        document.field.alterSelection = true
+        check(await selectMatch(altered.id) == false && document.field.selectionWrites == 1, "false success fails range verification")
+        check(await selectMatch(altered.id) == false && document.field.selectionWrites == 1, "do not retry an unverified selection")
+        print("\(checks) synthetic Desktop search and selection checks passed")
     }
 }
