@@ -86,7 +86,7 @@ import Cocoa
         desktop.cancel()
         model.heard = ""
         model.plan = ""
-        let cue = incomplete && addressed ? "Unclear. Please repeat" : "Start with “Proxa”"
+        let cue = incomplete && (addressed || !model.requireWake) ? "Unclear. Please repeat" : "Start with “Proxa”"
         report(cue)
         island.result = cue
         present(.completed)
@@ -129,7 +129,6 @@ import Cocoa
             retryDriveSpeech(raw,incomplete:false)
             return
         }
-        pendingDriveLaunch = nil
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         if navigateCoach(Command.normal(command)) {
@@ -140,10 +139,18 @@ import Cocoa
             return
         }
         if let navigation = ActionPolicy.navigation(command) {
+            if navigation == .followCanva && pendingDriveLaunch != nil && canvaFollowUp == nil {
+                finish("Search still opening")
+                return
+            }
+            pendingDriveLaunch = nil
             executeNavigation(navigation)
             return
         }
-        if handleDirectControl(command) { return }
+        if DirectControl.parse(command) != nil {
+            pendingDriveLaunch = nil
+            if handleDirectControl(command) { return }
+        }
         // Skip unrelated conversation and never treat a fuzzy correction as direct authority.
         if addressed == nil, PointerCommand.parse(command) == nil,
            DriveWriting.parse(command,bundle:nil) == nil, parsed != .time, parsed != .front {
@@ -168,6 +175,7 @@ import Cocoa
             finish("Try “Proxa, show grid”")
             return
         }
+        pendingDriveLaunch = nil
         run(command,pid:voiceTarget,fromVoice:true)
     }
 

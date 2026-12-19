@@ -226,7 +226,6 @@ struct LaunchPlan: Equatable {
         }
         pendingDriveLaunch = nil
         note(.opened)
-        voiceTarget = app.processIdentifier
         advanceMatchingGuide(plan)
         if case .searchCanva(let page,let follow) = plan.browser,
            let identity = MacWorkspace.identity(app), identity == appWorkspace.active {

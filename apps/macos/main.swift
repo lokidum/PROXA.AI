@@ -120,6 +120,12 @@ final class Strip: NSPanel {
     var capturedAt: TimeInterval = 0
     var startedByKey = false
     var voiceTarget: pid_t = 0
+    private var hasSpeechTarget = false
+    private func bindSpeechTarget() {
+        guard model.continuous, !hasSpeechTarget else { return }
+        hasSpeechTarget = true
+        voiceTarget = front
+    }
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
     func applicationDidFinishLaunching(_ note: Notification) {
         if let i = CommandLine.arguments.firstIndex(of:"--speech-fixture"), CommandLine.arguments.indices.contains(i+1) {
@@ -205,6 +211,7 @@ final class Strip: NSPanel {
         speech.cancelled = { [weak self] in self?.stop() }
         voice.level = { [weak self] value in
             guard let self else { return }
+            if value >= 0.18 { self.bindSpeechTarget() }
             self.model.samples.removeFirst()
             self.model.samples.append(value)
         }
@@ -221,7 +228,12 @@ final class Strip: NSPanel {
                 else if self.island.page != .drive { self.present(.idle,page:.console) }
             }
         }
-        voice.caption = { [weak self] text in guard let self, !self.model.continuous else { return }; self.model.heard = text }
+        voice.caption = { [weak self] text in
+            guard let self else { return }
+            if self.model.continuous {
+                if !text.isEmpty { self.bindSpeechTarget() }
+            } else { self.model.heard = text }
+        }
         voice.review = { [weak self] raw in
             guard let self else { return }
             if self.model.continuous {
@@ -596,6 +608,7 @@ final class Strip: NSPanel {
         resetIsland()
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
+        hasSpeechTarget = false
         voiceTarget = front
         if !model.practice && !model.continuous { desktop.capture(voiceTarget) } else { desktop.cancel() }
         model.heard = ""
