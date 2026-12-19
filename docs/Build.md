@@ -1,4 +1,4 @@
-# Proxa 0.16.0 | Build record
+# Proxa 0.17.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,16 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Running app navigation in 0.17.0
+
+The chooser reads process metadata from NSWorkspace. It matches 12 known system paths and bundle identifiers, excludes the current app and rejects ambiguous destinations. The original and selected processes are identified by PID, path, bundle identifier and launch date. The list stores no window titles or document contents.
+
+The chooser reserves two seconds of its 60 second lifetime for verification. Scanning extends the lifetime to 120 seconds. Pause does not extend either deadline. Activation uses an existing NSRunningApplication once. Proxa checks the frontmost process every 80 ms for up to 1.8 seconds and discards callbacks after Stop. The native smoke test substitutes a workspace to simulate delayed and rejected switches without bringing real apps forward.
+
+The first live trial switched to Preview and verified the result. Space opened review for Music and Escape cancelled it. Finder was missing because macOS returned no launch date for this login process. If the launch date is unavailable, the app now checks the kernel process start time and rejects the process if that lookup fails. The installed update listed Finder and verified a real switch to it. An odd desktop height also exposed a one point rail sizing error. The layout now rounds only the origin.
+
+The suite passed 1,367 core checks, 136 additional checks and native smoke tests. All 24 generated audio cases passed, including both running app commands. The streamed audio test passed 100 Escape trials during capture and 100 during finalisation with 95th percentile software times of 25.51 ms and 22.84 ms. Another 100 simulated local Escape trials passed. Live microphone input, hardware switches and physical Stop timing are still unverified.
 
 ## TextEdit search in 0.16.0
 

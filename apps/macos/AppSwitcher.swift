@@ -7,9 +7,21 @@ import Cocoa
 }
 
 @MainActor struct MacWorkspace: AppWorkspace {
+    // Login processes such as Finder may have no NSRunningApplication launch date.
+    // Keep the process birth time requirement even for those apps.
+    static func processStart(_ pid:pid_t) -> Date? {
+        guard pid > 0 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&info,size) == size,
+              info.pbi_pid == UInt32(pid), info.pbi_start_tvsec > 0,
+              info.pbi_start_tvusec < 1_000_000 else { return nil }
+        return Date(timeIntervalSince1970:Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec)/1_000_000)
+    }
+
     static func identity(_ app: NSRunningApplication) -> AppIdentity? {
         guard !app.isTerminated, let path = app.bundleURL?.path, let bundle = app.bundleIdentifier,
-              let date = app.launchDate else { return nil }
+              let date = app.launchDate ?? processStart(app.processIdentifier), !app.isTerminated else { return nil }
         return AppIdentity(pid:app.processIdentifier,path:path,bundle:bundle,launched:date)
     }
 

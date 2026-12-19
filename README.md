@@ -1,10 +1,18 @@
-# Proxa 0.16.0 | Voice control for Mac
+# Proxa 0.17.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
 Open Proxa in your personal Applications folder. The **wave logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 
 [MVP readiness and remaining work](docs/Readiness.md)
+
+## Switch between running apps
+
+Type or say **“Show running apps”**, or choose **Running apps** from the wave menu. Proxa lists supported Mac apps already running in the background. Select a row, press a number from 1 to 9, or start Talk again and say **“Choose Finder”** or **“Choose two”**. Voice accepts numbers up to twelve. Only displayed choices work.
+
+For single-switch scanning, use **“Scan running apps”**. The [highlight](docs/previews/RunningApps.png) moves through the list and Exit. Press Space to review the highlighted app. Choose **Switch** separately to bring it forward. You can pause or stop before Proxa sends the request. Once macOS receives a switch request, Stop cannot reverse it.
+
+The list keeps its numbering even when other apps open or quit. A changed destination, a different front app or an expired review cancels the switch. This chooser never launches a closed app. The separate **Open** command can launch one. Neither workflow needs Accessibility permission.
 
 ## Find text in a TextEdit document
 

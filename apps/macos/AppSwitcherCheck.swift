@@ -25,6 +25,9 @@ import Cocoa
 
 @MainActor extension App {
     func checkAppSwitcher() {
+        let start = MacWorkspace.processStart(getpid())
+        precondition(start != nil && start == MacWorkspace.processStart(getpid()))
+        precondition(MacWorkspace.processStart(0) == nil && MacWorkspace.processStart(-1) == nil)
         for height in [948,949] {
             let area = CGRect(x:-1512,y:0,width:1512,height:height)
             for expanded in [false,true] {
