@@ -231,7 +231,10 @@ private struct StopCross:Shape {
         case .writing: WritePanel(owner:owner)
         case .drive: DrivePanel(owner:owner)
         case .preferences: ProxaSettings(owner:owner)
-        case .console: Console(model:model,owner:owner)
+        case .console:
+            if let list = model.wordings, model.drawer == .draft {
+                DraftWordingCard(owner:owner,list:list).id(list.id)
+            } else { Console(model:model,owner:owner) }
         case .inspector: inspector
         case .compact:
             switch state.phase {
@@ -342,6 +345,14 @@ private struct StopCross:Shape {
                 .frame(width:31,height:31).background(state.outcome == .failed ? Ink.honey : sky,in:Circle())
                 .accessibilityHidden(true)
             Text(state.result).font(.system(size:18,weight:.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+            if let list = model.wordings {
+                Button {
+                    guard model.wordings?.id == list.id, state.phase == .completed else { return }
+                    owner.showDraft()
+                } label: { Text("Wording").frame(minWidth:70,minHeight:44).contentShape(.rect) }
+                .buttonStyle(.plain).font(.headline).foregroundStyle(blue)
+                .accessibilityLabel("Review other wordings")
+            }
             if let undo = state.undo {
                 Divider().frame(height:30).padding(.leading,10)
                 let completion = state.timer

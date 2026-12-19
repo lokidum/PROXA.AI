@@ -80,6 +80,7 @@ import AppKit
         case .writing: return .init(width:460,height:530)
         case .drive: return .init(width:460,height:model.mode == .learn ? 626 : 530)
         case .console:
+            if model.wordings != nil && model.drawer == .draft { return .init(width:420,height:392) }
             return .init(width: 460, height: ConsoleLayout.height(size: model.size, guided: model.guided,
                                                                  drawer: model.drawer != nil, shortcutWarning: !model.failed.isEmpty))
         case .inspector: return .init(width:256,height:278)
@@ -97,7 +98,7 @@ import AppKit
                 let long = (request?.detail.count ?? 0) > 100 || (request?.title.count ?? 0) > 36
                 return .init(width:word ? 410 : 352,height:long ? 368 : word ? 288 : 268)
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
-            case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
+            case .completed: return .init(width:model.wordings != nil ? 414 : undo == nil ? 280 : 310,height:72)
             default:
                 if results != nil && model.continuous { return .init(width:392,height:320) }
                 if !model.pointHint.isEmpty && model.continuous { return .init(width:380,height:206) }
@@ -216,6 +217,7 @@ import AppKit
         if !resumingDrive || !model.continuous || island.phase != .completed || stopping {
             bubble.clearConfirmation()
         }
+        model.wordings = nil
         bubble.partial = false
         bubble.stopped = false
         island.outcome = .notice
@@ -341,8 +343,7 @@ import AppKit
             if let proposal = review.proposal { addImage(proposal) }
         case let .word(proposal):
             island.phase = .idle
-            if original, case let .append(text,_) = proposal { appendPhrase(text) }
-            else { acceptWord(proposal) }
+            acceptWord(proposal,keepOriginal:original)
         case let .copy(text,revision):
             let board = NSPasteboard.general
             guard board.changeCount == revision, draft.text.utf16.elementsEqual(text.utf16) else {

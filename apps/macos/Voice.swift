@@ -102,6 +102,8 @@ final class Voice {
     var recording: Bool { session.phase == .capturing }
     var report: (String) -> Void = { _ in }
     var caption: (String) -> Void = { _ in }
+    private var pendingDraft:DraftAlternatives?
+    private(set) var deliveredDraft:DraftAlternatives?
     var execute: (String) -> Void = { _ in }
     var review: (String) -> Void = { _ in }
     var level: (Double) -> Void = { _ in }
@@ -202,7 +204,10 @@ final class Voice {
         if #available(macOS 26, *), let installed {
             let mode:LocalTranscriber.Mode = directSpeech ? .drive : practiceRecognition ? .practice : .command
             let pipeline = LocalTranscriber(locale:installed,mode:mode,monitorWake:monitorWake,
-                speechModelFailed:{ [weak self] in
+                draftOptions:{ [weak self] options in
+                    guard let self, self.session.id == id, self.active else { return }
+                    self.pendingDraft = options
+                },speechModelFailed:{ [weak self] in
                     guard let self, self.session.id == id else { return }
                     self.localFailure()
                 },receive:receive)
@@ -306,7 +311,10 @@ final class Voice {
             report("Mic off. Finish within 8 seconds or choose Stop.")
         case .run(let text):
             guard delivery.deliverFinalTranscriptIfNeeded() else { return }
+            let options = pendingDraft
             cancel()
+            if case let .draft(body) = Command.parse(text), options?.original == body { deliveredDraft = options }
+            defer { deliveredDraft = nil }
             execute(text)
         case .review(let text):
             cancel()
@@ -339,6 +347,7 @@ final class Voice {
     }
 
     func cancel() {
+        pendingDraft = nil
         session.cancel()
         timer?.cancel()
         timer = nil

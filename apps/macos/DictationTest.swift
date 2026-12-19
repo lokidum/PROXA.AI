@@ -30,8 +30,15 @@ import AVFoundation
             capture.stopEvidence = { evidence = $0 }
             var matched = false
             capture.caption = { [weak capture] _ in if capture?.recording == true { partials += 1 } }
-            capture.execute = { phrase in
+            capture.execute = { [weak capture] phrase in
                 results += 1
+                if let options = capture?.deliveredDraft {
+                    guard case .draft(let body) = Command.parse(phrase), body == options.original,
+                          (1...3).contains(options.choices.count) else { reviews += 1; return }
+                    if index == 39 || index == 41 {
+                        print("Case \(index) exact wording available as a separate choice",options.choices.contains { Command.normal($0) == "bus stop" })
+                    }
+                }
                 if index == 0 {
                     let normal = Command.normal(phrase)
                     let spelled = "draft the meeting starts at nine tomorrow"

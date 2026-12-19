@@ -80,7 +80,7 @@ import SwiftUI
         island.deadline = 0
         let original = "Please send the artwork to May."
         let revised = "Please send the artwork to Mei."
-        island.request = .init(action:.word(.append(original,revised)),title:"Use this spelling?",
+        island.request = .init(action:.word(.append(original,revised,model.revision)),title:"Use this spelling?",
                                detail:"Heard: " + original + "\nSuggested: " + revised,
                                symbol:"textformat",confirm:"Use spelling")
         present(.approval)
@@ -381,6 +381,13 @@ import SwiftUI
         model.practice = false
         model.wordSource = ""
         model.wordSpelling = ""
+        let beforeWording = draft
+        let options = DraftAlternatives(parts:["Draft","Meet me at the blue gate."],options:[[],["Meet me at the blue gates.","Meet me at the blue grate."]])!
+        appendPhrase(options.original,options:options)
+        _ = capture(card,"wording-toast")
+        showDraft()
+        _ = capture(card,"wording-draft")
+        draft = beforeWording
         model.vocabulary.put(.init(heard:"new nick",spelling:"Nunik",saved:false)!)
         model.vocabulary.put(.init(heard:"proxy",spelling:"Proxa",saved:true)!)
         openWords()

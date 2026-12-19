@@ -2,7 +2,7 @@ import SwiftUI
 
 enum WordProposal {
     case put(Vocabulary.Entry), remove(Vocabulary.Entry), erase
-    case append(String,String), correct(String,String)
+    case append(String,String,UUID), correct(String,String,UUID)
 }
 
 struct ActivityItem: Identifiable {
@@ -72,7 +72,7 @@ struct ActivityItem: Identifiable {
                 showDraft()
                 return
             }
-            ask(.init(action:.word(.correct(last,revised)),title:"Change the last phrase?",
+            ask(.init(action:.word(.correct(last,revised,model.revision)),title:"Change the last phrase?",
                       detail:"Original\n\(last)\n\nReplacement\n\(revised)",symbol:"pencil",confirm:"Change"))
         }
     }
@@ -83,7 +83,7 @@ struct ActivityItem: Identifiable {
         openWords()
     }
 
-    func acceptWord(_ proposal:WordProposal) {
+    func acceptWord(_ proposal:WordProposal, keepOriginal:Bool = false) {
         guard !model.practice, !model.guided else { return }
         var updated = model.vocabulary
         let event: ActivityItem.Event
@@ -96,12 +96,12 @@ struct ActivityItem: Identifiable {
             updated.remove(entry.heard)
             event = .removed
         case .erase: updated = Vocabulary(); event = .cleared
-        case let .append(original,revised):
-            guard model.vocabulary.applying(to:original) == revised else { stop(); return }
-            appendPhrase(revised)
+        case let .append(original,revised,revision):
+            guard revision == model.revision, model.vocabulary.applying(to:original) == revised else { stop(); return }
+            appendPhrase(keepOriginal ? original : revised)
             return
-        case let .correct(original,revised):
-            guard draft.latest == original, draft.replaceLatest(with:revised) else {
+        case let .correct(original,revised,revision):
+            guard revision == model.revision, draft.latest == original, draft.replaceLatest(with:revised) else {
                 report("Draft changed or too long. Try again.")
                 present(.idle,page:.console)
                 return
@@ -127,11 +127,15 @@ struct ActivityItem: Identifiable {
         openWords()
     }
 
-    func appendPhrase(_ phrase:String) {
+    func appendPhrase(_ phrase:String, options:DraftAlternatives? = nil) {
         guard draft.append(phrase) else {
             report("Draft full. Copy before quitting.")
             present(.idle,page:.console)
             return
+        }
+        if let options, options.original == phrase, !model.continuous, !model.recovered,
+           !model.practice, !model.guided {
+            offerWordings(options)
         }
         model.drawer = .draft
         note(.added,reversible:true)

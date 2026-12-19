@@ -23,7 +23,7 @@ func runSpeechFixture(_ url: URL, locale: Locale?, expected: Command = .time, ca
         guard !Task.isCancelled else { return 7 }
         let (results, completion) = AsyncStream<Int32>.makeStream(bufferingPolicy:.bufferingOldest(1))
         let mode:LocalTranscriber.Mode = captions ? .macCaptions : practice ? .practice : .command
-        let pipeline = LocalTranscriber(locale:locale,mode:mode,monitorWake:mode == .command) { text, final, failed in
+        let pipeline = LocalTranscriber(locale:locale,mode:mode,monitorWake:mode == .command,draftOptions:{ _ in }) { text, final, failed in
             // Match the live cancellation path. A partial never passes an ordinary command.
             if !captions && expected == .stop && VoiceSession.interrupts(text) {
                 completion.yield(GuidedCheck.StopEvidence(text) == expectedStop ? 0 : 10)

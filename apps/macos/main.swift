@@ -44,12 +44,13 @@ final class Strip: NSPanel {
     var historyStore: ActivityHistory?
     var draft: Draft {
         get { model.draft }
-        set { model.draft = newValue; model.revision = UUID() }
+        set { model.wordings = nil; model.draft = newValue; model.revision = UUID() }
     }
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
     func drawer(_ value: ConsoleState.Drawer?) {
         if value != nil && island.exclusive { return }
         model.refresh()
+        if value != .draft { model.wordings = nil }
         model.drawer = value
         if value != nil { island.page = .console }
         DispatchQueue.main.async { self.position() }
@@ -530,6 +531,7 @@ final class Strip: NSPanel {
             checkLaunchPlan()
             pointerDriver.checkSafety()
             checkDrive()
+            checkWordings()
             let sample = Self.sampleResults()
             let savedTarget = (voiceTarget,speechWindowID)
             voiceTarget = sample.chrome.pid
@@ -969,12 +971,12 @@ final class Strip: NSPanel {
                     return
                 }
                 if revised != phrase {
-                    ask(.init(action:.word(.append(phrase,revised)),title:"Use your spellings?",
+                    ask(.init(action:.word(.append(phrase,revised,model.revision)),title:"Use your spellings?",
                               detail:"Heard\n\(phrase)\n\nAdd to draft\n\(revised)",symbol:"waveform",confirm:"Add to draft"))
                     return
                 }
             }
-            appendPhrase(phrase)
+            appendPhrase(phrase,options:fromVoice ? voice.deliveredDraft : nil)
         case .showDraft: showDraft(); report("Draft open · temporary")
         case .hideDraft: drawer(nil); report("Draft hidden"); present(.idle)
         case .undoDraft, .redoDraft:

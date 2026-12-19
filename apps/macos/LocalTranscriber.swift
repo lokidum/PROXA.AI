@@ -149,6 +149,7 @@ final class LocalTranscriber {
     }
 
     convenience init(locale: Locale, mode:Mode, monitorWake:Bool = false,
+         draftOptions: (@MainActor (DraftAlternatives) -> Void)? = nil,
          speechModelFailed: @escaping @MainActor () -> Void = {},
          interruptSegment: (@MainActor (String) -> Bool)? = nil,
          receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
@@ -163,11 +164,14 @@ final class LocalTranscriber {
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
                       interruptSegment:microphoneInterrupt,receive:receive)
         } else {
+            var preset = SpeechTranscriber.Preset.progressiveTranscription
+            let offerDrafts = mode == .command && monitorWake && draftOptions != nil
+            if offerDrafts { preset.reportingOptions.insert(.alternativeTranscriptions) }
             let module = drive
                 ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[])
-                : SpeechTranscriber(locale:locale,preset:.progressiveTranscription)
+                : SpeechTranscriber(locale:locale,preset:preset)
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
-                      speechModelFailed:speechModelFailed,
+                      draftOptions:offerDrafts ? draftOptions : nil, speechModelFailed:speechModelFailed,
                       role:monitorWake && mode == .command && Self.supportsDictation(locale) ? .monitoredCommand : .standard,
                       interruptSegment:microphoneInterrupt,receive:receive)
         }
@@ -176,6 +180,7 @@ final class LocalTranscriber {
     private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor }
 
     private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,
+        draftOptions: (@MainActor (DraftAlternatives) -> Void)? = nil,
         speechModelFailed: @escaping @MainActor () -> Void = {},
         role:RecognitionRole = .standard,
         interruptSegment: (@MainActor (String) -> Bool)?,
@@ -244,7 +249,9 @@ final class LocalTranscriber {
                     }
                     if result.isFinal && !phrase.isEmpty {
                         confirmed.append(phrase)
-                        if drive {
+                        if draftOptions != nil && confirmed.count <= 8 {
+                            finalOptions.append(result.alternatives.prefix(5).map { String($0.characters) })
+                        } else if drive {
                             finalOptions.append(result.alternatives.prefix(5).map {
                                 String($0.characters).trimmingCharacters(in:.whitespacesAndNewlines)
                             })
@@ -255,6 +262,9 @@ final class LocalTranscriber {
                 }
                 if role == .wakeMonitor { return "" }
                 guard !unsettled, !confirmed.isEmpty else { throw Failure.incomplete }
+                if let draftOptions, let alternatives = DraftAlternatives(parts:confirmed,options:finalOptions) {
+                    draftOptions(alternatives)
+                }
                 return drive ? ActionPolicy.preferredFinal(confirmed,alternatives:finalOptions) : confirmed.joined(separator:" ")
             }
             do {
