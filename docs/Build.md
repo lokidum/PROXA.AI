@@ -1,4 +1,4 @@
-# Proxa 0.18.0 | Build record
+# Proxa 0.19.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -25,6 +25,16 @@ The optional command below checks recognition without capturing audio. A separat
 app="$HOME/Applications/Proxa.app"
 "$app/Contents/MacOS/Proxa" --speech-fixture "$app/Contents/Resources/VoiceCheck.aiff"
 ```
+
+## Chrome, speech and appearance in 0.19.0
+
+The installed build accepted “Chrome open new tab search Canva open link” in the command field. The Search approval created a new Chrome tab titled “Canva - Google Search”. The Open approval created a separate “Home - Canva” tab at https://www.canva.com/. Proxa checks the app identity and foreground process. The test independently verified the tabs. The app cannot inspect web page contents or confirm page loads.
+
+The first generated speech run missed two Chrome commands. Australian English recognition rendered Chrome as “crime” and the compound instruction ended in “Canver Open Ling”. Only the two narrow spoken patterns can now suggest the reviewed actions. These are corrections after recognition. They never silently authorise a search. The short Chrome launch without a correction remains a direct action.
+
+All 29 generated 48 kHz voice cases passed on the rerun, including both Chrome intents. The installed build passed 1,538 core checks, 136 integration checks, strict signature verification, native smoke tests and four offline speech checks. All 100 local simulated Escape trials passed. Another 100 during streamed capture and 100 during finalisation passed with 95th percentile times of 20.11 ms and 18.43 ms. These exclude physical key latency.
+
+The new waveform draws in one Canvas. The animation timeline targets 60 updates per second during listening and thinking. Native state renders and installed appearance controls were checked. Frame pacing, VoiceOver and a physical emergency key test remain outstanding. AppKit panel frame changes are immediate.
 
 ## Ordered switches and microphone checks in 0.18.0
 

@@ -1,10 +1,24 @@
-# Proxa 0.18.0 | Voice control for Mac
+# Proxa 0.19.0 | Voice control for Mac
 
 19 December 2026 · Local founder build
 
 Open Proxa in your personal Applications folder. The **wave logo** in the menu bar reopens the panel. Only one interactive copy can own the shortcuts. If an older version is running, copy any draft you want to keep, quit that version in its menu bar menu and reopen Proxa.
 
 [MVP readiness and remaining work](docs/Readiness.md)
+
+## Open Chrome and find Canva
+
+Say or type **“Chrome open new tab search Canva open link”**. Choose **Search** on the [review card](docs/previews/Browser.png). Chrome receives the Google search in a new tab. Choose **Open** on the second card to visit www.canva.com. This opens the official address directly. Proxa cannot read the results or click an arbitrary link. Switching away from Chrome cancels the second step.
+
+You can also say **“Open Chrome”**, **“New tab”**, **“Search for coastal photography”** or **“Open Canva”**. After **“Search Canva”**, say **“Open link”** within 30 seconds while Chrome is still in front. Each web request needs approval. An approved search sends the displayed query to Google. Speech recognition stays local.
+
+For other apps, try **“Open”** followed by the exact installed app name. Proxa checks the app location and signature. Additional apps require review. Some system tools, background apps, duplicate names and installations outside standard folders are unavailable. If you see **Exit practice**, choose it before running real commands.
+
+## Appearance and voice
+
+Open [Settings](docs/previews/Appearance.png) and choose **Liquid**, **Frosted** or **Contrast**. Adjust **Transparency** and **Idle fade** or choose **Reset**. Increased contrast and reduced transparency keep the wave fully visible. Reduce Motion disables the flowing waveform.
+
+Say **“Proxa stop”** while the microphone is listening. Use **Option Escape** or the square Stop button during work and approvals. Stop cancels pending steps. It cannot recall a request already sent to macOS. If room noise prevents a clean pause, check the recovered text and choose **Run** only when it is correct.
 
 ## Switch apps in order
 

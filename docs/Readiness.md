@@ -7,12 +7,12 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 | Local voice, dictation, Stop and Mac controls | 12 | 8 | Reliable live transcription, physical Stop latency, ten real desktop tasks |
 | Numbered navigation, vocabulary, history and undo | 10 | 6 | Wider controls, command accuracy and real editing coverage |
 | Screen understanding, switch and gaze access | 13 | 6 | Expand beyond TextEdit, test switches and gaze with hardware |
-| Multi-step planning, approvals and local routing | 15 | 5 | Mixed multi-app actions, trusted confirmation, offline benchmarks |
-| Canva workflow and connectors | 15 | 0 | End to end design and export trials |
+| Multi-step planning, approvals and local routing | 15 | 6 | Mixed multi-app actions, trusted confirmation, offline benchmarks |
+| Canva workflow and connectors | 15 | 1 | End to end design and export trials |
 | Video editing workflow | 10 | 0 | Caption, edit and export trials |
 | Meeting workflow and memory controls | 10 | 0 | Reviewed decisions, tasks and memory management |
 | Security, onboarding and field acceptance | 15 | 0 | Red team, independent setup and three external testers |
-| **Total** | **100** | **25** | **75 points remaining** |
+| **Total** | **100** | **27** | **73 points remaining** |
 
 Version 0.10.0 started at approximately 15 points. Version 0.11.0 adds one point for local recognition from explicitly selected images and a tested review path. A chosen image cannot identify a live button or authorise a click.
 
@@ -29,5 +29,7 @@ Version 0.16.0 adds one point for locating text in a focused TextEdit document, 
 Version 0.17.0 adds one point for reviewed app navigation. The installed chooser switched to Preview and Finder and verified each frontmost app. Space opened a separate review while scanning and Escape cancelled it. No physical switch or microphone was used.
 
 Version 0.18.0 adds one point for preflight checks, separate approvals and verification across two to four running apps. The installed app verified Preview then Finder. One further point reflects a real microphone time sample and a live spoken interruption with verified shutdown. The longer Stop phrase failed the acoustic check, so reliable voice acceptance remains open.
+
+Version 0.19.0 adds one point for verified dispatch across two separately approved browser steps and one for the first working Canva entry point. The installed app opened the Google search and official Canva homepage in separate Chrome tabs. This test began with typed input. General result selection, design editing and export are still outstanding.
 
 Update this record when a capability or its acceptance evidence changes. Include the current percentage and remaining estimate in every build report, even when the score stays unchanged.
