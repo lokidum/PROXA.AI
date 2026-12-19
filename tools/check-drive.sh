@@ -11,7 +11,7 @@ for phrase in "Open Chrome" "New tab" "Show results" "Open result two" "Proxa op
     "Open Chrome and open a new tab and search for Canva then open the link" \
     "Search for Canva poster templates" "Move left" "Move right" "Scroll down" \
     "Proxa add to draft blue jeans" "Proxa show wordings" "Proxa show alternatives" "Proxa use wording one" "Proxa use wording two" "Proxa use wording three" "Proxa keep wording" \
-    "Proxa play preview" "Proxa pause preview" "Proxa toggle playback" "Proxa next frame" "Proxa previous frame" "Proxa stop" "Stop"; do
+    "Proxa play preview" "Proxa pause preview" "Proxa toggle playback" "Proxa next frame" "Proxa previous frame" "Proxa next cut" "Proxa previous cut" "Proxa go to In point" "Proxa go to Out point" "Proxa go to the in point" "Proxa go to the out point" "Proxa stop" "Stop"; do
     spoken="$phrase"
     if [[ "$phrase" == "Proxa "* && "$phrase" != "Proxa stop" ]]; then spoken="${phrase/#Proxa /Proxa, }"; fi
     say -v Karen -o "$phrase.aiff" "$spoken [[slnc 5000]]"

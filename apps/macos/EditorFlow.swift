@@ -63,6 +63,10 @@ import Cocoa
             bubble.showRetryCue("Use Self-drive for playback")
             return
         }
+        if action.isTimelineNavigation, origin.map({ EditorApp.premiere.matches(bundle:$0.bundle) }) != true {
+            bubble.showRetryCue("Focus Premiere Pro first")
+            return
+        }
         guard let origin, let window, origin.pid == voiceTarget, appWorkspace.active == origin,
               LearningScreen.frontWindowID(origin.pid) == window else {
             bubble.showRetryCue("Focus the editor and try again")
@@ -83,7 +87,9 @@ import Cocoa
             guard authorised() else { return }
             let pressed = await EditorControls.press(action:action,origin:origin,windowID:window,authorised:authorised)
             guard let self, editorSession.token == token, !Task.isCancelled, editorEnabled else { return }
-            if !pressed { bubble.showRetryCue("Check playback before repeating") }
+            if !pressed {
+                bubble.showRetryCue(action.isTimelineNavigation ? "Check the Program Monitor" : "Check playback before repeating")
+            }
         }
     }
 
@@ -99,6 +105,12 @@ import Cocoa
         routeVoiceFinal("Proxa next frame")
         precondition(model.continuous && driveTask != nil && island.results == nil && resultSession.token == nil)
         precondition(editorSession.press == nil && bubble.retryCue == "Focus the editor and try again")
+        for phrase in ["Proxa next cut","Proxa previous cut","Proxa go to the in point","Proxa go to the out point"] {
+            editorSession.origin = AppIdentity(pid:123,path:"/test",bundle:"com.apple.FinalCut",launched:Date())
+            routeVoiceFinal(phrase)
+            precondition(model.continuous && driveTask != nil && editorSession.token == nil &&
+                         editorSession.press == nil && bubble.retryCue == "Focus Premiere Pro first")
+        }
         model.mode = .assisted
         routeVoiceFinal("Proxa toggle playback")
         precondition(model.continuous && driveTask != nil && bubble.retryCue == "Use Self-drive for playback")

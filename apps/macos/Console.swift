@@ -403,6 +403,7 @@ struct Console: View {
                     section("Pointer", "Show grid · grid five · move right 60 · click · drag up 100 · pointer here · next screen · hide pointer")
                     section("Explore", "Open Mail · Open Photos · Browse news · Search YouTube for ocean waves")
                     section("Canva", "Open Canva templates · Open Canva poster templates · Open Canva presentation templates.")
+                    section("Premiere Pro", "Proxa, next cut · Proxa, previous cut · Proxa, go to In point · Proxa, go to Out point. To find the controls, say “Proxa, teach me to navigate cuts in Premiere Pro”.")
                     section("Chrome", "Open Chrome · Chrome open new tab search Canva open link. Drive sends searches directly.")
                     section("Draft plans", "Create a plan draft good morning then new line then draft welcome back. Review the steps before running. One Undo removes the whole addition.")
                     section("Chrome results", "Show results · Proxa, open result about coastal walks · Open result two · Hide results")

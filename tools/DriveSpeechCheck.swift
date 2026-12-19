@@ -18,6 +18,12 @@ import Accelerate
         case toggle = "Proxa toggle playback"
         case nextFrame = "Proxa next frame"
         case previousFrame = "Proxa previous frame"
+        case nextEdit = "Proxa next cut"
+        case previousEdit = "Proxa previous cut"
+        case shortIn = "Proxa go to In point"
+        case shortOut = "Proxa go to Out point"
+        case goToIn = "Proxa go to the in point"
+        case goToOut = "Proxa go to the out point"
         case showWordings = "Proxa show wordings"
         case useFirst = "Proxa use wording one"
         case useSecond = "Proxa use wording two"
@@ -53,6 +59,10 @@ import Accelerate
             case .toggle: return EditorTransport.parse(text) == .toggle
             case .nextFrame: return EditorTransport.parse(text) == .nextFrame
             case .previousFrame: return EditorTransport.parse(text) == .previousFrame
+            case .nextEdit: return EditorTransport.parse(text) == .nextEdit
+            case .previousEdit: return EditorTransport.parse(text) == .previousEdit
+            case .shortIn, .goToIn: return EditorTransport.parse(text) == .goToIn
+            case .shortOut, .goToOut: return EditorTransport.parse(text) == .goToOut
             case .showWordings: return WordingCommand.parse(text) == .show
             case .useFirst: return WordingCommand.parse(text) == .use(1)
             case .useSecond: return WordingCommand.parse(text) == .use(2)
