@@ -20,12 +20,13 @@ struct DriveResults {
     var expiry: Task<Void,Never>?
     var token: UUID?
     var spokenList: UUID?
-    var opening = false
+    var selection: (DriveResults,Int)?
+    var opening: Bool { selection != nil }
 
     func cancel() {
         token = nil
         spokenList = nil
-        opening = false
+        selection = nil
         read?.cancel()
         read = nil
         expiry?.cancel()
@@ -40,6 +41,13 @@ struct DriveResults {
             island.results = nil
             if island.page == .compact { position() }
         }
+    }
+
+    // Audio onset can precede the first transcript by several hundred ms.
+    // A pending browser open loses authority before the next words arrive.
+    func resultSpeechBegan() {
+        if resultSession.opening { clearResults() }
+        resultSession.spokenList = island.results?.id
     }
 
     private var resultsEnabled:Bool {
@@ -83,22 +91,34 @@ struct DriveResults {
             guard AXIsProcessTrusted() else { reply("Check Accessibility access"); return true }
             reply("Looking for results")
             readResults(chrome:active,window:window,choice:nil)
-        case .single, .open:
+        case .single, .open, .about:
             guard let list, list.chrome.pid == voiceTarget, speechWindowID == list.window,
                   list.chrome == appWorkspace.active, ProcessInfo.processInfo.systemUptime < list.deadline else {
                 reply("Say “show results”")
                 return true
             }
-            let index = if case .open(let number) = intent { number - 1 } else { 0 }
-            guard spoken == list.id, addressed || !NSWorkspace.shared.isVoiceOverEnabled,
-                  list.page.rows.indices.contains(index), intent != .single || list.page.rows.count == 1 else {
+            func retry(_ message:String) -> Bool {
                 island.results = list
                 expireResults(list)
-                bubble.showRetryCue(spoken != list.id ? "Repeat your choice" :
-                    (!addressed && NSWorkspace.shared.isVoiceOverEnabled ? "Start with “Proxa”" : "Choose a listed number"))
-                waitForDrive()
+                reply(message)
                 return true
             }
+            guard spoken == list.id else { return retry("Repeat your choice") }
+            guard addressed || !NSWorkspace.shared.isVoiceOverEnabled else { return retry("Start with “Proxa”") }
+            let index:Int
+            switch intent {
+            case .about(let phrase):
+                guard addressed, Drive.validWake(raw) else { return retry("Start with “Proxa”") }
+                let matches = ResultCommand.titleMatches(phrase,titles:list.page.rows.map(\.title))
+                guard matches.count == 1, let only = matches.first else {
+                    return retry(matches.isEmpty ? "No title matched. Try a number" : "Several match. Choose a number")
+                }
+                index = only
+            case .open(let number): index = number - 1
+            case .single where list.page.rows.count == 1: index = 0
+            default: return retry("Choose a listed number")
+            }
+            guard list.page.rows.indices.contains(index) else { return retry("Choose a listed number") }
             waitForDrive()
             readResults(chrome:list.chrome,window:list.window,choice:(list,index))
         }
@@ -117,7 +137,7 @@ struct DriveResults {
     private func readResults(chrome:AppIdentity, window:CGWindowID, choice:(DriveResults,Int)?) {
         let token = UUID()
         resultSession.token = token
-        resultSession.opening = choice != nil
+        resultSession.selection = choice
         let deadline = ProcessInfo.processInfo.systemUptime + 5
         resultSession.expiry = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(5)) } catch { return }
@@ -146,8 +166,9 @@ struct DriveResults {
                 bubble.showRetryCue("No matching results visible")
                 return
             }
-            if let (list,index) = choice {
-                sendResult(token:token,list:list,index:index,fresh:fresh,window:frontWindow,now:now) { url in
+            if choice != nil {
+                sendResult(token:token,fresh:fresh,deadline:deadline,
+                           window:{ LearningScreen.frontWindowID(chrome.pid) }) { url in
                     NSWorkspace.shared.open([url],withApplicationAt:target.url,
                                             configuration:NSWorkspace.OpenConfiguration(),completionHandler:nil)
                 }
@@ -162,12 +183,15 @@ struct DriveResults {
         }
     }
 
-    private func sendResult(token:UUID,list:DriveResults,index:Int,fresh:BrowserManual.ResultPage?,
-                            window:CGWindowID?,now:TimeInterval,send:(URL)->Void) {
-        guard resultSession.token == token, resultSession.opening else { return }
+    private func sendResult(token:UUID,fresh:BrowserManual.ResultPage?,
+                            deadline:TimeInterval,window:()->CGWindowID?,send:(URL)->Void) {
+        guard resultSession.token == token, let (list,index) = resultSession.selection else { return }
         clearResults()
-        guard resultsEnabled, list.page.rows.indices.contains(index),
-              list.matches(fresh,active:appWorkspace.active,front:window,now:now) else {
+        let front = window()
+        let active = appWorkspace.active
+        let now = ProcessInfo.processInfo.systemUptime
+        guard resultsEnabled, now < deadline, list.page.rows.indices.contains(index),
+              list.matches(fresh,active:active,front:front,now:now) else {
             bubble.showRetryCue("Results changed. Ask again")
             return
         }
@@ -210,14 +234,14 @@ struct DriveResults {
         model.continuous = true
         present(.listening)
         var sent = [URL]()
-        func stage() -> UUID {
+        func stage(_ index:Int = 1) -> UUID {
             let id = UUID()
             resultSession.token = id
-            resultSession.opening = true
+            resultSession.selection = (list,index)
             return id
         }
-        func send(_ token:UUID,_ page:BrowserManual.ResultPage?,_ index:Int = 1) {
-            sendResult(token:token,list:list,index:index,fresh:page,window:list.window,now:now) { sent.append($0) }
+        func send(_ token:UUID,_ page:BrowserManual.ResultPage?) {
+            sendResult(token:token,fresh:page,deadline:now+5,window:{list.window}) { sent.append($0) }
         }
         let previousWake = model.requireWake
         model.requireWake = true
@@ -238,7 +262,44 @@ struct DriveResults {
         precondition(resultSession.opening && resultSession.read != nil && island.results == nil)
         // Synchronous smoke never yields to the reader or touches Chrome.
         clearResults()
+        model.requireWake = false
+        island.results = list
+        for phrase in ["Open result about coastal walks","Proxa open result about blue mountains",
+                       "Proxa open result about coastal walk","!Proxa open result about coastal walks"] {
+            resultSession.spokenList = list.id
+            driveHeard(phrase)
+            precondition(resultSession.read == nil && island.results?.id == list.id &&
+                         island.results?.deadline == list.deadline && driveTask != nil)
+        }
+        resultSession.spokenList = UUID()
+        driveHeard("Proxa open result about coastal walks")
+        precondition(resultSession.read == nil && island.results?.id == list.id)
+        resultSpeechBegan()
+        driveHeard("Proxa open result about coastal walks")
+        precondition(resultSession.opening && resultSession.read != nil && island.results == nil)
+        resultSpeechBegan()
+        precondition(resultSession.read == nil && resultSession.token == nil && !resultSession.opening)
+        let repeated = BrowserManual.ResultPage(address:list.page.address,viewport:list.page.viewport,
+                                                rows:[list.page.rows[0],list.page.rows[0]])
+        let ambiguous = DriveResults(chrome:list.chrome,window:list.window,page:repeated,deadline:list.deadline)
+        island.results = ambiguous
+        resultSpeechBegan()
+        driveHeard("Proxa open result about coastal walks")
+        precondition(resultSession.read == nil && island.results?.id == ambiguous.id && driveTask != nil)
+        clearResults()
+        driveHeard("Proxa open result about coastal walks")
+        precondition(resultSession.read == nil && !resultSession.opening && driveTask != nil)
+        island.results = list
+        resultSpeechBegan()
+        driveHeard("Proxa open result about Bondi Beach")
+        guard let selected = resultSession.token else { preconditionFailure("Missing title selection") }
+        send(selected,list.page)
+        precondition(sent == [list.page.rows[2].url])
+        sent.removeAll()
         model.requireWake = previousWake
+        sendResult(token:stage(0),fresh:list.page,deadline:now,window:{list.window}) { sent.append($0) }
+        sendResult(token:stage(0),fresh:list.page,deadline:now+5,window:{8}) { sent.append($0) }
+        precondition(sent.isEmpty)
         let first = stage()
         send(UUID(),list.page)
         precondition(sent.isEmpty && resultSession.token == first)
@@ -246,7 +307,7 @@ struct DriveResults {
         send(first,list.page)
         precondition(sent == [list.page.rows[1].url])
         send(stage(),nil)
-        send(stage(),list.page,3)
+        send(stage(3),list.page)
         let shifted = BrowserManual.ResultPage(address:list.page.address,viewport:list.page.viewport,
                                               rows:Array(list.page.rows.reversed()))
         send(stage(),shifted)

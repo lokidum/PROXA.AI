@@ -144,10 +144,13 @@ final class Strip: NSPanel {
     private(set) var spokenChapterID:UUID?
     private var hasSpeechTarget = false
     private func bindSpeechTarget() {
-        guard model.continuous, !hasSpeechTarget else { return }
+        guard model.continuous else { return }
+        // A tap can stage a result after the first level but before a caption.
+        if resultSession.opening { clearResults() }
+        guard !hasSpeechTarget else { return }
         editorSession.cancel()
         hasSpeechTarget = true
-        resultSession.spokenList = island.results?.id
+        resultSpeechBegan()
         speechPoint = NSEvent.mouseLocation
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
@@ -551,6 +554,15 @@ final class Strip: NSPanel {
             voiceTarget = sample.chrome.pid
             speechWindowID = sample.window
             checkResultSession(sample)
+            let previousBinding = hasSpeechTarget
+            model.continuous = true
+            hasSpeechTarget = true
+            resultSession.token = UUID()
+            resultSession.selection = (sample,0)
+            bindSpeechTarget()
+            precondition(resultSession.token == nil && !resultSession.opening)
+            hasSpeechTarget = previousBinding
+            stop()
             (voiceTarget,speechWindowID) = savedTarget
             checkVideoStudio()
             stop()
