@@ -352,13 +352,13 @@ struct Console: View {
         case .guide:
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
-                    section("Voice", "Click Talk, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
+                    section("Voice", "Click Talk once, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
                     section("Writing", "Write an email … · Write a message … · Canva prompt … · Meeting notes …")
-                    section("Drive", "Choose Drive to keep listening. Say “Proxa” before each command. Say “Stop” to end the session.")
+                    section("Drive", "Choose Drive to keep listening. The wake word is optional in Settings. Say “Stop” to end the session.")
                     section("Pointer", "Show grid · grid five · move right 60 · click · drag up 100 · pointer here · next screen · hide pointer")
                     section("Explore", "Open Mail · Open Photos · Browse news · Search YouTube for ocean waves")
                     section("Canva", "Open Canva templates · Open Canva poster templates · Open Canva presentation templates.")
-                    section("Chrome", "Open Chrome · Chrome open new tab search Canva open link. Review each web step before it runs.")
+                    section("Chrome", "Open Chrome · Chrome open new tab search Canva open link. Drive sends searches directly.")
                     section("Draft plans", "Create a plan draft good morning then new line then draft welcome back. Review the steps before running. One Undo removes the whole addition.")
                     section("Draft", "Read image · Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")
                     section("Switch in order", "Switch to Preview then Finder. Use two to four running apps. Review each switch separately.")

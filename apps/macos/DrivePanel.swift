@@ -45,8 +45,8 @@ import SwiftUI
             switch self {
             case .chrome: [
                 "Open Chrome and enter “coastal walks” in the address bar. Press Return.",
-                "Check the results in Chrome. Say “Proxa, show grid” and choose the area with the result.",
-                "Move the pointer onto the link. Say “Proxa, click” and review the target before clicking."
+                "Scan the results. Look for the site name just above each headline.",
+                "Choose a headline, or say “Do it for me” to switch to Drive."
             ]
             case .mail: [
                 "Open Mail and choose the account you want to write from.",
@@ -60,13 +60,13 @@ import SwiftUI
             ]
             case .news: [
                 "Open the headlines in Chrome. Look for a topic you want to read.",
-                "Pick a headline. Try “Proxa, show grid”, then “Proxa, grid five” for the centre of the screen.",
-                "Move the pointer onto the headline with “Proxa, move right 20”. Say “Proxa, click” and review."
+                "Compare the date and publisher on two headlines.",
+                "Choose a headline to read. Say “Do it for me” to switch to Drive."
             ]
             case .youtube: [
-                "Enter a title or start Drive and say “Proxa, search YouTube for ocean waves”.",
-                "Find the title and channel you want. Say “Proxa, show grid” and choose a region with “Proxa, grid two”.",
-                "Fine-tune with “Proxa, move down 20”. Say “Proxa, click” and review to open the video."
+                "Open YouTube. Enter a song title in the search field.",
+                "Compare the video title and channel name.",
+                "Choose a video, or say “Do it for me” to switch to Drive."
             ]
             }
         }

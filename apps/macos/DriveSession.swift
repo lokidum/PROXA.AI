@@ -23,6 +23,7 @@ import Cocoa
     }
 
     func beginDrive() {
+        guard !model.mode.teaching || DrivePanel.Topic(rawValue:model.driveTopic) != nil else { return }
         guard !model.practice, !model.guided, !model.checking, !voice.active, !model.recovered,
               model.input.isEmpty, island.phase == .idle, island.page == .drive else { return }
         model.refresh()
@@ -349,6 +350,8 @@ import Cocoa
         precondition(island.launchPlan == nil && island.request == nil && island.result == "Next, back or repeat")
         driveHeard("Proxa next")
         precondition(model.driveStep == 1 && model.mode.teaching)
+        driveHeard("Proxa dismiss")
+        precondition(model.driveTopic.isEmpty && !model.mode.teaching)
         precondition(DrivePanel.Topic.goal("help me edit a photo") == .photos)
         for topic in DrivePanel.Topic.allCases { precondition(topic.lessons.count == topic.steps.count) }
         model.mode = .selfDrive

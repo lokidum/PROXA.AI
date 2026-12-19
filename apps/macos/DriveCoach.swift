@@ -21,6 +21,7 @@ import AppKit
             case "back", "previous step": model.driveStep = max(0,model.driveStep-1)
             case "repeat", "repeat step", "help", "where was i", "simpler", "explain simply": break
             case "dismiss", "dismiss guide":
+                if model.continuous && model.mode.teaching { model.mode = .selfDrive }
                 model.driveTopic = ""
                 model.driveStep = 0
             default: return false
@@ -38,6 +39,10 @@ import AppKit
         return true
     }
 
+    var currentInstruction:String? {
+        guard model.continuous, let topic = DrivePanel.Topic(rawValue:model.driveTopic) else { return nil }
+        return model.coachHelp ? coachingHelp : instruction(topic,min(topic.steps.count-1,max(0,model.driveStep)))
+    }
     private func instruction(_ topic:DrivePanel.Topic,_ index:Int) -> String {
         let full = model.mode == .learn ? topic.lessons[index] : topic.steps[index]
         return model.simpleGuide ? String(full.prefix(while:{ $0 != "." })) + "." : full

@@ -167,7 +167,7 @@ struct ActivityItem: Identifiable {
                 Text(label).font(.system(size:21,weight:.semibold))
                 Spacer()
                 Button { owner.openWords(history:!history) } label: {
-                    Label(history ? "Words" : "Activity",systemImage:history ? "book" : "clock.arrow.circlepath")
+                    Label(history ? "Dictionary" : "History",systemImage:history ? "book" : "clock.arrow.circlepath")
                         .frame(minHeight:44).contentShape(.rect)
                 }.foregroundStyle(accent)
             }

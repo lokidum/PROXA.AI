@@ -49,9 +49,9 @@ private struct RailStyle: ButtonStyle {
             Button(action:owner.logo) {
                 WaveMark(state:badge,level:Double(model.samples.last ?? 0)).frame(width:39,height:39)
             }
-            .accessibilityLabel(state.expanded ? "Collapse Proxa" : "Open Proxa")
+            .accessibilityLabel(state.numbersID != nil ? "Stop numbered navigation" : state.expanded ? "Collapse Proxa" : "Open Proxa")
             .help("Drag to either side of a display")
-            .disabled(model.guided || state.phase == .approval || state.imageImport != nil)
+            .disabled(model.guided || state.phase == .approval || state.imageImport != nil || state.page == .meeting || state.page == .writing || (model.continuous && state.page == .compact))
             .simultaneousGesture(DragGesture(minimumDistance:8).onEnded { _ in
                 if !locked { owner.dockRail(at:NSEvent.mouseLocation) }
             })
@@ -80,7 +80,7 @@ private struct RailStyle: ButtonStyle {
                         .background(model.recording || model.meetingLive ? Ink.seaGlass : Ink.accent,in:Circle())
                 }.accessibilityLabel(model.meetingLive ? "Captions live" : model.continuous ? "End Drive" : model.active ? "Finish listening" : model.ready ? "Listen" : "Enable voice")
                 .help(model.recording ? "Listening" : "Listen continuously")
-                .disabled(state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
+                .disabled((state.page == .drive && model.mode.teaching && model.driveTopic.isEmpty && model.ready) || state.page == .meeting || state.page == .writing || model.guided || model.finishing || model.checking || state.phase == .approval || state.phase == .working || state.imageImport != nil || model.recovered || !model.input.isEmpty)
                 Button(action:owner.stop) {
                     StopCross().stroke(navy,style:StrokeStyle(lineWidth:2.7,lineCap:.round,lineJoin:.round))
                         .frame(width:19,height:19).frame(width:42,height:42)
@@ -179,7 +179,14 @@ private struct StopCross:Shape {
                 }
             case .working: working.transition(entrance)
             case .completed: completed.transition(entrance)
-            default: live.transition(entrance)
+            default:
+                if let step = owner.currentInstruction, model.recording, (!model.pointerVisible || UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool == false) {
+                    VStack(alignment:.leading,spacing:8) {
+                        Label(model.mode.shortTitle + " · Listening",systemImage:"mic.fill")
+                            .font(.headline).foregroundStyle(Ink.accent)
+                        Text(step).font(.system(size:16)).fixedSize(horizontal:false,vertical:true)
+                    }.padding(17).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).glass(24)
+                } else { live.transition(entrance) }
             }
         }
     }

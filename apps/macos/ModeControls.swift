@@ -84,9 +84,9 @@ enum ProxaMode:String,CaseIterable {
                             }
                         Toggle("Show coaching hints",isOn:$hints)
                         Toggle("Keep hints in one place",isOn:$fixed)
-                        Toggle("Reduce motion",isOn:$reduced)
-                        Stepper("Hint size · \(Int(size)) pt",value:$size,in:14...24,step:2)
-                        Stepper("Captions · \(Int(model.size)) pt",value:$model.size,in:20...48,step:2)
+                        Toggle("Reduce pointer motion",isOn:$reduced)
+                        Stepper("Hint size · \(Int(size)) pt",value:$size,in:14...22,step:2)
+                        Stepper("Command captions · \(Int(model.size)) pt",value:$model.size,in:20...48,step:2)
                         DrivePreference()
                     }.toggleStyle(.switch).padding(14).background(.white.opacity(0.55),in:.rect(cornerRadius:17))
                     row("Voice, permissions and accessibility","accessibility") { owner.show();owner.drawer(.settings) }

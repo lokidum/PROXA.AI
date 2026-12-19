@@ -3,7 +3,7 @@ import SwiftUI
 struct DrivePreference:View {
     @AppStorage("proxa.compact") private var compact = false
     var body:some View {
-        Toggle("Start with just the wave",isOn:$compact).toggleStyle(.switch)
+        Toggle("Start with just the logo",isOn:$compact).toggleStyle(.switch)
             .accessibilityHint("Keep Drive available in the menu bar without opening its guide on launch.")
     }
 }

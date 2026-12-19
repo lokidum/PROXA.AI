@@ -76,7 +76,12 @@ import AppKit
                 return .init(width:request?.isWord == true ? 410 : 352,height:request?.isWord == true ? 356 : 270)
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
             case .completed: return .init(width:undo == nil ? 280 : 310,height:72)
-            default: return .init(width:348,height:88)
+            default:
+                if model.continuous && model.recording && !model.driveTopic.isEmpty &&
+                    (!model.pointerVisible || UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool == false) {
+                    return .init(width:355,height:148)
+                }
+                return .init(width:348,height:88)
             }
         }
     }
