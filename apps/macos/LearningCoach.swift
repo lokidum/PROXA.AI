@@ -5,6 +5,59 @@ import SwiftUI
 /// observations live only in this session. Stop invalidates every pending turn.
 @MainActor @Observable final class LearningCoach {
     let library = LessonLibrary()
+    @ObservationIgnored private let research = GuideResearch()
+    private(set) var guidedTask:GuideLesson?
+    private(set) var stepIndex = 0
+    private(set) var evidence = ""
+    var showingEvidence = false
+    var activeDiagram:LearningSession.Diagram? {
+        if let guidedTask { return guidedTask.diagram(at:stepIndex) }
+        return session.diagram
+    }
+
+    private func pointToStep(_ lesson:GuideLesson,snapshot:LearningSnapshot,owner:App) {
+        guard owner.model.pointerVisible, LearningScreen.isCurrent(snapshot),
+              let label = lesson.target(at:stepIndex,app:snapshot.app,labels:snapshot.labels),
+              let point = snapshot.targets[label], !owner.rail.frame.contains(point), !owner.panel.frame.contains(point)
+        else { return }
+        owner.pointerPoint = point
+        owner.pointer.show(at:point,animated:false)
+        _ = owner.pointer.circleLesson(at:point)
+    }
+    private func forgetGuide() {
+        guidedTask = nil
+        stepIndex = 0
+        evidence = ""
+        showingEvidence = false
+    }
+
+    func displayGuide(_ lesson:GuideLesson) {
+        guidedTask = lesson
+        stepIndex = min(max(0,stepIndex),lesson.steps.count-1)
+        reply = lesson.steps[stepIndex]
+        source = lesson.guide.title + " · Step " + String(stepIndex+1) + " of " + String(lesson.steps.count)
+        evidence = lesson.section + "\n" + lesson.guide.url.absoluteString
+    }
+
+    private func continueGuide(_ key:String,owner:App) -> Bool {
+        if !evidence.isEmpty && ["show source","show the source","where did you get that"].contains(key) {
+            showingEvidence = true
+            return true
+        }
+        guard let lesson = guidedTask else { return false }
+        if let context, !LearningScreen.isCurrent(context) { changedApp(owner); return true }
+        switch key {
+        case "next","next step","continue","go on","done": stepIndex += 1
+        case "back","previous","previous step": stepIndex -= 1
+        case "repeat","repeat step","read aloud": break
+        default: return false
+        }
+        displayGuide(lesson)
+        if recent.last?.role == .teacher { recent.removeLast() }
+        remember(.teacher,reply)
+        announce(owner,force:["read aloud","repeat","repeat step"].contains(key),wordsOverride:reply)
+        return true
+    }
     var session = LearningSession()
     var input = ""
     var source = "Use the front app for context"
@@ -215,6 +268,8 @@ import SwiftUI
         thinking = false
     }
     func clear(resuming owner:App? = nil) {
+        research.clear()
+        forgetGuide()
         manualQuery = nil
         offeredGuide = nil
         readingGuide = ""
@@ -239,6 +294,8 @@ import SwiftUI
     func changedApp(_ owner:App) {
         guard let context, !LearningScreen.isCurrent(context) else { return }
         endHint(resuming:owner)
+        research.clear()
+        forgetGuide()
         self.context = nil
         revision = UUID()
         request.cancel()
@@ -306,6 +363,10 @@ import SwiftUI
             } else { library.ask(text) }
             return
         }
+        if continueGuide(key,owner:owner) {
+            if !submitted { input = draft }
+            return
+        }
         if pages.count > 1 {
             if let context, !LearningScreen.isCurrent(context) {
                 changedApp(owner)
@@ -334,6 +395,9 @@ import SwiftUI
             announce(owner,force:true)
             return
         }
+        let priorLesson = guidedTask
+        let priorStep = stepIndex
+        forgetGuide()
         request.cancel()
         resetParts()
         pending?.cancel()
@@ -344,7 +408,7 @@ import SwiftUI
         if (LearningSession.request(text) != nil && !LearningSession.isQuestion(text)) || ["new topic","new goal","start over","change goal"].contains(Command.normal(text)) {
             recent.removeAll()
         }
-        let origin = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+        let origin = manualPID ?? owner.front
         pending = Task { @MainActor [weak self, weak owner] in
             guard !Task.isCancelled else { return }
             guard (NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1) == origin else {
@@ -376,6 +440,15 @@ import SwiftUI
                     self.announce(owner)
                 }
             }
+            if let lesson = refresh ? priorLesson : query.asksForDiagram ? nil : GuideLesson.match(text,app:snapshot.app) {
+                if refresh { self.stepIndex = priorStep }
+                self.displayGuide(lesson)
+                self.pointToStep(lesson,snapshot:snapshot,owner:owner)
+                self.remember(.teacher,self.reply)
+                delegated = true
+                self.announce(owner,wordsOverride:self.reply)
+                return
+            }
             if let label = self.session.target, let point = snapshot.targets[label],
                owner.model.pointerVisible, !owner.rail.frame.contains(point), !owner.panel.frame.contains(point),
                LearningScreen.isCurrent(snapshot) {
@@ -393,7 +466,35 @@ import SwiftUI
             delegated = true
             self.thinking = true
             self.reply = "Thinking about your question…"
-            self.request.start(operation:{ await LocalTutor.answer(query) },deliver:{ [weak self, weak owner] result in
+            let explicit = GuideLesson.product(in:text)
+            let frontGuide = PublisherGuide.match(snapshot.app)
+            let validProduct = GuideLesson.allowsForeground(in:text)
+            // A display name alone must never cause a network request.
+            let candidate = validProduct ? explicit : nil
+            let publisher = candidate?.covers(text) == true ? candidate : nil
+            let research = self.research
+            let shouldCheck = !refresh && !query.asksForDiagram && LearningSession.isQuestion(text)
+            let appMatches = validProduct || (frontGuide == nil && !snapshot.app.isEmpty && text.localizedCaseInsensitiveContains(snapshot.app))
+            let appURL = shouldCheck && appMatches && (explicit == nil || explicit == frontGuide) ? LearningScreen.resourceApp(origin) : nil
+            var checked:GuideResearch.Evidence?
+            self.request.start(timeout:.seconds(20),operation:{ [weak self, weak owner] in
+                if shouldCheck {
+                    let found = await research.evidence(question:text,appURL:appURL,publisher:publisher,
+                        authorised:{ UserDefaults.standard.bool(forKey:GuideResearch.key) &&
+                            LearningScreen.resourceApp(origin) != nil && LearningScreen.isCurrent(snapshot) },
+                        current:{ self?.revision == token && owner?.model.mode == .learn && LearningScreen.isCurrent(snapshot) })
+                    guard !Task.isCancelled, self?.revision == token else { return .timedOut }
+                    if let found {
+                        let result = await ReferenceTutor.answer(text,passages:found.passages)
+                        if case .referenced = result {
+                            checked = found
+                            return result
+                        }
+                    }
+                }
+                guard !Task.isCancelled else { return .timedOut }
+                return await LocalTutor.answer(query)
+            },deliver:{ [weak self, weak owner] result in
                 guard let self, let owner, self.revision == token, owner.model.mode == .learn else { return }
                 self.thinking = false
                 guard LearningScreen.isCurrent(snapshot) else {
@@ -406,8 +507,13 @@ import SwiftUI
                     self.source = "On-device AI" + (query.controls.isEmpty ? "" : " · " + query.app)
                     self.showLesson(answer,stages:nodes)
                     self.rememberPart()
-                case .referenced:
-                    self.reply = "Please ask again."
+                case .referenced(let answer,let index,let quote):
+                    guard let checked, checked.passages.indices.contains(index),
+                          checked.passages[index].text.contains(quote) else { self.changedWindow(); return }
+                    self.source = checked.title
+                    self.evidence = checked.source + " · " + checked.passages[index].location + "\n" + quote
+                    self.showLesson(answer,stages:[])
+                    self.rememberPart()
                 case .unavailable(let reason):
                     self.source = "Local tutor unavailable"
                     self.reply = reason
@@ -435,7 +541,7 @@ import SwiftUI
         guard owner.model.mode == .learn, !owner.model.practice, !owner.model.guided,
               owner.island.page == .drive || (owner.model.continuous && owner.island.page == .compact),
               !reading && !thinking else { return }
-        guard let diagram = session.diagram, let example = MusicExample(diagram:diagram) else {
+        guard let diagram = activeDiagram, let example = MusicExample(diagram:diagram) else {
             audioNotice = "Choose a beat or melody step to hear an example."
             announce(owner,wordsOverride:audioNotice)
             return
@@ -479,7 +585,7 @@ import SwiftUI
             changedApp(owner)
             return
         }
-        let diagram = pages.count > 0 ? "" : session.diagram.map { " " + $0.description } ?? ""
+        let diagram = pages.count > 0 ? "" : activeDiagram.map { " " + $0.description } ?? ""
         let words = wordsOverride ?? (library.attached ? library.spokenText : message + diagram + (stages.isEmpty ? "" : ". " + stages.joined(separator:", then ")))
         if NSWorkspace.shared.isVoiceOverEnabled && !owner.model.continuous && !library.attached {
             NSAccessibility.post(element:owner.panel,notification:.announcementRequested,
@@ -506,7 +612,7 @@ import SwiftUI
             HStack(spacing:8) {
                 Image(systemName:owner.model.recording ? "mic.fill" : "book")
                     .foregroundStyle(Ink.accent)
-                Text(tutor.library.attached ? tutor.library.name : tutor.pages.count > 1 ? tutor.session.goal : tutor.session.heading).font(.system(size:16,weight:.semibold)).lineLimit(1)
+                Text(tutor.library.attached ? tutor.library.name : tutor.guidedTask?.section ?? (tutor.pages.count > 1 ? tutor.session.goal : tutor.session.heading)).font(.system(size:16,weight:.semibold)).lineLimit(1)
                 Spacer()
                 if tutor.reading || tutor.thinking || tutor.library.loading || tutor.library.answering { ProgressView().controlSize(.small) }
                 if !tutor.library.attached {
@@ -526,7 +632,7 @@ import SwiftUI
                         .accessibilityLabel(tutor.library.attached ? "Remove file and clear lesson" : "Learn from a file")
                         .help(tutor.library.attached ? "Remove file and clear lesson" : "Choose a local PDF, TXT or Markdown file")
                 }
-                if tutor.pages.count == 0, let diagram = tutor.session.diagram, MusicExample(diagram:diagram) != nil {
+                if tutor.pages.count == 0, let diagram = tutor.activeDiagram, MusicExample(diagram:diagram) != nil {
                     Button {
                         if tutor.playingExample { tutor.silence(resuming:owner) }
                         else { tutor.playExample(owner) }
@@ -555,7 +661,7 @@ import SwiftUI
                     .foregroundStyle(Ink.soft).font(.caption)
             } else if tutor.pages.count > 1 && !compact {
                 partControls
-            } else if !tutor.session.goal.isEmpty || tutor.reading || !tutor.audioNotice.isEmpty {
+            } else if !tutor.evidence.isEmpty || !tutor.session.goal.isEmpty || tutor.reading || !tutor.audioNotice.isEmpty {
                 Text(tutor.reading ? (tutor.readingGuide.isEmpty ? "Checking the front app…" : tutor.readingGuide) : !tutor.audioNotice.isEmpty ? tutor.audioNotice : tutor.source)
                     .foregroundStyle(Ink.soft).font(.caption).lineLimit(2)
             }
@@ -563,6 +669,12 @@ import SwiftUI
                 VStack(alignment:.leading,spacing:10) {
                 Text(verbatim:tutor.message).font(.system(size:17)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                     .frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
+                if !tutor.evidence.isEmpty {
+                    DisclosureGroup("Source",isExpanded:$tutor.showingEvidence) {
+                        Text(verbatim:tutor.evidence).font(.caption).textSelection(.enabled)
+                            .frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
+                    }.foregroundStyle(Ink.accent)
+                }
                 if let location = tutor.library.guideSource {
                     Text(verbatim:location).font(.caption).foregroundStyle(Ink.soft).textSelection(.enabled)
                 }
@@ -580,7 +692,7 @@ import SwiftUI
                     Text(verbatim:query).font(.subheadline).textSelection(.enabled)
                     Button("Review Google search",action:owner.searchManual)
                 }
-                if !tutor.library.attached && (tutor.manualQuery != nil || tutor.session.goal.isEmpty) && !tutor.reading {
+                if !tutor.library.attached && tutor.manualQuery != nil && !tutor.reading {
                     Button { tutor.respond("Use this guide",owner:owner) } label: {
                         Label("Use visible guide in Safari or Chrome",systemImage:"safari")
                     }.accessibilityHint("Reads the visible page text once using Accessibility")
@@ -596,11 +708,20 @@ import SwiftUI
                     }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Ink.mist,in:.rect(cornerRadius:12))
                 } else if !tutor.stages.isEmpty {
                     ConceptDiagram(stages:tutor.stages)
-                } else if tutor.pages.count == 0, let diagram = tutor.session.diagram {
+                } else if tutor.pages.count == 0, let diagram = tutor.activeDiagram {
                     LessonDiagram(diagram:diagram,slot:tutor.slot)
                 }
                 }
             }.id(String(tutor.pages.index) + tutor.message)
+            if tutor.guidedTask != nil && !compact {
+                HStack {
+                    Button("Back") { turn("back") }.disabled(tutor.stepIndex == 0)
+                    Spacer()
+                    Button("Repeat") { turn("repeat") }
+                    Spacer()
+                    Button("Next") { turn("next") }.disabled(tutor.stepIndex+1 >= (tutor.guidedTask?.steps.count ?? 0))
+                }.font(.headline).foregroundStyle(Ink.accent)
+            }
             if !compact {
                 HStack {
                     TextField(tutor.library.attached ? "Ask about this source" : tutor.pages.count > 0 ? "Ask a follow-up question" : tutor.manualQuery != nil ? "Ask about another app" : "What would you like to learn?",text:$tutor.input)

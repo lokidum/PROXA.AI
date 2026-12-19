@@ -55,6 +55,7 @@ enum ProxaMode:String,CaseIterable {
     @AppStorage("proxa.coach.reduce") private var reduced = false
     @AppStorage(TeacherPace.key) private var lessonPace = TeacherPace.natural
     @AppStorage("proxa.learning.voice") private var lessonVoice = true
+    @AppStorage(GuideResearch.key) private var automaticGuides = false
     @AppStorage("proxa.learning.vision") private var vision = false
     @AppStorage("proxa.coach.fixed") private var fixed = false
     @AppStorage("proxa.coach.enabled") private var hints = true
@@ -92,6 +93,10 @@ enum ProxaMode:String,CaseIterable {
                         Picker("Teacher pace",selection:$lessonPace) {
                             ForEach(TeacherPace.allCases,id:\.self) { pace in Text(pace.rawValue).tag(pace) }
                         }.pickerStyle(.segmented)
+                        Toggle("Check publisher guides automatically",isOn:$automaticGuides)
+                            .onChange(of:automaticGuides) { _, enabled in if !enabled { owner.tutor.clear() } }
+                        Text("For related questions, Proxa can request a fixed article from Apple, Blender, Image-Line, Ableton, Audacity, LibreOffice or Microsoft. The site sees your IP, topic and request time. Questions and screen content stay on this Mac.")
+                            .font(.caption).foregroundStyle(Ink.soft).fixedSize(horizontal:false,vertical:true)
                         Toggle("Read creative app controls visually",isOn:$vision)
                         Text("Learning only. Uses local text recognition with Screen Recording permission. No images are saved.").font(.caption).foregroundStyle(Ink.soft)
                         Toggle("Show coaching hints",isOn:$hints)

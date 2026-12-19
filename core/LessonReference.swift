@@ -106,3 +106,27 @@ struct LessonReference:Sendable {
         return results
     }
 }
+
+extension LessonReference {
+    /// Require more than incidental overlap. Preserve nearby definitions and split headings.
+    func supportingPassages(_ question:String) -> [Passage] {
+        let generic:Set<String> = ["open","create","make","use","start","using","change","app","work","learn","guide","software","new","please","does","find","set"]
+        let terms = Self.tokens(question).subtracting(generic)
+        guard !terms.isEmpty else { return [] }
+        let ranked = matches(question)
+        var result = [Passage]()
+        for hit in ranked {
+            guard let offset = passages.firstIndex(of:hit) else { continue }
+            var text = hit.text
+            var location = hit.location
+            if text.count < 100, passages.indices.contains(offset+1), passages[offset+1].text.count + text.count < 445 {
+                text += "\n" + passages[offset+1].text
+                location += " + " + passages[offset+1].location
+            }
+            let shared = terms.intersection(Self.tokens(text))
+            guard text.count >= 24, shared.count >= 2 || (terms.count == 1 && (shared.first?.count ?? 0) >= 5) else { continue }
+            result.append(Passage(location:location,text:text))
+        }
+        return result
+    }
+}

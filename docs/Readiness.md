@@ -59,3 +59,5 @@ Version 0.36.0 estimates 43 points. Two more video points reflect complete multi
 Version 0.37.0 holds at 43 points on the original scale. The earlier clip exports remain historical evidence. They do not demonstrate external editor control. Acceptance now needs guided edits in real applications, correct source selection on unfamiliar Macs, a live audio route and a consented meeting trial. A successful query preview does not establish publisher authenticity.
 
 Version 0.38.0 remains at 43 points. Eight official article requests and topic indexing passed on the development Mac. The browser path has synthetic Accessibility coverage. Verify a live page with permission, ask grounded follow-ups and complete an observed task in an unfamiliar app before crediting further screen or workflow readiness.
+
+Version 0.39.0 maintains the original 43 point estimate. Automatic retrieval has new evidence from previously unknown synthetic help and local model answers. That does not replace a real user completing an unfamiliar task or validate broad application control. Track those trials separately from deterministic lesson coverage.

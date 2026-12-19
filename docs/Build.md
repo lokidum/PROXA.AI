@@ -1,4 +1,4 @@
-# Proxa 0.38.0 | Build record
+# Proxa 0.39.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -305,3 +305,14 @@ The standard suite builds two offline harnesses. BrowserManualCheck uses a synth
 After running the tests, run `build.nosync/publisher-check --live` separately to send anonymous HTTPS requests to all eight listed public articles. Each article must contain a searchable topic term. This checks availability and indexing only. It cannot establish the accuracy of answers or compatibility with a particular installed version. No downloaded content is added to the repository.
 
 The app uses a transient URLSession with no cookie, credential or response stores. Redirects are refused. The reader bounds decoded responses to 1 MiB and restricts the response format to the expected HTML or Markdown. No remote script, link or media is loaded by the parser. Browser content is separate from the catalogue and cannot supply a URL to the downloader.
+
+## Automatic lessons in 0.39.0
+
+The default suite exercises topic selection, conflicting products, version mismatches, dynamic evidence lookup, source precedence, cancellation, cached reuse and revocation without network access. Run the following optional integration test on a Mac with Apple Intelligence available. It creates a temporary fictional app with a Markdown guide, asks two questions, validates quoted evidence and removes the fixture. It does not require a real app window, Accessibility access or a microphone.
+
+```sh
+swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/UnfamiliarAppCheck.swift -o build.nosync/unfamiliar
+build.nosync/unfamiliar
+```
+
+A separate exploratory check of raw publisher passages in 0.38 found four matches per question, but the model returned an attributed answer for only one of the three questions. The Calc and VS Code questions had no verified generated answer. The reviewed steps in 0.39 cover common tasks without relying on generation. Wider answer quality, live app behaviour and screen targets still require acceptance tests.

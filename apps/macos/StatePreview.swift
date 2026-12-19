@@ -68,6 +68,9 @@ import SwiftUI
         model.mode = .learn
         position()
         _ = capture(card,"learning")
+        tutor.displayGuide(GuideLesson.match("How do I split a strip in Blender?",app:"Finder")!)
+        _ = capture(card,"automatic-lesson")
+        tutor.clear()
         tutor.session.respond("I want to learn music",app:"FL Studio",labels:[])
         tutor.source = "FL Studio · Example lesson"
         _ = capture(card,"music")

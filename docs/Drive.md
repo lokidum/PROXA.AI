@@ -166,3 +166,15 @@ Only use the browser command on pages you are comfortable sharing with the on-de
 | LibreOffice Calc | [SUM](https://help.libreoffice.org/latest/en-GB/text/scalc/01/func_sum.html?DbPAR=CALC) |
 
 Each direct source covers one topic. Check the software version before following a step. Up to 512 passages or 120,000 characters are indexed. Long articles such as the Ableton chapter can be partial. A blocked page or redirect never triggers an automatic search. For [Premiere trimming](https://helpx.adobe.com/premiere/desktop/edit-projects/trim-clips/trim-a-clip.html), open Adobe Help in your browser. The direct request was declined during testing.
+
+## Automatic teaching in 0.39.0
+
+Start with a question. For example, ask “How do I open the Command Palette in VS Code?” or, with iMovie in front, “How do I trim a clip?” Say “Next”, “Back” or “Repeat” to work at your own pace. “Show source” reveals the relevant guide section. The earlier manual controls are optional.
+
+1. A source you explicitly selected takes precedence until you remove it.
+2. For covered tasks, Proxa uses original offline practice steps based on the publisher sections linked above. No network or language model is needed for those steps. They cover selected tasks across eight products. Check the cited version when your controls differ.
+3. For other eligible questions, the on-device tutor looks for relevant help inside the front app. Proxa can use readable manuals from previously unknown apps. It labels bundled material as unverified and requires supporting text before attributing a model answer to it.
+4. If you have enabled automatic publisher lookup in Settings, a question naming a supported product and related topic can retrieve a fixed public article. The front app’s display name alone cannot initiate a web request. The selected site receives the request and can infer its subject, your IP address and time. No question, account credential, screenshot or file is sent. Switching this off clears the lesson.
+5. If no answer can be verified, the on-device tutor may give general help without a manual citation. It can be wrong. A cited passage shows the evidence used and does not guarantee the answer applies to every version.
+
+The session keeps a single retrieved source in memory. Stop clears it. This is retrieval during a conversation. Proxa does not retrain model weights, download whole websites or grant a manual permission to run commands.

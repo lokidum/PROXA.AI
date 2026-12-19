@@ -1,4 +1,4 @@
-# Proxa 0.38.0 | Voice control for Mac
+# Proxa 0.39.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -10,11 +10,11 @@ Open Proxa in your personal Applications folder. The **Hurricane P logo** in the
 
 ## Learn the app in front of you
 
-Say **“Find the manual”** or select the book in Learning mode. Proxa looks for readable guides packaged with the front Mac app. Ask about a term, then say **“Show source”** to check the excerpt. Stop clears the lesson.
+Ask **“How do I split a strip in Blender?”** or **“How do I make a beat in FL Studio?”**. Proxa chooses the lesson, explains the first step and shows its source. Say **Next**, **Back** or **Repeat**. A recognised front app can supply the product name.
 
-Say **“Find the manual for Blender”**, even on a Mac without Blender. Proxa shows the topic and destination. Say **“Load guide”** to fetch that article, then ask **“How do I split a strip?”**. Say **“Show source”** to check the passage. Only the fixed public page is requested. The publisher sees a normal web request. Your question and screen stay on this Mac.
+For other questions Proxa can look through the active app’s own local help and check the answer against an excerpt. This happens during the lesson. You do not need to search for the manual. If a matching source is unavailable, the local tutor can still provide general guidance, labelled separately.
 
-For other software, open its documentation in Safari or Chrome, focus the page and say **“Use this guide”**. Proxa takes a single local reading of fully visible static text using Accessibility. Check the displayed site and relevant version. Say **“Remove guide”** before switching sources. A reviewed Google search, pasted excerpt and local document are also available. [Guide coverage and limits](docs/Drive.md#online-guides-in-0380)
+**Settings > Check publisher guides automatically** is optional. It allows fixed article requests for supported products named in a relevant question. The site sees the topic, your IP address and the time. Your questions and screen stay on your Mac. [How Proxa chooses a source](docs/Drive.md#automatic-teaching-in-0390)
 
 ## Live captions
 

@@ -488,6 +488,18 @@ final class Strip: NSPanel {
             checkVideoStudio()
             stop()
             subtitles.smoke(self)
+            model.mode = .learn
+            island.page = .compact
+            tutor.displayGuide(GuideLesson.match("How do I split a strip in Blender?",app:"Finder")!)
+            let firstStep = tutor.reply
+            tutor.respond("next",owner:self)
+            precondition(tutor.reply != firstStep && tutor.stepIndex == 1 && !tutor.library.attached)
+            tutor.respond("back",owner:self)
+            precondition(tutor.reply == firstStep)
+            tutor.respond("show source",owner:self)
+            precondition(tutor.showingEvidence && tutor.evidence.contains("docs.blender.org"))
+            stop()
+            precondition(tutor.evidence.isEmpty && tutor.guidedTask == nil)
             precondition(requestManual("Find the manual for Blender",origin:-1))
             precondition(tutor.manualQuery == "blender macOS official user manual" && island.launchPlan == nil)
             precondition(tutor.offeredGuide == .blender && !tutor.reading)
@@ -711,7 +723,7 @@ final class Strip: NSPanel {
             stop()
             model.mode = .learn
             openDrive()
-            tutor.respond(text,owner:self)
+            tutor.respond(text,owner:self,manualPID:pid)
             return
         }
         guideAfterLaunch = island.page == .drive && !model.driveTopic.isEmpty && !fromVoice

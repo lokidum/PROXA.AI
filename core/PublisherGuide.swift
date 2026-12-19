@@ -57,3 +57,21 @@ enum PublisherGuide: String, CaseIterable, Sendable {
         }
     }
 }
+
+extension PublisherGuide {
+    /// Allow a fixed publisher request only when the task belongs to that article.
+    func covers(_ question:String) -> Bool {
+        let terms = Set(question.lowercased().split { !$0.isLetter }.map(String.init))
+        let topic:Set<String> = switch self {
+        case .blender: ["strip","strips","sequencer"]
+        case .flStudio: ["rack","sequencer","channel","channels"]
+        case .vsCode: ["palette","explorer","minimap","sidebar","breadcrumbs","tabs"]
+        case .iMovie: ["trim","trimming","shorten"]
+        case .finalCut: ["ripple","trimming","trim"]
+        case .ableton: ["record","recording","clips","overdub","overdubbing"]
+        case .audacity: ["record","recording","export","exporting","microphone"]
+        case .calc: ["sum","total"]
+        }
+        return !terms.isDisjoint(with:topic)
+    }
+}

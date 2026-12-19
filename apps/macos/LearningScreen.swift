@@ -50,7 +50,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             "Run","Build","Test","Debug","Run and debug","Debug console","Source control","Explorer",
             "Extensions","Navigator","Show navigator","Hide navigator","Project navigator","Inspector",
             "Show inspector","Hide inspector","Terminal","Problems","Output","Editor","Preview",
-            "Media Pool","Project panel","Titles","Deliver","Share file","Timeline","Media","Cut","Trim","Effects library","Transitions","Captions","Colour","Color",
+            "Split Editor","Media Pool","Project panel","Titles","Deliver","Share file","Timeline","Media","Cut","Trim","Effects library","Transitions","Captions","Colour","Color",
             "Audio","Video","Text","Add text","Layers","Properties","Design","Uploads","Elements",
             "Brush","Eraser","Crop","Transform","Move","Select","Mask","Opacity","Canvas","Artboard"
         ]
@@ -63,6 +63,15 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         if key.hasSuffix("…") { key.removeLast() }
         if key.hasSuffix("...") { key.removeLast(3) }
         return vocabulary[key.lowercased()]
+    }
+
+    static func resourceApp(_ pid:pid_t) -> URL? {
+        guard pid > 0, pid != getpid(), !IsSecureEventInputEnabled(),
+              let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
+              app.activationPolicy == .regular, let id = MacWorkspace.identity(app), allowed(id),
+              let url = app.bundleURL, url.isFileURL,
+              (try? url.resourceValues(forKeys:[.volumeIsLocalKey]).volumeIsLocal) == true else { return nil }
+        return url
     }
 
     private static func allowed(_ identity:AppIdentity) -> Bool {
