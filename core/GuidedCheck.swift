@@ -82,9 +82,19 @@ struct GuidedCheck {
                 delivered = true
                 return candidate
             }
+            // Dictation can combine the interrupted command and its wake phrase
+            // in one result. Only the reserved suffix may leave this monitor.
+            let words = segment.split { $0.isWhitespace || $0.isPunctuation }
+            if words.count > 2, words.suffix(2).map({ $0.lowercased() }) == ["proxa", "stop"] {
+                delivered = true
+                return words.suffix(2).joined(separator: " ")
+            }
             if final {
-                let words = segment.lowercased().split { $0.isWhitespace || $0.isPunctuation }
-                previousWake = words == ["proxa"] && validRange(start,end) ? (segment,end) : nil
+                if let last = words.last, last.lowercased() == "proxa", validRange(start,end) {
+                    previousWake = (words.count == 1 ? segment : String(last), end)
+                } else {
+                    previousWake = nil
+                }
             }
             return nil
         }

@@ -76,6 +76,29 @@ func runGuidedTests() {
         check(gate.interruption(split ? "Stop!" : "Proxa stop",final:false,start:1,end:2) == (split ? "Proxa, Stop!" : "Proxa stop"),"wake interrupts after previous final segments")
         check(gate.interruption("Proxa stop",final:true,start:0,end:1) == nil,"wake delivered once")
     }
+    for final in [true, false] {
+        for text in ["New tab Proxa stop", "Open Chrome, PROXA. STOP!", "Draft this. Proxa, stop."] {
+            var gate = GuidedCheck.WakeGate()
+            let signal = gate.interruption(text, final:final, start:0, end:2)
+            check(signal?.lowercased() == "proxa stop", "only the exact wake suffix leaves the monitor")
+            check(gate.interruption("Proxa stop", final:true, start:0, end:3) == nil, "one interruption per capture")
+            check(GuidedCheck.StopEvidence(text) != .wake, "mixed speech is not standalone wake evidence")
+        }
+        for text in ["Draft bus stop", "New tab proxy stop", "Open Chrome stop", "New tab Proxa stop tomorrow",
+                     "Open Chrome Proxa nonstop", "Draft preproxa stop", "Search for Proxa bus stop"] {
+            var gate = GuidedCheck.WakeGate()
+            check(gate.interruption(text, final:final, start:0, end:2) == nil, "no inferred wake suffix")
+        }
+        var split = GuidedCheck.WakeGate()
+        check(split.interruption("New tab, Proxa", final:final, start:0, end:1) == nil, "no cancellation on a name")
+        let next = split.interruption("Stop!", final:false, start:1.1, end:1.5)
+        check(next == (final ? "Proxa Stop!" : nil), "only a confirmed name can join the next segment")
+    }
+    for gap in [-0.1, 1.2, 3] {
+        var split = GuidedCheck.WakeGate()
+        _ = split.interruption("New tab Proxa", final:true, start:0, end:1)
+        check(split.interruption("Stop", final:true, start:1 + gap, end:5) == nil, "reject stale or overlapping mixed wake")
+    }
     var wakeSequence = GuidedCheck.WakeGate()
     check(wakeSequence.interruption("Proxa",final:false,start:0,end:1) == nil && wakeSequence.interruption("Stop",final:true,start:1,end:2) == nil,"revised partial cannot create wake evidence")
     check(wakeSequence.interruption("Proxa",final:true,start:0,end:1) == nil && wakeSequence.interruption("Draft",final:true,start:1,end:1.2) == nil &&
