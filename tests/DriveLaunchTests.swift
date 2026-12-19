@@ -1,6 +1,34 @@
 import Foundation
 
 func checkDriveLaunch() {
+    for phrase in ["open result two", "open result four", "open result 01", "open the second link"] {
+        check(ActionPolicy.navigation(phrase) == nil, "never launch a result phrase as an app")
+    }
+    for phrase in ["Show results.", "Show search results", "list results"] {
+        check(ResultCommand.parse(phrase) == .show, "request a visible result list")
+    }
+    for phrase in ["open link", "Open the link!"] {
+        check(ResultCommand.parse(phrase) == .single, "unqualified link is not a numbered choice")
+    }
+    for phrase in ["hide results", "Dismiss results."] {
+        check(ResultCommand.parse(phrase) == .dismiss, "dismiss results")
+    }
+    for (index, cardinal, ordinal, digit) in [(1,"one","first","1st"), (2,"two","second","2nd"), (3,"three","third","3rd")] {
+        for phrase in ["Open result \(cardinal)", "open result \(index).", "open the \(ordinal) link",
+                       "Click the \(ordinal) result", "open \(ordinal) result", "open the \(digit) link", "click link \(index)"] {
+            check(ResultCommand.parse(phrase) == .open(index), "bounded one-based result number")
+        }
+    }
+    for phrase in ["open result", "open results", "open result zero", "open result 4", "open result -1",
+                   "open result 01", "open result two then send", "open the fourth link", "open result1", "open link2", "open the first",
+                   "open the first result again", "open result 1.2", "show results then click", "open result two or three",
+                   "open result to", "open result\n1", "open result \u{202E}1", "open link now", "click the link"] {
+        check(ResultCommand.parse(phrase) == .invalid, "malformed result commands cannot become app launches")
+    }
+    for phrase in ["open Chrome", "open the Canva link", "open Canva", "search for links", "draft open result one",
+                   "Proxa show results", "click here", "show grid", "Open Chrome and search Canva then open link"] {
+        check(ResultCommand.parse(phrase) == nil, "leave unrelated routes alone")
+    }
     let search = UUID()
     let wrongID = UUID()
     func app(_ pid: pid_t = 101, path: String = "/Applications/Google Chrome.app",

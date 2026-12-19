@@ -13,6 +13,7 @@ enum ActionPolicy {
             "click the first result","open the first result","click first result"].contains(phrase) {
             return .followCanva
         }
+        guard ResultCommand.parse(command) == nil else { return nil }
         if case .browser(let browser) = Command.parse(command) {
             if let query = browser.query {
                 let words = query.lowercased().split { !$0.isLetter && !$0.isNumber }

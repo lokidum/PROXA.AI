@@ -6,6 +6,7 @@ import Accelerate
 @main @MainActor struct DriveSpeechCheck {
     enum Sample:String, CaseIterable {
         case chrome = "Open Chrome", tab = "New tab", canva = "Search for Canva"
+        case show = "Show results", choose = "Open result two", dismiss = "Dismiss results"
         case follow = "Open the link"
         case combined = "Open Chrome and open a new tab and search for Canva then open the link"
         case posters = "Search for Canva poster templates"
@@ -18,6 +19,9 @@ import Accelerate
             case .chrome: return ActionPolicy.navigation(command) == .launch("Chrome")
             case .tab: return ActionPolicy.navigation(command) == .browser(.newTab)
             case .canva: return ActionPolicy.navigation(command) == .browser(.searchCanva(.home,follow:false))
+            case .show: return ResultCommand.parse(command) == .show
+            case .choose: return ResultCommand.parse(command) == .open(2)
+            case .dismiss: return ResultCommand.parse(command) == .dismiss
             case .follow: return ActionPolicy.navigation(command) == .followCanva
             case .combined: return ActionPolicy.navigation(command) == .browser(.searchCanva(.home,follow:true))
             case .posters: return ActionPolicy.navigation(command) == .browser(.searchCanva(.posters,follow:false))

@@ -14,6 +14,10 @@ import Foundation
         var privateMode = false
         var changedWindow = false
         var values = [Int]()
+        var titles = [Int:String]()
+        var addresses = [Int:String]()
+        var frames = [Int:CGRect]()
+        var busy = false
 
         func focused() -> (window: Int, focus: Int) {
             reads += 1
@@ -22,10 +26,10 @@ import Foundation
         func text(_ node: Int, _ key: String) -> String? {
             switch key {
             case "AXRole": roles[node]
-            case "AXTitle": title
+            case "AXTitle": node == 0 ? title : titles[node]
             case "AXSubrole": node == 0 ? "AXStandardWindow" : node == 11 ? "AXSecureTextField" : nil
             case "AXDOMTag": node == 14 ? "form" : nil
-            case "AXURL": reads > 1 ? secondURL ?? url : url
+            case "AXURL": node == 2 ? (reads > 1 ? secondURL ?? url : url) : addresses[node]
             case "AXValue": value(node)
             default: nil
             }
@@ -35,7 +39,7 @@ import Foundation
             return node == 4 ? "Open the piano roll." : node == 9 ? "Adjust the notes." : "private"
         }
         func flag(_ node: Int, _ key: String) -> Bool {
-            (key == "AXEditable" && node == 6) || (key == "AXHidden" && node == 12) ||
+            (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && node == 12) ||
                 (key == "AXPrivateBrowsing" && privateMode)
         }
         func parent(_ node: Int) -> Int? { node == 4 ? 3 : 2 }
@@ -44,11 +48,100 @@ import Foundation
             guard result.count <= limit else { throw BrowserManual.Failure.rejected }
             return result
         }
-        func frame(_ node: Int) -> CGRect? { CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
+        func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
         func writable(_ node: Int) -> Bool { node == 13 }
     }
 
+    private static func checkResults() throws {
+        let google = "https://www.google.com/search?q=coastal+walks&hl=en"
+        let youtube = "https://www.youtube.com/results?search_query=ocean"
+        let target = "https://www.parks.gov.au/trails?region=south"
+        func example() -> Fixture {
+            let tree = Fixture()
+            tree.url = google
+            tree.roles[20] = "AXHeading"
+            tree.roles[21] = "AXLink"
+            tree.links[2] = [20]
+            tree.links[20] = [21]
+            tree.addresses[21] = target
+            tree.titles[21] = "  Southern   walks  "
+            tree.frames[21] = CGRect(x: 10, y: 130, width: 230, height: 30)
+            tree.frames[20] = tree.frames[21]
+            return tree
+        }
+        func rejects(_ change: (Fixture) -> Void) {
+            let tree = example()
+            change(tree)
+            let result = try? BrowserManual.collectResults(tree)
+            precondition(result == nil, "Invalid result was accepted")
+        }
+        let tree = example()
+        let single = try BrowserManual.collectResults(tree)
+        precondition(single?.rows.count == 1 && single?.rows.first?.title == "Southern walks")
+        precondition(single?.rows.first?.url.absoluteString == target && tree.reads == 2)
+        precondition(tree.values.isEmpty)
+        let many = example()
+        for (offset, slug) in ["one", "two", "one", "three", "four"].enumerated() {
+            let id = 30 + offset * 2
+            many.roles[id] = "AXLink"
+            many.roles[id + 1] = "AXHeading"
+            many.links[2]?.append(id)
+            many.links[id] = [id + 1]
+            let frame = CGRect(x: 15, y: 20 + 30 * offset, width: 200, height: 22)
+            many.frames[id] = frame
+            many.frames[id + 1] = frame
+            many.titles[id + 1] = slug
+            many.addresses[id] = "https://www.parks.gov.au/" + slug
+        }
+        let list = try BrowserManual.collectResults(many)
+        precondition(list?.rows.map(\.title) == ["one", "two", "three"])
+        let video = example()
+        video.url = youtube
+        video.addresses[21] = "https://www.youtube.com/watch?v=ABCdef_12-3&list=playlist"
+        let videos = try BrowserManual.collectResults(video)
+        precondition(videos?.rows.first?.url.absoluteString == "https://www.youtube.com/watch?v=ABCdef_12-3")
+        for url in ["https://www.youtube.com/redirect?v=ABCdef_12-3", "https://www.youtube.com/watch?v=ABCdef_12-3&v=ABCdef_12-3",
+                    "https://www.youtube.com/watch?v=short", "https://www.youtube.com/watch?v=ABCdef_12%2F3", target] {
+            rejects { $0.url = youtube; $0.addresses[21] = url }
+        }
+        for url in ["https://evil.example.org/search?q=walks", "https://www.google.com.evil.org/search?q=walks",
+                    "https://www.google.com/search?q=walks&q=other", "https://www.google.com/search?q=+++",
+                    "https://www.google.com/search", "https://www.google.com/maps?q=walks",
+                    "https://www.youtube.com/results?q=walks", "https://www.google.com:443/search?q=walks",
+                    "https://www.google.com/search?q=%00", "https://www.%67oogle.com/search?q=walks"] { rejects { $0.url = url } }
+        for url in ["javascript:alert(1)", "file:///tmp/test", "http://www.parks.gov.au/", "https://127.0.0.1/",
+                    "https://[::1]/", "https://0x7f.0.0.1/", "https://host.local/", "https://localhost/",
+                    "https://admin@www.parks.gov.au/", "https://www.parks.gov.au:443/", "https://www.%70arks.gov.au/",
+                    "https://google.com/url?url=other", "https://www.google.co.uk/url?q=other", "https://ads.doubleclick.net/path",
+                    "https://www.googleadservices.com/pagead/aclk", "https://www.parks.gov.au/redirect?next=other",
+                    "https://www.parks.gov.au/%0Dpath", "https://www.parks.gov.au/%5Chost",
+                    "https://www.parks.gov.au/?url=https%3A%2F%2Fother.org", "https://www.parks.gov.au/get.pkg"] {
+            rejects { $0.addresses[21] = url }
+        }
+        rejects { $0.changedWindow = true }
+        rejects { $0.busy = true }
+        rejects { $0.privateMode = true }
+        rejects { $0.secondURL = google + "&page=2" }
+        rejects { $0.links[0] = [1, 2, 7] }
+        rejects { $0.links[2] = [21] }
+        rejects { $0.links[2] = [14]; $0.links[14] = [20] }
+        rejects { $0.links[2] = [6]; $0.links[6] = [20] }
+        rejects { $0.links[2] = [12]; $0.links[12] = [20] }
+        rejects { $0.links[2] = [7]; $0.links[7] = [20] }
+        rejects { $0.links[2] = Array(repeating: 20, count: 1_281) }
+        rejects { $0.titles[21] = String(repeating: "x", count: 241) }
+        rejects { $0.titles[21] = "Hidden\u{202e}host" }
+        rejects { $0.frames[21] = CGRect(x: 300, y: 130, width: 110, height: 30) }
+        rejects { $0.frames[20] = CGRect(x: 10, y: 200, width: 110, height: 30) }
+        let changed = example()
+        changed.addresses[21] = "https://www.parks.gov.au/other"
+        let reread = try BrowserManual.collectResults(changed)
+        precondition(single != reread)
+        print("Offline Chrome result visibility, ordering, scope and destination checks passed")
+    }
+
     static func main() async throws {
+        try checkResults()
         let example = Fixture()
         example.active = 4
         let result = try BrowserManual.collect(example)
@@ -84,6 +177,8 @@ import Foundation
         let cancelled = Task.detached {
             withUnsafeCurrentTask { $0?.cancel() }
             do { _ = try BrowserManual.collect(Fixture()); fatalError("Cancellation ignored") }
+            catch is CancellationError {}
+            do { _ = try BrowserManual.collectResults(Fixture()); fatalError("Result cancellation ignored") }
             catch is CancellationError {}
         }
         try await cancelled.value

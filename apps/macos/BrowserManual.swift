@@ -7,11 +7,18 @@ enum BrowserManual {
     typealias Result = (reference: LessonReference, name: String)
 
     @MainActor static func read(pid: pid_t) async -> Result? {
+        await readPage(pid: pid, chromeOnly: false) { try collect($0) }
+    }
+
+    @MainActor private static func readPage<Output: Sendable>(
+        pid: pid_t, chromeOnly: Bool, collect: @escaping @Sendable (LiveTree) throws -> Output?
+    ) async -> Output? {
         guard !Task.isCancelled, pid > 0, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
               let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
               app.activationPolicy == .regular, !app.isTerminated,
-              let bundle = app.bundleIdentifier, let requirement = requirement(for: bundle) else { return nil }
-        let worker = Task.detached(priority: .userInitiated) { () -> Result? in
+              let bundle = app.bundleIdentifier, !chromeOnly || bundle == "com.google.Chrome",
+              let requirement = requirement(for: bundle) else { return nil }
+        let worker = Task.detached(priority: .userInitiated) { () -> Output? in
             guard !Task.isCancelled, signed(pid, requirement) else { return nil }
             let tree = LiveTree(pid: pid)
             return try? collect(tree)
@@ -230,5 +237,166 @@ enum BrowserManual {
                   let result = values as? [Node], result.count == count else { throw Failure.rejected }
             return result
         }
+    }
+}
+
+extension BrowserManual {
+    struct ResultRow: Equatable, Sendable {
+        let title: String
+        let url: URL
+        let frame: CGRect
+    }
+
+    // These retained handles are only compared for identity. AX reads never
+    // leave the isolated worker and no element is pressed or otherwise acted on.
+    fileprivate struct PageIdentity: Equatable, @unchecked Sendable {
+        let window: AXUIElement
+        let area: AXUIElement
+    }
+
+    struct ResultPage: Equatable, Sendable {
+        let address: String
+        let viewport: CGRect
+        let rows: [ResultRow]
+        fileprivate var identity: PageIdentity?
+
+        init(address: String, viewport: CGRect, rows: [ResultRow]) {
+            self.address = address
+            self.viewport = viewport
+            self.rows = rows
+        }
+    }
+
+    @MainActor static func results(pid: pid_t) async -> ResultPage? {
+        await readPage(pid: pid, chromeOnly: true) { tree in
+            try collectResults(tree) { PageIdentity(window: $0, area: $1) }
+        }
+    }
+
+    private enum Engine { case google, youtube }
+
+    // Compare the original authority with the parsed DNS name. This excludes
+    // ports, credentials, escaped hostnames, IP literals and Unicode lookalikes.
+    private static func webAddress(_ raw: String) -> (String, URLComponents)? {
+        guard raw.utf8.count <= 4096, raw.hasPrefix("https://"), let name = host(raw),
+              raw.dropFirst(8).prefix(while: { !"/?#".contains($0) }).lowercased() == name,
+              let decoded = raw.removingPercentEncoding, !decoded.contains("\\"),
+              decoded.unicodeScalars.allSatisfy({ !$0.properties.isDefaultIgnorableCodePoint && !CharacterSet.controlCharacters.contains($0) }),
+              let parts = URLComponents(string: raw), parts.port == nil,
+              let suffix = name.split(separator: ".").last, suffix.count >= 2,
+              suffix.allSatisfy({ $0.isASCII && $0.isLetter }),
+              !name.split(separator: ".").contains(where: { $0.hasPrefix("xn--") }),
+              !["local", "localhost", "internal", "home", "lan", "intranet", "arpa", "onion", "test", "invalid", "example"].contains(suffix)
+        else { return nil }
+        return (name, parts)
+    }
+
+    private static func engine(_ source: String) -> Engine? {
+        guard let (name, parts) = webAddress(source), parts.fragment == nil else { return nil }
+        let engine: Engine
+        switch (name, parts.percentEncodedPath) {
+        case ("www.google.com", "/search"), ("www.google.com.au", "/search"): engine = .google
+        case ("www.youtube.com", "/results"): engine = .youtube
+        default: return nil
+        }
+        let key = engine == .google ? "q" : "search_query"
+        let queries = parts.queryItems?.filter { $0.name == key } ?? []
+        guard queries.count == 1, let value = queries[0].value,
+              !value.replacingOccurrences(of: "+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return engine
+    }
+
+    private static func destination(_ raw: String, engine: Engine) -> URL? {
+        guard let (name, parts) = webAddress(raw) else { return nil }
+        let items = parts.queryItems ?? []
+        if engine == .youtube || name == "www.youtube.com" || name == "youtube.com" {
+            let ids = items.filter { $0.name == "v" }
+            guard ["www.youtube.com", "youtube.com"].contains(name), parts.percentEncodedPath == "/watch",
+                  ids.count == 1, let id = ids[0].value, id.utf8.count == 11,
+                  id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") })
+            else { return nil }
+            return URL(string: "https://www.youtube.com/watch?v=" + id)
+        }
+        let blocked = ["google.com", "google.com.au", "googleadservices.com", "googlesyndication.com",
+                       "doubleclick.net", "youtu.be", "youtube.com", "bit.ly", "t.co", "tinyurl.com", "goo.gl"]
+        let path = parts.path.lowercased()
+        let redirects = ["url", "redirect", "redirector", "out", "aclk", "pagead", "adclick", "linkout"]
+        let targetKeys = ["url", "redirect", "redirect_uri", "redirect_url", "target", "destination", "dest", "next", "continue", "return", "returnto"]
+        guard !blocked.contains(where: { name == $0 || name.hasSuffix("." + $0) }),
+              !name.split(separator: ".").contains("google"),
+              !path.contains("://"), !path.contains("%"), !path.hasPrefix("//"),
+              !path.split(separator: "/").contains(where: { redirects.contains(String($0)) }),
+              !items.contains(where: { targetKeys.contains($0.name.lowercased()) || $0.value?.contains("//") == true }),
+              ![".dmg", ".pkg", ".zip", ".exe", ".mobileconfig", ".app"].contains(where: path.hasSuffix),
+              let url = parts.url, url.host?.lowercased() == name else { return nil }
+        return url
+    }
+
+    private static func resultTitle(_ raw: String?) -> String? {
+        guard let raw, raw.utf8.count <= 1024, !raw.unicodeScalars.contains(where: {
+            $0.properties.isDefaultIgnorableCodePoint || CharacterSet.controlCharacters.contains($0)
+        }) else { return nil }
+        let title = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return title.isEmpty || title.count > 240 ? nil : title
+    }
+
+    /// Only a visible heading paired with a visible link is a choice. Chrome
+    /// can nest either role inside the other, with groups between them.
+    static func collectResults<T: Tree>(_ tree: T) throws -> ResultPage? {
+        try collectResults(tree, identify: { _, _ in nil })
+    }
+
+    private static func collectResults<T: Tree>(
+        _ tree: T, identify: (T.Node, T.Node) -> PageIdentity?
+    ) throws -> ResultPage? {
+        try Task.checkCancellation()
+        let page = try snapshot(tree)
+        guard let engine = engine(page.address) else { return nil }
+        typealias Link = (url: URL, frame: CGRect, title: String?)
+        typealias Heading = (frame: CGRect, title: String?)
+        let budget = 1_280
+        var stack: [(T.Node, Link?, Heading?)] = try tree.children(page.area, limit: budget).reversed().map { ($0, nil, nil) }
+        var count = stack.count
+        var rows = [ResultRow]()
+        while let (node, inheritedLink, inheritedHeading) = stack.popLast() {
+            try Task.checkCancellation()
+            guard let role = try tree.text(node, "AXRole"), contentRoles.contains(role),
+                  try safe(tree, node) else { continue }
+            var link = inheritedLink
+            var heading = inheritedHeading
+            if role == "AXLink" || role == "AXHeading" {
+                guard let frame = try tree.frame(node), !frame.isEmpty, page.viewport.contains(frame) else { continue }
+                let title = try resultTitle(tree.text(node, "AXTitle")) ?? resultTitle(tree.text(node, "AXDescription"))
+                if role == "AXLink" {
+                    guard link == nil, let raw = try tree.text(node, "AXURL"),
+                          let url = destination(raw, engine: engine) else { continue }
+                    link = (url, frame, title)
+                } else {
+                    heading = (frame, title)
+                }
+            } else if role == "AXStaticText" {
+                guard link != nil, heading != nil, let frame = try tree.frame(node), page.viewport.contains(frame) else { continue }
+                heading?.title = try resultTitle(tree.text(node, "AXValue"))
+            } else if let frame = try tree.frame(node), !frame.isEmpty, !frame.intersects(page.viewport) {
+                continue
+            }
+            if let link, let heading, let title = heading.title ?? link.title, link.frame.intersects(heading.frame) {
+                rows.append(ResultRow(title: title, url: link.url, frame: heading.frame))
+                continue
+            }
+            if role == "AXStaticText" { continue }
+            let children = try tree.children(node, limit: budget - count)
+            count += children.count
+            stack.append(contentsOf: children.reversed().map { ($0, link, heading) })
+        }
+        guard !rows.isEmpty, try snapshot(tree) == page else { return nil }
+        try Task.checkCancellation()
+        rows.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        var seen = Set<URL>()
+        let choices = rows.filter { seen.insert($0.url).inserted }
+        var result = ResultPage(address: page.address, viewport: page.viewport, rows: Array(choices.prefix(3)))
+        result.identity = identify(page.window, page.area)
+        return result
     }
 }
