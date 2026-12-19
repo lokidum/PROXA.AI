@@ -134,10 +134,10 @@ import Foundation
         return question
     }
 
-    func evidence(question:String, appURL:URL?, appName:String = "", publisher:PublisherGuide?,
+    func evidence(question:String, appURL:URL?, appName:String = "", publisher:PublisherChapter?,
                   authorised: @MainActor () -> Bool, current: @MainActor () -> Bool,
                   local: @escaping @Sendable (URL) throws -> BundledManual.Catalogue = { try BundledManual.catalogue(in:$0) },
-                  download: @escaping @Sendable (PublisherGuide) async throws -> LessonReference = { try await PublisherManual.fetch($0) }) async -> Evidence? {
+                  download: @escaping @Sendable (PublisherChapter) async throws -> LessonReference = { try await PublisherManual.fetch(chapter:$0) }) async -> Evidence? {
         let token = UUID()
         revision = token
         func valid() -> Bool { !Task.isCancelled && revision == token && current() }
@@ -155,7 +155,7 @@ import Foundation
                 return Evidence(title:"App help · Unverified",sources:[],passages:[],issue:.incomplete,publisher:false)
             }
         }
-        guard let publisher, valid(), authorised() else { return nil }
+        guard let publisher, publisher.valid, PublisherChapter.permitsLookup(question), valid(), authorised() else { return nil }
         let id = publisher.url.absoluteString
         if cache?.key != id {
             guard let reference = try? await download(publisher), valid(), authorised() else { return nil }

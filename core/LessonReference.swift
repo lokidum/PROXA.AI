@@ -145,11 +145,18 @@ extension LessonReference {
             phrase = phrase.replacingOccurrences(of: " " + name + " ", with: " ")
         }
         var query = Self.tokens(phrase).subtracting(generic)
+        if publisherNames.contains("blender"), query.remove("keyframes") != nil { query.insert("keyframe") }
+        if publisherNames.contains("audacity"), query.contains("noise"),
+           !query.isDisjoint(with:["reduce","remove","removal","removing","reducing"]) {
+            query.subtract(["reduce","remove","removal","removing","reducing","background"])
+            query.insert("reduction")
+        }
         let sumFunction = publisherNames.contains("libreoffice calc") && query.contains("sum")
         if sumFunction { query.remove("function") }
         guard !query.isEmpty, query.count > 1 || (query.first?.count ?? 0) >= 5 ||
                 (query == ["sum"] && sumFunction) else { return [] }
         let wantsAction = [" how ", " where ", " steps "].contains(where: phrase.contains)
+        let definitionRequest = !publisherNames.isEmpty && [" what is "," what are "," what does "," explain "].contains(where:phrase.contains)
         let asksToOpen = wantsAction && phrase.contains(" open ")
         let verbs: Set<String> = ["click","choose","select","press","drag","open","type","enter","activate",
                                   "enable","disable","switch","hold","move","turn","check","record","double"]
@@ -157,7 +164,12 @@ extension LessonReference {
                                         "holds","means","lets","returns","adds","calculates","enables","controls"]
         var candidates: [(score: Int, index: Int, passage: Passage)] = []
         var seen = Set<String>()
-        for index in terms.indices where query.isSubset(of: terms[index]) {
+        func covers(_ words:Set<String>) -> Bool {
+            if query.isSubset(of:words) { return true }
+            guard publisherNames.contains("blender"), query.contains("keyframe"), words.contains("keyframes") else { return false }
+            return query.subtracting(["keyframe"]).isSubset(of:words)
+        }
+        for index in terms.indices where covers(terms[index]) {
             if Task.isCancelled { return [] }
             let passage = passages[index]
             var remainder = passage.text[...]
@@ -175,7 +187,7 @@ extension LessonReference {
                 remainder = remainder[boundary...]
                 guard line.count >= 24, !line.hasPrefix("#"), !line.hasPrefix("!["),
                       !line.hasPrefix("[!["), !line.lowercased().contains("kb("), !line.hasSuffix("?"), !line.hasSuffix(":"),
-                      query.isSubset(of: Self.tokens(line)), seen.insert(line).inserted else { continue }
+                      covers(Self.tokens(line)), seen.insert(line).inserted else { continue }
                 let words = line.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
                 let vocabulary = Set(words)
                 if asksToOpen {
@@ -190,6 +202,10 @@ extension LessonReference {
                 let complete = line.last.map { ".!".contains($0) } == true
                 guard words.count >= 4, definition || action || complete else { continue }
                 var score = (complete ? 4 : 0) + (words.count <= 48 ? 2 : 0)
+                if definitionRequest && index < 12, covers(Set(words.prefix(query.count+2))),
+                   complete, !vocabulary.isDisjoint(with:["is","are","reduces","removes","creates","adds","allows","stores","provides","reduce","analyzes","analyses"]) {
+                    score += 20
+                }
                 if definition { score += wantsAction ? 2 : 9 }
                 if action { score += wantsAction ? 9 : 2 }
                 if let first = words.first, verbs.contains(first), wantsAction { score += 3 }
@@ -201,6 +217,11 @@ extension LessonReference {
         candidates.sort {
             if $0.score != $1.score { return $0.score > $1.score }
             return $0.index < $1.index
+        }
+        // Prefer an introductory definition when the publisher names the exact
+        // subject first. Keep the complete pool for local conflict detection.
+        if definitionRequest, let first = candidates.first, first.score >= 29 {
+            return candidates.filter { $0.score >= 29 }
         }
         return candidates
     }

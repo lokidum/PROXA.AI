@@ -19,10 +19,12 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core
 build.nosync/bundled-manual-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift apps/macos/BrowserManual.swift tools/BrowserManualCheck.swift -o build.nosync/browser-manual-check
 build.nosync/browser-manual-check
-swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift core/PublisherGuide.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift tools/PublisherManualCheck.swift -o build.nosync/publisher-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift tools/PublisherManualCheck.swift -o build.nosync/publisher-check
 build.nosync/publisher-check
-swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift core/PublisherGuide.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift tools/GuideResearchCheck.swift -o build.nosync/research-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift tools/GuideResearchCheck.swift -o build.nosync/research-check
 build.nosync/research-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift tools/ChapterCheck.swift -o build.nosync/chapter-check
+build.nosync/chapter-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift apps/macos/LessonFile.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/ReferenceTutorCheck.swift -o build.nosync/reference-check
 build.nosync/reference-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/LocalTutor.swift apps/macos/TutorRequest.swift tools/QwenProbe.swift tools/ModelComparison.swift -o build.nosync/model-comparison

@@ -1,4 +1,4 @@
-# Proxa 0.41.0 | Build record
+# Proxa 0.42.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -311,7 +311,7 @@ The app uses a transient URLSession with no cookie, credential or response store
 The default suite exercises topic selection, conflicting products, version mismatches, dynamic evidence lookup, source precedence, cancellation, cached reuse and revocation without network access. Run the following optional integration test on a Mac with Apple Intelligence available. It creates a temporary fictional app with a Markdown guide, asks two questions, validates quoted evidence and removes the fixture. It does not require a real app window, Accessibility access or a microphone.
 
 ```sh
-swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/UnfamiliarAppCheck.swift -o build.nosync/unfamiliar
+swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/UnfamiliarAppCheck.swift -o build.nosync/unfamiliar
 build.nosync/unfamiliar
 ```
 
@@ -332,6 +332,14 @@ The regular suite checks source limits, duplicate text, safe labels, isolated HT
 For a separate cancellation stress check on macOS 15 or later, run the following from the project folder. The benchmark times the software invalidation request only. It waits separately for every worker and fails if any result escapes after cancellation. It does not measure a physical key or microphone.
 
 ```sh
-swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift tools/GuideCancellationCheck.swift -o build.nosync/guide-cancellation
+swiftc -parse-as-library core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift apps/macos/GuideResearch.swift tools/GuideCancellationCheck.swift -o build.nosync/guide-cancellation
 build.nosync/guide-cancellation
 ```
+
+## Publisher chapter discovery in 0.42.0
+
+The developer tool extracts only relative paths from the [Audacity subject index](https://manual.audacityteam.org/man/subject_index.html), [Audacity effects index](https://manual.audacityteam.org/man/index_of_effects_generators_and_analyzers.html), [Ableton Live 12 manual](https://www.ableton.com/en/live-manual/12/) and [Blender 5.0 manual](https://docs.blender.org/manual/en/5.0/index.html). The committed list contains 174 Audacity, 42 Ableton and 997 Blender paths. These are candidate addresses. Their inclusion does not establish that every page is reachable or that every title is uniquely selectable. No third-party implementation or manual body is bundled.
+
+Run `python3 tools/refresh-chapters.py --check` to validate the committed data offline. A developer can run the tool without the flag to refresh the list from those four public pages. Inspect the diff before publishing. The app never runs the generator. The normal test suite verifies route shapes, chapter selection, host and article identity, denial, cache separation and cancellation. After the suite, run `build.nosync/chapter-check --live` to test six fixed articles against their publishers.
+
+In a separate local model probe, five of the six questions yielded an answer with an exact quotation. The compressor definition was withheld. The automation answer described envelopes and the noise reduction answer focused on a prerequisite. Neither was a complete beginner lesson. The six examples do not establish broad answer accuracy. Network checks used fixed public pages and synthetic questions.

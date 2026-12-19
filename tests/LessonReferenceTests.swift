@@ -28,6 +28,11 @@ func checkLessonReference() {
     check(openControl.supportingPassages("How do I open the Command Palette?").map(\.location) == ["Line 3"],"require the opening action, not later use")
     let macro = LessonReference(pages:["Press kb(workbench.action.showCommands) to open the Command Palette."],pdf:false)!
     check(macro.supportingPassages("How do I open the Command Palette?").isEmpty,"unresolved keyboard macros are not shortcuts")
+    let effect = LessonReference(publisherText:"The Compressor effect reduces the dynamic range of audio.\nThe compressor graph shows the current level.",names:["audacity"])!
+    check(effect.supportingPassages("What is the Compressor in Audacity?").first?.location == "Line 1","prefer introductory function over a later UI description")
+    let frames = LessonReference(publisherText:"A keyframe is a point in time.\nKeyframes have a position on a timeline.",names:["blender"])!
+    check(frames.supportingPassages("What are keyframes in Blender?").first?.location == "Line 1","match singular and plural subject")
+    check(frames.supportingPassages("What are purple keyframes in Blender?").isEmpty,"preserve additional constraints")
     let rare = LessonReference(pages:["Drum kit\nDrum pedal\nKick pattern"],pdf:false)!
     check(rare.matches("drum kick").first?.location == "Line 3","rare terms break ties")
     let articles = LessonReference(pages:["Magnetic timeline", "Drag the audio clip into an empty lane."], pdf:false)!

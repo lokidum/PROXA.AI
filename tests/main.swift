@@ -14,6 +14,7 @@ check(PublisherGuide.match("FL Studio") == .flStudio,"music guide")
 check(PublisherGuide.match("Blender 4.1") == nil,"no assumed version match")
 check(PublisherGuide.match("iMovie https://example.org") == nil,"no injected host")
 checkGuideLessons()
+checkPublisherChapters()
 checkLessonContinuity()
 let guideTrace = GuideLesson.match("How do I trim a clip in iMovie?",app:"iMovie")!
 check(guideTrace.target(at:0,app:"iMovie",labels:["Import","Timeline"]) == "Timeline","guide target overrides generic import")

@@ -10,7 +10,7 @@ import Synchronization
         for n in 0..<200 {
             let entered = Atomic<Bool>(false)
             let task = Task { @MainActor in
-                await research.evidence(question:"What is the magnetic timeline?",appURL:url,publisher:.blender,authorised:{ true },current:{ true },
+                await research.evidence(question:"What is the magnetic timeline?",appURL:url,publisher:PublisherChapter(.blender),authorised:{ true },current:{ true },
                     local:{ _ in entered.store(true,ordering:.releasing); return catalogue },
                     download:{ _ in fatalError("Unexpected network") })
             }

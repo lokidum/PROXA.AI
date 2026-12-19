@@ -65,3 +65,5 @@ Version 0.39.0 maintains the original 43 point estimate. Automatic retrieval has
 Version 0.40.0 retains 43 out of 100. Finding relevant passages in eight public articles and handling follow-up questions improves coverage within the existing allocation. Reliable answers across unfamiliar software and observed hands-free use remain open.
 
 Version 0.41.0 holds at 43 out of 100. The unfamiliar app test now covers multiple manuals, an irrelevant first file and per-file citations. This is synthetic evidence. Independent use of unfamiliar software, version matching and complete live tasks still need assessment.
+
+Version 0.42.0 remains at 43 out of 100. Chapter discovery expands the evidence available to the tutor. The six public examples test retrieval and answer quality in isolation. They do not establish that a learner can finish an unfamiliar task through speech and screen guidance.

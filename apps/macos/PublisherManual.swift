@@ -1,6 +1,6 @@
 import Foundation
 
-/// No arbitrary URLs. The app only accepts a catalogue entry selected by the learner.
+/// Requests are restricted to canonical articles and reviewed chapter paths.
 enum PublisherManual {
     enum Failure: Error { case response, size, unreadable }
 
@@ -33,18 +33,27 @@ enum PublisherManual {
     }
 
     static func accepts(_ response: URLResponse, for guide: PublisherGuide) -> Bool {
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              http.url == guide.url, http.mimeType == (guide == .vsCode ? "text/markdown" : "text/html"),
+        accepts(response,chapter:PublisherChapter(guide))
+    }
+
+    static func accepts(_ response:URLResponse,chapter:PublisherChapter) -> Bool {
+        guard chapter.valid, let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.url?.absoluteString == chapter.url.absoluteString, http.mimeType == (chapter.guide == .vsCode ? "text/markdown" : "text/html"),
               http.expectedContentLength <= limit else { return false }
         return true
     }
 
     static func fetch(_ guide: PublisherGuide) async throws -> LessonReference {
+        try await fetch(chapter:PublisherChapter(guide))
+    }
+
+    static func fetch(chapter:PublisherChapter) async throws -> LessonReference {
         try Task.checkCancellation()
+        guard chapter.valid else { throw Failure.response }
         let session = URLSession(configuration:configuration(),delegate:Policy(),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(from:guide.url)
-        guard accepts(response,for:guide) else { throw Failure.response }
+        let (bytes, response) = try await session.bytes(from:chapter.url)
+        guard accepts(response,chapter:chapter) else { throw Failure.response }
         var data = Data()
         for try await byte in bytes {
             if data.count.isMultiple(of:4096) { try Task.checkCancellation() }
@@ -52,11 +61,17 @@ enum PublisherManual {
             data.append(byte)
         }
         try Task.checkCancellation()
-        return try parse(data,for:guide)
+        return try parse(data,chapter:chapter)
     }
 
     static func parse(_ data:Data, for guide: PublisherGuide) throws -> LessonReference {
+        try parse(data,chapter:PublisherChapter(guide))
+    }
+
+    static func parse(_ data:Data,chapter:PublisherChapter) throws -> LessonReference {
         try Task.checkCancellation()
+        guard chapter.valid else { throw Failure.response }
+        let guide = chapter.guide
         guard data.count <= limit, !data.contains(0), let html = String(data:data,encoding:.utf8) else { throw Failure.unreadable }
         // Remove only the article's own product name when ranking a learner's question.
         let names: [String] = switch guide {
@@ -90,12 +105,32 @@ enum PublisherManual {
                 body = String(body[..<end.lowerBound])
             }
         }
+        if guide == .ableton, let sidebar = body.range(of:"<aside",options:.caseInsensitive) {
+            body = String(body[..<sidebar.lowerBound])
+        }
         if let footer = body.range(of:"<footer",options:.caseInsensitive) {
             body = String(body[..<footer.lowerBound])
         }
+        if !chapter.isPrimary {
+            guard let open = body.range(of:#"<h1(?=[\s>])"#,options:[.caseInsensitive,.regularExpression]),
+                  let end = body.range(of:"</h1>",options:.caseInsensitive,range:open.upperBound..<body.endIndex),
+                  body.distance(from:open.lowerBound,to:end.upperBound) <= 2048,
+                  let heading = try BundledManual.inertText(String(body[open.lowerBound..<end.upperBound])) else {
+                throw Failure.unreadable
+            }
+            if !chapter.matchesHeading(heading) {
+                // Blender calls many chapters "Introduction". Verify the exact section route
+                // in the canonical metadata without following the link or switching versions.
+                guard guide == .blender, let path = chapter.path, path.hasSuffix("/introduction.html"),
+                      heading.split(whereSeparator:{ !$0.isLetter }).first == "Introduction",
+                      let head = html.range(of:"</head>",options:.caseInsensitive),
+                      html[..<head.lowerBound].contains("<link rel=\"canonical\" href=\"https://docs.blender.org/manual/en/latest/" + path + "\"")
+                else { throw Failure.unreadable }
+            }
+        }
         guard let text = try BundledManual.inertText(body), text.count >= 240,
-              text.localizedCaseInsensitiveContains(guide.marker),
-              let reference = LessonReference(publisherText:text,names:names), !reference.matches(guide.marker).isEmpty else { throw Failure.unreadable }
+              let reference = LessonReference(publisherText:text,names:names),
+              !chapter.isPrimary || !reference.matches(guide.marker).isEmpty else { throw Failure.unreadable }
         try Task.checkCancellation()
         return reference
     }

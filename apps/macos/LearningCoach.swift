@@ -602,10 +602,10 @@ import SwiftUI
             let frontGuide = PublisherGuide.match(snapshot.app)
             let validProduct = GuideLesson.allowsForeground(in:text)
             // A display name alone must never cause a network request.
-            let candidate = validProduct ? explicit : nil
-            let publisher = candidate?.covers(text) == true ? candidate : nil
+            let publisher = GuideLesson.chapter(for:text)
             let research = self.research
-            let shouldCheck = !refresh && !query.asksForDiagram && LearningSession.isQuestion(text)
+            let shouldCheck = !refresh && !query.asksForDiagram &&
+                (LearningSession.isQuestion(text) || LearningSession.request(text)?.isEmpty == false)
             let appMatches = validProduct || (frontGuide == nil && !snapshot.app.isEmpty && text.localizedCaseInsensitiveContains(snapshot.app))
             let appURL = shouldCheck && appMatches && (explicit == nil || explicit == frontGuide) ? LearningScreen.resourceApp(origin) : nil
             var checked:GuideResearch.Evidence?
@@ -621,7 +621,8 @@ import SwiftUI
                             checked = found
                             return .unavailable(issue.message)
                         }
-                        let result = await ReferenceTutor.answer(text,passages:found.passages)
+                        let question = found.publisher ? (publisher?.tutorQuestion(text) ?? text) : text
+                        let result = await ReferenceTutor.answer(question,passages:found.passages)
                         checked = found
                         if case .unavailable = result {
                             return .unavailable("I found related instructions, but I couldn’t verify the answer.")

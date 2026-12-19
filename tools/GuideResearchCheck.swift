@@ -18,7 +18,7 @@ import Foundation
         precondition(bundled?.sources.first == "Application guide")
         func localCheck(_ question:String,_ texts:[String],partial:Bool = false) async -> GuideResearch.Evidence? {
             let docs = texts.enumerated().map { (LessonReference(pages:[$0.element],pdf:false)!, "Guide \($0.offset).md") }
-            return await research.evidence(question:question,appURL:url,publisher:.blender,authorised:{ true },current:{ true },
+            return await research.evidence(question:question,appURL:url,publisher:PublisherChapter(.blender),authorised:{ true },current:{ true },
                 local:{ _ in .init(documents:docs,incomplete:partial) },download:{ _ in fatalError("Unexpected network fallback") })
         }
         let fifth = await localCheck("What is the rhythm tempo?",[
@@ -48,7 +48,7 @@ import Foundation
         let alias = await localCheck("How do I display the rhythm grid?",["Press Command-G to display the rhythm grid.","Press ⌘G to display the rhythm grid."])
         precondition(alias?.issue == nil && alias?.passages.count == 2)
         let clipped = LessonReference(pages:[String(repeating:"No relevant text.\n",count:513)],pdf:false)!
-        let clippedWeb = await research.evidence(question:question,appURL:nil,publisher:.audacity,authorised:{ true },
+        let clippedWeb = await research.evidence(question:question,appURL:nil,publisher:PublisherChapter(.audacity),authorised:{ true },
             current:{ true },download:{ _ in clipped })
         precondition(clippedWeb?.issue == .incomplete && clippedWeb?.publisher == true)
         research.clear()
@@ -58,26 +58,26 @@ import Foundation
         precondition(cross?.sources.first == "Guide 1.md" && cross?.issue == nil)
         let unique = await localCheck(question,["Drag the clip to the magnetic timeline to align its start.","Drag the clip to the magnetic timeline to align its start."])
         precondition(unique?.passages.count == 1)
-        let blockedRead = await research.evidence(question:question,appURL:url,publisher:.iMovie,authorised:{ true },current:{ true },
+        let blockedRead = await research.evidence(question:question,appURL:url,publisher:PublisherChapter(.iMovie),authorised:{ true },current:{ true },
             local:{ _ in throw LessonFile.Failure.timeout },download:{ _ in fatalError("Unexpected download after timeout") })
         precondition(blockedRead?.issue == .incomplete)
         print("Multi-file ranking, per-file citations, conflicts, partial reads and isolation passed")
-        let off = await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ false },
+        let off = await research.evidence(question:question,appURL:nil,publisher:PublisherChapter(.iMovie),authorised:{ false },
             current:{ true },download:{ _ in fatalError("No permission") })
         precondition(off == nil)
-        let blocked = await research.evidence(question:question,appURL:url,publisher:.iMovie,authorised:{ true },
+        let blocked = await research.evidence(question:question,appURL:url,publisher:PublisherChapter(.iMovie),authorised:{ true },
             current:{ false },local:{ _ in fatalError("Changed app") },download:{ _ in fatalError("Stale request") })
         precondition(blocked == nil)
-        let live = await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ true },
-            current:{ true },download:{ guide in precondition(guide == .iMovie); return doc })
+        let live = await research.evidence(question:question,appURL:nil,publisher:PublisherChapter(.iMovie),authorised:{ true },
+            current:{ true },download:{ guide in precondition(guide == PublisherChapter(.iMovie)); return doc })
         precondition(live?.sources.first == PublisherGuide.iMovie.url.absoluteString)
-        let cached = await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ true },
+        let cached = await research.evidence(question:question,appURL:nil,publisher:PublisherChapter(.iMovie),authorised:{ true },
             current:{ true },download:{ _ in fatalError("Repeated download") })
         precondition(cached != nil)
         research.clear()
         let large = LessonReference(publisherText:(0..<4096).map { "The magnetic timeline aligns clip " + String($0) + "." }.joined(separator:"\n"),names:["test"])!
         let interrupted = Task { @MainActor in
-            await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ true },
+            await research.evidence(question:question,appURL:nil,publisher:PublisherChapter(.iMovie),authorised:{ true },
                 current:{ true },download:{ _ in large })
         }
         await Task.yield()
@@ -86,10 +86,10 @@ import Foundation
         precondition(discarded == nil)
         research.clear()
         var allowed = true
-        let revoked = await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ allowed },
+        let revoked = await research.evidence(question:question,appURL:nil,publisher:PublisherChapter(.iMovie),authorised:{ allowed },
             current:{ true },download:{ _ in await MainActor.run { allowed = false }; return doc })
         precondition(revoked == nil)
-        let stopped = await research.evidence(question:question,appURL:nil,publisher:.iMovie,authorised:{ true },
+        let stopped = await research.evidence(question:question,appURL:nil,publisher:PublisherChapter(.iMovie),authorised:{ true },
             current:{ true },download:{ _ in await research.clear(); return doc })
         precondition(stopped == nil)
         print("Automatic guide retrieval, local precedence, cache, consent, context and Stop passed")

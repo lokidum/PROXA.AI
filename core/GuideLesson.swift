@@ -185,3 +185,11 @@ extension GuideLesson {
         return visible.count == 1 ? visible[0] : nil
     }
 }
+
+extension GuideLesson {
+    /// Never infer permission for network lookup from the foreground application or conversation history.
+    static func chapter(for text:String) -> PublisherChapter? {
+        guard allowsForeground(in:text), let guide = product(in:text) else { return nil }
+        return PublisherChapter.select(guide,question:text)
+    }
+}

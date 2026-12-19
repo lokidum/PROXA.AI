@@ -53,7 +53,7 @@ enum ReferenceTutor {
               words.starts(with:["what","s"]) else { return true }
         let phrase = words.dropFirst(2).prefix { !["of","for","from","in","on","at","to","about","according"].contains($0) }
         guard let field = phrase.last, field.count > 2, !["the","this","that","there"].contains(field) else { return true }
-        return tokens(evidence).contains(field)
+        return tokens(evidence).contains(field) || (field == "keyframes" && tokens(evidence).contains("keyframe"))
     }
 
     static func answer(_ question:String,passages:[LessonReference.Passage]) async -> TutorResult {
