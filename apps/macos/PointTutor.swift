@@ -19,6 +19,8 @@ enum PointTutor {
             "Extensions","Navigator","Show navigator","Hide navigator","Project navigator","Inspector",
             "Show inspector","Hide inspector","Terminal","Problems","Output","Editor","Preview",
             "Split Editor","Media Pool","Project panel","Titles","Deliver","Share file","Timeline","Media","Cut","Trim","Effects library","Transitions","Captions","Colour","Color",
+            "Program Monitor","Button Editor","Go To Next Edit Point","Go To Previous Edit Point",
+            "Go To In Point","Go To Out Point",
             "Audio","Video","Text","Add text","Layers","Properties","Design","Uploads","Elements",
             "Brush","Eraser","Crop","Transform","Move","Select","Mask","Opacity","Canvas","Artboard"
         ]
@@ -34,6 +36,8 @@ enum PointTutor {
 
     static func product(_ app:String) -> String {
         guard app.utf8.count <= 48 else { return "this app" }
+        if app.range(of:#"^(adobe )?premiere( pro( [0-9]{4})?)?$"#,options:[.regularExpression,.caseInsensitive]) != nil,
+           app.unicodeScalars.allSatisfy({ (32...126).contains($0.value) }) { return "Adobe Premiere Pro" }
         return apps.first { $0.lowercased() == app.lowercased() } ?? "this app"
     }
 
@@ -129,6 +133,12 @@ enum PointTutor {
         case "Metronome": return "The metronome marks the beat to help you stay in time."
         case "Piano roll","View piano roll": return "The piano roll shows notes by pitch and time."
         case "Channel rack": return "The channel rack groups sounds so you can build a pattern."
+        case "Program Monitor": return "The Program Monitor previews the sequence on your timeline."
+        case "Button Editor": return "The Button Editor lets you choose which controls appear below the preview."
+        case "Go To Next Edit Point": return "The playhead moves to the next cut on a targeted track."
+        case "Go To Previous Edit Point": return "The playhead moves to the previous cut on a targeted track."
+        case "Go To In Point": return "The playhead moves to the start of the marked range."
+        case "Go To Out Point": return "The playhead moves to the end of the marked range."
         case "Timeline": return "The timeline shows where each part starts and ends."
         case "Undo": return "Undo reverses the last change the app can undo."
         case "Redo": return "Redo brings back a change you undid."

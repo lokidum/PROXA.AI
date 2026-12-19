@@ -68,6 +68,51 @@ func checkLearning() {
     for phrase in ["open Chrome","new tab","search for how do I make music","type teach me piano","stop","teach me as Mia","scroll down","I said I want to learn music"] {
         check(LearningSession.request(phrase) == nil,"do not steal a command or dictation")
     }
+    for request in ["Teach me to navigate cuts in Premiere Pro", "Jump between cuts in Premiere Pro",
+                    "How do I move between edit points in Adobe Premiere Pro 2027?",
+                    "Show me how to navigate between cuts using Premiere"] {
+        var cuts = LearningSession()
+        cuts.respond(request,app:"Finder",labels:["Program Monitor"])
+        check(!cuts.needsModel && cuts.prompt.contains("Program Monitor") && cuts.target == nil &&
+              cuts.diagram == .timeline,"teach Premiere navigation without pointing into Finder")
+        cuts.respond("repeat",app:"Adobe Premiere Pro 2027",labels:["Program Monitor","Program Monitor"])
+        check(cuts.target == nil,"duplicate monitor is ambiguous")
+        cuts.respond("repeat",app:"Premiere Pro",labels:["Source Monitor","PROGRAM MONITOR"])
+        check(cuts.target == "PROGRAM MONITOR","preserve visible monitor label")
+        cuts.respond("next",app:"Premiere Pro",labels:["+","Button Editor"])
+        check(cuts.target == "Button Editor" && cuts.prompt.contains("Go To Next Edit Point") &&
+              cuts.prompt.contains("Go To Previous Edit Point") && cuts.diagram == nil,"explain hidden navigation buttons")
+        cuts.respond("repeat",app:"CapCut",labels:["Button Editor"])
+        check(cuts.target == nil,"clear old button target on editor change")
+        cuts.respond("next",app:"Premiere Pro",labels:["Go To Next Edit","Go To Next Edit Point","Trim"])
+        check(cuts.target == "Go To Next Edit Point" && cuts.prompt.contains("Self Drive") &&
+              cuts.prompt.contains("tracks") && cuts.diagram == nil,"teach targeted navigation without a trim diagram")
+        cuts.respond("repeat",app:"Premiere Pro",labels:["Go To Next Edit Point","Go To Next Edit Point"])
+        check(cuts.target == nil && cuts.heading.contains("Step 3 of 3"),"no guess when edit buttons repeat")
+        cuts.respond("back",app:"Premiere Pro",labels:["+"])
+        check(cuts.target == nil && cuts.heading.contains("Step 2"),"a plus sign alone is ambiguous")
+    }
+    var cuts = LearningSession()
+    cuts.respond("Teach me Premiere Pro",app:"Finder",labels:[])
+    cuts.respond("Navigate cuts",app:"Premiere Pro",labels:["Program Monitor"])
+    check(cuts.target == "Program Monitor","retain Premiere context after clarification")
+    for other in ["Xcode","iMovie","CapCut"] {
+        cuts.respond("Teach me Premiere Pro",app:"Premiere Pro",labels:[])
+        cuts.respond("Navigate cuts in " + other,app:"Premiere Pro",labels:["Program Monitor"])
+        check(cuts.needsModel && cuts.target == nil,"explicit follow-up overrides an earlier editor")
+    }
+    for task in ["Jump between cuts in iMovie","Navigate edit points in CapCut","Trim cuts in Premiere Pro",
+                 "Navigate cuts in Final Cut Pro","Jump between cuts in Premiere Pro then export"] {
+        var separate = LearningSession()
+        separate.respond(task,app:"Premiere Pro",labels:["Program Monitor"])
+        check(separate.needsModel && separate.target == nil && separate.diagram == nil,"do not hijack a different editor or task")
+    }
+    check(LearningSession.request("Teach me to navigate cuts in Premiere Pro") != nil,"spoken lesson entry")
+    for name in ["Premiere","Adobe Premiere","Adobe Premiere Pro 2027"] {
+        var active = LearningSession()
+        active.respond("How do I jump between cuts?",app:name,labels:["Program Monitor"])
+        check(active.target == "Program Monitor" && !active.needsModel,"frontmost Premiere supplies missing app context")
+    }
     var starter = LearningSession()
     starter.respond("I wanna learn music in FL Studio",app:"FL Studio",labels:["Piano roll"])
     check(starter.prompt.contains("beat or a melody") && starter.target == nil,"clarify before pointing")

@@ -37,7 +37,7 @@ struct LearningSession {
         }
     }
 
-    private enum Topic { case music, video, code, other }
+    private enum Topic { case music, video, premiereCuts, code, other }
     private struct Step {
         let simple:String
         let explanation:String
@@ -150,18 +150,19 @@ struct LearningSession {
             }
             let idea:String
             switch goal.isEmpty ? Self.appTopic(app) : topic {
+            case .premiereCuts: idea = "Navigate cuts in Premiere Pro"
             case .video: idea = "Trim a video clip"
             case .code: idea = "Write a first line of code"
             case .music: idea = "Make a beat"
             case .other: idea = "Learn to count a beat"
             }
-            begin(idea)
+            begin(idea,app:app)
         } else if let requested = Self.request(answer), goal.isEmpty || !Self.isQuestion(answer) {
             self = Self()
             guard !requested.isEmpty else { return }
-            begin(requested)
+            begin(requested,app:app)
         } else if goal.isEmpty {
-            begin(answer)
+            begin(answer,app:app)
         } else {
             switch key {
             case "repeat","repeat that","repeat step","say that again": break
@@ -176,8 +177,9 @@ struct LearningSession {
                 clearDetail()
             default:
                 if clarifying && !Self.isQuestion(answer) && !["why","how","what","tell me more"].contains(key) {
+                    let earlierEditor = EditorApp.lessonSuffix(goal.lowercased())?.app ?? EditorApp.named(Self.exercise(goal))
                     goal = String((goal + " · " + answer).prefix(500))
-                    topic = Self.classify(answer)
+                    topic = Self.classify(answer,editor:earlierEditor ?? EditorApp.named(app))
                     clarifying = false
                     clearDetail()
                 } else {
@@ -192,10 +194,10 @@ struct LearningSession {
 
     private mutating func clearDetail() { simple = false; followUp = ""; recap = false }
 
-    private mutating func begin(_ value:String) {
+    private mutating func begin(_ value:String,app:String) {
         self = Self()
         goal = value
-        topic = Self.classify(value)
+        topic = Self.classify(value,editor:EditorApp.named(app))
         clarifying = Self.isBroadGoal(Self.exercise(value)) || EditorApp.named(Self.exercise(value)) != nil
     }
 
@@ -231,8 +233,19 @@ struct LearningSession {
          "xcode","swift","python"].contains(key)
     }
 
-    private static func classify(_ value:String) -> Topic {
+    private static func classify(_ value:String,editor:EditorApp? = nil) -> Topic {
         let key = exercise(value)
+        // Keep navigation distinct from trimming. An explicit editor in the
+        // answer takes precedence over an earlier learning goal.
+        let lower = value.lowercased()
+        let qualified = [" in "," with "," using "].contains(where:lower.contains)
+        let requested = qualified ? EditorApp.lessonSuffix(lower)?.app : editor
+        if requested == .premiere, ["navigate cuts","navigate between cuts","jump between cuts",
+            "move between cuts","navigate edit points","navigate between edit points",
+            "jump between edit points","move between edit points","jump to the next cut",
+            "go to the next edit point","go to the previous edit point"].contains(key) {
+            return .premiereCuts
+        }
         if EditorApp.named(key) != nil { return .video }
         if isBroadGoal(key) {
             switch key {
@@ -277,7 +290,7 @@ struct LearningSession {
             heading = goal
             switch topic {
             case .music: prompt = "What would you like to make first, a beat or a melody?"
-            case .video: prompt = "What would you like to make or change in your video?"
+            case .video, .premiereCuts: prompt = "What would you like to make or change in your video?"
             case .code: prompt = "What would you like to build? A tiny program is a good start."
             case .other: prompt = "What would you like to try first?"
             }
@@ -300,6 +313,7 @@ struct LearningSession {
         case .music:
             visuals = melody ? [.firstNote,.higherNote,.returnNote] : [.pulse,.taps,.claps]
         case .video: visuals = [.clip,.timeline,.trim]
+        case .premiereCuts: visuals = [.timeline]
         case .code: visuals = [.file,.editor,.output]
         case .other: visuals = []
         }
@@ -331,6 +345,13 @@ struct LearningSession {
                 Step("Count one, two, three, four.", "Keep the gaps even. This is your pulse."),
                 Step("Tap on one and three.", "Try counting all four beats while tapping only twice."),
                 Step("Clap on two and four.", "Alternate tapping and clapping to build your first rhythm.")
+            ]
+        case .premiereCuts:
+            let canPoint = EditorApp.named(app) == .premiere
+            return [
+                Step("Find the Program Monitor in Premiere Pro.", "Open a sequence with two clips. A cut is where one clip ends and another begins.",canPoint ? ["Program Monitor"] : []),
+                Step("If the buttons are missing, open Button Editor (+).", "Drag Go To Next Edit Point and Go To Previous Edit Point onto the Program Monitor toolbar, then choose OK.",canPoint ? ["Button Editor"] : []),
+                Step("Target the tracks you want to preview.", "In Self Drive, say Proxa followed by “next cut” or “previous cut”. The playhead moves between cuts without trimming your clips.",canPoint ? ["Go To Next Edit Point"] : [])
             ]
         case .video:
             let active = EditorApp.named(app)
