@@ -1,8 +1,18 @@
-# Proxa 0.76.0 | Build record
+# Proxa 0.77.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
-## Literal notes
+## Canva template selection
+
+Build 81 adds Instagram post templates and a Self Drive picker for public Canva galleries in Chrome. Public examples include [poster templates](https://www.canva.com/posters/templates/) and [Instagram post templates](https://www.canva.com/instagram-posts/templates/). No Canva code, account access or new dependency is included. The reader checks gallery scope and the initial destination, then verifies the window, web area, viewport, links and expiry again before dispatch.
+
+All 7,734 core checks and 46 component tests passed. Offline Accessibility fixtures covered gallery boundaries, privacy, unsafe destinations, dialogs, sorting, duplicate links and changed pages. The signed app passed simulated routing and Stop checks. Both appearances were rendered offscreen. All 700 simulated Escape trials passed. The accelerated general “Proxa stop” fixture cancelled but returned code 10 because the exact phrase was unconfirmed. Practice and rolling checks matched. No live Chrome, physical microphone or VoiceOver trial was performed.
+
+The first generated template title request lost “open”. Adding the Drive recognition hint “Proxa open template about” restored that selection. All four continuous sessions in `tools/check-drive-sequence.sh` passed, including two simulated template opens, silence renewal and exact Stop. The list is supplied by the test. No live site or account was used. The final template session restarted listening within 7.1 ms of each final callback, excluding transcription and browser latency.
+
+The expanded `tools/check-drive.sh` matched 39 of 41 generated Australian phrases. “Show Canva templates” and “Proxa go to the in point” missed. Use “Show templates” and “Proxa go to In point”. All six interrupted commands and 26 standalone interruptions cancelled, with 24 exact standalone matches. General Chrome reached review only. The previous note and general recognition limitations remain open.
+
+## Previous build 0.76.0 | Literal notes
 
 Build 80 adds **Dictate note** in the Draft panel. Each capture has a local note handler, session ticket and draft revision. Its final text may append one undoable phrase of up to 1,000 UTF-16 units. Incomplete text appears for reading only. No command routing, desktop targets, automatic spelling changes or clipboard writes are used. Leaving the note cancels capture. A denied microphone requires a separate start after access is granted. No new package was added.
 

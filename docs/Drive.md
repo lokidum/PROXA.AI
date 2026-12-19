@@ -1,5 +1,14 @@
 # Proxa Drive
 
+## Choose a Canva template
+
+1. In Self Drive say “Proxa, open Canva Instagram post templates”. You can also ask for Canva templates, poster templates or presentation templates.
+2. Keep the gallery in front in Chrome. When it finishes loading, say “Proxa, show templates”. With Accessibility access, Proxa lists up to three fully visible, labelled template links, ordered from the top left. The numbers refer to this list.
+3. Say “Proxa, open template two” or choose a row while listening. To match a title, say “Proxa, open template about art exhibition”. Use two to eight consecutive title words unique to one row. If a word sounds like a command such as “post”, use the number.
+4. Say “Hide templates” with your usual wake setting to clear the list or “Proxa stop” to end Drive. Choices expire after 30 seconds. If the page or visible choices change, request a new list.
+
+Only the four exact public collections are recognised. Regional URLs, filtered pages, private windows, unlabelled cards and links with tracking parameters may yield no choices. Proxa validates the initial public Canva template address and hands it to Chrome. Canva controls subsequent redirects. This handoff does not create, edit, publish or export a design.
+
 ## Interrupt a command
 
 During continuous Drive, the X stays in place between commands. A filled microphone means capture is active. An outlined microphone means capture is off. You can still select the X to cancel a pending restart.

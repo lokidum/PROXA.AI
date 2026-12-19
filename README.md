@@ -1,6 +1,8 @@
-# Proxa 0.76.0 | Voice control for Mac
+# Proxa 0.77.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+In **Self Drive**, say “Proxa, open Canva poster templates”. Once Chrome shows the gallery, say “Proxa, show templates”. Choose a visible option with “Proxa, open template two” or select its row. See [Drive](docs/Drive.md) for title choices and limits.
 
 Open **Show draft** from the Proxa menu and choose **Dictate note**. If you see **Voice access**, check permissions first, then choose **Dictate note** to start. Speak one phrase without saying “Draft”. You can say “bus stop” or “open Chrome” as text. Pause or choose **Finish**. Use **Undo** to remove the last phrase. Notes clear on quit.
 
