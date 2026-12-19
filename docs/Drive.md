@@ -38,7 +38,7 @@ Check the [local preview](previews/Writing.png). Switching format regenerates th
 
 Choose [Meeting](previews/Meeting.png) in Drive. Explain the feature to everyone present and confirm agreement before starting. Proxa uses the Mac microphone and installed local English speech model on macOS 26 or later. It cannot hear remote participants through headphones. It does not capture system audio, save audio files or execute spoken commands from the discussion.
 
-Captions can change as the recogniser revises speech. The latest question appears first. Possible actions and decisions are excerpts selected by English keywords. They can miss corrections, irony and unspoken context. Confirm them with the people involved. The suggested follow-up is a local template. A standalone “Stop” after a sentence boundary or “Proxa stop” discards the session. Use Option Escape if recognition misses the boundary. It cannot verify a decision, identify speakers or supply a factual answer on your behalf. **Review notes** stops capture and opens a local editable summary using the latest caption. Review can omit the last spoken words. **Stop** discards the temporary meeting session. Capture ends after 15 minutes, 7,500 UTF-16 units or a hardware failure. Review before quitting.
+Captions can change as the recogniser revises speech. The latest question appears first. Possible actions and decisions are excerpts selected by English keywords. They can miss corrections, irony and unspoken context. Confirm them with the people involved. The suggested follow-up is a local template. A standalone “Stop” after a sentence boundary or “Proxa stop” discards the session. Use Option Escape if recognition misses the boundary. It cannot verify a decision, identify speakers or supply a factual answer on your behalf. **Summary** stops capture and opens a local editable summary using the latest caption. Review can omit the last spoken words. **Stop** discards the temporary meeting session. Capture ends after 15 minutes, 7,500 UTF-16 units or a hardware failure. Review before quitting.
 
 ## Next acceptance milestones
 
@@ -63,3 +63,11 @@ The sliders menu in Drive adjusts hint size, fixed positioning, motion and visib
 Drive retries an empty failed session after half a second and then after 1.5 seconds. A further failure ends Drive. Healthy silence can renew the session. A partial command that needs review is never retried automatically. Stop cancels pending restarts. Small listening gaps remain between sessions.
 
 When you dictate a message, the first preview can use your vocabulary. Switching format starts again from the original speech. Repetitive vocabulary is held for review. The Australian synthetic split “Pro is stop” can interrupt speech but cannot address Drive or confirm an action.
+
+## Meeting assistance in 0.25
+
+Confirm everyone agrees before starting captions. The Compact button alternates between a smaller window and the full panel. In compact mode choose Show cues or Captions. Adjust text between 16 and 30 points. Pause scrolling to read earlier words without stopping the microphone. Use the arrow to follow new captions again.
+
+The number next to each cue identifies its source sentence in the latest revision. The same number appears next to the quoted wording. References may change during transcription. Owners require an explicit phrase such as “Owner is Mia”. Unknown owners and dates need confirmation. The notes can miss nuance. Suggested replies are prompts for clarification and cannot verify facts.
+
+**Summary** and **Draft email** end capture and open a temporary editable preview. Switch formats before editing because switching rebuilds from the original words. **Add to draft** is a separate local action. Nothing is sent. During capture, use the Stop button or Option Escape to withdraw consent immediately and discard the session. Saying “Proxa stop” anywhere in a caption also discards it, including if someone quotes those words.

@@ -1,4 +1,4 @@
-# Proxa 0.22.0 | Build record
+# Proxa 0.25.0 | Build record
 
 19 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
@@ -207,3 +207,19 @@ Skill sources checked at Axiom 03db103, rshankras b0ae414, Dimillian 05ba982 and
 The user confirmed spoken grid and Stop. The speaker time check matched. The longer spoken Stop sample closed the microphone but failed the guided match. Generated short Stop passed. Two generated 48 kHz runs passed 35 cases each. Simulated Escape during streamed capture and finalisation passed 100 trials each with p95 of 22.60 and 29.13 ms respectively. These exclude physical key latency.
 
 Typed grid movement, a new Chrome tab and YouTube results for ocean waves worked. Start captions stayed disabled before consent. No live meeting, click or drag was tested. Desktop control was unavailable.
+
+## Accelerated releases on 19 December 2026
+
+Each release passed its core checks plus 136 integration checks, a fresh local build, strict signature verification, bundled notice comparison, native smoke checks and four offline speech fixtures.
+
+| Version | Core checks | Key acceptance evidence |
+| --- | ---: | --- |
+| 0.23.0 | 1,813 | Simulated display geometry, real nonactivating panel focus, interrupted movement, grid suppression, guide navigation and Stop |
+| 0.24.0 | 1,860 | Single final delivery, two simulated minutes of quiet renewals, stale result rejection, bounded retry, echo review and original words preserved |
+| 0.25.0 | 1,883 | Compact caption size, evidence references, withdrawn assignments, ambiguous dates, local follow-up, discarded consent and late corrections |
+
+The 38 generated Australian speech cases passed on the 0.24 integration build. The longer practice sample initially interrupted without matching. After adding a restricted Stop variant the final build matched both practice steps without a retry. The final streamed Escape runs passed 100 trials during capture and 100 during finalisation. Software p95 was 25.26 ms and 18.55 ms respectively. These are not physical microphone or keyboard measurements.
+
+Six extra offline Australian English fixtures used 48 kHz mono 16-bit audio, either scaled to 13 percent or scaled to 75 percent with seeded uniform noise of up to 175 amplitude units. The time and short Stop fixtures passed in both conditions. The longer Stop passed quiet and failed with added noise. Physical multi-display and switch hardware, VoiceOver field use and a real multi-person meeting remain unverified.
+
+Three reruns of the same noisy long Stop fixture returned recognition mismatch (exit code 1). Keep the standalone Stop and Option Escape fallbacks available. No alternative words such as “stock” are treated as Stop.

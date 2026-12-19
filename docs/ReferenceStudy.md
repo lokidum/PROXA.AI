@@ -23,3 +23,7 @@ The earlier source-only study describes 0.22. Proxa now ships [MIT notices and a
 ## Local speech in 0.24.0
 
 Glide’s `apps/macos/Glide/AppleSpeechTranscriptionProvider.swift` supplied the request and delivery guards in SpeechDelivery. Only the on-device path is eligible. OpenWhispr’s `src/utils/dictionaryPromptCap.js` and `src/utils/dictionaryEchoFilter.js` supplied the whole-entry budget and repetition checks ported to DictationHints. Proxa uses these checks on dictated payloads only. A suspected echo requires review. No hints are supplied to the command or approval recognisers.
+
+## Meeting assistance in 0.25.0
+
+Meetily’s `frontend/src-tauri/templates/standard_meeting.json` supplied the structure for decisions, actions, owners and deadlines. Proxa uses local Swift rules with numbered excerpts in place of timestamps or assumed speaker identities. The latest question takes priority. Open-Cluely remains a conceptual reference only. No project from the supplied archives was installed or executed.

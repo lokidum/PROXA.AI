@@ -59,8 +59,7 @@ struct VoiceSession {
     // Only the reserved wake phrase interrupts a longer utterance. A short
     // command ending in Stop can also be a mistranscribed app name. Never
     // infer that from a payload, including a still-incomplete command.
-    static func interrupts(_ text: String) -> Bool {
-        let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+    static func containsWakeStop(_ words: [Substring]) -> Bool {
         for i in words.indices where words[i] == "stop" && i > 0 {
             let name = words[i-1]
             if name == "proxa" || name == "proxy" || name == "proxes" || name == "peroxa" { return true }
@@ -70,6 +69,12 @@ struct VoiceSession {
                 if first == "pro" && (name == "xa" || name == "ksa" || name == "is") { return true }
             }
         }
+        return false
+    }
+
+    static func interrupts(_ text: String) -> Bool {
+        let words = text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+        if containsWakeStop(words) { return true }
         let command = Command.parse(text)
         if command == .stop { return true }
         guard command == nil, (2...3).contains(words.count), words.last == "stop",

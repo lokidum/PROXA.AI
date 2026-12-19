@@ -632,6 +632,7 @@ final class Strip: NSPanel {
             guard !model.practice else { report("Practice only. Draft unchanged."); return }
             endDrive()
             let revised = fromVoice && style != .meeting ? model.vocabulary.applying(to:source,limit:8_000) : nil
+            model.meetingDraft = style == .meeting
             model.writingSource = source
             writingRevision = model.revision
             reformat(style)

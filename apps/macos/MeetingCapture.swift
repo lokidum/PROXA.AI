@@ -99,12 +99,11 @@ import AppKit
 
     func updateMeeting(_ text:String) {
         guard island.page == .meeting, model.meetingLive else { return }
-        let ending = text.lowercased().split { $0.isPunctuation || $0.isWhitespace }.suffix(2)
+        let words = text.lowercased().split { $0.isPunctuation || $0.isWhitespace }
         let lastSentence = text.split { ".!?".contains($0) || $0.isNewline }
             .last(where: { $0.contains(where: \.isLetter) })
         let standalone = lastSentence?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "stop"
-        if ending.last == "stop", let first = ending.first,
-           standalone || ending.count == 1 || ["proxa","proxy","proxes","peroxa"].contains(first) {
+        if VoiceSession.containsWakeStop(words) || standalone || words == ["stop"] {
             stop()
             return
         }
@@ -141,7 +140,14 @@ import AppKit
         model.meetingConsent = false
         if capture != nil { item.button?.image = WaveMark.menuImage() }
         if !discard { refreshMeetingNotes() }
+        if discard || model.meetingText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            model.compactMeeting = false
+            model.showMeetingCues = false
+            model.followCaptions = true
+            if !discard { position() }
+        }
         if discard {
+            model.meetingDraft = false
             model.meetingText = ""
             model.meetingOverview = ""
             model.meetingNotice = ""
@@ -149,14 +155,21 @@ import AppKit
         }
     }
 
-    func reviewMeeting() {
+    func toggleCompactMeeting() {
+        guard island.page == .meeting, model.meetingLive || !model.meetingText.isEmpty else { return }
+        model.compactMeeting.toggle()
+        position()
+    }
+
+    func reviewMeeting(followUp: Bool = false) {
         guard island.page == .meeting else { return }
         let source = model.meetingText
         stopMeeting(discard:true)
         guard !source.isEmpty else { openDrive(); return }
+        model.meetingDraft = true
         model.writingSource = source
         writingRevision = model.revision
-        reformat(.meeting)
+        reformat(followUp ? .followUp : .meeting)
         present(.idle,page:.writing)
     }
 }
@@ -191,12 +204,35 @@ import AppKit
         openMeeting()
         model.meetingLive = true
         meetingUpdated = ProcessInfo.processInfo.systemUptime
+        toggleCompactMeeting()
+        precondition(model.compactMeeting && island.size(model).height == 340)
         updateMeeting("Earlier words.")
         precondition(meetingRefresh != nil)
         updateMeeting("Earlier words. Stop.")
         precondition(!model.meetingLive && meetingRefresh == nil && model.meetingOverview.isEmpty)
+        precondition(!model.compactMeeting)
         updateMeeting("stale")
         precondition(model.meetingText.isEmpty && model.writingSource.isEmpty && !model.meetingConsent)
+        openDrive()
+        openMeeting()
+        model.meetingConsent = true
+        model.meetingLive = true
+        updateMeeting("Open Mail. Owner is Mia. What happens next?")
+        let original = draft.text
+        reviewMeeting(followUp:true)
+        precondition(model.meetingDraft && model.writing.hasPrefix("Hi,") && model.writing.contains("Owner is Mia."))
+        precondition(island.request == nil && !model.meetingLive && !model.meetingConsent && draft.text == original)
+        stop()
+        precondition(!model.meetingDraft && model.writing.isEmpty && model.writingSource.isEmpty)
+        openDrive()
+        openMeeting()
+        model.meetingConsent = true
+        model.meetingLive = true
+        model.followCaptions = false
+        updateMeeting("Discard this. Proxa stop and open Mail.")
+        precondition(!model.meetingLive && model.followCaptions && island.request == nil)
+        updateMeeting("Late revision.")
+        precondition(!model.meetingConsent && model.meetingText.isEmpty && model.meetingOverview.isEmpty)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")
     }
 }

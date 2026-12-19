@@ -2,11 +2,13 @@ import SwiftUI
 
 @MainActor struct MeetingPanel: View {
     let owner: App
+    @AppStorage("proxa.meeting.readingSize") private var readingSize = 18
+    private var textSize: CGFloat { CGFloat(min(30, max(16, readingSize))) }
     private var model: ConsoleState { owner.model }
     private var hasText: Bool { !model.meetingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: model.compactMeeting ? 8 : 12) {
             HStack(spacing: 10) {
                 WaveMark().frame(width: 36, height: 22)
                 Text("Meeting notes").font(.system(size: 23, weight: .semibold)).tracking(-0.6)
@@ -24,7 +26,7 @@ import SwiftUI
             } else {
                 setup
             }
-            if !model.meetingNotice.isEmpty {
+            if !model.meetingNotice.isEmpty && !(model.compactMeeting && model.meetingLive) {
                 Text(model.meetingNotice).font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Ink.soft).fixedSize(horizontal: false, vertical: true)
             }
@@ -34,8 +36,8 @@ import SwiftUI
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
-        .padding(20)
-        .frame(width: 460, height: 530)
+        .padding(model.compactMeeting ? 14 : 20)
+        .frame(width: 460, height: model.compactMeeting ? 340 : 530)
         .glass(29)
     }
 
@@ -69,43 +71,84 @@ import SwiftUI
     }
 
     private var captions: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label("Captions", systemImage: "waveform").accessibilityAddTraits(.isHeader)
-            ScrollViewReader { reader in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(hasText ? model.meetingText : "Listening for speech…")
-                            .font(.system(size: 17)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Color.clear.frame(height: 1).id("latest")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Button(action: owner.toggleCompactMeeting) {
+                    Label(model.compactMeeting ? "Expand" : "Compact",
+                          systemImage: model.compactMeeting ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
+                        .frame(minHeight: 32)
+                }
+                if model.compactMeeting {
+                    Button(model.showMeetingCues ? "Captions" : "Show cues") { model.showMeetingCues.toggle() }
+                        .frame(minHeight: 32)
+                }
+                if !model.compactMeeting || !model.showMeetingCues {
+                    Button { model.followCaptions.toggle() } label: {
+                        Image(systemName: model.followCaptions ? "pause.circle" : "arrow.down.to.line.circle")
+                            .frame(width:32,height:32)
+                    }
+                    .accessibilityLabel(model.followCaptions ? "Pause caption scrolling" : "Follow latest captions")
+                    .help(model.followCaptions ? "Pause scrolling. Captions continue." : "Follow latest captions")
+                }
+                Spacer()
+                Stepper("\(readingSize) pt", value: $readingSize, in: 16...30, step: 2)
+                    .fixedSize()
+                    .accessibilityLabel("Caption and cue size")
+                    .accessibilityValue("\(readingSize) points")
+            }.font(.headline).foregroundStyle(Ink.accent)
+            if !model.compactMeeting || !model.showMeetingCues {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(hasText ? model.meetingText : "Listening for speech…")
+                                .font(.system(size: textSize)).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Color.clear.frame(height: 1).id("latest")
+                        }
+                    }
+                    .accessibilityLabel("Captions")
+                    .onAppear { reader.scrollTo("latest", anchor: .bottom) }
+                    .onChange(of: model.meetingText) { _, _ in
+                        if model.followCaptions { reader.scrollTo("latest", anchor: .bottom) }
+                    }
+                    .onChange(of: model.followCaptions) { _, follow in
+                        if follow { reader.scrollTo("latest", anchor: .bottom) }
                     }
                 }
-                .onChange(of: model.meetingText) { _, _ in reader.scrollTo("latest", anchor: .bottom) }
+                .padding(12).frame(maxHeight: .infinity)
+                .background(.white.opacity(0.76), in: .rect(cornerRadius: 14))
             }
-            .padding(12).frame(maxHeight: .infinity)
-            .background(.white.opacity(0.76), in: .rect(cornerRadius: 14))
-            Label("Meeting cues to check", systemImage: "text.bubble")
-                .accessibilityAddTraits(.isHeader)
-            ScrollView {
-                Text(model.meetingOverview.isEmpty ? "Notes will appear as the conversation develops." : model.meetingOverview)
-                    .font(.system(size: 15)).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if !model.compactMeeting || model.showMeetingCues {
+                Text("Check cues against numbered excerpts").font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                ScrollView {
+                    Text(model.meetingOverview.isEmpty ? "Notes will appear as the conversation develops." : model.meetingOverview)
+                        .font(.system(size: textSize)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(12).frame(maxHeight: .infinity)
+                .background(.white.opacity(0.58), in: .rect(cornerRadius: 14))
             }
-            .padding(12).frame(maxHeight: .infinity)
-            .background(.white.opacity(0.58), in: .rect(cornerRadius: 14))
-        }.font(.system(size: 15, weight: .semibold))
+        }
     }
 
     private var actions: some View {
         let reviewing = model.meetingLive || hasText
         let ready = model.ready
-        let title = reviewing ? "Review notes" : ready ? "Start captions" : "Enable voice"
+        let title = reviewing ? "Summary" : ready ? "Start captions" : "Enable voice"
         return HStack(spacing: 10) {
             Button(action: owner.stop) {
                 Label(reviewing ? "Stop" : "Cancel", systemImage: reviewing ? "stop.fill" : "xmark")
                     .foregroundStyle(reviewing ? Ink.rose : Ink.base)
-                    .frame(width: 140, height: 46)
+                    .frame(width: reviewing ? 94 : 140, height: 46)
                     .background(.white.opacity(0.8), in: .rect(cornerRadius: 14))
+            }
+            if reviewing {
+                Button("Draft email") { owner.reviewMeeting(followUp:true) }
+                    .frame(width: 116, height: 46)
+                    .background(.white.opacity(0.82), in: .rect(cornerRadius: 14))
+                    .disabled(!hasText)
+                    .accessibilityHint("Ends capture and opens an editable follow-up. Nothing is sent.")
             }
             Button {
                 if reviewing { owner.reviewMeeting() }
@@ -117,6 +160,7 @@ import SwiftUI
                     .background(Ink.primary, in: .rect(cornerRadius: 14))
             }
             .disabled(reviewing ? !hasText : ready && !model.meetingConsent)
+            .accessibilityHint(reviewing ? "Ends capture and opens a summary to review." : "Requires everyone’s agreement.")
         }.font(.system(size: 16, weight: .semibold))
     }
 }

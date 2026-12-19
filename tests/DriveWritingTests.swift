@@ -41,6 +41,29 @@ func checkDriveWriting() {
     check(revised.contains("Correction, it was not approved.") && !revised.contains("We approved"),"retain correction over old agreement")
     let named = DriveWriting.meeting.format("Which date? May will send the link.",signature:"")
     check(named.hasPrefix("Latest question\n• Which date?") && named.contains("Possible actions\n• May will send the link."),"names are not questions")
+    let source = "Project briefing. Owner is Mia. We will send the artwork by Friday. Who signs off?"
+    let report = DriveWriting.meeting.format(source,signature:"")
+    check(report.contains("Who signs off? [4]") && report.contains("Suggested response"), "response tied to actual excerpt")
+    check(report.contains("Owners\n• [3] Please confirm\n• [2] Mia"), "no owner carried between sentences")
+    check(report.contains("Deadlines\n• [3] Friday.\n• [2] Please confirm"), "deadline scoped to source")
+    check(report.contains("Questions to resolve") && !report.contains("Mia will"),"no invented attribution")
+    check(report.contains("take responsibility for that?” [4]"), "question-specific reply identifies its evidence")
+    check(MeetingBrief.suggestedReply(to:"When can we start?").contains("deadline"), "no invented date")
+    let followUp = DriveWriting.followUp.format(source,signature:"Sam")
+    check(followUp.hasPrefix("Hi,") && followUp.hasSuffix("Kind regards,\nSam"), "editable local follow-up")
+    check(!followUp.contains("Suggested response") && followUp.contains("Who signs off?"), "coaching excluded from follow-up")
+    let changed = DriveWriting.meeting.format("Owner is Mia. Correction, the owner is not Mia. Owner is Jo.",signature:"")
+    check(changed.contains("Owners\n• [3] Jo") && !changed.contains("[1] Mia"),"correction supersedes assignment")
+    for line in ["Mia will email Alex.", "Owner is unassigned.", "Owner is TBD.", "I will ask Mia.", "Owner is unknown."] {
+        check(MeetingBrief.owner(line) == nil, "never infer an owner from a mention or placeholder")
+    }
+    let withdrawn = DriveWriting.meeting.format("Owner is Mia. Mia is not the owner.",signature:"")
+    check(!withdrawn.contains("[1] Mia") && withdrawn.contains("not the owner"), "withdraw assignment without correction prefix")
+    check(MeetingBrief.deadline("Due May 23.") == "May 23.", "keep explicit month and date")
+    for line in ["The proof will be sent by May Smith.", "We will arrive by car.", "We will pay by card.", "It is due to weather.", "Deadline unknown."] {
+        check(MeetingBrief.deadline(line) == nil, "avoid inferred deadline")
+    }
+    check(DriveWriting.followUp.format("Open Mail.",signature:"").contains("Open Mail."),"meeting commands remain literal")
     for kind in DriveWriting.allCases {
         check(kind.format("  ",signature:"Name").isEmpty,"empty source has no draft")
     }

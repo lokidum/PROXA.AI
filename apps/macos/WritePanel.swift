@@ -19,10 +19,15 @@ import SwiftUI
                     .fixedSize()
             }
             HStack(spacing: 6) {
-                format("Email") { owner.reformat(.email) }
-                format("Message") { owner.reformat(.message) }
-                format("Canva") { owner.reformat(.canva) }
-                format("Meeting") { owner.reformat(.meeting) }
+                if model.meetingDraft {
+                    format("Meeting notes") { owner.reformat(.meeting) }
+                    format("Follow-up email") { owner.reformat(.followUp) }
+                } else {
+                    format("Email") { owner.reformat(.email) }
+                    format("Message") { owner.reformat(.message) }
+                    format("Canva") { owner.reformat(.canva) }
+                    format("Meeting") { owner.reformat(.meeting) }
+                }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Writing format")
@@ -34,9 +39,9 @@ import SwiftUI
                 TextField("Optional", text: $model.signature)
                     .textFieldStyle(.roundedBorder).controlSize(.large)
                     .accessibilityLabel("Optional email signature")
-                    .accessibilityHint("Choose Email to apply the signature.")
+                    .accessibilityHint(model.meetingDraft ? "Choose Follow-up email to apply the signature." : "Choose Email to apply the signature.")
             }
-            Text("Choose Email to apply your signature.")
+            Text(model.meetingDraft ? "Choose Follow-up email to apply your signature." : "Choose Email to apply your signature.")
                 .font(.system(size: 13)).foregroundStyle(Ink.soft)
             HStack {
                 Text("Edit text").font(.system(size: 15, weight: .semibold))
