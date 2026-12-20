@@ -14,6 +14,8 @@ import Accelerate
         case heading = "Proxa add a heading"
         case textBox = "Proxa add a text box"
         case reviseCanva = "Proxa change Canva text from coastal walks to ocean views"
+        case downloadPNG = "Proxa download Canva as PNG"
+        case downloadPDF = "Proxa download Canva as PDF standard"
         case undoShort = "Proxa undo Canva"
         case undoCanva = "Proxa undo Canva edit"
         case dictatedHeading = "Proxa add a heading saying coastal walks"
@@ -63,6 +65,8 @@ import Accelerate
                 guard case .change(let before, var after) = CanvaRevision.parse(text) else { return false }
                 if let last = after.last, ".!?".contains(last) { after.removeLast() }
                 return before.lowercased() == "coastal walks" && after.lowercased() == "ocean views"
+            case .downloadPNG: return CanvaExport.parse(text) == .png
+            case .downloadPDF: return CanvaExport.parse(text) == .pdf
             case .undoCanva, .undoShort: return CanvaRevision.parse(text) == .undo
             case .dictatedHeading, .dictatedTextBox:
                 guard case .insert(let control, var wording) = CanvaDictation.parse(text) else { return false }

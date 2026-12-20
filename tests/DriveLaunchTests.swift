@@ -64,6 +64,29 @@ private func checkTemplateChoices() {
     }
 }
 
+private func checkCanvaExports() {
+    for phrase in ["Proxa download Canva as PNG", "PROXA,  DOWNLOAD Canva AS P N G!", "Proxy download Canva as png."] {
+        check(CanvaExport.parse(phrase) == .png, "explicit PNG download")
+    }
+    for phrase in ["Proxa download Canva as PDF Standard", "Proxa, download Canva as P D F standard."] {
+        check(CanvaExport.parse(phrase) == .pdf, "explicit standard PDF download")
+    }
+    for phrase in ["download Canva as PNG", "Hey Proxa download Canva as PNG", "Proxa,, download Canva as PNG",
+                   "Proxa export Canva as PNG", "Proxa download the Canva as PNG", "Proxa download Canva",
+                   "Proxa download Canva as PDF", "Proxa download Canva as PDF print", "Proxa download Canva as JPG",
+                   "Proxa download Canva as PNG then open Chrome", "Proxa download Canva as PNG!!",
+                   "Proxa download Canva as PNG or PDF standard", "Proxa download Canva as PNG\u{200b}",
+                   "Proxa download Canva as\nPNG", "Proxa download Canva as P\tN G",
+                   "Proxa download Canva as PNG" + String(repeating: " ", count: 96)] {
+        check(CanvaExport.parse(phrase) == .invalid, "reject incomplete or unsafe Canva downloads")
+    }
+    for phrase in ["open Canva", "Proxa open Canva templates", "Proxa search for download Canva as PNG",
+                   "Proxa add a heading saying download Canva as PNG", "Proxa download a song", "Proxa undo Canva"] {
+        check(CanvaExport.parse(phrase) == nil, "leave unrelated navigation and dictation alone")
+    }
+    check(VoiceSession.interrupts("Proxa download Canva as PNG Proxa stop", driveInput:true), "Stop interrupts export")
+}
+
 private func checkCanvaRevisions() {
     let prefix = "Proxa, change Canva text from "
     let limit = String(repeating:"🌊",count:120)
@@ -148,6 +171,7 @@ private func checkCanvaControls() {
 }
 
 func checkDriveLaunch() {
+    checkCanvaExports()
     checkCanvaRevisions()
     checkCanvaDictation()
     checkCanvaControls()
