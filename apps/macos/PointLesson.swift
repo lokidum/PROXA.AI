@@ -24,7 +24,11 @@ import SwiftUI
     private var spokenCue:UUID?
     private var dispatchID:UUID?
     private var orienting = false
-    private var resolvingGoal = false
+    private var resolvingControl = false
+    #if DEBUG
+    var panelVisible:Bool { overlay.panelVisible }
+    var showingControl:Bool { orienting && overlay.visible }
+    #endif
 
     var offersClick:Bool {
         guard let cue, active == cue.lease.id, overlay.visible else { return false }
@@ -32,7 +36,7 @@ import SwiftUI
     }
 
     func bindSpeech(_ app:App) {
-        if resolvingGoal { cancel() }
+        if resolvingControl { cancel() }
         spokenCue = nil
         guard let cue, offersClick, !app.tutor.speaking,
               !app.voice.hasLessonAudio, app.pairAllowed else { return }
@@ -86,14 +90,17 @@ import SwiftUI
     }
 
     func cancel() {
-        resolvingGoal = false
+        resolvingControl = false
         orienting = false
         dispatchID = nil
         if cue != nil { owner?.voice.setHighlight(false) }
         cue = nil
         spokenCue = nil
-        guard active != nil else { return }
+        guard let previous = active else { return }
         active = nil
+        if let owner, let stopped = owner.pointer.withdrawFlight(previous) {
+            owner.pointerPoint = stopped
+        }
         request.cancel()
         watch?.cancel()
         watch = nil
@@ -183,6 +190,7 @@ import SwiftUI
         app.bubble.pointing = true
         let unclear = "I can’t identify that control. Hold the pointer over a toolbar button and ask again."
         var target:(LearningSnapshot,String,CGRect)?
+        resolvingControl = true
         request.start(timeout:.seconds(8),operation:{
             guard valid(), let windowID, let hit = await LearningScreen.pointed(at:point,pid:pid,windowID:windowID,allowVision:mode.teaching),
                   !Task.isCancelled, valid(), hit.frame.contains(NSEvent.mouseLocation) else { return .unavailable(unclear) }
@@ -201,6 +209,7 @@ import SwiftUI
             return .lesson(explanation,[])
         },deliver:{ [weak self] result in
             guard let self, self.active == id else { return }
+            self.resolvingControl = false
             guard valid() else { self.cancel(); return }
             if case .lesson(let line,_) = result, let (snapshot,label,frame) = target,
                LearningScreen.isCurrent(snapshot), frame.contains(NSEvent.mouseLocation) {
@@ -249,7 +258,7 @@ import SwiftUI
         let id = UUID(), mode = app.model.mode
         app.tutor.withdrawHint()
         orienting = true
-        resolvingGoal = goal != nil
+        resolvingControl = true
         active = id
         owner = app
         app.model.pointTitle = "On this screen"
@@ -347,7 +356,7 @@ import SwiftUI
                 names.removeAll()
             }
             guard valid() else { return }
-            resolvingGoal = false
+            resolvingControl = false
             let message:String
             if let first = names.first, let frame {
                 if UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool != false {
@@ -365,7 +374,7 @@ import SwiftUI
                     if shown, goal != nil || !label.isEmpty, app.model.pointerVisible, !app.pointerDriver.active, valid() {
                         let tip = CGPoint(x:frame.midX,y:frame.midY)
                         app.pointerPoint = tip
-                        app.pointer.show(at:tip)
+                        app.pointer.show(at:tip,owner:id)
                     }
                     if shown, let target, let refresh, valid() {
                         cue = Cue(lease:HighlightLease(id:id,origin:origin,window:window,deadline:deadline),
@@ -435,9 +444,10 @@ import SwiftUI
         let show = "Show me where to crop"
         precondition(Self.orientation(show) == nil && ScreenGoal.parse(show,raw:show) == "crop")
         active = UUID()
-        resolvingGoal = true
+        resolvingControl = true
+        orienting = true
         bindSpeech(app)
-        precondition(active == nil && !resolvingGoal && !offersClick)
+        precondition(active == nil && !resolvingControl && !offersClick)
         PromptField.check()
         overlay.check()
         app.model.pointHint = "Example"

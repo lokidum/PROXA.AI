@@ -26,6 +26,9 @@ import QuartzCore
         panel.setAccessibilityElement(false)
     }
 
+    #if DEBUG
+    var panelVisible:Bool { panel.isVisible }
+    #endif
     var visible:Bool { panel.isVisible && expiry != nil }
 
     @discardableResult func show(target: CGRect, label: String, avoiding: [CGRect], duration:Duration = .seconds(3)) -> Bool {

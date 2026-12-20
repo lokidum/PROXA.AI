@@ -17,6 +17,19 @@ import SwiftUI
     var coaching: Bool { hint.isVisible }
     private let glyph = PointerGlyph(frame: NSRect(x: 0, y: 0, width: 56, height: 56))
     private var motion: Task<Void, Never>?
+    private var motionOwner:UUID?
+    #if DEBUG
+    var settledTip:CGPoint? { cursor.isVisible && cursor.ignoresMouseEvents && motion == nil ? location : nil }
+    #endif
+
+    /// Only stop the flight begun by this cue. A newer pointer command owns its own motion.
+    func withdrawFlight(_ owner:UUID) -> CGPoint? {
+        guard motionOwner == owner, motion != nil else { return nil }
+        motion?.cancel()
+        motion = nil
+        motionOwner = nil
+        return location
+    }
     private var location: CGPoint?
 
     init() {
@@ -145,6 +158,16 @@ import SwiftUI
         precondition(saved == location && !cursor.isVisible)
         let parked = CGPoint(x:area.midX,y:area.maxY-36)
         show(at:parked,animated:false)
+        let firstCue = UUID()
+        show(at:point,owner:firstCue)
+        if motion != nil {
+            precondition(withdrawFlight(UUID()) == nil && motion != nil)
+            precondition(withdrawFlight(firstCue) == parked && motion == nil)
+        }
+        try? await Task.sleep(for:.milliseconds(330))
+        precondition(motion == nil && location == (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
+            UserDefaults.standard.bool(forKey:"proxa.coach.reduce") ? point : parked))
+        show(at:parked,animated:false)
         show(at:CGPoint(x:area.minX+48,y:area.midY))
         try? await Task.sleep(for:.milliseconds(60))
         show(at:point)
@@ -205,9 +228,11 @@ import SwiftUI
         if location != nil { show(at: point, animated: false) }
     }
 
-    func show(at point: CGPoint, animated: Bool = true) {
+    func show(at point: CGPoint, animated: Bool = true, owner:UUID? = nil) {
         hideLessonRing()
         motion?.cancel()
+        motion = nil
+        motionOwner = nil
         guard point.x.isFinite, point.y.isFinite else { hide(); return }
         guard animated, let start = location, cursor.isVisible,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -223,11 +248,12 @@ import SwiftUI
         let clearance = max(0,(area?.maxY ?? max(start.y,point.y)) - max(start.y,point.y) - 8)
         let lift = min(distance * 0.2,80,clearance)
         let duration = min(0.30,max(0.15,distance / 3200))
+        motionOwner = owner
         motion = Task { @MainActor [weak self] in
             let began = ProcessInfo.processInfo.systemUptime
             while !Task.isCancelled {
                 let t = min(1, (ProcessInfo.processInfo.systemUptime - began) / duration)
-                if t >= 1 { self?.place(point); self?.motion = nil; return }
+                if t >= 1 { self?.place(point); self?.motion = nil; self?.motionOwner = nil; return }
                 let progress = t * t * (3 - 2 * t)
                 let arc = 2 * progress * (1-progress) * lift
                 self?.place(CGPoint(x: start.x + (point.x - start.x) * progress,
@@ -261,6 +287,7 @@ import SwiftUI
         hideCoach()
         motion?.cancel()
         motion = nil
+        motionOwner = nil
         location = nil
         cursor.orderOut(nil)
         hideGrid()
