@@ -1,6 +1,14 @@
-# Proxa 0.81.0 | Build record
+# Proxa 0.82.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Drive recognition and interruption evidence
+
+Build 86 uses a bounded in-memory second reading for two missed gallery phrases. It keeps the existing live input queue. The independent recogniser accepts only the read-only gallery request or an interruption. An early experiment lost part of a 156-chunk sample in the 96-slot queue. The second pass now sizes its queue to the complete bounded sample. The long Premiere In point phrase became “employment” on dictation and “end point” on a separate speech model. Neither reading permits navigation. Self Drive can show a retry cue in the same Premiere window.
+
+Local verification passed 8,004 core checks, 46 component tests, the signed smoke test, 600 streamed Escape trials and 100 software Stop trials. The four simulated Drive sequences passed with 28 listener restarts under 23 ms. This excludes microphone and desktop latency. Generated Australian Drive speech matched 51 of 52. The long In point sample still missed. Both the gallery after six seconds of silence and wake Stop after twelve seconds passed.
+
+All 26 generated noisy interruptions cancelled safely, 24 exactly. General Chrome reached review only. The accelerated general wake Stop fixture returned 10 with a recognised variant first. Practice and rolling wake Stop matched exactly. No live microphone or desktop control was exercised.
 
 ## Canva downloads
 

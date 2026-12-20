@@ -139,3 +139,5 @@ Version 0.79.0 holds at 44%. Verify both spoken text insertions on a disposable 
 Version 0.80.0 holds at 44%. Trial a replacement and a spoken undo in a disposable Canva design. Verify the focused field, the actual selection and readback attributes, formatting, autosave, late cancellation and a tab switch. Confirm no change after the original text is edited independently. Export and end-to-end design acceptance remain open.
 
 Version 0.81.0 holds at 44%. Trial both download commands on a disposable design. Check the actual Chrome Accessibility roles, popup markers, format choices, all pages, PDF notes and file contents. Interrupt at each panel, switch tabs and confirm no later press. Verify payment warnings with fixtures only. End to end acceptance remains open.
+
+Version 0.82.0 holds at 44%. Generated Drive speech improved from 50 to 51 of 52, including the Canva gallery. Verify Stop with a physical microphone, gallery recovery after silence and the same-window Premiere retry in live use. The longer In point phrase remains unreliable.

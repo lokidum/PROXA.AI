@@ -18,6 +18,10 @@ Say “Stop” or press Option Escape to cancel remaining steps. A press already
 3. Say “Proxa, open template two” or choose a row while listening. To match a title, say “Proxa, open template about art exhibition”. Use two to eight consecutive title words unique to one row. If a word sounds like a command such as “post”, use the number.
 4. Say “Hide templates” with your usual wake setting to clear the list or “Proxa stop” to end Drive. Choices expire after 30 seconds. If the page or visible choices change, request a new list.
 
+With the wake requirement off, “Show Canva templates” has a second local check for two recurring recognition misses. Only an independent final “Show Canva templates” can recover the read-only request. If the wake requirement is on, start with “Proxa” as usual. The check never supplies a wake word.
+
+On Macs using local Drive dictation, the current utterance stays in memory for up to 16 seconds of input, 6 MiB or 1,024 chunks, including leading silence. Crossing a limit discards the entire replay buffer. Only a complete matching miss can trigger a second on-device reading. No recording is written to disk or sent to a service. The check does not apply to meeting capture or general dictation.
+
 Only the four exact public collections are recognised. Regional URLs, filtered pages, private windows, unlabelled cards and links with tracking parameters may yield no choices. Proxa validates the initial public Canva template address and hands it to Chrome. Canva controls subsequent redirects. This handoff does not create, edit, publish or export a design.
 
 ## Work in a Canva design
@@ -86,7 +90,7 @@ For hands-free navigation, open a sequence and target the tracks you want to rev
 Switch to Self Drive. Keep the editor in front, with no text field selected.
 
 * Say “Proxa, next cut” or “Proxa, previous cut” to move the playhead to a neighbouring edit.
-* Say “Proxa, go to In point” or “Proxa, go to Out point” to revisit an existing mark. Leave out “the” for more reliable recognition.
+* Say “Proxa, go to In point” or “Proxa, go to Out point” to revisit an existing mark. Leave out “the” for more reliable recognition. If Proxa hears “employment” or “end point” in this request with the same Premiere window still active, it can show both shorter phrases. It does not guess which mark you meant.
 
 These commands do not create marks, split clips or trim footage. They require an English Program Monitor and a visible, enabled button with the exact control name exposed to macOS Accessibility. Proxa will not guess a keyboard shortcut. Check where the playhead landed before repeating a request.
 
