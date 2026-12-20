@@ -2,6 +2,7 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
+        cancelPair()
         editorSession.cancel()
         if model.continuous { model.wordings = nil }
         wordingCapture = nil
@@ -134,6 +135,7 @@ import Cocoa
     }
 
     func recoverDrive() -> Bool {
+        cancelPair()
         editorSession.cancel()
         model.wordings = nil
         wordingCapture = nil
@@ -169,6 +171,7 @@ import Cocoa
     }
 
     func driveHeard(_ raw:String) {
+        cancelPair()
         driveRecovery = DriveRecovery()
         let capture = draftCapture
         draftCapture = nil
@@ -182,6 +185,11 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
+        if let pair = DrivePair.parse(raw) {
+            guard !VoiceSession.interrupts(raw,driveInput:true) else { stop(); return }
+            runPair(pair)
+            return
+        }
         if model.mode == .selfDrive, ActionPolicy.premiereRetry(raw),
            let active = appWorkspace.active, active.pid == voiceTarget,
            EditorTransport.editor(bundle:active.bundle) == .premiere,

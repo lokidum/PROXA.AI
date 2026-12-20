@@ -250,6 +250,7 @@ struct LaunchPlan: Equatable {
     }
 
     func driveLaunchActivation(_ active:AppIdentity?) {
+        if pairRun?.activation(active) == false { cancelPair("App changed. Sequence ended") }
         if pendingDriveLaunch?.acceptsActivation(active) == false { pendingDriveLaunch = nil }
         if let previous = canvaFollowUp?.previousChrome, previous != active { canvaFollowUp = nil }
     }
@@ -442,6 +443,7 @@ struct LaunchPlan: Equatable {
     }
 
     func checkLaunchPlan() {
+        checkDrivePairFlow()
         checkDriveFollowTiming()
         guard let target = LaunchTarget.resolve("TextEdit") else { preconditionFailure("Missing TextEdit") }
         let now = ProcessInfo.processInfo.systemUptime

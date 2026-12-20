@@ -413,6 +413,7 @@ struct Console: View {
                     section("Canva downloads", "Proxa, download Canva as PNG · Proxa, download Canva as PDF Standard")
                     section("Canva dictation", "Proxa, add a heading saying coastal walks · Proxa, add a text box saying open on Sunday")
                     section("Premiere Pro", "Proxa, next cut · Proxa, previous cut · Proxa, go to In point · Proxa, go to Out point. To find the controls, say “Proxa, teach me to navigate cuts in Premiere Pro”.")
+                    section("Two steps", "Proxa, open Notes then search Google for coastal walks · Proxa, open Preview then open Canva poster templates")
                     section("Chrome", "Open Chrome · Chrome open new tab search Canva open link. Drive sends searches directly.")
                     section("Draft plans", "Create a plan draft good morning then new line then draft welcome back. Review the steps before running. One Undo removes the whole addition.")
                     section("Chrome results", "Show results · Proxa, open result about coastal walks · Open result two · Hide results")

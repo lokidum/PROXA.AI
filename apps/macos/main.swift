@@ -66,6 +66,9 @@ final class Strip: NSPanel {
     var highlightedSince:TimeInterval = 0
     let editorSession = EditorSession()
     let resultSession = ResultSession()
+    var pairReceipt: UUID?
+    var pairRun: DrivePairRun?
+    var pairTask: Task<Void,Never>?
     var pendingDriveLaunch: DriveLaunch?
     var canvaFollowUp: LaunchPlan?
     var rehearsal: Voice?
@@ -155,6 +158,7 @@ final class Strip: NSPanel {
     #endif
     private func bindSpeechTarget() {
         guard model.continuous else { return }
+        cancelPair("Sequence interrupted")
         // A tap can stage a result after the first level but before a caption.
         if resultSession.opening { clearResults() }
         guard !hasSpeechTarget else { return }
@@ -672,7 +676,7 @@ final class Strip: NSPanel {
             quit()
         }
     }
-    @objc private func pointSpaceChanged(_ notification:Notification) { editorSession.cancel(); pointLesson.cancel(); clearResults() }
+    @objc private func pointSpaceChanged(_ notification:Notification) { cancelPair("Space changed. Sequence ended"); editorSession.cancel(); pointLesson.cancel(); clearResults() }
     @objc private func windowAppChanged(_ notification: Notification) {
         editorSession.cancel()
         clearResults()

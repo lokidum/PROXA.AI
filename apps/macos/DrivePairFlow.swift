@@ -1,0 +1,164 @@
+import AppKit
+import Carbon
+
+@MainActor extension App {
+    func cancelPair(_ message:String? = nil) {
+        pairReceipt = nil
+        guard pairRun != nil else { return }
+        pairRun = nil
+        pairTask?.cancel()
+        pairTask = nil
+        if let message, model.continuous { bubble.showRetryCue(message) }
+    }
+
+    private var pairAllowed:Bool {
+        model.continuous && model.mode == .selfDrive && !model.practice && !model.guided &&
+        !model.recovered && !model.checking && !model.meetingLive && model.input.isEmpty &&
+        !island.paused && !island.reading && island.request == nil && island.numbersID == nil &&
+        island.imageImport == nil && !pointerDriver.active && !island.exclusive && island.undo == nil &&
+        island.page == .compact && !IsSecureEventInputEnabled()
+    }
+
+    func runPair(_ request:DrivePair) {
+        cancelPair()
+        pendingDriveLaunch = nil
+        canvaFollowUp = nil
+        clearResults()
+        pointLesson.cancel()
+        model.editorPrompt = ""
+        guard pairAllowed, !voice.active else { waitForDrive(); return }
+        guard case .request(let name,let browser) = request else {
+            waitForDrive()
+            bubble.showRetryCue("Try “Proxa open Notes then browse news”")
+            return
+        }
+        #if DEBUG
+        guard driveSequence == nil else { waitForDrive(); return }
+        #endif
+        guard let origin = appWorkspace.active, origin.pid == voiceTarget else {
+            waitForDrive()
+            bubble.showRetryCue("App changed. Please repeat")
+            return
+        }
+        let run = DrivePairRun(origin:origin,name:name,destination:browser,
+                               deadline:ProcessInfo.processInfo.systemUptime+12)
+        pairRun = run
+        // Rearm before either workspace request. The listener has its own ticket.
+        waitForDrive()
+        bubble.showRetryCue("1 of 2 · Checking " + name)
+        pairTask = Task { [weak self] in
+            guard !Task.isCancelled, let self, self.pairRun?.id == run.id else { return }
+            await self.performPair(run)
+            if self.pairRun?.id == run.id {
+                self.cancelPair("Sequence ended. Check the apps")
+            }
+        }
+    }
+
+    private func pairReady(_ run:DrivePairRun) -> Bool {
+        !Task.isCancelled && pairRun?.id == run.id && pairAllowed &&
+        ProcessInfo.processInfo.systemUptime < run.deadline
+    }
+
+    private func performPair(_ run:DrivePairRun) async {
+        let targets = await Task.detached(priority:.userInitiated) {
+            (LaunchTarget.resolve(run.name),LaunchTarget.resolve("Chrome"))
+        }.value
+        guard pairReady(run), let app = targets.0, let chrome = targets.1, chrome.isChrome,
+              app.url.path == AppIdentity.systemPath(run.name), app.name == run.name else { return }
+        guard voice.recording, voice.inputRunning,
+              pairRun?.open(id:run.id,active:appWorkspace.active,now:ProcessInfo.processInfo.systemUptime) == true else { return }
+        let (events,callback) = AsyncStream<AppIdentity?>.makeStream(bufferingPolicy:.bufferingOldest(1))
+        defer { callback.finish() }
+        let limit = Task {
+            do { try await Task.sleep(for:.seconds(max(0,run.deadline-ProcessInfo.processInfo.systemUptime))) }
+            catch { return }
+            callback.finish()
+        }
+        defer { limit.cancel() }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at:app.url,configuration:config) { result,error in
+            DispatchQueue.main.async {
+                guard error == nil, let result, app.matches(result) else { callback.finish(); return }
+                callback.yield(MacWorkspace.identity(result))
+                callback.finish()
+            }
+        }
+        for await event in events {
+            guard let identity = event, pairReady(run) else { return }
+            // A callback may arrive just before the first activation.
+            while appWorkspace.active != identity {
+                guard appWorkspace.active == run.origin, pairReady(run) else { return }
+                do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
+            }
+            guard pairRun?.validate(id:run.id,callback:identity,active:appWorkspace.active,
+                                    now:ProcessInfo.processInfo.systemUptime) == true else { return }
+            bubble.showRetryCue("2 of 2 · Checking Chrome")
+            let valid = await Task.detached(priority:.userInitiated) { chrome.valid() && app.valid() }.value
+            guard valid, pairReady(run), voice.recording, voice.inputRunning,
+                  let browser = pairRun?.consume(id:run.id,active:appWorkspace.active,
+                                                now:ProcessInfo.processInfo.systemUptime) else { return }
+            pairRun = nil
+            pairTask = nil
+            pairReceipt = run.id
+            let receipt = run.id
+            NSWorkspace.shared.open([browser.destination],withApplicationAt:chrome.url,
+                                    configuration:config) { [weak self] result,error in
+                DispatchQueue.main.async {
+                    self?.finishPairReceipt(receipt,accepted:error == nil && result.map(chrome.matches) == true)
+                }
+            }
+            bubble.showRetryCue("Request sent to Chrome")
+            DispatchQueue.main.asyncAfter(deadline:.now()+8) { [weak self] in
+                self?.finishPairReceipt(receipt,accepted:false)
+            }
+            return
+        }
+    }
+
+    private func finishPairReceipt(_ id:UUID,accepted:Bool) {
+        guard pairReceipt == id else { return }
+        pairReceipt = nil
+        if !accepted && pairAllowed { bubble.showRetryCue("Check Chrome. No retry sent") }
+    }
+
+    func checkDrivePairFlow() {
+        let workspace = appWorkspace
+        let savedPID = voiceTarget
+        let fake = SampleWorkspace()
+        appWorkspace = fake
+        defer { stop(); appWorkspace = workspace; voiceTarget = savedPID }
+        func stage() {
+            stop()
+            model.continuous = true
+            model.mode = .selfDrive
+            voiceTarget = fake.origin.pid
+            routeVoiceFinal("Proxa open Notes then search Google for coastal walks")
+            precondition(pairRun?.name == "Notes" && pairTask != nil && driveTask != nil)
+        }
+        // All tasks are cancelled synchronously before yielding to the workspace.
+        stage()
+        let first = pairTask!
+        routeVoiceFinal("Proxa stop")
+        precondition(first.isCancelled && pairRun == nil && pairTask == nil && !model.continuous)
+        stage()
+        driveLaunchActivation(fake.candidates.first)
+        precondition(pairRun == nil && pairTask == nil && model.continuous)
+        stage()
+        routeVoiceFinal("Proxa open Notes then open the link")
+        precondition(pairRun == nil && pairTask == nil && model.continuous)
+        stage()
+        cancelPair("Sequence interrupted")
+        precondition(bubble.retryCue == "Sequence interrupted" && pairRun == nil)
+        let current = UUID()
+        pairReceipt = current
+        finishPairReceipt(UUID(),accepted:false)
+        precondition(pairReceipt == current)
+        finishPairReceipt(current,accepted:false)
+        precondition(pairReceipt == nil && bubble.retryCue == "Check Chrome. No retry sent")
+        stop()
+        precondition(fake.attempts == 0)
+        print("App pair routing, Stop, activation, new command and late callback isolation passed")
+    }
+}
