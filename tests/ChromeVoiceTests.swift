@@ -4,7 +4,7 @@ func checkChromeVoice() {
     let matches = [["Open"],[" crime.", " Chrome.", " chrome.", " Crime."]]
     check(Proof.needsReading(parts,alternatives:matches),"segmented Chrome alternative permits a second reading")
     check(Proof.needsReading(["Open crime."],alternatives:[["Open Chrome.", "Open crime."]]),"single segment candidate")
-    for list in [[],[["open"]],[["open"],[]],[["open"],["crime."]],[["open"],["chrome","prime"]],
+    for list in [[],[["open"]],[["open"],[]],[["open"],["crime."]],[["open"],["chrome","home"]],
                  [["open"],["chrome","stop"]],[["open"],["chrome","chrome","chrome","chrome","chrome","chrome"]],
                  [["open."],["chrome"]],[["open"],["chrome?"]],[["open"],["chrome\n"]],[["open"],["chrome then send"]]] {
         check(!Proof.needsReading(parts,alternatives:list),"unverified Chrome alternatives stay in review")
@@ -17,6 +17,17 @@ func checkChromeVoice() {
         }
         check(Proof.corroborates(text) == (text == "Open chrome"),"require literal second top final")
     }
+    check(Proof.needsReading(parts,alternatives:[["Open"],[" crime.", " Prime.", " Chrome.", " crime", " Crime"]]),
+          "noise can request a check without deciding between Chrome and Prime")
+    check(!Proof.needsReading(parts,alternatives:[["Open"],[" crime.", " Prime."]]),"Prime alone never qualifies")
+    check(Proof.consistentFinal(["Open Chrome"],alternatives:[["Open Chrome","Open chrome","Chrome"]]),"same destination")
+    check(Proof.consistentFinal(["Open","Chrome"],alternatives:[["Open "],["Chrome","chrome"]]),"split final")
+    for other in ["Open prime","Open crime","Open Chrome then send","Open chrome?","Stop","Open Notes",""] {
+        check(!Proof.consistentFinal(["Open Chrome"],alternatives:[["Open Chrome",other]]),"competing second candidate")
+        check(!Proof.consistentFinal(["Open","Chrome"],alternatives:[["Open"],["Chrome",other]]),"segment conflict")
+    }
+    check(!Proof.consistentFinal(["Open Chrome"],alternatives:[[]]),"no corroborating choices")
+    check(!Proof.consistentFinal(["Open Chrome"],alternatives:[Array(repeating:"Open Chrome",count:6)]),"second read overflow")
     check(Proof.corroborates("Open Chrome."),"sentence-final full stop")
     check(Command.parse("Open crime") == nil && ChromeSuggestion.recognise("Open crime") == .openChrome,
           "typed and unsupported misses cannot directly launch Chrome")

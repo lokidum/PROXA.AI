@@ -98,6 +98,7 @@ final class Voice {
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var bufferReceived: () -> Void = {}
     #if DEBUG
+    var chromeCheck: ((Bool) -> Void)?
     var stopEvidence: ((GuidedCheck.StopEvidence) -> Void)?
     #endif
     var unconfirmedStop: (() -> Void)?
@@ -222,6 +223,9 @@ final class Voice {
                     guard let self, self.session.id == id else { return }
                     self.localFailure()
                 },receive:receive)
+            #if DEBUG
+            pipeline.chromeCheck = chromeCheck
+            #endif
             consume = { pipeline.append($0) }
             completeInput = { pipeline.finish() }
             updateHighlight = { [weak pipeline] enabled in pipeline?.setHighlight(enabled) }

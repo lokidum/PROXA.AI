@@ -74,9 +74,15 @@ final class LocalTranscriber {
     private actor Resampler {
         let format: AVAudioFormat
         var converter: AVAudioConverter?
-        init(_ format: AVAudioFormat) { self.format = format }
+        init(_ format: AVAudioFormat, shortCommand:Bool = false) {
+            self.format = format
+            if shortCommand {
+                remainingSeconds = 5
+                remainingBytes = 2 * 1_048_576
+            }
+        }
 
-        // Retain only a short complete Drive utterance, in memory. Drop the
+        // Retain only a short complete utterance, in memory. Drop the
         // entire prefix when a limit is crossed so a partial cannot be replayed.
         private var samples = [Chunk]()
         private var remainingBytes = 6 * 1_048_576
@@ -286,7 +292,35 @@ final class LocalTranscriber {
         throw CancellationError()
     }
 
-    private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor, previewReader }
+    // A separate local pass can only confirm the specific Chrome candidate
+    // or interrupt. The wake monitor stays independent and has no command role.
+    private static func chromeReading(_ chunks:[Chunk],locale:Locale) async throws -> String {
+        guard !chunks.isEmpty else { return "" }
+        let module = DictationTranscriber(locale:locale,contentHints:[.shortForm],
+            transcriptionOptions:[.punctuation],reportingOptions:[.volatileResults,.frequentFinalization,.alternativeTranscriptions],attributeOptions:[])
+        let (stream,writer) = AsyncStream<String>.makeStream(bufferingPolicy:.bufferingOldest(1))
+        let reader = LocalTranscriber(module:module,locale:locale,drive:false,rollingCaptions:false,
+                                      commandSegments:true,role:.chromeReader,replayCapacity:chunks.count,interruptSegment:nil) { text,final,failed in
+            if failed { writer.yield("") }
+            else if VoiceSession.interrupts(text) || final { writer.yield(text) }
+        }
+        let timeout = Task {
+            do { try await Task.sleep(for:.seconds(2)) } catch { return }
+            writer.yield("")
+        }
+        defer { timeout.cancel(); reader.cancel(); writer.finish() }
+        for chunk in chunks {
+            try Task.checkCancellation()
+            reader.enqueue(chunk)
+            await Task.yield()
+        }
+        reader.finish()
+        for await answer in stream { return answer }
+        throw CancellationError()
+    }
+
+    private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor, previewReader, chromeReader }
+    private enum Reading { case none, preview, gallery, chrome }
 
     private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,highlight:Bool = false,
         commandSegments:Bool = false, literalNote:Bool = false,
@@ -327,7 +361,7 @@ final class LocalTranscriber {
         allowsHighlight = drive && role == .standard
         highlightActive = allowsHighlight && highlight
         task = Task { [weak self] in
-            let reader = Task { @MainActor [weak self] () throws -> (String,Bool) in
+            let reader = Task { @MainActor [weak self] () throws -> (String,Reading) in
                 // A reader failure must also end the producer, even if the
                 // microphone continues to supply valid audio.
                 defer {
@@ -339,6 +373,7 @@ final class LocalTranscriber {
                 var segmentStop = GuidedCheck.SegmentStop()
                 var confirmed = [String]()
                 var finalOptions = [[String]]()
+                var truncatedOptions = false
                 var lastCaption = ContinuousClock.now
                 var unsettled = false
                 for try await result in module.results {
@@ -392,7 +427,8 @@ final class LocalTranscriber {
                     }
                     if result.isFinal && !phrase.isEmpty {
                         confirmed.append(phrase)
-                        if !drive && draftOptions != nil && confirmed.count <= 8 {
+                        if !drive && (draftOptions != nil || role == .chromeReader) && confirmed.count <= 8 {
+                            if result.alternatives.count > 5 { truncatedOptions = true }
                             finalOptions.append(result.alternatives.prefix(5).map { String($0.characters) })
                         } else if drive {
                             finalOptions.append(result.alternatives.prefix(5).map {
@@ -403,14 +439,24 @@ final class LocalTranscriber {
                     let combined = unsettled ? confirmed + [phrase] : confirmed
                     if !combined.isEmpty { receive(combined.joined(separator: " "), false, false) }
                 }
-                if role == .wakeMonitor { return ("",false) }
+                if role == .wakeMonitor { return ("",.none) }
                 guard !unsettled, !confirmed.isEmpty else { throw Failure.incomplete }
                 if let draftOptions, let alternatives = DraftAlternatives(parts:confirmed,options:finalOptions,drive:drive) {
                     draftOptions(alternatives)
                 }
                 let text = drive ? ActionPolicy.preferredFinal(confirmed,alternatives:finalOptions) : confirmed.joined(separator:" ")
-                return (text,drive && module is DictationTranscriber &&
-                        ActionPolicy.needsPreviewReading(confirmed,alternatives:finalOptions))
+                if role == .chromeReader {
+                    guard !truncatedOptions, ChromeVoiceEvidence.consistentFinal(confirmed,alternatives:finalOptions)
+                    else { throw Failure.incomplete }
+                }
+                if role == .monitoredCommand && !truncatedOptions && ChromeVoiceEvidence.needsReading(confirmed,alternatives:finalOptions) {
+                    return (text,.chrome)
+                }
+                if drive && module is DictationTranscriber {
+                    if ActionPolicy.needsPreviewReading(confirmed,alternatives:finalOptions) { return (text,.preview) }
+                    if ActionPolicy.needsGalleryReading(text) { return (text,.gallery) }
+                }
+                return (text,.none)
             }
             do {
                 guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
@@ -421,6 +467,9 @@ final class LocalTranscriber {
                     let initial = self?.highlightActive == true
                     context.contextualStrings[.general] = drive
                         ? Self.driveHints(highlight:initial) : ["Proxa","Proxa stop"]
+                    if role == .chromeReader {
+                        context.contextualStrings[.general] = ["Proxa","Proxa stop","Chrome","Google Chrome","Prime","Amazon Prime"]
+                    }
                     if role == .previewReader {
                         context.contextualStrings[.general] = ["Proxa","Canva","Preview","Chrome","Premiere Pro","Final Cut Pro","iMovie","Notes","Finder","Pages"]
                     }
@@ -428,17 +477,18 @@ final class LocalTranscriber {
                     self?.contextReady = true
                     if self?.highlightActive != initial { self?.refreshContext() }
                 }
-                let converter = Resampler(format)
-                let retain = drive && module is DictationTranscriber
+                let converter = Resampler(format,shortCommand:role == .monitoredCommand)
+                let retain = (drive && module is DictationTranscriber) || role == .monitoredCommand
                 let inputs = buffers.map { try await converter.input($0,retain:retain) }
                 try Task.checkCancellation()
                 guard let end = try await analyzer.analyzeSequence(inputs), self?.released == true else {
                     throw Failure.incomplete
                 }
                 try await analyzer.finalizeAndFinish(through: end)
-                let (first,preview) = try await reader.value
+                let (first,reading) = try await reader.value
                 var transcript = first
-                if retain && (preview || ActionPolicy.needsGalleryReading(first)) {
+                if reading == .preview || reading == .gallery {
+                    let preview = reading == .preview
                     try Task.checkCancellation()
                     let second = try await Self.secondReading(converter.takeSamples(),locale:locale,preview:preview)
                     try Task.checkCancellation()
@@ -457,6 +507,17 @@ final class LocalTranscriber {
                     guard await result.permitsCommand() else { throw Failure.incomplete }
                     try Task.checkCancellation()
                     guard self?.cancelled == false else { return }
+                }
+                if reading == .chrome, self?.monitorResult != nil {
+                    let second = try await Self.chromeReading(converter.takeSamples(),locale:locale)
+                    try Task.checkCancellation()
+                    guard self?.cancelled == false else { return }
+                    if VoiceSession.interrupts(second) { receive(second,false,false); return }
+                    let corroborated = ChromeVoiceEvidence.corroborates(second)
+                    #if DEBUG
+                    self?.chromeCheck?(corroborated)
+                    #endif
+                    if corroborated { transcript = "Open Chrome" }
                 }
                 receive(transcript, true, false)
             } catch {
@@ -478,6 +539,7 @@ final class LocalTranscriber {
                 case Failure.incomplete, Failure.invalidAudio, Failure.overflow, is CancellationError:
                     break
                 default:
+                    if role == .chromeReader { break }
                     if module is DictationTranscriber { Self.failedLocales.insert(locale) }
                     else { speechModelFailed() }
                 }
@@ -488,6 +550,7 @@ final class LocalTranscriber {
 
     #if DEBUG
     // Inject a non-audio failure into the actual secondary analyser only.
+    var chromeCheck: ((Bool) -> Void)?
     var monitorErrors: Int { monitorResult?.errors ?? 0 }
     var hasWakeMonitor: Bool { wakeMonitor != nil }
     func failWakeMonitorForTest() {
