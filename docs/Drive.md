@@ -6,6 +6,12 @@ Open Settings and scroll to Permissions. Allow Accessibility for control names a
 
 Guide and Learn can use one verified toolbar in a supported creative app. If the toolbar spans displays, a field is private or the window changes, Proxa can skip the image and use available control names. A visual label alone never authorises a click.
 
+## Moving between screens
+
+In continuous Drive, keep the window still while asking “What is this?”, “Where is Search?” or giving a pointer command. Proxa uses your mouse for “What is this?” and the blue pointer for “Click here”. If a window moves or the screen layout changes, point again and repeat the command. With the pointer hidden, scrolling uses the centre of the active window.
+
+Proxa checks window bounds and display settings without reading pixels. A moved window can keep its ID. A changed tab can keep both its ID and its bounds. These checks cannot distinguish every change inside a window. Use Stop if the target changes.
+
 ## Search in the app you are using
 
 In Self Drive, say “Proxa, find shopping list” or “Proxa, search for coastal walks”. Proxa checks which app and window were active when you started speaking. To name a different destination, say “Proxa, open Notes and search for coastal walks” or “Proxa, find rent in Notes”.

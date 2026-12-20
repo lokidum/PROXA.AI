@@ -1,6 +1,22 @@
-# Proxa 0.89.0 | Build record
+# Proxa 0.90.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Spoken pointer targets on mixed displays
+
+Build 95 binds the first audio edge in continuous Drive to the original window number and exact Quartz bounds, primary display, display identifiers, frames, visible areas, rotations, scales and Proxa pointer. It checks these before pointer actions, after lookup and through approval and drag. Space changes cancel pending pointer approvals and active drags. Point questions and orientation keep the original bounds during asynchronous guidance. No reference code was copied in this change.
+
+Run the local Window Server check in a logged-in desktop session with the following commands. It briefly shows a nonactivating test panel. It does not access the microphone or capture pixels.
+
+```sh
+mkdir -p build.nosync
+swiftc -parse-as-library core/ScreenBinding.swift apps/macos/ScreenBindingMac.swift tools/ScreenBindingCheck.swift -o build.nosync/screen-check
+build.nosync/screen-check
+```
+
+On this Apple silicon Mac, the panel moved between two displays with two distinct backing scales. The same window ID survived a move and resize. Both invalidated the saved geometry. The new location passed a fresh binding. Rotation, negative origins, overlapping frames and hidden-pointer behaviour used synthetic tests. This does not establish that a tab, selection or control within unchanged bounds stayed the same.
+
+The first app build failed on a missing fixture argument. After correction, ./test.sh passed 9,180 core checks and the desktop suites. The development build, strict signature check, notice comparison and --smoke passed. The --stop-benchmark run passed 100 synthetic Escape trials and 100 working-state stops with a full event p95 of 7.078 ms and maximum of 7.601 ms. tools/check-rehearsal.sh --stress passed 600 streamed Escape trials. The largest test event was 5.58 ms. These exclude physical input. tools/check-speech.sh returned 10 for safe cancellation on a variant of “Proxa stop”. Practice and rolling recognised the exact phrase. Live speech, physical Stop and click delivery remain open.
 
 ## Search evidence and cross-app handover
 

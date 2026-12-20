@@ -157,3 +157,5 @@ Version 0.88.0 holds at 44%. Live permission recovery, actual toolbar pixel boun
 Version 0.88.1 holds at 44%. Generated Australian speech exercises the highlight follow-up. It cannot prove how the microphone handles a live speaker, whether Accessibility stays enabled after an upgrade or whether the visible control is still correct on mixed displays.
 
 Version 0.89.0 holds at 44%. The [full release goal](CompletionGoal.md) includes requirements beyond this MVP score. Verify which app versions expose a dedicated count or empty status. With fictional test data, compare a stable count against the screen, transfer one empty query and repeat after editing the query, receiving a late result, moving focus, revoking access or saying Stop. Only the unchanged search should transfer.
+
+Version 0.90.0 holds at 44%. A disposable nonactivating panel passed real Window Server identity and position checks on two displays at different backing scales. It remained the same window across a move, resize and display transfer. No user input was sent. This does not verify live microphone targeting, overlay pixel alignment, changing tabs or selection, switch input or gaze hardware.
