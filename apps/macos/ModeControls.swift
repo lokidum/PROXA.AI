@@ -57,6 +57,7 @@ enum ProxaMode:String,CaseIterable {
     private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     let owner:App
     @AppStorage("proxa.coach.reduce") private var reduced = false
+    @AppStorage(ReadAloud.voiceKey) private var voiceID = ""
     @AppStorage(TeacherPace.key) private var lessonPace = TeacherPace.natural
     @AppStorage("proxa.learning.voice") private var lessonVoice = true
     @AppStorage(GuideResearch.key) private var automaticGuides = false
@@ -97,6 +98,7 @@ enum ProxaMode:String,CaseIterable {
                         Toggle("Speak lesson replies",isOn:$lessonVoice)
                             .onChange(of:lessonVoice) { _,enabled in if !enabled { owner.tutor.silence(resuming:owner) } }
                         Text("Uses an installed voice. For typed lessons with VoiceOver, Proxa uses announcements instead.").font(.caption).foregroundStyle(palette.textSecondary)
+                        TeacherVoicePicker(voiceID:$voiceID).disabled(!lessonVoice)
                         Picker("Teacher pace",selection:$lessonPace) {
                             ForEach(TeacherPace.allCases,id:\.self) { pace in Text(pace.rawValue).tag(pace) }
                         }.pickerStyle(.segmented)
@@ -109,6 +111,13 @@ enum ProxaMode:String,CaseIterable {
                         permissionControls
                     }
                     group("Pointer and captions") {
+                        Toggle("Show Proxa pointer",isOn:Binding(get:{ model.pointerVisible },set:{ visible in
+                            UserDefaults.standard.set(!visible,forKey:"proxa.pointer.hidden")
+                            if visible { owner.showPointerAtLaunch() }
+                            else { owner.pointer.hide(); model.pointerVisible = false }
+                        }))
+                        .disabled(owner.pointerDriver.active || owner.island.request != nil)
+                        .frame(minHeight:44)
                         Toggle("Show coaching hints",isOn:$hints)
                         Toggle("Keep hints in one place",isOn:$fixed)
                         Toggle("Reduce pointer motion",isOn:$reduced)
@@ -228,5 +237,27 @@ extension DrivePanel.Topic {
             return goals[String(phrase.dropFirst(start.count))]
         }
         return goals[phrase]
+    }
+}
+
+@MainActor private struct TeacherVoicePicker:View {
+    @Binding var voiceID:String
+    private let voices = ReadAloud.installedVoices()
+
+    private func title(_ voice:AVSpeechSynthesisVoice) -> String {
+        let quality = voice.quality == .default ? "" : " · High quality"
+        return voice.name + " · " + voice.language + quality
+    }
+
+    var body:some View {
+        Picker("Teacher voice",selection:$voiceID) {
+            Text("Automatic").tag("")
+            ForEach(voices,id:\.identifier) { voice in
+                Text(title(voice)).tag(voice.identifier)
+            }
+            if !voiceID.isEmpty && !voices.contains(where:{ $0.identifier == voiceID }) {
+                Text("Unavailable, using automatic").tag(voiceID)
+            }
+        }.frame(minHeight:44)
     }
 }

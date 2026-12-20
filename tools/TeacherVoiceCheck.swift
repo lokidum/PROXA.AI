@@ -4,6 +4,14 @@ import AVFoundation
 @main struct TeacherVoiceCheck {
     @MainActor static func main() {
         let line = ReadAloud.utterance("Take your time. Let's try four evenly spaced beats.",teaching:true,pace:.natural)
+        let voices = ReadAloud.installedVoices()
+        precondition(ReadAloud.teacherVoice("missing")?.identifier == voices.first?.identifier)
+        for voice in voices {
+            precondition(ReadAloud.teacherVoice(voice.identifier)?.identifier == voice.identifier)
+            precondition(!voice.voiceTraits.contains(.isPersonalVoice) && !voice.voiceTraits.contains(.isNoveltyVoice))
+        }
+        precondition(line.pitchMultiplier == 1)
+        print("Teacher quality",line.voice?.quality.rawValue ?? 0)
         let rates = TeacherPace.allCases.map { ReadAloud.utterance("Practice",teaching:true,pace:$0).rate }
         precondition(rates[0] < rates[1] && rates[1] < rates[2])
         precondition(ReadAloud.utterance("Draft",teaching:false,pace:.gentle).rate == AVSpeechUtteranceDefaultSpeechRate)

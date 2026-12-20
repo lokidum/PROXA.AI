@@ -19,12 +19,30 @@ import AVFoundation
         playback.synth.speak(Self.utterance(text,teaching:teaching))
     }
 
+    static let voiceKey = "proxa.learning.voiceID"
+
+    static func installedVoices() -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.language.hasPrefix("en-") && !$0.voiceTraits.contains(.isNoveltyVoice) &&
+            !$0.voiceTraits.contains(.isPersonalVoice)
+        }.sorted {
+            if ($0.language == "en-AU") != ($1.language == "en-AU") { return $0.language == "en-AU" }
+            if $0.quality != $1.quality { return $0.quality.rawValue > $1.quality.rawValue }
+            return $0.name < $1.name
+        }
+    }
+
+    static func teacherVoice(_ identifier:String?) -> AVSpeechSynthesisVoice? {
+        let voices = installedVoices()
+        return voices.first { $0.identifier == identifier } ?? voices.first
+    }
+
     static func utterance(_ text:String,teaching:Bool,pace:TeacherPace = .load()) -> AVSpeechUtterance {
         let line = AVSpeechUtterance(string:text)
         if teaching {
-            line.voice = AVSpeechSynthesisVoice(language:"en-AU") ?? AVSpeechSynthesisVoice(language:"en-GB")
+            line.voice = teacherVoice(UserDefaults.standard.string(forKey:voiceKey))
             line.rate = AVSpeechUtteranceDefaultSpeechRate * pace.factor
-            line.pitchMultiplier = 1.025
+            line.pitchMultiplier = 1
         }
         return line
     }

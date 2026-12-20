@@ -288,6 +288,12 @@ final class Strip: NSPanel {
             return
         }
         let arguments = CommandLine.arguments
+        if arguments.contains("--teacher-voice-check") {
+            let line = ReadAloud.utterance("Take your time.",teaching:true)
+            guard let voice = line.voice else { exit(2) }
+            print("Teacher voice",voice.name,voice.language,"quality",voice.quality.rawValue)
+            exit(0)
+        }
         if arguments.contains("--chrome-access-check") {
             // Report only existing grants. Never request access, inspect a window or start audio.
             item.isVisible = false
