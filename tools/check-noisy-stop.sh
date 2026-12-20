@@ -45,6 +45,10 @@ for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen", 
     noisy = array.array("h", (int(0.75*x + random.uniform(-175, 175)) for x in frames))
     if name in ("launch", "note", "tabs"):
         write("interrupt", noisy, bytes(192000))
+        # The same PCM ends without a synthetic silence tail. Release closes
+        # input explicitly, while lost input leaves the session watchdog in charge.
+        write("release-interrupt", noisy)
+        write("lost-interrupt", noisy)
     elif name in ("long", "short"):
         room = random.Random(32)
         noise = array.array("h", (int(room.uniform(-175, 175)) for _ in range(48000)))

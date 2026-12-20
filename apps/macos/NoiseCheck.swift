@@ -14,6 +14,8 @@ import AVFoundation
             ("quiet-long", .stop), ("quiet-short", .stop),
             ("clean-long", .stop), ("clean-short", .stop),
             ("interrupt-launch", .stop), ("interrupt-note", .stop), ("interrupt-tabs", .stop),
+            ("release-interrupt-launch", .stop), ("release-interrupt-note", .stop), ("release-interrupt-tabs", .stop),
+            ("lost-interrupt-launch", .stop), ("lost-interrupt-note", .stop), ("lost-interrupt-tabs", .stop),
             ("control-separate", .stop), ("control-literal", .literal),
             ("control-time", .time), ("control-chrome", .chrome),
             ("control-confirmSearch", .confirmSearch), ("control-confirmOpen", .confirmOpen)
@@ -41,6 +43,27 @@ import AVFoundation
             guard !unexpected, voice.isClosed else { throw TestFailure.unexpectedAction }
             print("Silent release preserved local recognition")
         }
+        struct Counts {
+            var exact = 0, variant = 0, other = 0, broad = 0
+            var total: Int { exact + variant + other }
+            mutating func record(exact:Bool,evidence:GuidedCheck.StopEvidence,unconfirmed:Bool) -> String {
+                if unconfirmed { broad += 1 }
+                if exact {
+                    self.exact += 1
+                    return "exact phrase"
+                }
+                if evidence == .recognisedVariant || evidence == .driveVariant {
+                    variant += 1
+                    return evidence == .driveVariant ? "Drive variant" : "recognised variant"
+                }
+                other += 1
+                return "other wording"
+            }
+            func report(_ name:String,expected:Int) {
+                print("\(name) cancelled \(total)/\(expected). Exact \(exact), variant \(variant), other \(other). Stop callbacks \(total-broad), unconfirmed callbacks \(broad)")
+            }
+        }
+        var standalone = Counts(), commands = Counts(), paused = Counts()
         var failures = [Int]()
         for (index, sample) in cases.enumerated() {
             let (label, expected) = sample
@@ -59,7 +82,11 @@ import AVFoundation
             var interruptions = 0, broad = 0, reviews = 0, results = 0
             var matched = false
             var evidence: GuidedCheck.StopEvidence?
-            capture.stopEvidence = { evidence = $0 }
+            var evidenceCount = 0
+            capture.stopEvidence = { sample in
+                evidenceCount += 1
+                if evidence == nil { evidence = sample }
+            }
             capture.spokenStop = { [weak capture] in
                 interruptions += 1
                 capture?.cancel()
@@ -88,6 +115,11 @@ import AVFoundation
             }
             let release = label.hasPrefix("release-")
             try await capture.streamTestAudio(file, handsFree: !release, monitorWake:general)
+            if release || label.hasPrefix("lost-") {
+                let boundary = !capture.active ? "already stopped" : !capture.recording ? "already finishing" :
+                    file.framePosition < file.length ? "partial input" : release ? "explicit release" : "input ended"
+                print(label + " at stream boundary: " + boundary)
+            }
             if release && capture.active { capture.release() }
             let deadline = ContinuousClock.now + .seconds(10)
             while capture.active && ContinuousClock.now < deadline {
@@ -95,27 +127,31 @@ import AVFoundation
             }
             // An interrupted command must never reach execute or review.
             // A sentence containing a wake phrase is not a standalone exact match.
-            let interrupted = label.hasPrefix("interrupt-")
+            let interrupted = label.contains("interrupt-")
             let exact = evidence == (label.hasSuffix("-long") || interrupted ? .wake : .bare)
             let success = expected == .stop
-                ? interruptions + broad == 1 && results == 0 && (exact || (!label.hasPrefix("clean-") && label != "control-separate"))
-                : interruptions + broad == 0 && results == 1 && matched
+                ? interruptions + broad == 1 && evidenceCount == 1 && results == 0 &&
+                  (exact || (!label.hasPrefix("clean-") && label != "control-separate"))
+                : interruptions + broad == 0 && evidenceCount == 0 && results == 1 && matched
             if success && capture.isClosed && reviews == 0 && !demoted {
                 if recovering { print("Same voice session recognised the next command after silence") }
                 if expected != .stop { print(label + " passed") }
-                else if interrupted {
-                    print(label + " interrupted, no action or review")
-                } else if exact {
-                    print(label + " cancelled safely, exact phrase")
-                } else {
-                    let kind = evidence == .driveVariant ? "Drive variant" : "phrase unconfirmed"
-                    print(label + " cancelled safely, " + kind)
+                else if let evidence {
+                    let kind:String
+                    if interrupted { kind = commands.record(exact:exact,evidence:evidence,unconfirmed:broad == 1) }
+                    else if label == "control-separate" { kind = paused.record(exact:exact,evidence:evidence,unconfirmed:broad == 1) }
+                    else { kind = standalone.record(exact:exact,evidence:evidence,unconfirmed:broad == 1) }
+                    print(label + " cancelled safely, " + kind + ", no action or review")
                 }
             } else {
-                print("\(label) failed. Stops \(interruptions), broad cancellations \(broad), results \(results), reviews \(reviews), closed \(capture.isClosed)")
+                print("\(label) failed. Stops \(interruptions), broad cancellations \(broad), evidence events \(evidenceCount), results \(results), reviews \(reviews), closed \(capture.isClosed)")
                 failures.append(index)
             }
         }
+        let mode = general ? "General" : "Drive"
+        standalone.report(mode + " standalone Stop samples",expected:12)
+        paused.report(mode + " paused search",expected:1)
+        commands.report(mode + " interrupted commands",expected:9)
         if let first = failures.first { throw TestFailure.failedStep(first) }
     }
 }
