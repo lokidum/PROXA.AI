@@ -1,6 +1,8 @@
-# Proxa 0.84.0 | Voice control for Mac
+# Proxa 0.85.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+In Self Drive, try **Proxa, scroll down** or **Proxa, click Show Sidebar**. Where macOS exposes the control, Proxa checks the result while listening for your next command. [What the feedback means](docs/Drive.md#how-drive-checks-a-change).
 
 Try **Proxa, where is Colour Balance?** in a supported editor with that named toolbar button. Proxa checks the visible control before pointing. It withdraws the cue if the target changes. [What Proxa can see](docs/Drive.md#ask-about-visible-controls).
 

@@ -24,6 +24,20 @@ Proxa rechecks controls before showing the cue and periodically while it is visi
 
 Drive checks that the original app and window are still in front for clicks, scrolling and drags. Named navigation buttons must still be the same accessible control when the lookup finishes. If a different window covers the point, repeat the command after bringing the intended window back. Switching desktop spaces only needs an active app. A “Press sent” or “Scroll sent” message records dispatch. It cannot establish that the app completed the intended task.
 
+## How Drive checks a change
+
+Say “Proxa, scroll down”, “Proxa, scroll up”, “Proxa, click Show Sidebar” or “Proxa, click Hide Sidebar”. Use the exact button name. Drive resumes listening as soon as it sends the command.
+
+| Feedback | What Proxa checked |
+| --- | --- |
+| Scroll sent or Press sent | The request was dispatched. The result is unconfirmed. |
+| Scrolled down or Scrolled up | The same vertical scrollbar moved in the requested direction across two readings. |
+| Sidebar shown or Sidebar hidden | The same native button changed to the opposite command and kept that name across two readings. |
+
+Proxa checks the nearest scroll area under the target. It cannot confirm movement when a custom view hides the scrollbar from Accessibility. It cannot tell whether inertia or another person caused a change. A sidebar button that is replaced, moves or changes focus can prevent verification. These checks do not establish the contents of a page or sidebar.
+
+The check stops within a second. A new utterance, Stop, changing apps or switching spaces cancels it. Proxa does not repeat the command when it cannot verify the result. The check reads no document text and takes no screenshots.
+
 ## Open an app and continue in Chrome
 
 In Self Drive, say both steps together. Start with “Proxa” even when the wake word is optional.

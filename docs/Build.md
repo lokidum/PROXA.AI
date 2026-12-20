@@ -1,6 +1,14 @@
-# Proxa 0.84.0 | Build record
+# Proxa 0.85.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Checking visible changes after a command
+
+Build 89 samples the nearest vertical scrollbar or the exact native sidebar toggle before dispatch. The optional initial read has a 16 ms budget. Drive resumes listening without waiting for the follow-up. A separate worker checks for two consistent changes within a 900 ms observation window. No retry is sent. A different app, window, focused element, control, sheet or bar invalidates evidence. A new command and Stop cancel the worker. These readings establish a change in accessible state only.
+
+The signed build, smoke checks, 8,263 core checks, 46 component tests and four simulated continuous Drive sequences passed. Fixtures covered a nested scroll area, reversed movement, tiny changes, a replaced button, private focus, stale feedback and content isolation. All 700 software Escape checks passed. The 100 working-state events took 5.55 ms at the 95th percentile and 27.02 ms at most. Those measurements exclude recognition and hardware.
+
+All 26 generated noisy interruptions cancelled, with 24 exact phrases. The separate accelerated general wake sample returned code 10 after cancelling on a variant. Australian Drive speech matched 56 of 58. The Preview to Canva poster request and longer Premiere In point phrase missed. Both delayed speech checks passed. No personal content, live microphone or desktop action was used for acceptance. Live Accessibility testing remains open.
 
 ## Live toolbar guidance and action targets
 
