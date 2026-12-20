@@ -23,9 +23,11 @@ import Foundation
         var updated = draft
         let event:ActivityItem.Event
         let message:String
+        var dictated:DictationResult?
         switch edit {
         case .add(let phrase):
-            guard updated.append(phrase) else { feedback("Draft full"); return }
+            dictated = shapeDictation(phrase)
+            guard updated.append(dictated?.shaped ?? phrase) else { feedback("Draft full"); return }
             event = .added
             message = "Added to draft"
         case .replace(let phrase):
@@ -70,6 +72,9 @@ import Foundation
         if case .add(let phrase) = edit, let options = voice.deliveredDraft,
            options.original == phrase, draft.latest == phrase {
             offerWordings(options)
+        } else if let dictated, draft.latest == dictated.shaped {
+            offerSpokenWording(dictated, others:voice.deliveredDraft?.choices ?? [])
+            rewriteDictation(dictated)
         }
         feedback(message,success:true)
         if model.wordings != nil { bubble.showRetryCue("Say “Proxa, show wordings”") }

@@ -38,6 +38,7 @@ final class Strip: NSPanel {
     var driveTask:Task<Void,Never>?
     var driveRecovery = DriveRecovery()
     var draftCapture: (ticket:UUID, revision:UUID)?
+    let dictationCapture = DictationCapture()
     var driveDraftHistory: (revision:UUID, redo:Bool)?
     var guideAfterLaunch = false
     let marker = InsertionMarker()
@@ -254,6 +255,7 @@ final class Strip: NSPanel {
         spokenSearchID = searchOffer?.id
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
+        captureDictationContext()
         captureSpeechScreen()
     }
 

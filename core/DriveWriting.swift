@@ -19,13 +19,27 @@ enum DriveWriting: String, CaseIterable {
         return value
     }
 
-    static func parse(_ raw:String, bundle:String?) -> (DriveWriting,String)? {
-        guard let input = clean(raw,limit:8_050) else { return nil }
-        let contextual: Self = switch bundle?.lowercased() {
-        case "com.apple.mail": .email
-        case "com.apple.ichat", "com.apple.messages": .message
-        default: .plain
+    /// What a bare "write ..." means in an app. The writing-format classifier decides unless the legacy flag is on.
+    private static func contextualKind(_ bundle:String?, legacy:Bool) -> Self {
+        if legacy {
+            switch bundle?.lowercased() {
+            case "com.apple.mail": return .email
+            case "com.apple.ichat", "com.apple.messages": return .message
+            default: return .plain
+            }
         }
+        guard let bundle else { return .plain }
+        switch WritingContext.format(for:WritingContext(bundle:bundle)) {
+        case .email: return .email
+        case .message: return .message
+        default: return .plain
+        }
+    }
+
+    static func parse(_ raw:String, bundle:String?,
+                      legacy:Bool = UserDefaults.standard.bool(forKey:DictationPipeline.legacyWritingKey)) -> (DriveWriting,String)? {
+        guard let input = clean(raw,limit:8_050) else { return nil }
+        let contextual = contextualKind(bundle, legacy:legacy)
         let forms: [(String,Self)] = [
             ("write an email",.email), ("write a message",.message),
             ("canva prompt",.canva), ("meeting notes",.meeting), ("write",contextual)

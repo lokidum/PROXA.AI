@@ -150,7 +150,7 @@ struct WritingRules: Codable {
         WritingRule(.prompt, bundles:["com.openai.chat", "com.anthropic.claudefordesktop"]),
         WritingRule(.email, bundles:["com.apple.mail", "com.microsoft.Outlook"]),
         WritingRule(.email, hosts:["mail.google.com", "outlook.live.com", "outlook.office.com"]),
-        WritingRule(.message, bundles:["com.apple.MobileSMS", "com.apple.iChat", "net.whatsapp.WhatsApp",
+        WritingRule(.message, bundles:["com.apple.MobileSMS", "com.apple.Messages", "com.apple.iChat", "net.whatsapp.WhatsApp",
                                        "com.tinyspeck.slackmacgap", "com.microsoft.teams2", "com.hnc.Discord"]),
         WritingRule(.message, hosts:["web.whatsapp.com", "app.slack.com", "discord.com", "messenger.com",
                                      "teams.microsoft.com"]),

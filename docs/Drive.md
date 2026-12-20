@@ -554,3 +554,15 @@ The model can recognise alternate action words, such as “silence the channel�
 ## Stopping immediately
 
 Say “Stop” while Drive is listening. The X button and Option Escape also stop Drive without waiting for a transcript. Escape works while Proxa has keyboard focus. If the long phrase is difficult to recognise in a noisy room, try just “Stop”. Check the microphone indicator before continuing. Stop cancels pending work and releases held pointer gestures. Changes already made in another app may need that app’s Undo command.
+
+## Dictation that fits the field
+
+When you say “Proxa, make a note …” or “Proxa, add to draft …”, Proxa shapes the words for the field you were in when you began to speak. At speech onset it reads only the focused field: its role, its placeholder or label, whether it is a single line, a few nearby button names such as Send or Generate, the window title and, in a browser or web app, the site name. It never reads document text, never reads a password or other secret field, and skips protected apps and any moment when macOS secure input is on.
+
+The format comes from a data table. Mail and Gmail use email, Messages and Slack use message, ChatGPT, Claude and fields labelled prompt use prompt, Notes and Docs use document, search and address bars use query, Canva text uses design copy, Calendar and Reminders use entry, and code editors and Terminal stay literal. Shaping is deterministic and local: it drops fillers such as “um”, repeated words and stray punctuation, and capitalises the first word. It never changes a number, name, link, email address, hashtag or quoted text. Search fields also lose a spoken “search for” and the full stop.
+
+You can override the field at the start or end of a phrase: “as an email”, “as a message”, “as a prompt”, “make it a prompt”, “verbatim” or “word for word”. Password, card, code and similar fields are inserted exactly as heard, with no vocabulary correction, no override and no model.
+
+The text goes into the draft and out through the existing reviewed and verified insertion, so nothing changes about approval or undo. When shaping changed your words, “Proxa, show wordings” lists what you said as the first choice, and “Proxa, use wording one” restores it. “Proxa, undo draft” still removes the phrase.
+
+An optional rewrite is off by default. Turn it on with `defaults write <app id> proxa.dictation.rewrite -bool true`. It asks the on-device model or the loopback Ollama to tidy prose only, waits at most two seconds and keeps the answer only when every number, name, link, quote and negation survived. Otherwise the deterministic text stays. Model output is treated as data and never run. A bare “write …” in Mail or Messages now uses the same format table. To bring back the old two-app rule, set `proxa.legacy.writing` to true.
