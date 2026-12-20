@@ -110,6 +110,7 @@ final class Voice {
     private(set) var deliveredDraft:DraftAlternatives?
     var execute: (String) -> Void = { _ in }
     var review: (String) -> Void = { _ in }
+    var audioSample: (Double,TimeInterval) -> Void = { _,_ in }
     var level: (Double) -> Void = { _ in }
 
     func enable(speechOnly: Bool = false, micOnly: Bool = false) {
@@ -232,6 +233,7 @@ final class Voice {
             DispatchQueue.main.async {
                 guard let self, self.session.id == id, self.recording else { return }
                 self.bufferReceived()
+                self.audioSample(rms,duration)
                 self.level(min(1, sqrt(max(0, rms) * 8)))
                 let effect = self.session.audio(rms, duration: duration, id: id, now: self.now)
                 self.apply(effect)

@@ -151,6 +151,7 @@ final class Strip: NSPanel {
     var startedByKey = false
     var voiceTarget: pid_t = 0
     private(set) var spokenChapterID:UUID?
+    private var onset = SpeechOnset()
     private var hasSpeechTarget = false
     #if DEBUG
     func bindSampleResult() {
@@ -162,18 +163,20 @@ final class Strip: NSPanel {
         speechWindowID = sample.window
     }
     #endif
-    private func bindSpeechTarget() {
-        guard model.continuous else { return }
+    private func interruptForSpeech() {
         cancelObservation()
         cancelPair("Sequence interrupted")
         // A tap can stage a result after the first level but before a caption.
         if resultSession.opening { clearResults() }
-        guard !hasSpeechTarget else { return }
+    }
+
+    private func bindSpeechTarget() {
+        guard model.continuous, !hasSpeechTarget else { return }
         pointLesson.bindSpeech(self)
         editorSession.cancel(keepingEdit:true)
         hasSpeechTarget = true
         speechOrigin = appWorkspace.active
-        resultSpeechBegan()
+        resultSession.spokenList = island.results?.id
         speechPoint = NSEvent.mouseLocation
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
@@ -320,9 +323,20 @@ final class Strip: NSPanel {
         }
         speech.cancelled = { [weak self] in self?.stop() }
         voice.teacherSpeaking = { [weak self] in self?.tutor.speaking == true }
+        voice.audioSample = { [weak self] rms,duration in
+            guard let self, self.model.continuous else { return }
+            switch self.onset.sample(rms:rms,duration:duration) {
+            case .began:
+                // A later burst shares the same recogniser stream. Never let
+                // delayed words from the first burst acquire a new window.
+                self.bindSpeechTarget()
+                if duration >= 0.08 { self.interruptForSpeech() }
+            case .sustained: self.interruptForSpeech()
+            case .discard, .none: break
+            }
+        }
         voice.level = { [weak self] value in
             guard let self else { return }
-            if value >= 0.18 { self.bindSpeechTarget() }
             self.model.samples.removeFirst()
             self.model.samples.append(value)
         }
@@ -362,7 +376,10 @@ final class Strip: NSPanel {
             self.bubble.partial = !text.isEmpty
             if self.bubble.partial { self.bubble.clearConfirmation() }
             if self.model.continuous {
-                if !text.isEmpty { self.bindSpeechTarget() }
+                if !text.isEmpty {
+                    self.onset.caption()
+                    self.interruptForSpeech()
+                }
             } else { self.model.heard = text }
         }
         voice.review = { [weak self] raw in
@@ -391,7 +408,22 @@ final class Strip: NSPanel {
             self.model.plan = "Check text before running"
             self.show()
         }
-        voice.execute = { [weak self] text in self?.routeVoiceFinal(text) }
+        voice.execute = { [weak self] text in
+            guard let self else { return }
+            if self.model.continuous {
+                if Command.parse(text) == .stop || VoiceSession.interrupts(text,driveInput:true) {
+                    self.stop()
+                    return
+                }
+                guard !self.onset.uncertain, self.hasSpeechTarget,
+                      self.voiceTarget == self.front, self.speechOrigin == self.appWorkspace.active,
+                      self.speechWindowID == LearningScreen.frontWindowID(self.voiceTarget) else {
+                    self.retryDriveSpeech(text,incomplete:true)
+                    return
+                }
+            }
+            self.routeVoiceFinal(text)
+        }
         installSwitchInput()
         let failed = installKeys(global:!diagnosticLaunch) { [weak self] id,down in
             guard let self else { return }
@@ -618,8 +650,17 @@ final class Strip: NSPanel {
             hasSpeechTarget = true
             resultSession.token = UUID()
             resultSession.selection = (sample,0)
-            bindSpeechTarget()
+            interruptForSpeech()
             precondition(resultSession.token == nil && !resultSession.opening)
+            // A delayed transcript after noise must not switch to a second target.
+            voiceTarget = sample.chrome.pid
+            speechWindowID = sample.window
+            onset = SpeechOnset()
+            voice.audioSample(0.02,0.02)
+            for _ in 0..<5 { voice.audioSample(0,0.1) }
+            voice.audioSample(0.02,0.02)
+            precondition(voiceTarget == sample.chrome.pid && speechWindowID == sample.window)
+            onset = SpeechOnset()
             hasSpeechTarget = previousBinding
             stop()
             (voiceTarget,speechWindowID) = savedTarget
@@ -833,6 +874,8 @@ final class Strip: NSPanel {
             resetIsland(stopping:true)
         }
         pointLesson.cancel()
+        onset = SpeechOnset()
+        hasSpeechTarget = false
         speechPoint = nil
         speechWindowID = nil
         model.editorPrompt = ""
@@ -957,6 +1000,7 @@ final class Strip: NSPanel {
         draftCapture = model.continuous && model.mode == .selfDrive ? (ticket,model.revision) : nil
         #if DEBUG
         if let driveSequence {
+            onset = SpeechOnset()
             hasSpeechTarget = false
             resultSession.spokenList = nil
             driveSequence.feed(self)
@@ -966,6 +1010,7 @@ final class Strip: NSPanel {
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         editorSession.clearCapture()
+        onset = SpeechOnset()
         speechOrigin = nil
         hasSpeechTarget = false
         resultSession.spokenList = nil

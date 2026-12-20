@@ -503,6 +503,11 @@ import Cocoa
         present(.idle)
         precondition(model.continuous && driveTask != nil && model.input.isEmpty && !model.recovered)
         precondition(model.heard.isEmpty && island.request == nil && island.launchPlan == nil && draft.text == before)
+        // The recogniser must not acquire a destination from a final alone.
+        voice.execute("Proxa guide me through Chrome")
+        precondition(model.driveTopic.isEmpty && island.request == nil)
+        voice.audioSample(0.02,0.1)
+        voice.caption("Proxa guide me")
         voice.execute("Proxa guide me through Chrome")
         precondition(model.driveTopic == "chrome" && model.driveStep == 0)
         driveHeard("Proxa next")
