@@ -38,3 +38,8 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core
 build.nosync/occlusion-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/MemoryStore.swift apps/macos/LoginItem.swift tools/MemoryStoreCheck.swift -o build.nosync/memory-check
 build.nosync/memory-check --check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift tools/InjectionCheck.swift -o build.nosync/injection-check
+build.nosync/injection-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift tools/StopMatrixCheck.swift -o build.nosync/stop-matrix-check
+build.nosync/stop-matrix-check
+tools/check-logs.sh

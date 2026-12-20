@@ -1,0 +1,255 @@
+import Foundation
+
+/// Stop at every stage of the real pure plan loop. Each scenario runs once
+/// undisturbed to record its events (live checks, reads, model calls, performs
+/// and announcements). It then runs again once per event and per variant of
+/// that event, with Stop arriving at exactly that point: a live check answers
+/// false, or the read, model call, perform or announcement is in flight when
+/// Stop lands. After Stop the loop must end as cancelled, announce nothing,
+/// perform nothing and make no further model call.
+///
+/// Events at or after the loop's own decision to end (its final live check and
+/// announcement) are checked for the same silence, but the reason is already
+/// settled there, so it must equal the undisturbed one.
+///
+/// No model, network, screen, microphone or Accessibility access is used. This
+/// covers the loop, not the executor or the speech recogniser.
+@main struct StopMatrixCheck {
+    typealias S = ScreenSnapshot
+    static let window = ScreenBinding.Window(id:9,bounds:CGRect(x:0,y:0,width:640,height:480))
+    nonisolated(unsafe) static var failures:[String] = []
+    static func expect(_ ok:Bool,_ name:String) { if !ok { failures.append(name) } }
+
+    static func screen(_ labels:[String]) -> S {
+        S(app:"Editor",bundle:"test.editor",pid:37,window:window,candidates:labels.enumerated().map { i,label in
+            .init(role:.button,label:label,enabled:true,focused:false,
+                  frame:CGRect(x:10,y:10+i*20,width:120,height:16),source:.ax,path:[i])
+        },partial:false)!
+    }
+    static func wire(_ s:S,_ op:String,_ args:[Any]) -> String {
+        String(decoding:try! JSONSerialization.data(withJSONObject:[s.generation.uuidString,op] + args),as:UTF8.self)
+    }
+
+    enum Kind { case live, read, model, perform, tell }
+    enum Failure:Error { case down }
+    static let outcomes:[AgentOutcome] = [.verified("ok"),.cancelled,.refused,.uncertain]
+    static func variants(_ kind:Kind) -> Int {
+        switch kind { case .live,.tell: return 1; case .read,.model: return 2; case .perform: return 4 }
+    }
+
+    struct Scenario {
+        let name:String
+        var goal = "Go back"
+        /// The screen the planner sees after this many verified performs.
+        let screens:(Int) -> S
+        /// Replies by model call number, last one repeated.
+        let replies:[(S) -> String]
+        var outcome:(Int) -> AgentOutcome = { _ in .verified("ok") }
+        var clock:((Int) -> ContinuousClock.Instant)? = nil
+        /// The screen read just before acting differs, so the step never rebinds.
+        var drifting = false
+        /// The model never answers.
+        var failing = false
+        /// Model calls, counted from zero, that are repairs of an unusable reply.
+        var repairs:Set<Int> = []
+        /// The reply is a question, so the loop ends by asking it.
+        var asks = false
+    }
+
+    struct Trigger { let seq:Int; let variant:Int }
+
+    struct Log {
+        var kinds:[Kind] = []
+        var result:AgentLoopResult?
+        var flipped:Int?
+        var told:[String] = []
+        var modelsAfter = 0, performsAfter = 0, tellsAfter = 0, readsAfter = 0
+        var overBudget = false
+    }
+
+    @MainActor static func drive(_ sc:Scenario,_ trigger:Trigger?) async -> Log {
+        var log = Log()
+        var stopped = false
+        var turn = 0, performs = 0, verified = 0, ticks = 0
+        var planned:S?
+        let base = ContinuousClock.now
+        /// Notes one event. Returns the variant when Stop lands on this event.
+        func hit(_ kind:Kind) -> Int? {
+            log.kinds.append(kind)
+            let seq = log.kinds.count
+            if let flip = log.flipped, seq > flip {
+                switch kind {
+                case .model: log.modelsAfter += 1
+                case .perform: log.performsAfter += 1
+                case .tell: log.tellsAfter += 1
+                case .read: log.readsAfter += 1
+                case .live: break
+                }
+            }
+            if let trigger, trigger.seq == seq { stopped = true; log.flipped = seq; return trigger.variant }
+            return nil
+        }
+        let effects = AgentLoopEffects(
+            live:{ _ = hit(.live); return !stopped },
+            now:{ ticks += 1; return sc.clock?(ticks) ?? base },
+            read:{ op in
+                let variant = hit(.read)
+                if variant == 1 { return nil }
+                if op == nil {
+                    planned = sc.screens(verified)
+                    return planned
+                }
+                return sc.drifting ? screen(["Back","Drift \(log.kinds.count)"]) : planned
+            },
+            model:{ prompt,deadline in
+                let variant = hit(.model)
+                if deadline <= .zero || deadline > .seconds(12) { log.overBudget = true }
+                if variant == 1 || sc.failing { throw Failure.down }
+                let reply = sc.replies[min(turn,sc.replies.count-1)]
+                turn += 1
+                return reply(planned!)
+            },
+            perform:{ _,_,_ in
+                let variant = hit(.perform)
+                performs += 1
+                let outcome = variant.map { outcomes[$0] } ?? sc.outcome(performs)
+                if case .verified = outcome { verified += 1 }
+                return outcome
+            },
+            tell:{ text in _ = hit(.tell); log.told.append(text) })
+        log.result = await AgentPlanLoop.run(goal:sc.goal,effects:effects)
+        return log
+    }
+
+    static let scenarios:[Scenario] = {
+        func labels(_ i:Int) -> [String] { ["Back","Forward","Page " + String(repeating:"x",count:i + 1)] }
+        let point:(Int) -> (S) -> String = { i in { wire($0,"point",[i % 2]) } }
+        let done:(S) -> String = { wire($0,"done",["Finished the task"]) }
+        let longRun = (0...14).map { screen(labels($0)) }
+        let jumpy = (0...5).map { screen(["Back","Page " + String(repeating:"z",count:$0 + 1)]) }
+        return [
+            Scenario(name:"one step then done",screens:{ [screen(["Back","Open"]),screen(["Back","Open","Later"])][min($0,1)] },
+                     replies:[{ wire($0,"point",[0]) },done]),
+            Scenario(name:"four steps then done",screens:{ screen(labels($0)) },
+                     replies:(0..<4).map(point) + [done]),
+            Scenario(name:"repair then act",screens:{ screen(labels($0)) },
+                     replies:[{ _ in "Sure!" },{ wire($0,"point",[0]) },done],repairs:[1]),
+            Scenario(name:"repair never fixed",screens:{ screen(labels($0)) },replies:[{ _ in "I would press Back." }],repairs:[1]),
+            Scenario(name:"ask a question",screens:{ screen(labels($0)) },
+                     replies:[{ wire($0,"ask",["Which button?",["First","Second"]]) }],asks:true),
+            Scenario(name:"done straight away",screens:{ screen(labels($0)) },replies:[done]),
+            Scenario(name:"model unavailable",screens:{ screen(labels($0)) },replies:[{ _ in "" }],failing:true),
+            Scenario(name:"step limit",screens:{ longRun[min($0,14)] },replies:(0..<20).map(point)),
+            Scenario(name:"time limit",screens:{ jumpy[min($0,5)] },replies:(0..<9).map { _ in { wire($0,"point",[0]) } },
+                     clock:{ _ in ContinuousClock.now }),
+            Scenario(name:"failure limit",screens:{ _ in screen(["Back"]) },replies:[{ wire($0,"point",[0]) }]),
+            Scenario(name:"screen drifts before acting",screens:{ _ in screen(["Back"]) },
+                     replies:[{ wire($0,"point",[0]) }],drifting:true),
+            Scenario(name:"review declined",screens:{ screen(labels($0)) },replies:[{ wire($0,"point",[0]) },done],
+                     outcome:{ _ in .cancelled }),
+            Scenario(name:"refused then done",screens:{ screen(labels($0)) },replies:[{ wire($0,"point",[0]) },done],
+                     outcome:{ $0 == 1 ? .refused : .verified("ok") }),
+            Scenario(name:"uncertain then done",screens:{ screen(labels($0)) },replies:[{ wire($0,"point",[0]) },done],
+                     outcome:{ $0 == 1 ? .uncertain : .verified("ok") }),
+        ]
+    }()
+
+    @MainActor static func main() async {
+        var cases = 0
+        var stageCases:[String:Int] = [:]
+        for sc in scenarios {
+            // The clock scenario needs a fixed base so the undisturbed run repeats exactly.
+            var sc = sc
+            if sc.name == "time limit" {
+                let base = ContinuousClock.now
+                sc.clock = { base + .seconds(9) * $0 }
+            }
+            let baseline = await drive(sc,nil)
+            guard let settled = baseline.result else { expect(false,"\(sc.name): no result"); continue }
+            let total = baseline.kinds.count
+            expect(total >= 3,"\(sc.name): baseline too short")
+            // The final live check and announcement belong to the loop's own ending.
+            let terminal = settled.reason == .cancelled ? total + 1 : total - 1
+            for seq in 1...total {
+                let kind = baseline.kinds[seq-1]
+                for variant in 0..<variants(kind) {
+                    let log = await drive(sc,Trigger(seq:seq,variant:variant))
+                    cases += 1
+                    let tag = "\(sc.name) stop at event \(seq) \(kind) variant \(variant)"
+                    guard let result = log.result else { expect(false,tag + ": no result"); continue }
+                    guard log.flipped == seq else {
+                        // A variant changed the run so this event never happened. Not counted as a stage.
+                        cases -= 1
+                        continue
+                    }
+                    stageCases[stage(sc,kind,seq:seq,kinds:baseline.kinds),default:0] += 1
+                    if seq < terminal {
+                        expect(result.reason == .cancelled,tag + ": ended as \(result.reason), not cancelled")
+                        expect(result.message == AgentStopReason.cancelled.message,tag + ": message")
+                    } else {
+                        expect(result.reason == settled.reason || result.reason == .cancelled,tag + ": reason changed to \(result.reason)")
+                    }
+                    expect(log.modelsAfter == 0,tag + ": \(log.modelsAfter) model calls after Stop")
+                    expect(log.performsAfter == 0,tag + ": \(log.performsAfter) performs after Stop")
+                    expect(log.tellsAfter == 0,tag + ": \(log.tellsAfter) announcements after Stop")
+                    expect(log.readsAfter <= 1,tag + ": \(log.readsAfter) reads after Stop")
+                    expect(result.steps <= AgentBudget.maxSteps,tag + ": step budget")
+                    expect(!log.overBudget,tag + ": model deadline")
+                }
+            }
+        }
+        // Stop at every budget boundary: the cancellation check outranks every limit.
+        let start = ContinuousClock.now
+        var boundary = 0
+        for steps in 0...(AgentBudget.maxSteps + 1) {
+            for fails in 0...(AgentBudget.maxFailures + 1) {
+                for seconds in [0.0,30.0,59.999,60.0,61.0] {
+                    var budget = AgentBudget(now:start)
+                    for _ in 0..<steps { budget.recordStep() }
+                    for _ in 0..<fails { budget.recordFailure() }
+                    let now = start + .milliseconds(Int(seconds * 1000))
+                    boundary += 1
+                    expect(budget.verdict(now:now,cancelled:true) == .stop(.cancelled),
+                           "budget boundary steps \(steps) failures \(fails) at \(seconds)s: Stop did not win")
+                }
+            }
+        }
+        cases += boundary
+        stageCases["budget boundary",default:0] += boundary
+        for stage in ["before first read","reading","after reading","model call","after reply","repairing","before acting",
+                      "performing","after acting","announcing","question","budget boundary"] {
+            expect((stageCases[stage] ?? 0) > 0,"no cases for stage \(stage)")
+        }
+        expect(cases >= 200,"at least 200 cases (\(cases))")
+        if failures.isEmpty {
+            print("Stop matrix: \(cases) cases across \(scenarios.count) scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model")
+        } else {
+            for f in failures.prefix(40) { print("FAIL " + f) }
+            print("Stop matrix: \(failures.count) failures")
+            exit(1)
+        }
+    }
+
+    /// Names the stage a stop landed in from the event and what surrounds it.
+    static func stage(_ sc:Scenario,_ kind:Kind,seq:Int,kinds:[Kind]) -> String {
+        let before = Array(kinds[..<(seq-1)])
+        let calls = before.filter { $0 == .model }.count
+        let after = kinds.dropFirst(seq)
+        if sc.asks, kind != .read, calls >= (kind == .model ? 0 : 1), !before.contains(.perform) && after.filter({ $0 == .model }).isEmpty,
+           kind != .live || before.last == .model || before.last == .live && calls > 0 { return "question" }
+        switch kind {
+        case .read: return before.contains(.tell) && before.last == .tell ? "before acting" : "reading"
+        case .model: return sc.repairs.contains(calls) ? "repairing" : "model call"
+        case .perform: return "performing"
+        case .tell: return after.contains(.perform) || after.contains(.read) ? "announcing" : "ending"
+        case .live:
+            switch before.last {
+            case nil: return "before first read"
+            case .read: return before.dropLast().last == .tell ? "before acting" : "after reading"
+            case .model: return "after reply"
+            case .perform: return "after acting"
+            default: return "between steps"
+            }
+        }
+    }
+}
