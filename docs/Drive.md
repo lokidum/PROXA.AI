@@ -182,6 +182,8 @@ These commands do not create marks, split clips or trim footage. They require an
 4. To choose by title, say “Proxa, open result about coastal walks”. Use two to eight consecutive words from one title. Always start this choice with “Proxa”. If several titles match, use a number. Use numbers for titles containing commands or web addresses.
 5. Say “Dismiss results” with your usual wake setting to close the list. Stop or Option Escape ends Drive.
 
+Keep focus on the page when you start speaking. For results and Canva galleries, Proxa checks the Chrome window, focused control and web area through Accessibility. Moving to a different tab, focusing the address bar or changing the layout can interrupt the request. Focus the page and ask for the list again. If Chrome is slow to report focus, Proxa can decline a valid request.
+
 The list lasts 30 seconds. A choice requires a fresh match for Chrome, its window, the search page and the listed results. If the page changes or the list expires, ask again. A command already underway when the list appears needs repeating. An unnumbered link needs a single listed choice. The existing Canva shortcut still works outside the list.
 
 The reader supports www.google.com and www.google.com.au search pages and www.youtube.com results. Private windows, unsupported pages, some redirects and links outside the visible area are excluded. Proxa keeps this list in memory and sends the selected HTTPS address to Chrome. Websites may redirect or download files and Chrome may keep its own history.

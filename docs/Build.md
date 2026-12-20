@@ -1,6 +1,14 @@
-# Proxa 0.90.0 | Build record
+# Proxa 0.91.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Chrome focus and page identity
+
+Build 96 checks the focused window, control and nearest web area at the start of a Self Drive utterance in Chrome. The 16 ms synchronous budget is a deadline for attempting the checks, not a guaranteed latency. This sample reads no title, URL, selected text or page rows. The existing signed Chrome worker checks window privacy and address and can sample the selection range in a supported Canva editor. The worker can run before a transcript is known. The page address and selection are asynchronous observations. Changes within the same retained web area before that observation are still possible.
+
+Before enumerating results, compare focus ancestry, window, web area, address and viewport. Compare again before publishing or dispatching. A tap uses the displayed list’s source. A spoken selection must also match the new utterance. Missing evidence cancels the request. The final check has a 24 ms budget. Test these budgets against real Chrome before claiming acceptance. No new third-party code.
+
+On this Apple silicon Mac, ./test.sh passed 9,180 core checks and desktop fixtures including same-URL tab replacement, changed focus and changed viewport before reading result rows. The signed build passed strict signature and notice checks and --smoke. The --stop-benchmark run passed 100 simulated Escape trials and 100 working-state stops with full event p95 6.157 ms and maximum 16.496 ms. tools/check-speech.sh returned 10 for safe cancellation on a variant of “Proxa stop”. Practice and rolling recognised it exactly. tools/check-drive-sequence.sh passed four simulated scenarios. All 24 listener restarts were under 13 ms. The simulator bypasses live Chrome. Physical Stop, microphone input, actual tab switching and live Canva remain open.
 
 ## Spoken pointer targets on mixed displays
 
