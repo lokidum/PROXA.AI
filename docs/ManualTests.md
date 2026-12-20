@@ -53,3 +53,20 @@ Also try, in Mail: “as a message, um tell Sam it is fine” (message format), 
 A pass is the right shape for each row, every number, name, link and quote unchanged, “Proxa, show wordings” offering the spoken words, “Proxa, undo draft” removing the phrase, and a median of under 1.5 seconds from speech end to text. If the field label is not read (some web fields expose no label) the result falls back to clean prose, which is acceptable. Record any app where the format was wrong.
 
 Optional: `defaults write <app id> proxa.dictation.rewrite -bool true`, then repeat the Mail row. Pass is a tidy rewrite within two seconds that keeps every number and name, or the plain shaped text when the model is off, slow or changes a fact. Switch it off again afterwards.
+
+## Always on and memory
+
+Needs a person at the Mac. Use a copy built to its own path, never the installed Proxa. Nothing here has been run by an agent.
+
+- Login item on a real restart: in Settings, Always on, switch on Open Proxa at login. Restart the Mac and log in. Pass: Proxa appears in the menu bar without being started, and the switch still reads on. Switch it off, restart again. Pass: Proxa does not open.
+- Default state: on a fresh copy the switch is off and System Settings, General, Login Items has no Proxa entry until the switch is used.
+- Approval state: if macOS asks for approval, the row must read "Requires approval in System Settings" with the switch off. Approve it in System Settings, return to Proxa. Pass: the row reads on without a relaunch. Remove Proxa in System Settings. Pass: the row reads off.
+- Smoke and check launches: run `Proxa --smoke`. Pass: no Login Items entry appears.
+- Keychain prompt behaviour: on the first save of a snippet or routine, note whether macOS asks for the login keychain. Pass: at most one prompt, Deny leaves Memory reading "unavailable" and nothing is written to Application Support, Always Allow stops later prompts. Repeat with an ad hoc signed copy and a development signed copy, because the prompt differs.
+- Encrypted file: after saving a snippet, open `~/Library/Application Support/co.nunik.proxa.local/memory/memory.bin` in a text editor. Pass: no readable words, mode 600.
+- Forget everything: save a spelling and a routine, choose Forget everything and confirm. Pass: the file is gone, Keychain Access has no "Proxa memory key" item, the summary reads zero for every kind, and a later save makes a new key.
+- Export: choose Export. Pass: readable JSON with the saved items and no key or draft text.
+- 8 hour wake soak: leave Proxa asleep and then ready overnight, sleep and wake the Mac at least three times and lock the screen. Pass: no crash, the menu bar item returns each time, memory still loads, and Proxa stop works the moment it is spoken after each wake.
+- Stop latency: with the presence states wired (see follow-up below), start an action and say or press Stop in each of thinking, acting and waiting for you. Pass: stopped within the existing Stop budget and the state shows Stopped.
+
+Follow-up not yet built: the presence state machine (core/PresenceState.swift) is not connected to the menu bar item, the bubble, the wake phrase listener, the screen lock, secure input or microphone watchers. The routine store is not connected to the executor, so saved routines are never replayed and no save offer is shown yet.

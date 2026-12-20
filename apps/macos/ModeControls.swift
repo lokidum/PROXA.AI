@@ -124,6 +124,7 @@ enum ProxaMode:String,CaseIterable {
                         Stepper("Hint size · \(Int(size)) pt",value:$size,in:14...22,step:2)
                         Stepper("Command captions · \(Int(model.size)) pt",value:$model.size,in:20...48,step:2)
                     }
+                    AlwaysOnSettings()
                     row("Voice, permissions and accessibility","accessibility") { owner.show();owner.drawer(.settings) }
                 }.padding(.trailing, 4)
             }
