@@ -29,6 +29,7 @@ import Carbon
         fileprivate let destination: AXUIElement?
         fileprivate let highlight: HighlightedButton?
         fileprivate let proof:PointerProof?
+        fileprivate let onset:GuideOnset?
 
         func matches(_ origin:AppIdentity, binding:ScreenBinding?, hit:AXUIElement?) -> Bool {
             app == origin && binding?.matches(window:.init(id:window.id,bounds:window.bounds),displays:displays) == true &&
@@ -103,7 +104,7 @@ import Carbon
         return SpeechTargets(pointer:pointer,scroll:scroll)
     }
 
-    func prepare(start:CGPoint,end:CGPoint?,pid:pid_t,source:Source,highlight:HighlightedButton? = nil) -> Plan? {
+    func prepare(start:CGPoint,end:CGPoint?,pid:pid_t,source:Source,highlight:HighlightedButton? = nil,onset:GuideOnset? = nil) -> Plan? {
         pending = nil
         if case .spoken(nil) = source { return nil }
         let displays = ScreenBinding.currentDisplays()
@@ -131,7 +132,7 @@ import Carbon
         let destination = end == nil ? nil : Self.element(b,pid:pid)
         guard end == nil || (destination != nil && hypot(a.x-b.x,a.y-b.y) >= 4) else { return nil }
         let plan = Plan(start:start,end:end,name:name,pid:pid,deadline:now+15,app:identity,
-                        window:window,top:top,displays:displays,source:hit,destination:destination,highlight:highlight,proof:proof)
+                        window:window,top:top,displays:displays,source:hit,destination:destination,highlight:highlight,proof:proof,onset:onset)
         pending = plan.id
         return plan
     }
@@ -146,7 +147,7 @@ import Carbon
     /// Repeat the occlusion check after the final, potentially slow AX calls.
     func isCurrent(_ plan:Plan) -> Bool {
         pending == plan.id && !active && NSEvent.pressedMouseButtons == 0 &&
-            plan.proof?.current(pid:plan.pid) != false && valid(plan,point:Self.quartz(plan.start,plan.top))
+            plan.proof?.current(pid:plan.pid) != false && plan.onset?.current(plan.app) != false && valid(plan,point:Self.quartz(plan.start,plan.top))
     }
 
     private func event(_ type:CGEventType, at point:CGPoint) -> CGEvent? {
@@ -171,7 +172,7 @@ import Carbon
         }
         // Approval can outlive a toolbar update, even when its AX handle is reused.
         guard plan.highlight?.current(hit) != false, plan.proof?.current(pid:plan.pid) != false,
-              valid(plan,point:a), NSEvent.pressedMouseButtons == 0 else { completion(false); return }
+              plan.onset?.current(plan.app) != false, valid(plan,point:a), NSEvent.pressedMouseButtons == 0 else { completion(false); return }
         operation = plan.id
         if plan.end != nil {
             monitor = NSEvent.addGlobalMonitorForEvents(matching:[.mouseMoved,.leftMouseDown,.leftMouseDragged,
@@ -240,7 +241,7 @@ import Carbon
         }
         let original = binding(22,window.bounds,display)
         let plan = Plan(start:point,end:nil,name:"Fixture",pid:100,deadline:now+1,app:origin,
-                        window:window,top:800,displays:[display],source:source,destination:nil,highlight:nil,proof:nil)
+                        window:window,top:800,displays:[display],source:source,destination:nil,highlight:nil,proof:nil,onset:nil)
         precondition(!driver.isCurrent(plan))
         precondition(plan.matches(origin,binding:original,hit:source))
         let other = ScreenBinding.Display(id:1,frame:frame,visible:frame,scale:1,rotation:0)

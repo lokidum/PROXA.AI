@@ -114,6 +114,53 @@ import Foundation
         func writable(_ node: Int) -> Bool { node == 13 || writableFields.contains(node) }
     }
 
+    private static func checkGuideFocus() throws {
+        func sample(_ tree:Fixture,chrome:Bool = false) throws -> BrowserManual.GuideFocus<Int>? {
+            defer { precondition(tree.contentReads.isEmpty && tree.enumerated.isEmpty && tree.values.isEmpty) }
+            return try BrowserManual.guideFocus(tree,chrome:chrome)
+        }
+        func native() -> Fixture {
+            let t = Fixture()
+            t.active = 5
+            t.windows[5] = 0
+            t.parents[5] = 0
+            t.selections[5] = NSRange(location:3,length:4)
+            return t
+        }
+        let tree = native()
+        let first = try sample(tree)
+        let same = try sample(tree)
+        precondition(first != nil && first == same && first?.selection == tree.selections[5])
+        tree.selections[5] = NSRange(location:4,length:4)
+        let moved = try sample(tree)
+        precondition(moved != nil && moved != first)
+        for mutate:(Fixture)->Void in [
+            { $0.privateMode = true }, { $0.changedWindow = true }, { $0.secondFocus = 9 },
+            { $0.subroles[5] = "AXSecureTextField" }, { $0.roles[5] = "AXSecureTextArea" },
+            { $0.foreign.insert(5) }, { $0.parents[5] = 2 }, { $0.tags[5] = "input" },
+            { $0.windows[5] = 9 }, { $0.dialog = true }
+        ] {
+            let rejected = native()
+            mutate(rejected)
+            let evidence = try sample(rejected)
+            precondition(evidence == nil && rejected.selectionReads.isEmpty)
+        }
+        let interrupted = native()
+        interrupted.changedAfterRange = 8
+        let invalid = try sample(interrupted)
+        precondition(invalid == nil && interrupted.selectionReads == [5])
+        let browser = Fixture()
+        browser.active = 4
+        let page = try sample(browser,chrome:true)
+        browser.parents[3] = 7
+        let replacement = try sample(browser,chrome:true)
+        precondition(page?.area == 2 && replacement?.area == 7 && page != replacement)
+        browser.active = 5
+        let webText = try sample(browser,chrome:true)
+        precondition(webText?.area == 2 && browser.selectionReads.isEmpty)
+        print("Guide onset, same-window tab and selection changes, secure fields and content isolation passed")
+    }
+
     private static func checkPointerEvidence() throws {
         let point = CGPoint(x:60,y:80)
         func example() -> Fixture {
@@ -1446,6 +1493,7 @@ import Foundation
         try checkLocalSearch()
         try checkSpokenToolbar()
         try checkButtonBinding()
+        try checkGuideFocus()
         try checkPointerEvidence()
         try checkResultFocus()
         try checkActionObservation()

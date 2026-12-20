@@ -1,7 +1,18 @@
 import Cocoa
 
 @MainActor extension App {
+    func prepareDriveAccess() {
+        guidePreparation?.cancel()
+        guidePreparation = nil
+        guard model.continuous, !model.practice, !model.guided, !model.checking, !model.recovered,
+              !model.meetingLive, !island.paused, !island.reading, island.request == nil,
+              !island.exclusive, let origin = appWorkspace.active else { return }
+        guidePreparation = GuideOnset.prepare(origin)
+    }
+
     func endDrive(reportClosure:Bool = true) {
+        guidePreparation?.cancel()
+        guidePreparation = nil
         browserGuide = nil
         canvaArrival.cancel()
         cancelObservation()
@@ -68,6 +79,7 @@ import Cocoa
         guard driveReady else { enable(); return }
         endDrive()
         model.continuous = true
+        prepareDriveAccess()
         if !model.pointerVisible { showPointerAtLaunch() }
         voice.directSpeech = model.mode != .learn
         voice.renewSilence = { [weak self] in
@@ -218,15 +230,15 @@ import Cocoa
             canvaFollowUp = nil
             pendingDriveLaunch = nil
             let origin = speechOrigin, window = speechWindowID, binding = speechScreen
-            let sourcePID = voiceTarget
+            let sourcePID = voiceTarget, onset = guideOnset
             waitForDrive()
             guard let origin, let window, let binding, origin == appWorkspace.active,
-                  goal == nil || origin.pid == sourcePID,
+                  origin.pid == sourcePID,
                   binding.window.id == window, binding.isCurrent(for:origin.pid) else {
                 bubble.showRetryCue("Focus a window and ask again")
                 return
             }
-            pointLesson.orient(self,origin:origin,window:window,label:label ?? "",binding:binding,goal:goal)
+            pointLesson.orient(self,origin:origin,window:window,label:label ?? "",binding:binding,onset:onset,goal:goal)
             return
         }
         if model.mode == .selfDrive && handleContextSearch(raw) { return }

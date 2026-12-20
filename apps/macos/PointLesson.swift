@@ -16,6 +16,7 @@ import SwiftUI
     }
     private struct Cue {
         let lease:HighlightLease
+        let onset:GuideOnset?
         let target:FollowTarget
         let refresh:@MainActor () async -> Bool
     }
@@ -50,7 +51,7 @@ import SwiftUI
         app.pendingDriveLaunch = nil
         app.canvaFollowUp = nil
         guard request == .click, visible, let saved, app.pairAllowed, !app.voice.active,
-              captured == saved.lease.id else {
+              captured == saved.lease.id, saved.onset == nil || saved.onset == app.guideOnset else {
             app.waitForDrive()
             app.bubble.showRetryCue("Ask where a button is first")
             return
@@ -67,7 +68,7 @@ import SwiftUI
                 return
             }
             dispatchID = nil
-            guard fresh, app.pairAllowed, app.voiceTarget == lease.origin.pid,
+            guard fresh, saved.onset == nil || saved.onset == app.guideOnset, app.pairAllowed, app.voiceTarget == lease.origin.pid,
                   lease.permits(captured:captured,speech:app.speechOrigin,active:app.appWorkspace.active,
                                 spokenWindow:app.speechWindowID,currentWindow:LearningScreen.frontWindowID(lease.origin.pid))
             else {
@@ -241,7 +242,7 @@ import SwiftUI
     }
 
     /// Explain only controls confirmed under a fresh hit test in the same window.
-    func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String,binding:ScreenBinding,goal:String? = nil) {
+    func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String,binding:ScreenBinding,onset:GuideOnset?,goal:String? = nil) {
         cancel()
         guard app.model.continuous, !app.model.practice, !app.model.guided,
               !app.island.exclusive, app.island.request == nil else { return }
@@ -270,7 +271,13 @@ import SwiftUI
             var refresh:(@MainActor () async -> Bool)?
             let prompt = label == PromptField.label
             let custom = !prompt && !label.isEmpty && PointTutor.vocabulary[label.lowercased()] == nil
-            if let goal {
+            let nativeSearch = goal == nil && (label.isEmpty || label == "Search") &&
+                origin.name.map { ContextSearch.followUp($0) == $0 } == true
+            if !nativeSearch && onset?.current(origin) != true {
+                app.bubble.showRetryCue("Keep the same control focused and ask again")
+                return
+            }
+            if let goal, let onset {
                 let timeout = Task { @MainActor [weak self,weak app] in
                     do { try await Task.sleep(for:.seconds(8)) } catch { return }
                     guard let self, self.active == id else { return }
@@ -278,31 +285,33 @@ import SwiftUI
                     app?.bubble.showRetryCue("Try asking for the button by name")
                 }
                 defer { timeout.cancel() }
-                if let proof = await PromptField.suggest(goal,origin:origin,binding:binding),
+                if let proof = await PromptField.suggest(goal,origin:origin,binding:binding,onset:onset),
                    let key = proof.match.labels.first.flatMap(SpokenLabel.key) {
                     names = ["Try here"]
                     frame = proof.frame
-                    refresh = { await PromptField.locate(origin,binding:binding,named:key,expected:proof.options) == proof }
+                    refresh = { await PromptField.locate(origin,binding:binding,onset:onset,named:key,expected:proof.options) == proof }
                 }
-            } else if prompt {
-                if let proof = await PromptField.locate(origin,binding:binding) {
+            } else if prompt, let onset {
+                if let proof = await PromptField.locate(origin,binding:binding,onset:onset) {
                     names = [PromptField.label]
                     frame = proof.frame
-                    refresh = { await PromptField.locate(origin,binding:binding) == proof }
+                    refresh = { await PromptField.locate(origin,binding:binding,onset:onset) == proof }
                 }
-            } else if custom {
+            } else if custom, let onset {
                 if let proof = await LearningScreen.spokenToolbar(label,origin:origin,id:window) {
                     names = ["Here"]
                     buttonNode = proof.match.node
                     frame = proof.frame
-                    refresh = { await LearningScreen.spokenToolbar(label,origin:origin,id:window) == proof }
-                } else if let proof = await PromptField.locate(origin,binding:binding,named:label) {
+                    refresh = {
+                        await LearningScreen.spokenToolbar(label,origin:origin,id:window) == proof && onset.current(origin)
+                    }
+                } else if let proof = await PromptField.locate(origin,binding:binding,onset:onset,named:label) {
                     names = ["Here"]
                     frame = proof.frame
                     buttonNode = proof.match.path.last
-                    refresh = { await PromptField.locate(origin,binding:binding,named:label) == proof }
+                    refresh = { await PromptField.locate(origin,binding:binding,onset:onset,named:label) == proof }
                 }
-            } else if let name = origin.name, ContextSearch.followUp(name) == name, label.isEmpty || label == "Search" {
+            } else if nativeSearch {
                 if let location = await NativeSearch.location(in:origin,window:window) {
                     names = ["Search"]
                     searchLocation = location
@@ -329,7 +338,7 @@ import SwiftUI
                     for snapshot in snapshots.reversed() {
                         guard await LearningScreen.stillPointing(snapshot) else { return false }
                     }
-                    return true
+                    return onset?.current(origin) == true
                 }
             }
             guard valid() else { return }
@@ -360,7 +369,7 @@ import SwiftUI
                     }
                     if shown, let target, let refresh, valid() {
                         cue = Cue(lease:HighlightLease(id:id,origin:origin,window:window,deadline:deadline),
-                                  target:target,refresh:refresh)
+                                  onset:nativeSearch ? nil : onset,target:target,refresh:refresh)
                         app.highlightAppeared()
                     }
                 }

@@ -58,7 +58,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return url
     }
 
-    private static func allowed(_ identity:AppIdentity) -> Bool {
+    static func allowed(_ identity:AppIdentity) -> Bool {
         let bundle = identity.bundle.lowercased()
         return !DirectControl.isProtected(bundle) &&
             !["mail","messages","ichat","facetime","contacts","addressbook","calendar","ical",

@@ -70,9 +70,11 @@ final class Strip: NSPanel {
     private(set) var spokenSearchID:UUID?
     var offerTimeout: Task<Void,Never>?
     var speechOrigin: AppIdentity? {
-        didSet { if speechOrigin == nil { speechScreen = nil; speechTargets = nil } }
+        didSet { if speechOrigin == nil { speechScreen = nil; speechTargets = nil; guideOnset = nil } }
     }
     private(set) var speechScreen:ScreenBinding?
+    var guidePreparation:Task<Void,Never>?
+    private(set) var guideOnset:GuideOnset?
     private(set) var speechTargets:PointerDriver.SpeechTargets?
     var observationID: UUID?
     var observationTask: Task<Void,Never>?
@@ -264,13 +266,28 @@ final class Strip: NSPanel {
         if let plan = canvaFollowUp, let hit = plan.hit, hit.current(speechOrigin) {
             spokenCanvaPlan = plan.id
         }
-        if model.continuous { bindEditorOrigin() }
+        // Chrome already samples the page before pointer capture for editor binding.
+        // Native pointer and scroll commands keep their original deadline.
+        guideOnset = nil
+        let chrome = speechOrigin?.bundle == "com.google.Chrome"
+        if chrome { captureGuideFocus(deadline:deadline) }
+        if model.continuous { bindEditorOrigin(onset:guideOnset?.chrome) }
         speechTargets = nil
         if let screen = speechScreen, let origin = speechOrigin, origin.pid == voiceTarget,
            (!model.continuous || !model.mode.teaching), !model.guided, !model.practice, !model.meetingLive,
            !model.checking, !model.recovered, !island.exclusive, island.request == nil,
            !island.paused, !island.reading, (!model.continuous || island.page == .compact) {
             speechTargets = pointerDriver.capture(screen,origin:origin,deadline:deadline)
+        }
+        if !chrome { captureGuideFocus(deadline:deadline) }
+    }
+
+    private func captureGuideFocus(deadline:ContinuousClock.Instant) {
+        if model.continuous, speechScreen != nil, let origin = speechOrigin, origin.pid == voiceTarget,
+           !model.guided, !model.practice, !model.meetingLive, !model.checking, !model.recovered,
+           !island.exclusive, island.request == nil, !island.paused, !island.reading,
+           island.page == .compact || island.page == .drive {
+            guideOnset = GuideOnset.capture(origin,deadline:min(deadline,.now.advanced(by:.milliseconds(16))))
         }
     }
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
@@ -308,18 +325,45 @@ final class Strip: NSPanel {
             Task {
                 guard let origin = MacWorkspace().active, origin.bundle == "co.nunik.proxa.controlfixture",
                       let window = ScreenBinding.frontWindow(origin.pid),
-                      let binding = ScreenBinding(window:window,displays:ScreenBinding.currentDisplays(),
-                                                  pointer:.zero,visible:false) else { print("Focus the test window"); exit(2) }
-                guard let proof = await PromptField.suggest("make the sound louder",origin:origin,binding:binding),
+                      let top = NSScreen.screens.first?.frame.maxY else { print("Focus the test window"); exit(2) }
+                // Exercise the shared pointer and focus budget without starting audio.
+                model.continuous = true
+                model.pointerVisible = true
+                pointerPoint = CGPoint(x:window.bounds.midX,y:top-window.bounds.maxY+74)
+                prepareDriveAccess()
+                await guidePreparation?.value
+                guard MacWorkspace().active == origin else { exit(2) }
+                let start = ContinuousClock.now
+                bindSpeechTarget()
+                guard let onset = guideOnset, let binding = speechScreen, binding.window == window,
+                      onset.focus.selection != nil, let hit = speechTargets?.pointer,
+                      hit.focus == onset.focus.focus, hit.selection == onset.focus.selection else {
+                    print("No shared pointer and selection evidence"); exit(5)
+                }
+                print("Speech onset captured pointer and selection",start.duration(to:.now))
+                guard let proof = await PromptField.suggest("make the sound louder",origin:origin,binding:binding,onset:onset),
                       proof.match.labels.first == "Volume", abs(proof.frame.midX - window.bounds.midX) < 12 else {
                     print("No verified Volume target"); exit(3)
                 }
                 pointer.show(at:CGPoint(x:proof.frame.midX,y:proof.frame.midY))
                 try? await Task.sleep(for:.milliseconds(600))
-                guard await PromptField.locate(origin,binding:binding,named:"volume",expected:proof.options) == proof
+                guard await PromptField.locate(origin,binding:binding,onset:onset,named:"volume",expected:proof.options) == proof
                 else { print("Target changed"); exit(4) }
                 print("Local model, native Volume button, pointer and fresh hit passed")
-                exit(0)
+                for _ in 0..<100 {
+                    try? await Task.sleep(for:.milliseconds(100))
+                    guard let changed = GuideOnset.capture(origin,deadline:.now.advanced(by:.milliseconds(16))),
+                          changed.focus.focus == onset.focus.focus, changed.focus.window == onset.focus.window,
+                          changed.focus.selection != nil, changed.focus.selection != onset.focus.selection else { continue }
+                    guard await PromptField.locate(origin,binding:binding,onset:onset,named:"volume") == nil,
+                          await PromptField.locate(origin,binding:binding,onset:changed,named:"volume") != nil else {
+                        print("Selection invalidation failed"); exit(6)
+                    }
+                    print("Old selection rejected and new selection accepted in the same focused field")
+                    exit(0)
+                }
+                print("No selection change observed")
+                exit(7)
             }
             return
         }
@@ -919,6 +963,7 @@ final class Strip: NSPanel {
         if pointerDriver.active { stop(); return }
         if case .pointer = island.request?.action { stop(); return }
         let activated = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        prepareDriveAccess()
         driveLaunchActivation(activated.flatMap(MacWorkspace.identity))
         if let previous = island.launchPlan?.previousChrome {
             guard let active = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,

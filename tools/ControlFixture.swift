@@ -8,6 +8,7 @@ let window = NSWindow(contentRect:NSRect(x:0,y:0,width:520,height:200),
 window.title = "Proxa control test"
 window.center()
 let field = NSTextField(frame:NSRect(x:20,y:130,width:480,height:32))
+field.stringValue = "Fictional example"
 window.contentView?.addSubview(field)
 for (i,name) in ["Crop","Volume","Rotate"].enumerated() {
     let button = NSButton(title:name,target:nil,action:nil)
@@ -17,5 +18,8 @@ for (i,name) in ["Crop","Volume","Rotate"].enumerated() {
 window.makeKeyAndOrderFront(nil)
 window.makeFirstResponder(field)
 app.activate(ignoringOtherApps:true)
+DispatchQueue.main.asyncAfter(deadline:.now()+8) {
+    field.currentEditor()?.selectedRange = NSRange(location:3,length:4)
+}
 DispatchQueue.main.asyncAfter(deadline:.now()+18) { app.terminate(nil) }
 app.run()

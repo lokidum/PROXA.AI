@@ -68,22 +68,8 @@ extension BrowserManual {
         if ["AXTextField","AXTextArea"].contains(focused.role) {
             // Some web inputs omit AXDOMTag. Prove a native ancestry before reading offsets.
             guard tag == nil else { return nil }
-            var parent = focus
-            for _ in 0..<16 {
-                guard let next = try tree.parent(parent), try tree.owned(next) else { return nil }
-                parent = next
-                if parent == window { break }
-                guard let role = try tree.text(parent,"AXRole"),
-                      ["AXGroup","AXSplitGroup","AXScrollArea","AXToolbar","AXLayoutArea","AXTabGroup"].contains(role)
-                else { return nil }
-            }
-            guard parent == window else { return nil }
-            let before = try tree.focused()
-            guard before.window == window, before.focus == focus else { return nil }
-            try Task.checkCancellation()
-            guard let range = try tree.selectionRange(focus), range.location != NSNotFound,
-                  range.location >= 0, range.length >= 0, range.length < NSNotFound - range.location else { return nil }
-            selection = range
+            selection = try nativeSelection(tree,focus:focus,window:window)
+            guard selection != nil else { return nil }
         }
         try Task.checkCancellation()
         let end = try tree.focused()
@@ -92,5 +78,61 @@ extension BrowserManual {
                                frame:frame,role:target.role,subrole:target.subrole,
                                focusFrame:focused.frame,focusRole:focused.role,focusSubrole:focused.subrole,
                                focusTag:tag,selection:selection)
+    }
+}
+
+extension BrowserManual {
+    private static func nativeSelection<T:PointerTree>(_ tree:T,focus:T.Node,window:T.Node) throws -> NSRange? {
+        var parent = focus
+        for _ in 0..<16 {
+            guard let next = try tree.parent(parent), try tree.owned(next) else { return nil }
+            parent = next
+            if parent == window { break }
+            guard let role = try tree.text(parent,"AXRole"),
+                  ["AXGroup","AXSplitGroup","AXScrollArea","AXToolbar","AXLayoutArea","AXTabGroup"].contains(role)
+            else { return nil }
+        }
+        guard parent == window else { return nil }
+        let before = try tree.focused()
+        guard before.window == window, before.focus == focus else { return nil }
+        try Task.checkCancellation()
+        guard let range = try tree.selectionRange(focus), range.location != NSNotFound,
+              range.location >= 0, range.length >= 0, range.length < NSNotFound - range.location else { return nil }
+        return range
+    }
+
+    /// No names, text, addresses, pixel data or document content.
+    struct GuideFocus<Node:Equatable>:Equatable {
+        let window:Node
+        let focus:Node
+        let role:String
+        let area:Node?
+        let selection:NSRange?
+    }
+
+    static func guideFocus<T:PointerTree>(_ tree:T,chrome:Bool) throws -> GuideFocus<T.Node>? {
+        try Task.checkCancellation()
+        let (window,focus) = try tree.focused()
+        guard try tree.owned(window), try tree.owned(focus),
+              try tree.text(window,"AXSubrole") == "AXStandardWindow",
+              try !tree.flag(window,"AXPrivateBrowsing"), try !tree.flag(window,"AXIncognito"),
+              try !tree.flag(window,"AXModal"), try !tree.flag(window,"AXMinimized"),
+              let role = try tree.text(focus,"AXRole"), !role.contains("Secure"),
+              try tree.text(focus,"AXSubrole")?.contains("Secure") != true else { return nil }
+        var area:T.Node?
+        var selection:NSRange?
+        if chrome {
+            guard let found = try nearestArea(tree,from:focus) else { return nil }
+            area = found
+        } else if ["AXTextField","AXTextArea"].contains(role) {
+            guard try tree.text(focus,"AXDOMTag") == nil,
+                  try tree.related(focus,"AXWindow") == window,
+                  try tree.sheetFree(window) else { return nil }
+            selection = try nativeSelection(tree,focus:focus,window:window)
+            guard selection != nil else { return nil }
+        }
+        let end = try tree.focused()
+        guard end.focus == focus, end.window == window else { return nil }
+        return GuideFocus(window:window,focus:focus,role:role,area:area,selection:selection)
     }
 }

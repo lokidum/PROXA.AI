@@ -75,7 +75,7 @@ import Carbon
         canResumeAfterPlayback && model.mode == .selfDrive && island.page == .compact
     }
 
-    func bindEditorOrigin() {
+    func bindEditorOrigin(onset:BrowserManual.ChromeOnset?) {
         guard editorEnabled, speechWindowID != nil, let app = appWorkspace.active,
               app.pid == voiceTarget else { return }
         if EditorTransport.editor(bundle:app.bundle) != nil {
@@ -84,7 +84,7 @@ import Carbon
         }
         guard app.bundle == "com.google.Chrome", app.path == "/Applications/Google Chrome.app",
               let window = speechWindowID, let screen = speechScreen, speechOrigin == app,
-              let onset = BrowserManual.chromeOnset(pid:app.pid) else { return }
+              let onset else { return }
         let id = UUID()
         editorSession.captureID = id
         let deadline = ProcessInfo.processInfo.systemUptime + 0.65

@@ -166,13 +166,14 @@ extension ScreenBinding {
             guard speechTargets?.pointer != nil else { finish("Point to a control and repeat"); return true }
             directPointer(action,at:pointerPoint,origin:origin,expected:nil)
         case .press(let target):
+            guard let onset = guideOnset else { finish("Focus the window and repeat"); return true }
             let session = ticket
             present(.thinking)
             DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                 let match = ControlLookup.find(target,pid:origin.pid)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.ticket == session, self.model.continuous, self.island.phase == .thinking else { return }
-                    guard self.canDirect(origin), let match, let top = NSScreen.screens.first?.frame.maxY else {
+                    guard self.canDirect(origin), self.guideOnset == onset, onset.current(origin), let match, let top = NSScreen.screens.first?.frame.maxY else {
                         self.finish("Choose a target with Show grid")
                         return
                     }
@@ -246,15 +247,17 @@ extension ScreenBinding {
 
     func requestVisibleButton(_ label:String,origin:AppIdentity,screen:ScreenBinding) {
         guard canDirect(origin) else { finish("Check the front window and Accessibility access"); return }
+        guard let onset = guideOnset else { finish("Focus the control and repeat"); return }
         let session = ticket
         present(.thinking)
         Task { @MainActor [weak self] in
-            let match = await PromptField.locate(origin,binding:screen,named:label,nativeOnly:true)
+            let match = await PromptField.locate(origin,binding:screen,onset:onset,named:label,nativeOnly:true)
             guard let self, ticket == session, island.phase == .thinking, model.continuous else { return }
             guard let match, let node = match.match.path.last,
                   canDirect(origin), let button = HighlightedButton.capture(node,name:label,origin:origin,
                       window:screen.window.id,frame:match.frame),
-                  button.binding.focus == match.match.focus, button.binding.window == match.match.window else {
+                  button.binding.focus == match.match.focus, button.binding.window == match.match.window,
+                  guideOnset == onset, onset.current(origin) else {
                 finish("I couldn’t verify one native button. Try Show grid.")
                 return
             }
@@ -312,7 +315,9 @@ extension ScreenBinding {
                   expected.role == info.role else { finish("Target changed"); return }
         }
         let source:PointerDriver.Source = action == .press(.here) ? .spoken(speechTargets?.pointer) : .resolved
-        guard let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid,source:source,highlight:highlight),
+        let bound = action == .press(.here) ? nil : guideOnset
+        guard action == .press(.here) || bound != nil,
+              let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid,source:source,highlight:highlight,onset:bound),
               plan.matches(origin,binding:speechScreen,hit:current), canDirect(origin),
               let fresh = ControlLookup.hit(location,app:app,window:window), CFEqual(fresh,current) else {
             pointerDriver.cancel()

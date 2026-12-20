@@ -1,30 +1,6 @@
 import AppKit
 import Carbon
 
-extension BrowserManual.LiveTree: BrowserManual.PointerTree {
-    // Store offsets only. Unsupported is distinct from unreadable or ambiguous.
-    func selectionRange(_ node:Node) throws -> NSRange? {
-        let single = try attribute(node,"AXSelectedTextRange")
-        let multiple = try attribute(node,"AXSelectedTextRanges")
-        if single == nil && multiple == nil { return nil }
-        guard let single, let range = Self.range(single) else { throw BrowserManual.Failure.rejected }
-        if let multiple {
-            guard let ranges = multiple as? [AnyObject], ranges.count == 1,
-                  Self.range(ranges[0]) == range else { throw BrowserManual.Failure.rejected }
-        }
-        return range
-    }
-
-    static func range(_ raw:CFTypeRef) -> NSRange? {
-        var range = CFRange()
-        guard CFGetTypeID(raw) == AXValueGetTypeID(),
-              AXValueGetValue(raw as! AXValue,.cfRange,&range),
-              range.location >= 0, range.length >= 0,
-              range.location < NSNotFound, range.length < NSNotFound - range.location else { return nil }
-        return NSRange(location:range.location,length:range.length)
-    }
-}
-
 typealias PointerProof = BrowserManual.PointerEvidence<AXUIElement>
 
 extension BrowserManual.PointerEvidence where Node == AXUIElement {
@@ -48,5 +24,47 @@ extension BrowserManual.PointerEvidence where Node == AXUIElement {
 
     @MainActor func current(pid:pid_t) -> Bool {
         Self.read(pid:pid,point:point,deadline:.now.advanced(by:.milliseconds(24))) == self
+    }
+}
+
+/// Worker threads compare immutable AX handles. Never use them to dispatch actions.
+struct GuideOnset: @unchecked Sendable, Equatable {
+    let pid:pid_t
+    let focus:BrowserManual.GuideFocus<AXUIElement>
+
+    var chrome:BrowserManual.ChromeOnset? {
+        guard let area = focus.area else { return nil }
+        return .init(window:focus.window,focus:focus.focus,area:area)
+    }
+
+    /// Start the AX connection off the audio path. This sample has no target
+    /// authority and is never stored. The speech onset must still succeed.
+    @MainActor static func prepare(_ origin:AppIdentity) -> Task<Void,Never>? {
+        guard LearningScreen.allowed(origin), origin.pid != getpid(), AXIsProcessTrusted(),
+              !IsSecureEventInputEnabled(), MacWorkspace().active == origin else { return nil }
+        let pid = origin.pid
+        return Task.detached(priority:.userInitiated) {
+            guard !Task.isCancelled, AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return }
+            let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(150)),timeout:0.12)
+            _ = try? tree.text(AXUIElementCreateApplication(pid),"AXRole")
+        }
+    }
+
+    @MainActor static func capture(_ origin:AppIdentity,deadline:ContinuousClock.Instant) -> Self? {
+        guard ContinuousClock.now < deadline, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              LearningScreen.allowed(origin), MacWorkspace().active == origin else { return nil }
+        let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:deadline,timeout:0.003)
+        guard let evidence = try? BrowserManual.guideFocus(tree,chrome:origin.bundle == "com.google.Chrome"),
+              ContinuousClock.now < deadline, !IsSecureEventInputEnabled(), AXIsProcessTrusted() else { return nil }
+        return Self(pid:origin.pid,focus:evidence)
+    }
+
+    func matches(_ tree:BrowserManual.LiveTree) throws -> Bool {
+        guard pid == tree.pid else { return false }
+        return try BrowserManual.guideFocus(tree,chrome:focus.area != nil) == focus
+    }
+
+    @MainActor func current(_ origin:AppIdentity) -> Bool {
+        Self.capture(origin,deadline:.now.advanced(by:.milliseconds(16))) == self
     }
 }

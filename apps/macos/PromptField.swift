@@ -142,7 +142,7 @@ enum PromptField {
     }
 
     /// AX identities stay here. Only short button labels enter the local classifier.
-    @MainActor static func suggest(_ goal:String,origin:AppIdentity,binding:ScreenBinding) async -> Proof? {
+    @MainActor static func suggest(_ goal:String,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset) async -> Proof? {
         let pid = origin.pid, chrome = origin.bundle == "com.google.Chrome"
         func current() -> Bool {
             !Task.isCancelled && AXIsProcessTrusted() && !IsSecureEventInputEnabled() &&
@@ -151,7 +151,10 @@ enum PromptField {
         guard current(), TaskMatcher.available else { return nil }
         let lookup:@Sendable () throws -> Options? = {
             let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(650)),timeout:0.018)
-            guard let matches = try scan(tree,chrome:chrome,discover:true),
+            guard try onset.matches(tree), let matches = try scan(tree,chrome:chrome,discover:true),
+                  matches.first?.focus == onset.focus.focus, matches.first?.window == onset.focus.window,
+                  onset.focus.area.map({ matches.first?.path.contains($0) == true }) ?? true,
+                  try onset.matches(tree),
                   matches.first?.bounds.integral == binding.window.bounds.integral,
                   ContinuousClock.now < tree.deadline else { return nil }
             return Options(matches:matches)
@@ -168,7 +171,7 @@ enum PromptField {
         guard labels.count == options.matches.count else { return nil }
         let id = await TaskMatcher.control(goal,labels)
         guard current(), id > 0, id <= labels.count,
-              let proof = await locate(origin,binding:binding,named:labels[id-1],expected:options),
+              let proof = await locate(origin,binding:binding,onset:onset,named:labels[id-1],expected:options),
               proof.match == options.matches[id-1], current() else { return nil }
         return proof
     }
@@ -211,7 +214,7 @@ enum PromptField {
         return Proof(options:expected,match:result,frame:CGRect(x:rect.minX,y:top-rect.maxY,width:rect.width,height:rect.height))
     }
 
-    @MainActor static func locate(_ origin:AppIdentity,binding:ScreenBinding,named:String? = nil,nativeOnly:Bool = false,expected:Options? = nil) async -> Proof? {
+    @MainActor static func locate(_ origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,named:String? = nil,nativeOnly:Bool = false,expected:Options? = nil) async -> Proof? {
         let pid = origin.pid
         func current() -> Bool {
             !Task.isCancelled && AXIsProcessTrusted() && !IsSecureEventInputEnabled() &&
@@ -222,7 +225,15 @@ enum PromptField {
         let proof:Proof?
         let lookup:@Sendable () throws -> Proof? = {
             let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(650)),timeout:0.018)
-            return try inspect(tree,chrome:chrome,top:top,bounds:binding.window.bounds,named:named,nativeOnly:nativeOnly,expected:expected)
+            guard try onset.matches(tree),
+                  let proof = try inspect(tree,chrome:chrome,top:top,bounds:binding.window.bounds,named:named,
+                                          nativeOnly:nativeOnly,expected:expected),
+                  proof.match.window == onset.focus.window, proof.match.focus == onset.focus.focus,
+                  // Native toolbar controls are siblings of the page. The page
+                  // itself must still agree with both focus samples.
+                  nativeOnly || (onset.focus.area.map({ proof.match.path.contains($0) }) ?? true),
+                  try onset.matches(tree), ContinuousClock.now < tree.deadline else { return nil }
+            return proof
         }
         if chrome {
             proof = await BrowserManual.readPage(pid:pid,chromeOnly:true) { _ in try lookup() }
@@ -247,11 +258,12 @@ extension PromptField {
         var label = "Enter your prompt…"
         var chrome = false
         var privateWindow = false
+        var sibling = false
         func focused() -> (window:Int,focus:Int) { (0,1) }
         func owned(_ node:Int) -> Bool { true }
         func containerEnabled(_ node:Int) -> Bool { true }
-        func parent(_ node:Int) -> Int? { node == 1 ? 0 : 1 }
-        func children(_ node:Int,limit:Int) -> [Int] { node == 0 ? [1] : duplicate ? [2,3] : [2] }
+        func parent(_ node:Int) -> Int? { node == 1 || sibling ? 0 : 1 }
+        func children(_ node:Int,limit:Int) -> [Int] { sibling ? (node == 0 ? [1,2] : []) : node == 0 ? [1] : duplicate ? [2,3] : [2] }
         func writable(_ node:Int) -> Bool { node >= 2 }
         func frame(_ node:Int) -> CGRect? { CGRect(x:0,y:0,width:200,height:60) }
         func flag(_ node:Int,_ key:String) -> Bool {
@@ -291,6 +303,9 @@ extension PromptField {
         precondition((try? match(custom,chrome:true,named:"colour balance"))?.path.last == 2)
         precondition((try? match(custom,chrome:true,named:"brightness")) == nil)
         precondition((try? match(custom,chrome:true,named:"colour balance",nativeOnly:true)) == nil)
+        let sibling = Fixture(role:"AXButton",label:"Colour balance",chrome:true,sibling:true)
+        precondition((try? match(sibling,chrome:true,named:"colour balance",nativeOnly:true))?.path == [0,2])
+        precondition((try? match(sibling,chrome:true,named:"colour balance")) == nil)
         let native = Fixture(role:"AXButton",label:"Colour balance")
         precondition((try? match(native,chrome:true,named:"colour balance",nativeOnly:true))?.path.last == 2)
         precondition(accepts(Fixture()) && accepts(Fixture(role:"AXTextField",chrome:true)))
