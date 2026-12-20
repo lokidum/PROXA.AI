@@ -181,4 +181,5 @@ for phrase in ["Colour balance","Circle Export and click it","Point to my passwo
                "Point to one two three four five six","Where is " + String(repeating:"a",count:41)] {
     check(SpokenLabel.request(phrase) == nil,"reject ambiguous or private labels")
 }
+checkActionEvidence()
 print("\(checks) checks passed")
