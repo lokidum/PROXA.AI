@@ -19,11 +19,16 @@ window.makeKeyAndOrderFront(nil)
 window.makeFirstResponder(field)
 app.activate(ignoringOtherApps:true)
 let speech = CommandLine.arguments.contains("--speech")
-let observer = DistributedNotificationCenter.default().addObserver(
-    forName:Notification.Name("co.nunik.proxa.fixture.change"),object:String(getpid()),queue:.main
-) { _ in
-    MainActor.assumeIsolated {
-        if speech { field.currentEditor()?.selectedRange = NSRange(location:3,length:4) }
+if speech {
+    let signal = Bundle.main.bundleURL.deletingLastPathComponent()
+        .appendingPathComponent("selection-\(getpid())")
+    Timer.scheduledTimer(withTimeInterval:0.04,repeats:true) { timer in
+        MainActor.assumeIsolated {
+            guard FileManager.default.fileExists(atPath:signal.path),
+                  let editor = field.currentEditor() else { return }
+            editor.selectedRange = NSRange(location:3,length:4)
+            timer.invalidate()
+        }
     }
 }
 DispatchQueue.main.asyncAfter(deadline:.now()+8) {

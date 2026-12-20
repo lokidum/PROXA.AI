@@ -29,10 +29,12 @@ import AVFoundation
     }
 
     private func validate(_ app:App) {
-        guard let origin, MacWorkspace().active == origin, app.front == pid,
-              !app.voice.inputRunning, app.historyStore == nil, app.draft.text.isEmpty,
-              app.island.request == nil, !app.pointerDriver.active, !app.pointLesson.offersClick,
-              !app.tutor.speaking else { fail("fixture lost or unexpected side effect") }
+        guard let origin, MacWorkspace().active == origin, app.front == pid else { fail("fixture lost focus") }
+        guard !app.voice.inputRunning else { fail("live input active") }
+        guard app.historyStore == nil, app.draft.text.isEmpty else { fail("history or draft active") }
+        guard app.island.request == nil, !app.pointerDriver.active, !app.pointLesson.offersClick
+        else { fail("unexpected action or click offer") }
+        guard !app.tutor.speaking else { fail("unexpected narration") }
     }
 
     func run(_ app:App) async -> Never {
@@ -64,9 +66,15 @@ import AVFoundation
             if self.turn == 0, self.first == nil, let proof = app.guideOnset {
                 guard proof.focus.selection != nil else { self.fail("missing initial selection") }
                 self.first = proof
-                DistributedNotificationCenter.default().postNotificationName(
-                    Notification.Name("co.nunik.proxa.fixture.change"),object:String(self.pid),
-                    userInfo:nil,deliverImmediately:true)
+                let folder = self.directory.resolvingSymlinksInPath()
+                guard folder.deletingLastPathComponent().path == URL(fileURLWithPath:"/private/tmp").resolvingSymlinksInPath().path,
+                      folder.lastPathComponent.hasPrefix("proxa-controls."),
+                      NSRunningApplication(processIdentifier:self.pid)?.bundleURL?.resolvingSymlinksInPath()
+                        .deletingLastPathComponent().path == folder.path
+                else { self.fail("unexpected fixture location") }
+                do {
+                    try Data().write(to:folder.appendingPathComponent("selection-\(self.pid)"),options:.withoutOverwriting)
+                } catch { self.fail("selection signal") }
             }
         }
         app.voice.stopEvidence = { self.wake = $0 == .wake }

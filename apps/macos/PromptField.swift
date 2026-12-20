@@ -223,8 +223,10 @@ enum PromptField {
         guard current(), let top = binding.displays.first?.frame.maxY else { return nil }
         let chrome = origin.bundle == "com.google.Chrome"
         let proof:Proof?
+        let budget = ContinuousClock.now.advanced(by:.milliseconds(650))
         let lookup:@Sendable () throws -> Proof? = {
-            let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(650)),timeout:0.018)
+            let tree = BrowserManual.LiveTree(pid:pid,deadline:chrome ? .now.advanced(by:.milliseconds(650)) : budget,timeout:0.018,
+                                              classifyTimeouts:!chrome && expected != nil)
             guard try onset.matches(tree),
                   let proof = try inspect(tree,chrome:chrome,top:top,bounds:binding.window.bounds,named:named,
                                           nativeOnly:nativeOnly,expected:expected),
@@ -238,7 +240,17 @@ enum PromptField {
         if chrome {
             proof = await BrowserManual.readPage(pid:pid,chromeOnly:true) { _ in try lookup() }
         } else {
-            let worker = Task.detached(priority:.userInitiated,operation:lookup)
+            let worker = Task.detached(priority:.userInitiated) {
+                do { return try lookup() }
+                catch is BrowserManual.ReadTimeout {
+                    // Only a transient read failure can retry. Never reuse a partial proof.
+                    guard expected != nil, !Task.isCancelled, ContinuousClock.now < budget else { return nil }
+                    #if DEBUG
+                    if CommandLine.arguments.contains("--guide-fixture") { print("Retrying timed out native control read") }
+                    #endif
+                    return try lookup()
+                }
+            }
             proof = await withTaskCancellationHandler { try? await worker.value } onCancel: { worker.cancel() }
         }
         guard let proof, current(),
