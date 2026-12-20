@@ -197,7 +197,7 @@ import Accelerate
             print("Wake monitor completion, veto and cancellation passed")
             var passed = 0
             for sample in Sample.allCases {
-                let result = try await check(sample,locale:locale)
+                let result = try await check(sample,locale:locale,highlight:sample == .clickIt || sample == .clickThat)
                 print(sample.rawValue,result)
                 if result == "passed" { passed += 1 }
             }
@@ -212,6 +212,22 @@ import Accelerate
                 if outcome == Miss.pairRejected.rawValue { blocked += 1 }
             }
             print("Preview near misses rejected",blocked,"of 2")
+            for phrase in ["Proxa skip it","Proxa don't click it","Proxa","Proxa click"] {
+                let outcome = try await check(.clickIt,locale:locale,filename:phrase,highlight:true)
+                guard outcome == Miss.unverified.rawValue else {
+                    print("Unexpected highlight near miss",phrase,outcome)
+                    exit(1)
+                }
+                print("No highlight dispatch",phrase)
+            }
+            let lateCue = try await check(.clickIt,locale:locale,highlight:true,late:true)
+            print("Highlight after listening began",lateCue)
+            guard lateCue == "passed" else { exit(1) }
+            for stop in [Sample.stop,.wakeStop] {
+                let outcome = try await check(stop,locale:locale,highlight:true)
+                print("Highlight interruption",stop.rawValue,outcome)
+                guard outcome == "passed" else { exit(1) }
+            }
             if blocked != 2 || passed != Sample.allCases.count || delayed != "passed" || afterSilence != "passed" { exit(1) }
             return
         }
@@ -222,13 +238,13 @@ import Accelerate
 
     #if compiler(>=6.2)
     @available(macOS 26, *)
-    static func check(_ sample:Sample,locale:Locale,filename:String? = nil) async throws -> String {
+    static func check(_ sample:Sample,locale:Locale,filename:String? = nil,highlight:Bool = false,late:Bool = false) async throws -> String {
         let file = try AVAudioFile(forReading:URL(fileURLWithPath:(filename ?? sample.rawValue) + ".wav"))
         guard let pcm = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024) else { return "invalid format" }
         var session = VoiceSession()
         var result:String?
         let id = session.start(handsFree:true,now:ProcessInfo.processInfo.systemUptime,drive:true)
-        let transcriber = LocalTranscriber(locale:locale,mode:.drive) { text,final,failed in
+        let transcriber = LocalTranscriber(locale:locale,mode:.drive,highlight:highlight && !late) { text,final,failed in
             guard result == nil else { return }
             let effect = session.receive(text,final:final,failed:failed,id:id,now:ProcessInfo.processInfo.systemUptime)
             switch effect {
@@ -239,7 +255,15 @@ import Accelerate
                 else if sample == .wakeStop && Command.normal(text) == "stop" { result = "cancelled, wake word missing" }
                 else { result = "cancelled, phrase unconfirmed" }
             case .run(let query):
-                if final && sample != .stop && sample != .wakeStop && sample.matches(query) {
+                if highlight, sample == .clickIt, filename != nil, HighlightRequest.parse(query,duringHighlight:true) == .invalid {
+                    result = Miss.unverified.rawValue
+                } else if highlight, sample == .clickIt, filename != nil,
+                   HighlightRequest.parse(query) == .click || DirectControl.parse(Drive.addressed(query) ?? query) != nil ||
+                   PointerCommand.parse(Drive.addressed(query) ?? query) != nil ||
+                   ActionPolicy.navigation(Drive.addressed(query) ?? query) != nil ||
+                   ResultCommand.parse(Drive.addressed(query) ?? query) != nil {
+                    result = "unexpected pointer intent"
+                } else if final && sample != .stop && sample != .wakeStop && sample.matches(query) {
                     result = "passed"
                 } else if sample == .chrome && ChromeSuggestion.recognise(query) == .openChrome {
                     result = "Chrome suggestion only, direct action rejected"
@@ -253,6 +277,11 @@ import Accelerate
             }
         }
         defer { transcriber.cancel() }
+        if late {
+            try await Task.sleep(for:.milliseconds(350))
+            transcriber.setHighlight(true)
+            try await Task.sleep(for:.milliseconds(150))
+        }
         while file.framePosition < file.length && result == nil {
             try file.read(into:pcm,frameCount:1024)
             guard pcm.frameLength > 0, let samples = pcm.floatChannelData?[0] else { return "missing audio" }
