@@ -1,6 +1,12 @@
-# Proxa 0.88.1 | Build record
+# Proxa 0.89.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Search evidence and cross-app handover
+
+Build 94 reports a dedicated, changed result count only after two consecutive readings. A follow-up requires an offer present at speech onset, consumed once and checked again before opening the destination. Source app, window, field, focus, literal UTF-16 query and empty status must still match. Unidentified static text in a results group blocks interpretation without reading its value. The English label identifiers are fixture assumptions pending live app checks. Search results can still change after the last check.
+
+The development signature, bundled notices, 9,128 core checks, desktop fixtures, local vision and app smoke checks passed. All 100 synthetic Escape trials passed. Full working-state Stop event p95 was 5.914 ms, excluding microphone and physical input. The general generated speech suite returned 10 for safe cancellation on a variant of “Proxa stop”. Practice and rolling checks recognised it exactly. No live microphone, real search or multi-display test was performed.
 
 ## Spoken follow-ups on verified highlights
 

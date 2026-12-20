@@ -155,3 +155,5 @@ Version 0.87.0 holds at 44%. Live acceptance needs a named button, a Search fiel
 Version 0.88.0 holds at 44%. Live permission recovery, actual toolbar pixel boundaries on two displays, a same-window voice follow-up, interruption during an app switch and microphone recognition remain open. The signed candidate and two isolated copies share a designated requirement. Prove permission continuity across an installed update before awarding credit.
 
 Version 0.88.1 holds at 44%. Generated Australian speech exercises the highlight follow-up. It cannot prove how the microphone handles a live speaker, whether Accessibility stays enabled after an upgrade or whether the visible control is still correct on mixed displays.
+
+Version 0.89.0 holds at 44%. The [full release goal](CompletionGoal.md) includes requirements beyond this MVP score. Verify which app versions expose a dedicated count or empty status. With fictional test data, compare a stable count against the screen, transfer one empty query and repeat after editing the query, receiving a late result, moving focus, revoking access or saying Stop. Only the unchanged search should transfer.

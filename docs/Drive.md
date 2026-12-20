@@ -12,7 +12,9 @@ In Self Drive, say “Proxa, find shopping list” or “Proxa, search for coast
 
 This uses Accessibility and a single visible native toolbar search field in Notes, Finder, Preview, Calendar, Contacts, Reminders or Photos. Individual app versions and layouts can hide the field. Proxa can reveal a labelled Search button. It does not overwrite existing searches, write to a document, press Return or choose a result. If you see “Search entered”, check whether the app has filtered the list or needs Return. Your app can retain searches or sync data according to its own settings.
 
-If a fresh, explicit empty result persists, Proxa asks “Did you mean another app?” Say “Proxa, try Finder” within 20 seconds to transfer the same words once. A different command, Stop, a changed app or window, or expiry drops the offer. A slow or unreadable response does not establish an empty result. Proxa does not send a failed local search to Google.
+Proxa can report a count when the app exposes a dedicated English result label that changes after your search and agrees across two checks. It does not count rows or open results. If a label is missing, ambiguous or unchanged, check the app.
+
+If a fresh, explicit empty result persists, Proxa asks “Did you mean another app?” Say “Proxa, try Finder” within 20 seconds to transfer the same words once. Wait for the offer before speaking. Proxa checks the original field, focus, query and empty status again before opening the other app. If the search changed, repeat your full request. A different command, Stop, a changed app or window, or expiry drops the offer. A slow or unreadable response does not establish an empty result. Proxa does not send a failed local search to Google.
 
 Use “Proxa, search Google for coastal walks” to explicitly choose the web. When Chrome is already in front the established Canva search shortcut is still available. Other unsupported contexts need a named destination.
 
