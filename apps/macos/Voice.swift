@@ -191,6 +191,12 @@ final class Voice {
         overlapsLesson = teacherSpeaking()
         delivery = SpeechDelivery()
         let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime, drive:directSpeech, literalNote:dictatingNote)
+        #if DEBUG
+        var source = GuidedCheck.StopSource.primary
+        let recordSource: (@MainActor (GuidedCheck.StopSource) -> Void)? = { source = $0 }
+        #else
+        let recordSource: (@MainActor (GuidedCheck.StopSource) -> Void)? = nil
+        #endif
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
             guard let self, self.session.id == id else { return }
             if self.overlapsLesson && LessonAudio.interrupts(text) {
@@ -201,7 +207,7 @@ final class Voice {
             if !text.isEmpty && effect != .stop { self.caption(text) }
 
             #if DEBUG
-            if effect == .stop { self.stopEvidence?(GuidedCheck.StopEvidence(text)) }
+            if effect == .stop { self.stopEvidence?(source == .monitorSuffix ? .other : GuidedCheck.StopEvidence(text)) }
             #endif
             if effect == .stop, let unconfirmedStop = self.unconfirmedStop, !GuidedCheck.confirmsStop(text) {
                 unconfirmedStop()
@@ -219,7 +225,7 @@ final class Voice {
                 draftOptions:{ [weak self] options in
                     guard let self, self.session.id == id, self.active else { return }
                     self.pendingDraft = options
-                },speechModelFailed:{ [weak self] in
+                },stopSource:recordSource,speechModelFailed:{ [weak self] in
                     guard let self, self.session.id == id else { return }
                     self.localFailure()
                 },receive:receive)

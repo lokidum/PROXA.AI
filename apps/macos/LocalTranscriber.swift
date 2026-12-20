@@ -235,6 +235,7 @@ final class LocalTranscriber {
 
     convenience init(locale: Locale, mode:Mode, monitorWake:Bool = false, highlight:Bool = false,
          draftOptions: (@MainActor (DraftAlternatives) -> Void)? = nil,
+         stopSource: (@MainActor (GuidedCheck.StopSource) -> Void)? = nil,
          speechModelFailed: @escaping @MainActor () -> Void = {},
          interruptSegment: (@MainActor (String) -> Bool)? = nil,
          receive: @escaping @MainActor (String, Bool, Bool) -> Void) {
@@ -260,7 +261,7 @@ final class LocalTranscriber {
                 : SpeechTranscriber(locale:locale,preset:preset)
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,highlight:drive && highlight,
                       commandSegments:mode == .command || drive || mode == .note, literalNote:mode == .note,
-                      draftOptions:offerDrafts || drive ? draftOptions : nil, speechModelFailed:speechModelFailed,
+                      draftOptions:offerDrafts || drive ? draftOptions : nil, speechModelFailed:speechModelFailed, stopSource:stopSource,
                       // A failed Drive model or previous monitor must not silently
                       // disable the independent Stop check on a fresh command.
                       role:monitorWake && mode == .command && Self.dictationLocales.contains(locale) ? .monitoredCommand : .standard,
@@ -326,6 +327,7 @@ final class LocalTranscriber {
         commandSegments:Bool = false, literalNote:Bool = false,
         draftOptions: (@MainActor (DraftAlternatives) -> Void)? = nil,
         speechModelFailed: @escaping @MainActor () -> Void = {},
+        stopSource: (@MainActor (GuidedCheck.StopSource) -> Void)? = nil,
         role:RecognitionRole = .standard, replayCapacity:Int = 96,
         interruptSegment: (@MainActor (String) -> Bool)?,
         receive: @escaping @MainActor (String, Bool, Bool) -> Void) where Module.Result: LocalSpeechResult {
@@ -340,7 +342,7 @@ final class LocalTranscriber {
             let result = WakeCompletion()
             monitorResult = result
             wakeMonitor = LocalTranscriber(module:helper,locale:locale,drive:false,rollingCaptions:false,
-                                          role:.wakeMonitor,interruptSegment:nil) { text,final,failed in
+                                          stopSource:stopSource,role:.wakeMonitor,interruptSegment:nil) { text,final,failed in
                 if failed || final {
                     #if DEBUG
                     if failed { result.recordError() }
@@ -391,6 +393,7 @@ final class LocalTranscriber {
                     if role == .wakeMonitor {
                         if let exact = wake.interruption(phrase,final:result.isFinal,
                                                         start:result.range.start.seconds,end:result.range.end.seconds) {
+                            stopSource?(wake.embedded ? .monitorSuffix : .monitor)
                             receive(exact,false,false)
                         }
                         continue
@@ -408,7 +411,9 @@ final class LocalTranscriber {
                         if words.isEmpty {
                             words = [.init(text:phrase,start:result.range.start.seconds,end:result.range.end.seconds)]
                         }
-                        if let stop = segmentStop.interruption(words:words,combined:(confirmed + [phrase]).joined(separator:" "),final:result.isFinal,literalNote:literalNote) {
+                        let combinedText = (confirmed + [phrase]).joined(separator:" ")
+                        if let stop = segmentStop.interruption(words:words,combined:combinedText,final:result.isFinal,literalNote:literalNote) {
+                            if stop != combinedText { stopSource?(.separatedStop) }
                             receive(stop,false,false)
                             self?.cancel()
                             throw CancellationError()

@@ -80,12 +80,14 @@ func runGuidedTests() {
         }
         if split { check(gate.interruption("Proxa,",final:true,start:0,end:1) == nil,"wake alone is not a cancellation") }
         check(gate.interruption(split ? "Stop!" : "Proxa stop",final:false,start:1,end:2) == (split ? "Proxa, Stop!" : "Proxa stop"),"wake interrupts after previous final segments")
+        check(gate.embedded,"earlier speech excludes standalone credit")
         check(gate.interruption("Proxa stop",final:true,start:0,end:1) == nil,"wake delivered once")
     }
     for final in [true, false] {
         for text in ["New tab Proxa stop", "Open Chrome, PROXA. STOP!", "Draft this. Proxa, stop."] {
             var gate = GuidedCheck.WakeGate()
             let signal = gate.interruption(text, final:final, start:0, end:2)
+            check(gate.embedded,"suffix is an interruption within speech")
             check(signal?.lowercased() == "proxa stop", "only the exact wake suffix leaves the monitor")
             check(gate.interruption("Proxa stop", final:true, start:0, end:3) == nil, "one interruption per capture")
             check(GuidedCheck.StopEvidence(text) != .wake, "mixed speech is not standalone wake evidence")
@@ -98,6 +100,11 @@ func runGuidedTests() {
         var split = GuidedCheck.WakeGate()
         check(split.interruption("New tab, Proxa", final:final, start:0, end:1) == nil, "no cancellation on a name")
         let next = split.interruption("Stop!", final:false, start:1.1, end:1.5)
+        check(split.embedded == final,"only a confirmed mixed prefix marks a split interruption")
+        var standalone = GuidedCheck.WakeGate()
+        _ = standalone.interruption("Proxa",final:final,start:0,end:0.5)
+        let match = standalone.interruption(final ? "Stop" : "Proxa stop",final:false,start:0.6,end:1)
+        check(match != nil && !standalone.embedded,"standalone wake across revisions and segments")
         check(next == (final ? "Proxa Stop!" : nil), "only a confirmed name can join the next segment")
     }
     for gap in [-0.1, 1.2, 3] {

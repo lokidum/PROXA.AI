@@ -70,6 +70,10 @@ struct GuidedCheck {
     struct WakeGate {
         private var delivered = false
 
+        // The monitor strips command text before signalling Stop. Keep only
+        // whether earlier speech existed so tests cannot score it as standalone.
+        private var earlierWords = false
+        private(set) var embedded = false
         private var previousWake:(text:String,end:TimeInterval)?
 
         mutating func interruption(_ segment:String, final:Bool, start:TimeInterval, end:TimeInterval) -> String? {
@@ -80,6 +84,7 @@ struct GuidedCheck {
             } else { segment }
             if StopEvidence(candidate) == .wake {
                 delivered = true
+                embedded = earlierWords || (previousWake != nil && StopEvidence(segment) == .wake)
                 return candidate
             }
             // Dictation can combine the interrupted command and its wake phrase
@@ -87,17 +92,32 @@ struct GuidedCheck {
             let words = segment.split { $0.isWhitespace || $0.isPunctuation }
             if words.count > 2, words.suffix(2).map({ $0.lowercased() }) == ["proxa", "stop"] {
                 delivered = true
+                embedded = true
                 return words.suffix(2).joined(separator: " ")
             }
             if final {
+                if previousWake != nil { earlierWords = true }
                 if let last = words.last, last.lowercased() == "proxa", validRange(start,end) {
+                    if words.count > 1 { earlierWords = true }
                     previousWake = (words.count == 1 ? segment : String(last), end)
                 } else {
+                    if !words.isEmpty { earlierWords = true }
                     previousWake = nil
                 }
             }
             return nil
         }
+    }
+
+    enum StopSource: Sendable {
+        case primary, separatedStop, monitor, monitorSuffix
+        var reader:String {
+            switch self {
+            case .primary, .separatedStop: "primary"
+            case .monitor, .monitorSuffix: "wake monitor"
+            }
+        }
+        var embedded:Bool { self == .separatedStop || self == .monitorSuffix }
     }
 
     // File checks must distinguish literal recognition from a safe cancellation.

@@ -29,8 +29,19 @@ for phrase in "Stop" "Proxa stop" "Open the text editor"; do
     check_fixture "$phrase" "$work/sample.aiff" "$expected"
 done
 if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]; then
-    check_fixture "Practice Proxa stop" "$app/Contents/Resources/StopCheck.aiff" --practice-recognition --expect-wake-stop
+    # Hold the recording constant across readers and delivery speeds.
+    short="$app/Contents/Resources/ShortStopCheck.aiff"
+    check_fixture "General Stop (accelerated)" "$short" --expect-stop
+    check_fixture "Drive Stop (accelerated)" "$short" --drive-recognition --expect-stop
+    check_fixture "General Stop (paced)" "$short" --paced --expect-stop
+    check_fixture "Drive Stop (paced)" "$short" --paced --drive-recognition --expect-stop
+    wake="$app/Contents/Resources/StopCheck.aiff"
+    check_fixture "General Proxa stop (accelerated)" "$wake" --expect-wake-stop
+    check_fixture "Drive Proxa stop (accelerated)" "$wake" --drive-recognition --expect-wake-stop
+    check_fixture "General Proxa stop (paced)" "$wake" --paced --expect-wake-stop
+    check_fixture "Drive Proxa stop (paced)" "$wake" --paced --drive-recognition --expect-wake-stop
+    check_fixture "Practice Proxa stop" "$wake" --practice-recognition --expect-wake-stop
     check_fixture "Rolling time" "$app/Contents/Resources/VoiceCheck.aiff" --rolling-captions
-    check_fixture "Rolling Proxa stop" "$app/Contents/Resources/StopCheck.aiff" --rolling-captions --expect-wake-stop
+    check_fixture "Rolling Proxa stop (final transcript)" "$wake" --rolling-captions --expect-wake-stop
 fi
 exit "$status"

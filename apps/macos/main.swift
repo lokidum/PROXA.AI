@@ -282,7 +282,8 @@ final class Strip: NSPanel {
                 let wakeStop = CommandLine.arguments.contains("--expect-wake-stop")
                 let expected: Command = wakeStop || CommandLine.arguments.contains("--expect-stop") ? .stop :
                     CommandLine.arguments.contains("--expect-editor") ? .launch("TextEdit") : .time
-                exit(await runSpeechFixture(url,locale:locale,expected:expected,captions:CommandLine.arguments.contains("--rolling-captions"),wakeStop:wakeStop,practice:CommandLine.arguments.contains("--practice-recognition")))
+                exit(await runSpeechFixture(url,locale:locale,expected:expected,captions:CommandLine.arguments.contains("--rolling-captions"),wakeStop:wakeStop,practice:CommandLine.arguments.contains("--practice-recognition"),
+                    drive:CommandLine.arguments.contains("--drive-recognition"),paced:CommandLine.arguments.contains("--paced")))
             }
             return
         }

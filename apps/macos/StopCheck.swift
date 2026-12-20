@@ -4,12 +4,20 @@ import Carbon
 /// Test the same cancellation path as the panel, without creating an AX target
 /// or sending events to another process. No credentials, files or microphone.
 @MainActor extension App {
+    private func reportStopTimes(_ name:String,_ times:[Double]) {
+        let sorted = times.sorted()
+        precondition(sorted.count == 100)
+        print(String(format:"%@ median %.3f ms, p95 %.3f ms, max %.3f ms.",
+                     name,(sorted[49]+sorted[50])/2,sorted[94],sorted[99]))
+    }
+
     func measureStop() -> Bool {
         guard let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
             context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
             isARepeat: false, keyCode: UInt16(kVK_Escape)) else { return false }
         var times = [Double]()
+        var dispatch = [Double]()
         var failures = 0
         for _ in 0..<100 {
             let pending = ticket
@@ -18,17 +26,21 @@ import Carbon
             lastRevocation = nil
             let start = DispatchTime.now().uptimeNanoseconds
             NSApp.sendEvent(escape)
-            guard let end = lastRevocation, end >= start, ticket != pending, !valid(),
+            let finish = DispatchTime.now().uptimeNanoseconds
+            guard let end = lastRevocation, end >= start, end <= finish, ticket != pending, !valid(),
                   model.status == "Stopped", !voice.active else {
                 failures += 1
                 continue
             }
+            dispatch.append(Double(finish - start) / 1e6)
             times.append(Double(end - start) / 1_000_000)
         }
         print("Synthetic local Escape to desktop revocation. Trials 100, failures \(failures).")
         guard failures == 0 else { return false }
         let p95 = times.sorted()[94]
-        print(String(format:"Software p95 %.3f ms. Physical keys, audio and AX calls excluded.",p95))
+        print("Physical keys, audio and AX calls excluded.")
+        reportStopTimes("Idle revocation",times)
+        reportStopTimes("Idle full event",dispatch)
         return p95 < 200 && measureStopWithHistory(escape)
     }
 
@@ -63,8 +75,9 @@ import Carbon
             total.append(Double(finish-start)/1e6)
         }
         guard store.load().filter({ $0.event == .stopped }).count == 100 else { return false }
-        print(String(format:"100 working-state stops with 2,000 history entries. Revocation p95 %.3f ms, max %.3f ms. Full event p95 %.3f ms, max %.3f ms.",
-                     revoke.sorted()[94],revoke.max()!,total.sorted()[94],total.max()!))
+        print("100 working-state stops with 2,000 history entries")
+        reportStopTimes("Working revocation",revoke)
+        reportStopTimes("Working full event",total)
         return revoke.allSatisfy { $0 < 32 } && total.allSatisfy { $0 < 200 }
     }
 }
