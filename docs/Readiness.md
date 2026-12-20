@@ -213,3 +213,5 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 Build 109 keeps the MVP estimate at 44%. Verify a spoken Notes to Finder transfer, an edit followed by a revert, a focus change and return, and a slow destination after expiry with real Accessibility notifications. No live credit for synthetic tests.
 
 Build 111 remains at 44%. Generated interruption and monitor recovery checks passed. General exact wake recognition and live noisy speech during desktop actions remain open.
+
+Build 112 remains at 44%. Real Notes accepted the fictional query. Final in-app readback and an explicit empty result remain unverified. This is not a completed spoken desktop task.

@@ -1,6 +1,16 @@
-# Proxa 0.105.0 | Build record
+# Proxa 0.106.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 112 | Apple Notes search on the development Mac
+
+The installed build 111 rejected Search before entry. Notes exposed a standard main window with no keyboard focus and a collapsed Search button. A first AXFrontmost read took 22 ms against a 12 ms limit. A single press and field changes sometimes took effect despite a cannotComplete response. An unfocused field hit its padded group and a layer-zero AXPopover appeared below it after focus.
+
+Build 112 accepts explicit absence of keyboard focus only for the matching Notes main window during discovery. A tightly bounded, single-child wrapper can authorise focus only. After activation, the suggestions panel must match the native popover and exact pinned document, leaving the control clear. No suggestion text is needed. Press, focus and query dispatch are never replayed. Only a timed-out hit test can retry readback. A mismatched binding immediately returns uncertainty. The toolbar diagnostic prints stage names only alongside the existing outcome. No third-party code added.
+
+Live --notes-toolbar-check used a fictional query on this Mac. Earlier attempts either stopped before typing or could not verify a completed write. The signed candidate using AXWindows verified three consecutive entries with separate exact comparisons. After the final stricter mismatch check, the signed app entered the exact query but reported uncertainty during readback. Independent comparison confirmed entry. The fixture was cleared and the field verified empty. The diagnostic exited 4 because no explicit empty status was proven. No Notes contents, speech or cross-app transfer tested. Next isolate readback failure, retest collapsed Search and verify the empty state before offering Finder.
+
+Local ./test.sh passed 9,519 core checks and integration tests including 84 focus combinations, wrapper, popover and native toolbar cases. ./build.sh, strict signature, bundled notice comparison and --smoke passed. --stop-benchmark passed 100 idle and 100 working simulated Escape events. Working revocation median, p95 and maximum were 0.010, 0.023 and 0.026 ms. Full working events took 2.712, 6.850 and 7.942 ms. tools/check-speech.sh returned 10. General cancelled on a variant at both speeds. Bare Stop, Drive, practice and rolling checks passed. No live microphone or physical Stop trial.
 
 ## Build 111 | Interrupting a command by voice
 
