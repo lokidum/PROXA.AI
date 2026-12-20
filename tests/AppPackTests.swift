@@ -54,6 +54,25 @@ func checkAppPacks() {
                 "cmd+ e", "cmd+é", "cmd+@", String(repeating: "cmd+", count: 12) + "e"] {
         check(!AppPack.validShortcut(bad), "reject '\(bad)'")
     }
+    // One grammar: punctuation spellings fold to names, and refused combinations are refused in every spelling.
+    for (a,b) in [("cmd+,","cmd+comma"),("cmd+.","cmd+period"),("cmd+/","cmd+slash"),("cmd+=","cmd+equals"),("cmd+-","cmd+minus"),
+                  ("cmd+[","cmd+leftbracket"),("cmd+]","cmd+rightbracket"),("cmd+;","cmd+semicolon"),("cmd+'","cmd+quote"),
+                  ("command+shift+n","shift+cmd+n"),("Option+Command+S","cmd+opt+s"),("control+tab","ctrl+tab")] {
+        check(Shortcut.canonical(a) != nil && Shortcut.canonical(a) == Shortcut.canonical(b),"same canonical form: \(a) and \(b)")
+    }
+    for ok in ["cmd+,","cmd+comma","cmd+;","cmd+semicolon","cmd+[","cmd+rightbracket","cmd+'","cmd+quote","cmd+=","cmd+equals","cmd+/","cmd+."] {
+        check(AppPack.validShortcut(ok),"pack accepts \(ok)")
+    }
+    for refused in ["cmd+q","cmd+w","cmd+delete","cmd+tab","cmd+shift+tab","cmd+p","cmd+d","cmd+opt+esc","cmd+opt+escape","cmd+return","cmd+shift+3",
+                    "command+q","Cmd+Q","cmd+shift+q","cmd+ctrl+q","ctrl+cmd+q","opt+cmd+q","cmd+backspace","cmd+del","cmd+enter","cmd+leftbracket+q"] {
+        check(!AppPack.validShortcut(refused),"pack refuses \(refused)")
+        check(Shortcut.risky(refused),"risky in every spelling: \(refused)")
+    }
+    for ok in ["cmd+n","cmd+,","cmd+comma","cmd+=","cmd+equals"] { check(!Shortcut.risky(ok),"not risky: \(ok)") }
+    check(Shortcut.risky("cmd+@") && Shortcut.risky("") && Shortcut.risky("cmd+") && Shortcut.risky("a"),"unreadable or bare is risky")
+    check(Shortcut.parse("cmd+Q")?.canonical == "cmd+q" && Shortcut.parse("cmd++") == nil && Shortcut.parse("cmd+shift+cmd+a") == nil,"parse folds case and refuses repeats")
+    check(AppPack.decode(try! JSONEncoder().encode(AppPack(version:1,bundles:["x.y"],hosts:[],name:"T",menus:[:],shortcuts:["preferences":"cmd+,","next":"cmd+]"],hints:[],recipes:[]))) != nil,
+          "a pack may list punctuation shortcuts now")
     let deniedSets: [[String]] = [["cmd", "q"], ["cmd", "opt", "escape"], ["cmd", "shift", "q"],
                                   ["cmd", "ctrl", "q"], ["cmd", "shift", "delete"],
                                   ["cmd", "opt", "shift", "delete"], ["cmd", "opt", "shift", "q"]]

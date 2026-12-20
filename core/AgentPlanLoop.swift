@@ -34,6 +34,13 @@ struct AgentLoopEffects {
     /// return true. Returning false, or a `live` that is still false, ends the
     /// loop. The default never rebinds, so the loop ends as it always did.
     var rebind: @MainActor (AgentStep) async -> Bool = { _ in false }
+    /// True once Stop, task cancellation or the original authorisation (the
+    /// caller's `valid()`) has failed. Unlike `live` it is not about which app
+    /// is in front, so a verified front change never makes it true. The loop
+    /// latches it: once seen, it stays true whatever the closure says later,
+    /// and a rebind cannot reset it. A caller that rebuilds `live` for the new
+    /// front must keep the original `valid()` and `Task.isCancelled` in it.
+    var cancelled: @MainActor () -> Bool = { false }
 }
 
 struct AgentLoopResult: Equatable, Sendable {
@@ -48,7 +55,17 @@ struct AgentLoopResult: Equatable, Sendable {
 enum AgentPlanLoop {
     static let modelDeadline: Duration = .seconds(12)
 
-    @MainActor static func run(goal: String, effects e: AgentLoopEffects) async -> AgentLoopResult {
+    /// `answer` is the person's spoken answer to the question that ended the
+    /// last loop. It is a separate field so that only the goal and the answer,
+    /// never the marker words, count as what the person said.
+    @MainActor static func run(goal: String, answer: String? = nil, effects e: AgentLoopEffects) async -> AgentLoopResult {
+        let spokenGoal = answer.map { goal + " " + $0 } ?? goal
+        let shownGoal = answer.map { AgentFollowUp.Joined(goal: goal, answer: $0).prompt } ?? goal
+        var halted = false
+        func stopped() -> Bool {
+            if e.cancelled() { halted = true }
+            return halted
+        }
         var budget = AgentBudget(now: e.now())
         var history = AgentHistory()
         var loops = AgentLoopGuard()
@@ -58,10 +75,10 @@ enum AgentPlanLoop {
             return AgentLoopResult(reason: reason, message: text, steps: budget.steps, question: question)
         }
         while true {
-            if case .stop(let reason) = budget.verdict(now: e.now(), cancelled: !e.live()) { return end(reason) }
+            if case .stop(let reason) = budget.verdict(now: e.now(), cancelled: !e.live() || stopped()) { return end(reason) }
             guard let screen = await e.read(nil) else { return e.live() ? end(.refused) : end(.cancelled) }
             guard e.live() else { return end(.cancelled) }
-            guard let built = AgentPrompt.build(goal: goal, snapshot: screen, history: history.turns, pack: e.pack(screen)) else {
+            guard let built = AgentPrompt.build(goal: shownGoal, snapshot: screen, history: history.turns, pack: e.pack(screen)) else {
                 return end(.invalid)
             }
             var prompt = built.text
@@ -92,7 +109,7 @@ enum AgentPlanLoop {
                 return end(.done, AgentPlan.shown(question, as: .ask), question: AgentPlan.clean(question))
             default: break
             }
-            if let twin = AgentPlan.twin(step, goal: goal, snapshot: screen) {
+            if let twin = AgentPlan.twin(step, goal: spokenGoal, snapshot: screen) {
                 let name = AgentPlan.clean(twin.label, limit: 60) ?? "that name"
                 return end(.done, "I can see \(twin.count) controls called “\(name)”. Say which one, for example the first or the last.",
                            question: "Which \(name)?")
@@ -115,15 +132,16 @@ enum AgentPlanLoop {
                 continue
             }
             guard budget.remaining(e.now()) > .zero else { return end(.timeLimit) }
-            let source = AgentStepSource.planner(grounded: AgentPlan.grounded(bound, goal: goal, snapshot: fresh),
+            let source = AgentStepSource.planner(grounded: AgentPlan.grounded(bound, goal: spokenGoal, snapshot: fresh),
                                                  until: budget.start + AgentBudget.wallClock)
             let outcome = await e.perform(bound, fresh, source)
+            if stopped() { return end(.cancelled) }
             if case .verified(let detail) = outcome, step.changesFront, !e.live() {
                 // This step moved the front app or window on purpose, so the
                 // old binding going stale is expected. Any other change, or
                 // any outcome that is not verified, still ends the loop below.
                 // A step that left the old binding intact needs no rebind.
-                guard await e.rebind(step), e.live() else { return end(.cancelled) }
+                guard await e.rebind(step), !stopped(), e.live() else { return end(.cancelled) }
                 budget.recordRebind()
                 history.record(AgentTurn(step: line, outcome: "verified: " + detail))
                 loops = AgentLoopGuard()

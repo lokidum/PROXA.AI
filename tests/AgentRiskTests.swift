@@ -34,23 +34,70 @@ func checkAgentRisk() {
     for name in ["sender","design","shareholder","postage","border","allowance","paymentless","reorder"] {
         check(RiskTier.label(name) == .read,"word boundary \(name)")
     }
-    // Inflections and quit or close wording are reviewed. Near misses stay as they were.
-    for name in ["Sending","Sends","Deletes","Deleting","Deleted","Quit","Quit Mail","Quitting","Close","Close without saving","Closing window",
-                 "Closed","Posting","Posted","Publishing","Shares","Shared","Submitting","Submitted","Removing","Removes","Erased","Installing",
-                 "Signed in","Granted","Granting","Allows","Allowed","Emptying","Emptied","Empties","Transferred","Resetting","Exporting",
-                 "Uploading","Purchased","Ordering","Sent","Bought","Revert to Saved","Exit","Discarding","Replaced","Authorised","Confirmed",
-                 "send now","SENDING…","Sénding","Ｄｅｌｅｔｅｓ"] {
-        check(RiskTier.label(name) == .consequential,"inflection reviewed \(name)")
+    // Label wording. The old matcher (before inflections) is kept here so no label can be downgraded.
+    func oldLabel(_ raw:String) -> RiskTier {
+        let review:Set<String> = ["send","post","publish","share","submit","buy","order","delete","remove","erase",
+            "install","uninstall","sign","grant","allow","logout","signout","upload","invite","discard","empty","replace",
+            "overwrite","transfer","subscribe","purchase","confirm","authorise","authorize","approve","resend","trash","reset",
+            "paywall","export"]
+        let refuse:Set<String> = ["pay","payment","payments","checkout","password","passcode","keychain","cvv","otp","paynow","applepay",
+            "placeorder","creditcard","buynow","paymentmethod","wallet","banking","bank","authenticate","sudo","unlock","autofill","paypal"]
+        guard raw.utf8.count <= 1024 else { return .blocked }
+        let normal = raw.precomposedStringWithCompatibilityMapping
+        let plain = String(String.UnicodeScalarView(normal.unicodeScalars.filter { $0.properties.generalCategory != .format }))
+        let folded = plain.folding(options:[.diacriticInsensitive,.caseInsensitive,.widthInsensitive],locale:Locale(identifier:"en_AU"))
+        let words = folded.split(whereSeparator:{ !$0.isLetter }).map(String.init)
+        let tokens = Set(words), joined = words.joined()
+        let pairs = Set(zip(words,words.dropFirst()).map { $0 + $1 })
+        if !tokens.isDisjoint(with:refuse) || refuse.contains(joined) ||
+            !pairs.isDisjoint(with:["creditcard","placeorder","buynow","paynow","applepay","checkout","systemsettings","securitysettings","paymentmethod"]) { return .blocked }
+        if !tokens.isDisjoint(with:review) || review.contains(joined) ||
+            !pairs.isDisjoint(with:["logout","signout","signin","logoff","movebin","tobin"]) ||
+            plain != normal || raw.rangeOfCharacter(from:.controlCharacters) != nil { return .consequential }
+        return .read
     }
-    for name in ["Sender name","Sender","Closet","Closely","Closer","Closure","Posture","Postage","Postcode","Sendai","Sendmail","Exiting soon",
-                 "Exiled","Deleterious","Designed","Designer","Assigned","Signal","Signature","Quite","Quiet","Quota","Quitclaim","Revertible",
-                 "Borders","Allowance","Granted-free","Shareholder","Reorder","Orderly","Exporter","Importing","Sentinel","Resend-free","Boughten"] {
-        let expected:RiskTier = ["Exiting soon","Granted-free","Resend-free"].contains(name) ? .consequential : .read
-        check(RiskTier.label(name) == expected,"near miss \(name) is \(expected)")
+    let verbs = ["send","post","publish","share","submit","buy","order","delete","remove","erase","install","uninstall","sign","grant","allow",
+                 "logout","signout","upload","invite","discard","empty","replace","overwrite","transfer","subscribe","purchase","confirm",
+                 "authorise","authorize","approve","resend","trash","reset","paywall","export","pay","payment","checkout","password","passcode",
+                 "keychain","wallet","bank","sudo","unlock","autofill","paypal"]
+    var corpus = Set<String>()
+    for v in verbs {
+        corpus.formUnion([v,v.capitalized,v.uppercased(),v.capitalized + " now",v.capitalized + " all",v.capitalized + "…","Please " + v,
+                          v.capitalized + " to hello@example.org",v.capitalized + " 12 items","Sén" + v.dropFirst(3)])
+    }
+    corpus.formUnion(["Move to Bin","Log out","SIGN OUT","Sign In","Credit card","Place Order","Buy Now","System Settings","Check out","Pay $42","Payment method",
+                      "Se\u{200b}nd","ＳＥＮＤ","Supprimer","Delete 12 items","Empty Trash","Share with Mail","Send to Mail Recipient","Export as PDF","Reset Zoom",
+                      "Back","Forward","Show Sidebar","Open","Save","Cancel","Next","Help","Zoom In","Shared","Sharing","Closed Captions","Close Tab","Close Window",
+                      "Exit Full Screen","Orders","Ordered List","Posts","Installed","Signed In","Uploads","Allowed Apps","Invites","Exports","Removed Items",
+                      "Replaced","Shared with You","Quit","Quit Mail","Close without saving","Don’t Save","Revert to Saved","Sending","Deletes"])
+    check(corpus.count >= 150,"label corpus is large enough (\(corpus.count))")
+    for label in corpus.sorted() { check(RiskTier.label(label) >= oldLabel(label),"label never downgraded: \(label.debugDescription)") }
+    // No past forms, and plural or participle forms only as the first word.
+    for name in ["Shared","Shared with You","Closed Captions","Posted Items","Installed","Installed Apps","Signed In","Removed Items","Replaced","Allowed Apps",
+                 "Ordered List","Deleted","Sent","Bought","Authorised Devices","Emptied","Granted","Transferred","Exported Files","Uploaded Files","Confirmed",
+                 "Close Tab","Close Window","Close","Closing Soon","Exit Full Screen","Exit","Zoom Exports Folder"] {
+        check(RiskTier.label(name) == .read,"stays plain: \(name)")
+    }
+    for name in ["Sending","Sends","Deleting","Deletes","Posting","Posts","Sharing","Sharing Options","Orders","Ordering","Uploads","Uploading","Invites","Inviting",
+                 "Exports","Exporting","Installing","Removing","Replacing","Emptying","Quitting","Quits","Quit","Quit Mail","Revert to Saved","Reverting",
+                 "Close without saving","Close Without Saving","Don’t Save","Discard Changes","Send","Delete","Allow Once","Sénding","Ｄｅｌｅｔｅｓ"] {
+        check(RiskTier.label(name) == .consequential,"reviewed: \(name)")
+    }
+    for name in ["Sender name","Sender","Closet","Closely","Closer","Posture","Postage","Postcode","Sendai","Sendmail","Exiled","Deleterious","Designed","Designer",
+                 "Assigned","Signal","Signature","Quite","Quiet","Quota","Quitclaim","Revertible","Borders","Allowance","Shareholder","Reorder","Orderly",
+                 "Exporter","Importing","Sentinel"] {
+        check(RiskTier.label(name) == oldLabel(name),"near miss unchanged: \(name)")
     }
     for name in ["Pay","Checkout","Password","Credit card","System Settings","Sudo"] { check(RiskTier.label(name) == .blocked,"blocked stays blocked \(name)") }
-    for name in ["Back","Forward","Show Sidebar","Open","Save","Cancel","Next","Help","Zoom In"] { check(RiskTier.label(name) == .read,"plain label stays read \(name)") }
     check(RiskTier.label("Send") == .consequential && RiskTier.label("Log Out") == .consequential,"existing review words unchanged")
+    // Reading, pointing and hovering never need review for their wording, but a blocked label still blocks.
+    for op in ["read","point"] {
+        for name in ["Send","Delete","Shared","Quit","Share with Mail","Empty Trash"] {
+            check(assess(op,[0],screen(name)) == .read,"\(op) \(name) needs no review")
+        }
+        check(assess(op,[0],screen("Pay $42")) == .blocked,"\(op) of a payment label is blocked")
+    }
+    check(assess("press",[0],screen("Send")) == .consequential,"press Send still needs review")
     let frame = S(app:"Editor",bundle:base.bundle,pid:base.pid,window:window,candidates:[],
                   partial:false,takenAt:now,windowOnly:true)!
     check(assess("moveWindow",["left"],frame) == .reversible,"verified frame can move")

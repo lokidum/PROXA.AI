@@ -143,8 +143,30 @@ enum AgentPrompt {
         """
     }
 
-    /// Pack lines that could forge a prompt section or a reply are dropped.
-    private static let forging = ["goal (", "snapshot (", "history (", "reference (", "untrusted", "[\""]
+    /// True for a pack line that could forge a prompt section, a reply or an
+    /// approval. Looks at a folded copy: case-folded, accents and width
+    /// removed, every Unicode space (no-break included) as one plain space,
+    /// invisible characters removed.
+    static func forges(_ line: String) -> Bool {
+        let folded = line.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive],
+                                  locale: Locale(identifier: "en_AU"))
+        var plain = ""
+        for scalar in folded.unicodeScalars {
+            if scalar.properties.generalCategory == .format { continue }
+            plain.unicodeScalars.append(scalar.properties.isWhitespace || scalar.properties.generalCategory == .spaceSeparator ? " " : scalar)
+        }
+        let collapsed = plain.split(separator: " ").joined(separator: " ")
+        for word in ["goal", "snapshot", "history", "reference"] {
+            var from = collapsed.startIndex
+            while let hit = collapsed.range(of: word, range: from..<collapsed.endIndex) {
+                let rest = collapsed[hit.upperBound...].drop { $0 == " " }
+                if let next = rest.first, next == "(" || next == ":" || next == "\u{FF08}" || next == "\u{FF1A}" { return true }
+                from = hit.upperBound
+            }
+        }
+        let letters = collapsed.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+        return letters.contains("proxa confirm") || letters.contains("untrusted") || collapsed.contains("[\"")
+    }
 
     /// The reference section for the pack that matches this snapshot's bundle
     /// or web host, or nil. Pack text is data. It adds no operation and no
@@ -153,10 +175,7 @@ enum AgentPrompt {
         guard let pack, pack.isValid,
               AppPacks(packs: [pack]).pack(bundle: snapshot.bundle, host: snapshot.host) == pack else { return nil }
         let lines = pack.prompt().split(separator: "\n", omittingEmptySubsequences: true).map { AgentPlan.flatten(String($0)) }
-            .filter { line in
-                let lower = line.lowercased()
-                return !AgentPlan.impersonates(line) && !forging.contains { lower.contains($0) }
-            }
+            .filter { !AgentPlan.impersonates($0) && !forges($0) }
         return lines.count > 1 ? lines.joined(separator: "\n") : nil
     }
 
@@ -280,18 +299,37 @@ enum AgentPlan {
         }
     }
 
+    private static let ordinals = ["first": 0, "second": 1, "third": 2, "fourth": 3, "fifth": 4]
+    /// Other words that pick between twins but cannot be checked against the snapshot.
+    private static let positional = ["top", "bottom", "left", "right", "upper", "lower", "one", "two", "three", "four", "five",
+                                     "1", "2", "3", "4", "5"]
+
     /// The label of a targeted control that another control of the same role
     /// shares, unless the goal already says which one. A model that guesses
     /// between twins is stopped here, in code, and the person is asked.
+    /// When the goal names exactly one ordinal (first to fifth, or last), the
+    /// twin it means is worked out here, in snapshot order, and a step aimed
+    /// at a different twin is stopped too. Other pick words (top, left, two)
+    /// cannot be checked and still count as the person having chosen.
     static func twin(_ step: AgentStep, goal: String, snapshot: ScreenSnapshot) -> (label: String, count: Int)? {
-        let picks = ["first", "second", "third", "fourth", "fifth", "last", "top", "bottom", "left", "right",
-                     "upper", "lower", "one", "two", "three", "four", "five", "1", "2", "3", "4", "5"]
-        guard !words(goal).contains(where: picks.contains) else { return nil }
-        for index in [step.target, step.destination].compactMap({ $0 }) where snapshot.elements.indices.contains(index) {
+        let spoken = words(goal)
+        let named = Set(spoken.filter { ordinals[$0] != nil || $0 == "last" })
+        let pinned = named.count == 1 ? named.first : nil
+        if pinned == nil, spoken.contains(where: { ordinals[$0] != nil || $0 == "last" || positional.contains($0) }) { return nil }
+        for (position, index) in [step.target, step.destination].enumerated() {
+            guard let index, snapshot.elements.indices.contains(index) else { continue }
             let item = snapshot.elements[index]
             guard !item.label.isEmpty else { continue }
-            let same = snapshot.elements.filter { $0.role == item.role && $0.label.lowercased() == item.label.lowercased() }.count
-            if same > 1 { return (item.label, same) }
+            let same = snapshot.elements.indices.filter {
+                snapshot.elements[$0].role == item.role && snapshot.elements[$0].label.lowercased() == item.label.lowercased()
+            }
+            guard same.count > 1 else { continue }
+            guard let pinned, position == 0 else {
+                if pinned == nil { return (item.label, same.count) }
+                continue
+            }
+            let wanted = pinned == "last" ? same.last : (ordinals[pinned].flatMap { same.indices.contains($0) ? same[$0] : nil })
+            if wanted != index { return (item.label, same.count) }
         }
         return nil
     }
@@ -394,36 +432,26 @@ extension AgentPlan {
 
     /// The review floor for a planned step. Never lowers the native tier.
     /// A menu path or shortcut that the pack rules call risky is also raised
-    /// to review. The model never decides this: it is read from Swift data.
-    static func reviewTier(_ risk: RiskTier, grounded: Bool, step: AgentStep? = nil, pack: AppPack? = nil) -> RiskTier {
+    /// to review, from Swift data and never from the model. Today the native
+    /// tier already floors every menu step at review and has no key path, so
+    /// this is a second, independent check and changes no live tier.
+    static func reviewTier(_ risk: RiskTier, grounded: Bool, step: AgentStep? = nil) -> RiskTier {
         guard risk != .blocked else { return risk }
         var tier = grounded ? risk : max(risk, .consequential)
-        if let step, packRisky(step, pack: pack) { tier = max(tier, .consequential) }
+        if let step, packRisky(step) { tier = max(tier, .consequential) }
         return tier
     }
 
-    private static func canonicalShortcut(_ text: String) -> String {
-        var parts = text.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-        let names = ["command": "cmd", "option": "opt", "alt": "opt", "control": "ctrl"]
-        for i in parts.indices.dropLast() { parts[i] = names[parts[i]] ?? parts[i] }
-        return parts.joined(separator: "+")
-    }
-
-    /// True when a menu path or shortcut step is one the pack rules treat as
-    /// risky: wording that names a risky action, a shortcut the pack validator
-    /// refuses (quit, close, delete and so on), or one the pack files under a
-    /// risky intent. Anything unreadable counts as risky.
-    static func packRisky(_ step: AgentStep, pack: AppPack?) -> Bool {
+    /// True when a menu path has risky wording, or a shortcut is one the pack
+    /// rules refuse (quit, close, delete, app switching, screenshots and so
+    /// on) in any spelling. Anything unreadable counts as risky.
+    static func packRisky(_ step: AgentStep) -> Bool {
         switch step.op {
         case .menu:
             let path = step.path
-            if path.isEmpty || path.contains(where: { PackRisk.risky($0) }) { return true }
-            return pack?.menus.contains { PackRisk.risky($0.key) && $0.value == path } ?? false
+            return path.isEmpty || path.contains { PackRisk.risky($0) }
         case .key:
-            guard let raw = step.text else { return true }
-            let keys = canonicalShortcut(raw)
-            guard AppPack.validShortcut(keys) else { return true }
-            return pack?.shortcuts.contains { PackRisk.risky($0.key) && canonicalShortcut($0.value) == keys } ?? false
+            return step.text.map(PackRisk.riskyShortcut) ?? true
         default:
             return false
         }

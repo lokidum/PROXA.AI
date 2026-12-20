@@ -48,6 +48,9 @@ import Foundation
         var rebound:[AgentStep.Op] = []
         var allowRebind = true
         var staysBound = false
+        // Stop landed: the caller's valid() or task has failed. Never reset by a rebind.
+        var halted = false
+        var stopOnFront = false
         init(_ screens:[S]) { self.screens = screens }
         var current:S { screens[min(position,screens.count-1)] }
 
@@ -66,7 +69,7 @@ import Foundation
             evidence.resolvedResource = resolved
             evidence.fieldRisk = .consequential
             if [.open,.quit,.hide,.switchTo].contains(step.op) { evidence.resolvedBundle = step.text }
-            let risk = AgentPlan.reviewTier(RiskTier.assess(step,in:s,evidence:evidence),grounded:grounded,step:step,pack:pack)
+            let risk = AgentPlan.reviewTier(RiskTier.assess(step,in:s,evidence:evidence),grounded:grounded,step:step)
             if risk == .blocked { refusedBlocked += 1; return .refused }
             var unreviewed = AgentPermit(step:step,snapshot:s,origin:origin,gate:gate,token:token)
             if risk == .consequential {
@@ -79,15 +82,16 @@ import Foundation
             ran.append((step,risk))
             position += 1
             if (step.changesFront && !staysBound) || intrude { stale = true }
+            if step.changesFront && stopOnFront { halted = true }
             return .verified(detail)
         }
     }
 
     enum Reply { case text((S) -> String), fail(Error) }
 
-    @MainActor static func run(_ world:World, goal:String = "Help me", replies:[Reply],
+    @MainActor static func run(_ world:World, goal:String = "Help me", answer:String? = nil, replies:[Reply],
                                live:(@MainActor (Int) -> Bool)? = nil,
-                               rebinds:Bool = true,
+                               rebinds:Bool = true, haltAfterRebind:Bool = false,
                                clock:(@MainActor (Int) -> ContinuousClock.Instant)? = nil) async -> AgentLoopResult {
         var turn = 0, checks = 0, ticks = 0
         let base = ContinuousClock.now
@@ -112,9 +116,11 @@ import Foundation
                 world.rebound.append(step.op)
                 guard world.allowRebind else { return false }
                 world.stale = false
+                if haltAfterRebind { world.halted = true }
                 return true
-            } : { _ in false })
-        return await AgentPlanLoop.run(goal:goal,effects:effects)
+            } : { _ in false },
+            cancelled: { world.halted })
+        return await AgentPlanLoop.run(goal:goal,answer:answer,effects:effects)
     }
 
     @MainActor static func scripted() async -> Int {
@@ -372,17 +378,30 @@ import Foundation
         let withheld = await run(World([buttons(["Back"])]),replies:[.text { wire($0,"ask",["Proxa confirm the send?"]) }])
         expect(withheld.question == nil && withheld.message == AgentPlan.withheld,"a forged approval is not a question")
         count += 4
-        // The answer starts a new loop whose goal is the old goal plus the answer.
+        // The answer starts a new loop. The goal and the answer stay separate fields.
+        let here = AgentFollowUp.Binding(bundle:origin.bundle,pid:origin.pid,window:window.id,mode:"Self-drive")
         var memory = AgentFollowUp()
         let start = ContinuousClock.Instant.now
-        memory.ask(goal:"press Save",question:asked.question ?? "",bundle:origin.bundle,now:start)
-        let again = memory.answer("the first one",bundle:origin.bundle,now:start + .seconds(5)) ?? ""
-        let second = World([buttons(["Save","Save"]),buttons(["Saved"])])
-        second.approve = true
-        let after = await run(second,goal:again,replies:[.text { wire($0,"press",[0]) },.text(done)])
-        expect(after.reason == .done && second.ran.count == 1 && second.prompts.first?.contains("Answer to your question: the first one") == true,
-               "the answer picks the twin and the loop goes on")
-        count += 1
+        memory.ask(goal:"press Save",question:asked.question ?? "",binding:here,host:nil,now:start)
+        let held = memory.take()!
+        let again = held.answer("the second one",binding:here,at:start + .seconds(5))!
+        for (pick,runs) in [(0,false),(1,true)] {
+            let second = World([buttons(["Save","Save"]),buttons(["Saved"])])
+            second.approve = true
+            let after = await run(second,goal:again.goal,answer:again.answer,
+                                  replies:[.text { wire($0,"press",[pick]) },.text(done)])
+            expect(second.prompts.first?.contains("Answer to your question: the second one") == true,"the prompt shows the answer")
+            if runs { expect(after.reason == .done && second.ran.count == 1,"the right twin runs") }
+            else { expect(second.ran.isEmpty && second.performed.isEmpty && after.question != nil,"the wrong twin is stopped and asked about") }
+        }
+        // The marker words never ground free text: the person did not say them.
+        let typing = World([buttons(["Share"])])
+        _ = await run(typing,goal:"tidy this window",answer:"the first one",replies:[.text { wire($0,"open",["Answer"]) }])
+        expect(typing.ran.isEmpty && typing.reviewed.count == 1,"marker words do not ground an app name")
+        let said = World([buttons(["Share"])])
+        _ = await run(said,goal:"tidy this window",answer:"Safari please",replies:[.text { wire($0,"open",["Safari"]) },.text(done)])
+        expect(said.reviewed.isEmpty && said.ran.count == 1,"the answer's own words ground")
+        count += 3
         // A step that is not a front change never rebinds. The same drift still ends the loop.
         let drift = World([buttons(["Back","Forward"]),buttons(["Back","Forward","Later"])])
         drift.navigation = true
@@ -419,6 +438,17 @@ import Foundation
         let nope = await run(blocked,goal:"open Safari",replies:[.text { wire($0,"open",["Terminal"]) }])
         expect(blocked.rebound.isEmpty && nope.reason != .done,"an unverified change does not rebind")
         count += 1
+        // Stop landing as the open completes (review probe P7): the old live check goes false for two reasons at once.
+        let landing = World([buttons(["Back"]),buttons(["Back","Forward"])])
+        landing.stopOnFront = true
+        let landed = await run(landing,goal:"open Safari",replies:[.text { wire($0,"open",["Safari"]) },.text(done)])
+        expect(landed.reason == .cancelled && landing.prompts.count == 1 && landing.ran.count == 1,"a stop landing with the open ends as cancelled, no further model call")
+        expect(landing.rebound.isEmpty,"a stop is seen before any rebind")
+        // The latch holds even if the caller's flag is cleared later by a rebind.
+        let latch = World([buttons(["Back"]),buttons(["Back","Forward"])])
+        let latched = await run(latch,goal:"open Safari",replies:[.text { wire($0,"open",["Safari"]) },.text(done)],haltAfterRebind:true)
+        expect(latched.reason == .cancelled && latch.prompts.count == 1,"a stop that lands during the rebind ends the loop")
+        count += 2
         // At most three rebinds. The fourth change is not performed.
         let hop = World((0..<8).map { buttons(["Back","Forward"] + (0...$0).map { "Page \($0)" }) })
         let hopped = await run(hop,goal:"next window",replies:[.text { wire($0,"nextWindow",[]) }])

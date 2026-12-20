@@ -178,7 +178,7 @@ import Carbon
         guard risk != .blocked else { return .refused }
         // Planned text that the person never said can only run after review.
         if case .planner(let grounded,_) = source {
-            risk = AgentPlan.reviewTier(risk,grounded:grounded,step:step,pack:AppPacks.builtIn.pack(bundle:screen.bundle,host:screen.host))
+            risk = AgentPlan.reviewTier(risk,grounded:grounded,step:step)
         }
         var reviewed = false
         if risk == .consequential {

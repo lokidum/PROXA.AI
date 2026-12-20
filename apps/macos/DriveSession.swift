@@ -209,6 +209,8 @@ import Cocoa
     }
 
     func driveHeard(_ raw:String,resultSource:ResultSource? = nil) {
+        // Taken first and handed only to the plan loop. Every other path drops it.
+        let heldQuestion = agentLoop.followUp.take()
         cancelAgentWork(clear:false)
         cancelObservation()
         cancelPair()
@@ -428,7 +430,7 @@ import Cocoa
         guard allowed else {
             // Off by default. Only speech that starts with exactly “Proxa” reaches here.
             if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
-               model.mode == .selfDrive, startAgentLoop(addressed,raw:raw) { return }
+               model.mode == .selfDrive, startAgentLoop(addressed,raw:raw,held:heldQuestion) { return }
             report("Try a Drive command")
             finish("Try “Proxa, show grid”")
             return

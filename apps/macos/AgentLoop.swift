@@ -13,7 +13,10 @@ import Carbon
 
     /// One step per turn: perceive, plan, then the existing executor gates,
     /// reviews, acts and verifies. Nothing here can authorise a step.
-    func run(goal: String, origin: AppIdentity, binding: ScreenBinding, onset: GuideOnset, app: App,
+    /// `joined` is set when the utterance answers a question taken from `held`.
+    /// The answer applies only if the screen is still on the same web host.
+    func run(goal: String, joined: AgentFollowUp.Joined? = nil, held: AgentFollowUp.Pending? = nil,
+             origin: AppIdentity, binding: ScreenBinding, onset: GuideOnset, app: App,
              valid: @escaping @MainActor () -> Bool) async {
         let live: @MainActor () -> Bool = {
             valid() && app.agentLoopAllowed && Self.enabled && !Task.isCancelled && !IsSecureEventInputEnabled() &&
@@ -24,11 +27,22 @@ import Carbon
             if valid() { app.bubble.showRetryCue("No local planner is ready. Try a Drive command") }
             return
         }
+        var goal = goal
+        var answer: String?
+        var host: String?
+        if let joined, let held {
+            let first = await SnapshotReader.read(origin, binding: binding, onset: onset)
+            guard live() else { return }
+            host = first?.host
+            if held.hostMatches(host) { goal = joined.goal; answer = joined.answer }
+        }
         let effects = AgentLoopEffects(
             live: live,
             read: { op in
                 if let op { return await SnapshotReader.forAction(op, origin: origin, binding: binding, onset: onset) }
-                return await SnapshotReader.read(origin, binding: binding, onset: onset)
+                let screen = await SnapshotReader.read(origin, binding: binding, onset: onset)
+                host = screen?.host
+                return screen
             },
             model: { prompt, deadline in try await planner.next(prompt: prompt, deadline: deadline) },
             perform: { step, screen, source in
@@ -41,11 +55,15 @@ import Carbon
                 }
             },
             tell: { line in app.bubble.showRetryCue(line, duration: .seconds(4)) },
-            pack: { AppPacks.builtIn.pack(bundle: $0.bundle, host: $0.host) })
-        let result = await AgentPlanLoop.run(goal: goal, effects: effects)
+            pack: { AppPacks.builtIn.pack(bundle: $0.bundle, host: $0.host) },
+            // Stop, task cancellation or the original authorisation failing. Any rebuilt live check must keep both.
+            cancelled: { !valid() || Task.isCancelled })
+        let result = await AgentPlanLoop.run(goal: goal, answer: answer, effects: effects)
         // Only a question that was shown, in a loop still wanted, is remembered.
         if result.reason == .done, let question = result.question, valid() {
-            followUp.ask(goal: goal, question: question, bundle: origin.bundle)
+            let binding = AgentFollowUp.Binding(bundle: origin.bundle, pid: origin.pid, window: binding.window.id,
+                                                mode: app.model.mode.rawValue)
+            followUp.ask(goal: answer.map { goal + " " + $0 } ?? goal, question: question, binding: binding, host: host)
         }
     }
 }
@@ -59,12 +77,17 @@ import Carbon
             !model.practice && !model.guided && !model.recovered && !island.reading && model.input.isEmpty
     }
 
-    func startAgentLoop(_ goal: String, raw: String) -> Bool {
+    /// `held` is the question taken at the start of this utterance. It is used
+    /// here or not at all.
+    func startAgentLoop(_ goal: String, raw: String, held: AgentFollowUp.Pending? = nil) -> Bool {
         guard AgentLoop.enabled, AgentPlan.startsGoal(raw), agentLoopAllowed, let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
               speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed,
               !DirectControl.isProtected(origin.bundle), !IsSecureEventInputEnabled() else { return false }
-        // A spoken answer to the last question joins that goal. Anything else is a fresh goal.
-        let goal = agentLoop.followUp.answer(goal, bundle: origin.bundle) ?? goal
+        // A spoken answer to the last question joins that goal, if it is still the same app,
+        // process, window and mode. Anything else is a fresh goal.
+        let asked = AgentFollowUp.Binding(bundle: origin.bundle, pid: origin.pid, window: binding.window.id,
+                                          mode: model.mode.rawValue)
+        let joined = held?.answer(goal, binding: asked, at: .now)
         pointLesson.cancel()
         clearSearchOffer()
         pendingDriveLaunch = nil
@@ -83,7 +106,7 @@ import Carbon
                 do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
             }
             guard valid() else { return }
-            await self.agentLoop.run(goal: goal, origin: origin, binding: binding, onset: onset, app: self, valid: valid)
+            await self.agentLoop.run(goal: goal, joined: joined, held: held, origin: origin, binding: binding, onset: onset, app: self, valid: valid)
         }
         return true
     }

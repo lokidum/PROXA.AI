@@ -57,15 +57,15 @@ func checkAgentSteps() {
     for good in ["cmd+=","command+=","cmd+,","cmd+.","cmd+/","cmd+[","cmd+]","cmd+;","cmd+'","cmd+shift+=","ctrl+tab",
                  "cmd+minus","cmd+shift+left","opt+f12","cmd+0","cmd+opt+/"] {
         check(decode("key",[good])?.text == good,"accept shortcut \(good)")
-        check(AgentStep.shortcutCharacters(good),"shortcut characters \(good)")
+        check(Shortcut.parse(good) != nil,"shortcut grammar \(good)")
     }
     for bad in ["cmd+\\","cmd+`","cmd+\"","cmd+&","cmd+|","cmd+$","cmd+<","cmd+>","cmd+(","cmd+)","cmd+{","cmd+}","cmd+*","cmd+~",
                 "cmd+#","cmd+%","cmd+!","cmd+@","cmd+^","cmd+?","cmd+:","cmd+_","cmd+é","cmd+😀","cmd+\u{200b}=","cmd+\n=","cmd+=\t",
-                "","  ","cmd+= ","cmd+s;rm -rf ~|","$(cmd)","cmd+a`b`"] {
+                "","  ","cmd+= ","cmd+s;rm -rf ~|","$(cmd)","cmd+a`b`","cmd+ q","cmd+plus","cmd+cmd+s","cmd+shift+","+s","cmd q"] {
         check(decode("key",[bad]) == nil,"reject shortcut \(bad.debugDescription)")
     }
-    check(!AgentStep.shortcutCharacters("cmd+\u{FF1D}"),"full width equals is not the ASCII key")
-    check(decode("key",[String(repeating:"a",count:65)]) == nil && decode("key",[String(repeating:"=",count:64)]) != nil,"shortcut length bound")
+    check(Shortcut.parse("cmd+\u{FF1D}") == nil,"full width equals is not the ASCII key")
+    check(decode("key",[String(repeating:"a",count:65)]) == nil && decode("key",["cmd+opt+ctrl+shift+="]) != nil,"shortcut length bound")
 
     let drag = decode("drag",[0,149])
     check(drag?.target == 0 && drag?.destination == 149,"drag carries two snapshot IDs")

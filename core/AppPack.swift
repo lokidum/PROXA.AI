@@ -25,6 +25,7 @@ enum PackText {
         guard text.utf8.count <= limit else { return false }
         return text.unicodeScalars.allSatisfy { scalar in
             switch scalar.properties.generalCategory {
+            case .spaceSeparator: return scalar == " "
             case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: return false
             default: return true
             }
@@ -54,34 +55,9 @@ struct AppPack: Codable, Equatable {
 
     // MARK: Shortcuts
 
-    private static let modifierNames: Set<String> = ["cmd", "shift", "opt", "ctrl"]
-    private static let namedKeys: Set<String> = [
-        "up", "down", "left", "right", "tab", "space", "minus", "comma", "period", "slash",
-        "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"
-    ]
-    /// Quit, log out, force quit, lock, empty the bin, close, duplicate, print, screenshots and anything
-    /// that confirms or sends. Compared as sets, so order never matters. A delete, return or escape key
-    /// is refused outright whatever the modifiers.
-    private static let denied: [Set<String>] = [
-        ["cmd", "q"], ["cmd", "opt", "escape"], ["cmd", "shift", "q"], ["cmd", "ctrl", "q"],
-        ["cmd", "shift", "delete"], ["cmd", "opt", "shift", "delete"], ["cmd", "opt", "shift", "q"],
-        ["cmd", "opt", "q"], ["cmd", "opt", "delete"], ["cmd", "delete"], ["cmd", "d"], ["cmd", "w"],
-        ["cmd", "opt", "w"], ["cmd", "shift", "w"], ["cmd", "shift", "d"], ["cmd", "return"],
-        ["cmd", "shift", "return"], ["cmd", "opt", "return"], ["ctrl", "return"],
-        ["cmd", "opt", "shift", "escape"], ["cmd", "f5"], ["ctrl", "opt", "cmd", "8"], ["cmd", "opt", "f5"],
-        ["cmd", "shift", "3"], ["cmd", "shift", "4"], ["cmd", "shift", "5"], ["cmd", "p"]
-    ]
-
-    static func validShortcut(_ s: String) -> Bool {
-        guard s.utf8.count <= 40 else { return false }
-        let tokens = s.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-        guard tokens.count >= 2, let key = tokens.last else { return false }
-        let mods = tokens.dropLast()
-        guard mods.allSatisfy({ modifierNames.contains($0) }), Set(mods).count == mods.count else { return false }
-        let single = key.utf8.count == 1 && key.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 61 }
-        guard single || namedKeys.contains(key) else { return false }
-        return !denied.contains(Set(tokens))
-    }
+    /// Shortcuts follow the one shared grammar in Shortcut. A pack may not list a refused combination
+    /// (quit, close, delete, screenshots and so on), in any spelling.
+    static func validShortcut(_ s: String) -> Bool { Shortcut.packValid(s) }
 
     /// 1 to 40 bytes of lowercase letters, digits and single inner spaces, and not a risky phrase.
     static func validIntent(_ s: String) -> Bool {

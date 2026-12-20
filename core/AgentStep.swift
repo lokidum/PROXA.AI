@@ -174,7 +174,7 @@ struct AgentStep: Codable, Equatable, Sendable {
             if nextIsInteger() { _ = try integer(1...4096) } else { _ = try word(["top","bottom"]) }
         case .zoom: _ = try word(["in","out","actual","fit"])
         case .key:
-            guard Self.shortcutCharacters(try string(64)) else { throw Failure.invalid }
+            guard Shortcut.parse(try string(64)) != nil else { throw Failure.invalid }
         case .type:
             try index()
             _ = try string(1000,literal:true)
@@ -216,14 +216,10 @@ struct AgentStep: Codable, Equatable, Sendable {
         arguments = args
     }
 
-    /// Letters, digits, space, plus and minus, and one small punctuation set so
-    /// a key like cmd+= can be named: = , . / [ ] ; and the apostrophe. Words
-    /// such as left or tab are letters already. This only describes a proposal.
-    /// A shortcut still runs nowhere unless the executor resolves it for this
-    /// app, and the executor has no key path today.
-    static func shortcutCharacters(_ text:String) -> Bool {
-        text.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) ||
-            [32,43,45,61,44,46,47,91,93,59,39].contains($0) }
+    /// A key step carrying this shortcut text, if it decodes. For tests and risk checks.
+    static func decodes(_ shortcut:String,generation:UUID) -> AgentStep? {
+        guard let data = try? JSONSerialization.data(withJSONObject:[generation.uuidString,"key",shortcut]) else { return nil }
+        return try? decode(data)
     }
 
     private static func valid(_ value:String,limit:Int,literal:Bool) -> Bool {

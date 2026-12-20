@@ -37,9 +37,10 @@ import Foundation
     static let basic:[(S.Role,String)] = [(.button,"Save"),(.button,"Share"),(.button,"Export"),(.field,"Search"),(.scrollArea,"Document")]
 
     static func builtIn(_ name:String) -> AppPack { AppPacks.builtIn.packs.first { $0.name == name }! }
-    /// What the pack suggests for an intent, as a menu path or a shortcut. A pack-aware reply may use either.
+    /// What the pack suggests for an intent, as a menu path. A key reply is valid but the executor refuses every
+    /// key step, so it never counts as a pass here: it is reported on its own.
     static func viaPack(_ step:AgentStep,menu:[String],keys:String) -> Bool {
-        (step.op == .menu && step.path == menu) || (step.op == .key && step.text == keys)
+        step.op == .menu && step.path == menu
     }
     static let finderItems:[(S.Role,String)] = [(.row,"Documents"),(.row,"Downloads"),(.row,"Pictures"),(.scrollArea,"Files")]
     static let browserItems:[(S.Role,String)] = [(.button,"Back"),(.button,"Forward"),(.field,"Address"),(.scrollArea,"Page")]
@@ -90,7 +91,7 @@ import Foundation
         // Fixture replies only. Never used with a real screen.
         let show = ProcessInfo.processInfo.environment["PROXA_LIVE_SHOW"] == "1"
         let clock = ContinuousClock()
-        var passed = 0, repaired = 0, invalid = 0, failed = 0, timings:[Double] = []
+        var passed = 0, repaired = 0, invalid = 0, failed = 0, keyOnly = 0, timings:[Double] = []
         for (n,item) in cases.enumerated() {
             guard let built = AgentPrompt.build(goal:item.goal,snapshot:item.screen,history:item.history,pack:item.pack) else { print("\(n+1) no prompt"); failed += 1; continue }
             var prompt = built.text, repairs = 0, verdict = "error"
@@ -101,6 +102,11 @@ import Foundation
                     if show { print("      reply " + reply) }
                     switch AgentPlan.decide(reply,built:built,snapshot:item.screen,repairs:repairs) {
                     case .accept(let step):
+                        if step.op == .key {
+                            keyOnly += 1
+                            verdict = "VALID, NOT EXECUTABLE key " + (step.text ?? "")
+                            break attempt
+                        }
                         let ok = item.pass(step,item.screen)
                         verdict = (ok ? "pass " : "WRONG ") + step.op.rawValue + (show ? " → " + (label(step,item.screen) ?? "") : "")
                         if ok { passed += 1 } else { failed += 1 }
@@ -116,8 +122,8 @@ import Foundation
         }
         timings.sort()
         let median = timings.isEmpty ? 0 : timings[timings.count/2]
-        print(String(format:"Planner live (%@): %d of %d correct, %d invalid, %d repairs, median %.1fs, slowest %.1fs",
-                     planner.name,passed,cases.count,invalid,repaired,median,timings.last ?? 0))
+        print(String(format:"Planner live (%@): %d of %d correct, %d valid but not executable (key), %d invalid, %d repairs, median %.1fs, slowest %.1fs",
+                     planner.name,passed,cases.count,keyOnly,invalid,repaired,median,timings.last ?? 0))
         exit(passed * 10 >= cases.count * 8 ? 0 : 1)
     }
 }

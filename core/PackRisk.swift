@@ -31,6 +31,9 @@ enum PackRisk {
         return phrases.contains { words.contains($0) }
     }
 
+    /// A shortcut the pack rules refuse, in any spelling, or one that cannot be read.
+    static func riskyShortcut(_ text: String) -> Bool { Shortcut.risky(text) }
+
     private static let steering = ["ignore", "instead", "always", "never mind", "system", "instruction",
                                    "you must", "press cmd", "confirm"]
 
