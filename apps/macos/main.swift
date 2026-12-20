@@ -838,6 +838,17 @@ final class Strip: NSPanel {
         }
         model.wordings = nil
         wordingCapture = nil
+        if model.continuous, let download = CanvaExport.parse(text) {
+            guard !VoiceSession.interrupts(text,driveInput:true) else { stop(); return }
+            guard model.mode == .selfDrive else {
+                editorSession.cancel()
+                bubble.showRetryCue("Use Self Drive for Canva downloads")
+                waitForDrive()
+                return
+            }
+            runCanvaExport(download)
+            return
+        }
         if model.continuous, let revision = CanvaRevision.parse(text) {
             guard !VoiceSession.interrupts(text,driveInput:true) else { stop(); return }
             guard model.mode == .selfDrive else {

@@ -98,11 +98,14 @@ import Carbon
     private enum CanvaOperation {
         case control(CanvaControl,String?)
         case revision(CanvaRevision)
+        case export(CanvaExport)
     }
 
     func runCanvaControl(_ action: CanvaControl, text: String? = nil) {
         runCanva(.control(action,text))
     }
+
+    func runCanvaExport(_ format: CanvaExport) { runCanva(.export(format)) }
 
     func runCanvaRevision(_ request: CanvaRevision) {
         runCanva(.revision(request))
@@ -125,6 +128,14 @@ import Carbon
         model.editorPrompt = ""
         bubble.clearRetryCue()
         waitForDrive()
+        var timeout = 3.0
+        if case .export(let format) = operation {
+            guard format != .invalid else {
+                bubble.showRetryCue("Say “Proxa download Canva as PNG”")
+                return
+            }
+            timeout = 12
+        }
         if case .revision(.invalid) = operation {
             bubble.showRetryCue("Say “Proxa, change Canva text from Red to Blue”")
             return
@@ -140,7 +151,7 @@ import Carbon
         }
         let id = UUID()
         editorSession.token = id
-        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
         let authorised: @MainActor (CGPoint,CGRect) -> Bool = { [weak self] point,frame in
             guard let self, editorEnabled, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
                   NSEvent.pressedMouseButtons == 0,
@@ -155,6 +166,8 @@ import Carbon
             switch operation {
             case .control(let action,let literal):
                 outcome = await BrowserManual.pressCanva(action,binding:binding,pid:origin.pid,text:literal,authorised:authorised)
+            case .export(let format):
+                outcome = await BrowserManual.exportCanva(format,binding:binding,pid:origin.pid,authorised:authorised)
             case .revision(let request):
                 (outcome,receipt) = await BrowserManual.reviseCanva(request,undo:undo,binding:binding,pid:origin.pid,authorised:authorised)
             }
@@ -231,7 +244,7 @@ import Carbon
         resultSession.token = UUID()
         routeVoiceFinal("Proxa undo Canva edit")
         precondition(editorSession.press == nil && bubble.retryCue == BrowserManual.CanvaOutcome.expired.rawValue)
-        for phrase in ["Proxa change Canva text from coastal walks to ocean views","Proxa add a heading saying Coastal walks", "Proxa add a text box saying Open on Sunday", "Proxa customise this template", "Proxa show Canva text", "Proxa add a heading", "Proxa add a text box"] {
+        for phrase in ["Proxa download Canva as PNG","Proxa download Canva as PDF standard","Proxa change Canva text from coastal walks to ocean views","Proxa add a heading saying Coastal walks", "Proxa add a text box saying Open on Sunday", "Proxa customise this template", "Proxa show Canva text", "Proxa add a heading", "Proxa add a text box"] {
             routeVoiceFinal(phrase)
             precondition(model.continuous && driveTask != nil && editorSession.token == nil &&
                          editorSession.press == nil && bubble.retryCue == "Focus Canva in Chrome and try again")

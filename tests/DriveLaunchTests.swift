@@ -65,13 +65,13 @@ private func checkTemplateChoices() {
 }
 
 private func checkCanvaExports() {
-    for phrase in ["Proxa download Canva as PNG", "PROXA,  DOWNLOAD Canva AS P N G!", "Proxy download Canva as png."] {
+    for phrase in ["Proxa download Canva's PNG", "Proxa download Canva’s PNG", "Proxa download Canva as PNG", "PROXA,  DOWNLOAD Canva AS P N G!", "Proxy download Canva as png."] {
         check(CanvaExport.parse(phrase) == .png, "explicit PNG download")
     }
-    for phrase in ["Proxa download Canva as PDF Standard", "Proxa, download Canva as P D F standard."] {
+    for phrase in ["Proxa download Canva's PDF standard", "Proxa download Canva’s PDF standard", "Proxa download Canva as PDF Standard", "Proxa, download Canva as P D F standard."] {
         check(CanvaExport.parse(phrase) == .pdf, "explicit standard PDF download")
     }
-    for phrase in ["download Canva as PNG", "Hey Proxa download Canva as PNG", "Proxa,, download Canva as PNG",
+    for phrase in ["download Canva's PNG", "Proxa download Canva’s PDF print", "Proxa download Canva's PNG then share", "download Canva as PNG", "Hey Proxa download Canva as PNG", "Proxa,, download Canva as PNG",
                    "Proxa export Canva as PNG", "Proxa download the Canva as PNG", "Proxa download Canva",
                    "Proxa download Canva as PDF", "Proxa download Canva as PDF print", "Proxa download Canva as JPG",
                    "Proxa download Canva as PNG then open Chrome", "Proxa download Canva as PNG!!",
