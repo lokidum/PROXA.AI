@@ -24,6 +24,8 @@ Proxa checks window bounds and display settings without reading pixels. A moved 
 
 In Self Drive, say “Proxa, find shopping list” or “Proxa, search for coastal walks”. Proxa checks which app and window were active when you started speaking. To name a different destination, say “Proxa, open Notes and search for coastal walks” or “Proxa, find rent in Notes”.
 
+If you ask Proxa to open an app and search, keep its window still while the toolbar loads. Proxa waits briefly for a stable window and checks Search twice. It presses a reveal button at most once. If focus moves elsewhere, repeat the full request once the app is ready.
+
 This uses Accessibility and a single visible native toolbar search field in Notes, Finder, Preview, Calendar, Contacts, Reminders or Photos. Individual app versions and layouts can hide the field. Proxa can reveal a labelled Search button. It does not overwrite existing searches, write to a document, press Return or choose a result. If you see “Search entered”, check whether the app has filtered the list or needs Return. Your app can retain searches or sync data according to its own settings.
 
 Proxa can report a count when the app exposes a dedicated English result label that changes after your search and agrees across two checks. It does not count rows or open results. If a label is missing, ambiguous or unchanged, check the app.

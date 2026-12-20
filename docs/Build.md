@@ -1,6 +1,14 @@
-# Proxa 0.102.0 | Build record
+# Proxa 0.103.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 108 | Search after app activation
+
+A newly launched local search waits up to two seconds for a stable window inside the existing sequence deadline. A current-app search keeps the window and display binding from speech onset. Before targeting a toolbar, Proxa checks for the same control twice. A missing control can appear later. An ambiguous, replaced or lost control ends the attempt. After a single Search button press, read-only checks wait for the field and reject unrelated focus changes. No query write is retried. A nested results group cannot hide conflicting text and trigger a false offer to search elsewhere. No external code or dependency added.
+
+On this Mac ./test.sh passed 9,430 core checks and the integration suites. Synthetic checks covered delayed window creation, timeout, focus changes, delayed reveal, replacement controls, duplicate targets, nested result conflicts and isolation of unlabelled content. The development build passed strict signature, notice comparison and --smoke. In --stop-benchmark all 200 simulated Escape trials passed. Working revocation median, p95 and maximum were 0.010, 0.020 and 0.042 ms. Full working events measured 2.629, 6.906 and 16.867 ms. No physical input or desktop effects were timed.
+
+tools/check-speech.sh returned 10. General cancelled on a variant at both speeds. Drive, bare Stop, practice and rolling checks passed. Accessibility was unavailable. Next test cold launch into Notes, a delayed Search reveal, a moved window, Stop while waiting and a spoken transfer after an explicit empty result. No live searches or microphone trials were run.
 
 ## Build 107 | Interrupted command audio
 

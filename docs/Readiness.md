@@ -205,3 +205,7 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 107 | 0.102.0
 
 44% of the weighted MVP. Quiet input loss, held commands and separate engine notifications passed synthetic checks. Physical device changes, permission withdrawal, exact General recognition and live Chrome remain open.
+
+## Build 108 | 0.103.0
+
+44% of the weighted MVP. Synthetic window and Search readiness checks passed. Live Notes and cross-app transfer still need Accessibility access.
