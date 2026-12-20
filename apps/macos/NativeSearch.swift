@@ -25,22 +25,61 @@ enum NativeSearch {
         let status:BrowserManual.SearchStatus?
     }
 
-    private static func inspect(_ pid:pid_t, status:Bool) async -> Inspection? {
-        let worker = Task.detached(priority:.userInitiated) { () -> Inspection? in
+    private struct Probe: @unchecked Sendable {
+        let window:AXUIElement
+        let focus:AXUIElement
+        let state:Inspection?
+    }
+
+    // A missing toolbar is distinct from ambiguous controls, unsafe focus,
+    // a failed AX read or a changed window. Only genuine absence may be retried.
+    private static func probe(_ pid:pid_t,status:Bool) async -> Probe? {
+        let worker = Task.detached(priority:.userInitiated) { () -> Probe? in
             let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(650)),timeout:0.012)
             do {
-                guard let field = try BrowserManual.searchTarget(tree) else { return nil }
-                let focus = try tree.focused().focus
-                let evidence = status ? try? BrowserManual.searchStatus(tree,window:field.window,expectedFocus:focus) : nil
-                return Inspection(field:field,focus:focus,status:evidence)
+                let start = try tree.focused()
+                var missing = false
+                let field = try BrowserManual.searchTarget(tree,missing:{ missing = true })
+                guard missing || field?.window == start.window else { return nil }
+                let evidence = status && field != nil
+                    ? try? BrowserManual.searchStatus(tree,window:start.window,expectedFocus:start.focus) : nil
+                let end = try tree.focused()
+                guard start.window == end.window, start.focus == end.focus, !Task.isCancelled else { return nil }
+                let state = field.map { Inspection(field:$0,focus:start.focus,status:evidence) }
+                return Probe(window:start.window,focus:start.focus,state:state)
             } catch { return nil }
         }
         return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
     }
 
+    private static func inspect(_ pid:pid_t,status:Bool) async -> Inspection? {
+        await probe(pid,status:status)?.state
+    }
+
+    @MainActor private static func readyField(_ pid:pid_t, after button:Inspection? = nil, current:() -> Bool) async throws -> Inspection? {
+        let deadline = ContinuousClock.now.advanced(by:.seconds(2))
+        typealias Readiness = BrowserManual.SearchReadiness<AXUIElement>
+        var readiness = button.map { Readiness(after:$0.field,focus:$0.focus) } ?? Readiness()
+        var window = button?.field.window
+        for _ in 0..<16 {
+            guard current(), ContinuousClock.now < deadline,
+                  let sample = await probe(pid,status:false), current(), ContinuousClock.now < deadline,
+                  window == nil || window == sample.window else { return nil }
+            window = sample.window
+            switch readiness.observe(sample.state?.field,focus:sample.focus) {
+            case .ready: return sample.state
+            case .reject: return nil
+            case .wait: try await Task.sleep(for:.milliseconds(sample.state == nil ? 120 : 60))
+            }
+        }
+        return nil
+    }
+
     private static func live(_ field:Field, tree:BrowserManual.LiveTree, focus:AXUIElement) throws -> Bool {
         let pair = try tree.focused()
         guard pair.window == field.window, pair.focus == focus,
+              try tree.owned(focus), try tree.owned(field.window),
+              try !tree.flag(field.window,"AXHidden"), try !tree.flag(field.window,"AXBusy"),
               try !["AXSecureTextField","AXSecureTextArea"].contains(tree.text(focus,"AXSubrole")),
               try tree.frame(field.node) == field.frame, try tree.frame(field.window) == field.windowFrame,
               try tree.flag(field.node,"AXEnabled"), try !tree.flag(field.node,"AXHidden"),
@@ -94,7 +133,8 @@ enum NativeSearch {
               let state = await inspect(origin.pid,status:false), !Task.isCancelled else { return nil }
         let field = state.field, rect = field.frame
         let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(32)),timeout:0.004)
-        guard (try? live(field,tree:tree,focus:state.focus)) == true, MacWorkspace().active == origin,
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              (try? live(field,tree:tree,focus:state.focus)) == true, MacWorkspace().active == origin,
               let frame = LearningScreen.guideFrame(origin:origin,id:window,bounds:field.windowFrame,rect:rect)
         else { return nil }
         return Location(focus:state.focus,target:field,frame:frame)
@@ -142,10 +182,11 @@ enum NativeSearch {
     }
 
     @MainActor static func enter(_ query:String,in origin:AppIdentity,window:CGWindowID,
-                                 authorised:@escaping @MainActor () -> Bool) async -> Outcome {
+                                 expectedWindow:ScreenBinding.Window? = nil, authorised:@escaping @MainActor () -> Bool) async -> Outcome {
         let pid = origin.pid
         guard let name = origin.name, ContextSearch.followUp(name) == name, window != 0,
-              !query.isEmpty, AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return .unavailable }
+              !query.isEmpty, let pinned = LearningScreen.frontWindowSnapshot(pid), pinned.id == window,
+              expectedWindow == nil || expectedWindow == pinned, AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return .unavailable }
         let signed = await Task.detached(priority:.userInitiated) {
             EditorControls.signedSystemApp(origin)
         }.value
@@ -153,7 +194,7 @@ enum NativeSearch {
             guard signed, !Task.isCancelled, authorised(), AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
                   NSEvent.pressedMouseButtons == 0,
                   NSEvent.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty,
-                  MacWorkspace().active == origin, LearningScreen.frontWindowID(pid) == window else { return false }
+                  MacWorkspace().active == origin, LearningScreen.frontWindowSnapshot(pid) == pinned else { return false }
             guard let field else { return true }
             let point = CGPoint(x:field.frame.midX,y:field.frame.midY)
             return EditorControls.windowFrame(pid:pid,id:window,point:point) == field.windowFrame.integral
@@ -163,15 +204,15 @@ enum NativeSearch {
         }
         var sent = false
         do {
-            guard current(), var state = await inspect(pid,status:false), current(state.field) else { return .unavailable }
+            guard var state = try await readyField(pid,current:{ current() }), current(state.field) else { return .unavailable }
             if state.field.kind == .reveal {
                 let tree = reader()
                 guard try live(state.field,tree:tree,focus:state.focus), current(state.field),
                       ContinuousClock.now < tree.deadline,
                       AXUIElementPerformAction(state.field.node,kAXPressAction as CFString) == .success else { return .unavailable }
-                try await Task.sleep(for:.milliseconds(300))
-                guard current(), let revealed = await inspect(pid,status:false), revealed.field.kind == .field,
-                      revealed.field.window == state.field.window, current(revealed.field) else { return .unavailable }
+                // The press is never retried, even if the animation is slow.
+                guard let revealed = try await readyField(pid,after:state,current:{ current() }),
+                      current(revealed.field) else { return .unavailable }
                 state = revealed
             }
             let field = state.field

@@ -31,7 +31,7 @@ extension BrowserManual {
 
     /// Read native toolbar metadata only. A field that cannot be used must
     /// never turn a request into a press on a neighbouring search button.
-    static func searchTarget<T: ToolbarTree>(_ tree:T) throws -> SearchTarget<T.Node>? {
+    static func searchTarget<T: ToolbarTree>(_ tree:T, missing:() -> Void = {}) throws -> SearchTarget<T.Node>? {
         try Task.checkCancellation()
         let (window,focus) = try tree.focused()
         guard try tree.owned(window), try tree.owned(focus), let bounds = try searchWindow(tree,window:window),
@@ -48,7 +48,8 @@ extension BrowserManual {
                 toolbar = child
             }
         }
-        guard let toolbar, let strip = try tree.frame(toolbar), strip.intersects(bounds) else { return nil }
+        guard let toolbar else { missing(); return nil }
+        guard let strip = try tree.frame(toolbar), strip.intersects(bounds) else { return nil }
         var queue = [(toolbar,0)], cursor = 0, budget = 128
         var fields = [SearchTarget<T.Node>](), buttons = fields
         while cursor < queue.count {
@@ -87,7 +88,53 @@ extension BrowserManual {
         let end = try tree.focused()
         guard end.window == window, end.focus == focus, try searchWindow(tree,window:window) == bounds else { return nil }
         if !fields.isEmpty { return fields.count == 1 ? fields[0] : nil }
+        if buttons.isEmpty { missing() }
         return buttons.count == 1 ? buttons[0] : nil
+    }
+
+    /// A missing toolbar may arrive later. Once a control is visible, losing
+    /// or replacing it ends this attempt. A ready decision is single use.
+    struct SearchReadiness<Node:Equatable> {
+        enum Decision { case wait, ready, reject }
+        private var firstFocus:Node?
+        private var candidate:SearchTarget<Node>?
+        private var closed = false
+        private var reveal:(button:SearchTarget<Node>,focus:Node)?
+
+        init() {}
+        init(after button:SearchTarget<Node>,focus:Node) {
+            reveal = (button,focus)
+        }
+
+        mutating func observe(_ target:SearchTarget<Node>?,focus:Node) -> Decision {
+            guard !closed else { return .reject }
+            if let reveal {
+                if target == nil || target == reveal.button {
+                    guard focus == reveal.focus else { closed = true; return .reject }
+                    return .wait
+                }
+                guard let target, BrowserManual.acceptsReveal(from:reveal.button,focus:reveal.focus,
+                                                               to:target,newFocus:focus) else {
+                    closed = true
+                    return .reject
+                }
+                self.reveal = nil
+            }
+            if let firstFocus, firstFocus != focus { closed = true; return .reject }
+            firstFocus = focus
+            if let candidate {
+                closed = true
+                return candidate == target ? .ready : .reject
+            }
+            candidate = target
+            return .wait
+        }
+    }
+
+    static func acceptsReveal<Node:Equatable>(from button:SearchTarget<Node>,focus:Node,
+                                               to field:SearchTarget<Node>,newFocus:Node) -> Bool {
+        button.kind == .reveal && field.kind == .field && button.window == field.window &&
+        button.windowFrame == field.windowFrame && (newFocus == focus || newFocus == field.node)
     }
 
     enum SearchStatus: Equatable, Sendable {
@@ -151,7 +198,7 @@ extension BrowserManual {
                 if role == "AXGroup" || role == "AXSplitGroup" {
                     guard try !tree.flag(node,"AXEditable"), try !tree.writable(node) else { continue }
                     let group = try searchLabel(tree,node,expected:"search results")
-                    queue.append((node,depth+1,group))
+                    queue.append((node,depth+1,results || group))
                 } else if role == "AXStaticText" {
                     let identifier = try tree.text(node,"AXIdentifier")?.lowercased() ?? ""
                     let countLabel = ["searchresultscount","searchresultscountlabel","searchresultcount","searchresultcountlabel"].contains(identifier)

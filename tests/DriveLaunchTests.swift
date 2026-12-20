@@ -171,6 +171,25 @@ private func checkCanvaControls() {
 }
 
 private func checkDrivePairs() {
+    let frame = CGRect(x:-800,y:10,width:600,height:500)
+    let firstWindow = ScreenBinding.Window(id:7,bounds:frame)
+    var delayed = SearchWindowGate(now:0,limit:12)
+    check(delayed.observe(nil,permitted:true,now:0.25) == .wait,"activation before first window")
+    check(delayed.observe(firstWindow,permitted:true,now:1) == .wait,"pin first search window")
+    check(delayed.observe(firstWindow,permitted:true,now:1.1) == .ready(firstWindow),"stable search window")
+    check(delayed.observe(firstWindow,permitted:true,now:1.2) == .reject,"no second search")
+    for replacement in [nil,ScreenBinding.Window(id:8,bounds:frame),
+                        ScreenBinding.Window(id:7,bounds:frame.offsetBy(dx:1,dy:0))] {
+        var gate = SearchWindowGate(now:0,limit:12)
+        _ = gate.observe(firstWindow,permitted:true,now:0)
+        check(gate.observe(replacement,permitted:true,now:0.1) == .reject,"window disappeared, moved or changed")
+        check(gate.observe(firstWindow,permitted:true,now:0.2) == .reject,"old window cannot revive a cancelled search")
+    }
+    for (limit,permitted,now) in [(12.0,true,2.0),(1.0,true,1.0),(12.0,false,0.5)] {
+        var gate = SearchWindowGate(now:0,limit:limit)
+        _ = gate.observe(firstWindow,permitted:true,now:0)
+        check(gate.observe(firstWindow,permitted:permitted,now:now) == .reject,"Stop or timeout wins")
+    }
     for (phrase,name,browser):(String,String,BrowserCommand) in [
         ("Proxa open Notes then search Google for coastal walks","Notes",.search("coastal walks")),
         ("Proxa, open Preview, then open Canva poster templates.","Preview",.canva(.posters)),

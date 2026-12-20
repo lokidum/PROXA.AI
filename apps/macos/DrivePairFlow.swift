@@ -46,13 +46,14 @@ import Carbon
         }
         let run = DrivePairRun(origin:origin,name:name,destination:destination,
                                deadline:ProcessInfo.processInfo.systemUptime+12)
+        let onsetScreen = speechScreen
         pairRun = run
         // Rearm before either workspace request. The listener has its own ticket.
         waitForDrive()
         bubble.showRetryCue("1 of 2 · Checking " + name)
         pairTask = Task { [weak self] in
             guard !Task.isCancelled, let self, self.pairRun?.id == run.id else { return }
-            await self.performPair(run,transfer:transfer)
+            await self.performPair(run,transfer:transfer,onsetScreen:onsetScreen)
             if self.pairRun?.id == run.id {
                 self.cancelPair("Sequence ended. Check the apps")
             }
@@ -64,7 +65,24 @@ import Carbon
         ProcessInfo.processInfo.systemUptime < run.deadline
     }
 
-    private func performPair(_ run:DrivePairRun,transfer:SearchOffer?) async {
+    private func searchWindow(_ run:DrivePairRun,identity:AppIdentity) async -> ScreenBinding.Window? {
+        var gate = SearchWindowGate(now:ProcessInfo.processInfo.systemUptime,limit:run.deadline)
+        while pairReady(run) {
+            guard voice.recording, voice.inputRunning, AXIsProcessTrusted(),
+                  appWorkspace.active == identity, NSEvent.pressedMouseButtons == 0,
+                  NSEvent.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty else { return nil }
+            let sample = LearningScreen.frontWindowSnapshot(identity.pid)
+            switch gate.observe(sample,permitted:pairReady(run),now:ProcessInfo.processInfo.systemUptime) {
+            case .reject: return nil
+            case .ready(let window): return window
+            case .wait:
+                do { try await Task.sleep(for:.milliseconds(80)) } catch { return nil }
+            }
+        }
+        return nil
+    }
+
+    private func performPair(_ run:DrivePairRun,transfer:SearchOffer?,onsetScreen:ScreenBinding?) async {
         let targets = await Task.detached(priority:.userInitiated) {
             let first = LaunchTarget.resolve(run.name)
             if case .browser = run.destination { return (first,LaunchTarget.resolve("Chrome")) }
@@ -81,12 +99,17 @@ import Carbon
                 return
             }
         }
+        if case .local = run.destination, !AXIsProcessTrusted() {
+            cancelPair("Allow Accessibility for Proxa to search")
+            return
+        }
         guard voice.recording, voice.inputRunning,
               pairRun?.open(id:run.id,active:appWorkspace.active,now:ProcessInfo.processInfo.systemUptime) == true else { return }
         if case .local(_,let window?) = run.destination {
-            guard run.origin.name == run.name, appWorkspace.active == run.origin,
+            guard let onsetScreen, onsetScreen.window.id == window, onsetScreen.isCurrent(for:run.origin.pid),
+                  run.origin.name == run.name, appWorkspace.active == run.origin,
                   pairRun?.validate(id:run.id,callback:run.origin,active:run.origin,now:ProcessInfo.processInfo.systemUptime) == true else { return }
-            await searchInApp(run,identity:run.origin,window:window)
+            await searchInApp(run,identity:run.origin,pinned:onsetScreen.window)
             return
         }
         let (events,callback) = AsyncStream<AppIdentity?>.makeStream(bufferingPolicy:.bufferingOldest(1))
@@ -116,9 +139,15 @@ import Carbon
             guard pairRun?.validate(id:run.id,callback:identity,active:appWorkspace.active,
                                     now:ProcessInfo.processInfo.systemUptime) == true else { return }
             if case .local = run.destination {
-                guard let window = LearningScreen.frontWindowID(identity.pid), await Task.detached(priority:.userInitiated,operation:{ app.valid() }).value,
-                      pairReady(run) else { return }
-                await searchInApp(run,identity:identity,window:window)
+                bubble.showRetryCue("2 of 2 · Waiting for " + run.name)
+                guard let window = await searchWindow(run,identity:identity) else {
+                    if pairRun?.id == run.id { cancelPair("Check the window and repeat your search") }
+                    return
+                }
+                guard await Task.detached(priority:.userInitiated,operation:{ app.valid() }).value,
+                      pairReady(run), appWorkspace.active == identity,
+                      LearningScreen.frontWindowSnapshot(identity.pid) == window else { return }
+                await searchInApp(run,identity:identity,pinned:window)
                 return
             }
             guard let chrome = targets.1 else { return }

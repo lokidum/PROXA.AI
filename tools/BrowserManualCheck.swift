@@ -557,6 +557,64 @@ import Foundation
         let replaced = BrowserManual.SearchTarget(node:999,window:original.window,frame:original.frame,
                                                    windowFrame:original.windowFrame,kind:.field)
         precondition(!allowed(replaced,999,.empty,"café"))
+        var absent = false
+        let loading = example()
+        loading.links[3] = []
+        let noControl = try BrowserManual.searchTarget(loading,missing:{ absent = true })
+        precondition(noControl == nil && absent)
+        loading.links[3] = [5,5]
+        let duplicate = try BrowserManual.searchTarget(loading,missing:{ fatalError("ambiguous field retried") })
+        precondition(duplicate == nil)
+        let button = reveal!
+        let otherWindow = BrowserManual.SearchTarget(node:original.node,window:99,frame:original.frame,
+                                                     windowFrame:original.windowFrame,kind:.field)
+        let moved = BrowserManual.SearchTarget(node:original.node,window:original.window,frame:original.frame,
+                                               windowFrame:original.windowFrame.offsetBy(dx:1,dy:0),kind:.field)
+        for newFocus in [30,original.node] {
+            var animating = BrowserManual.SearchReadiness(after:button,focus:30)
+            for sample in [button,button,nil,nil] {
+                precondition(animating.observe(sample,focus:30) == .wait)
+            }
+            precondition(animating.observe(original,focus:newFocus) == .wait)
+            precondition(animating.observe(original,focus:newFocus) == .ready)
+            precondition(animating.observe(original,focus:newFocus) == .reject)
+        }
+        for sample in [button,nil,original] {
+            var changed = BrowserManual.SearchReadiness(after:button,focus:30)
+            precondition(changed.observe(sample,focus:31) == .reject)
+            precondition(changed.observe(original,focus:30) == .reject)
+        }
+        var lost = BrowserManual.SearchReadiness(after:button,focus:30)
+        precondition(lost.observe(original,focus:30) == .wait)
+        precondition(lost.observe(button,focus:30) == .reject)
+        for target in [button,original] {
+            var delayed = BrowserManual.SearchReadiness<Int>()
+            precondition(delayed.observe(nil,focus:30) == .wait)
+            precondition(delayed.observe(nil,focus:30) == .wait)
+            precondition(delayed.observe(target,focus:30) == .wait)
+            precondition(delayed.observe(target,focus:30) == .ready)
+            precondition(delayed.observe(target,focus:30) == .reject)
+        }
+        for first in [nil,original] {
+            var changedFocus = BrowserManual.SearchReadiness<Int>()
+            precondition(changedFocus.observe(first,focus:30) == .wait)
+            precondition(changedFocus.observe(original,focus:31) == .reject)
+            precondition(changedFocus.observe(original,focus:30) == .reject)
+        }
+        for replacement in [nil,replaced,otherWindow,moved,button] {
+            var changed = BrowserManual.SearchReadiness<Int>()
+            precondition(changed.observe(original,focus:30) == .wait)
+            precondition(changed.observe(replacement,focus:30) == .reject)
+            precondition(changed.observe(original,focus:30) == .reject)
+        }
+        for focus in [30,original.node] {
+            precondition(BrowserManual.acceptsReveal(from:button,focus:30,to:original,newFocus:focus))
+        }
+        precondition(!BrowserManual.acceptsReveal(from:button,focus:30,to:original,newFocus:31))
+        for replacement in [otherWindow,moved,button] {
+            precondition(!BrowserManual.acceptsReveal(from:button,focus:30,to:replacement,newFocus:30))
+        }
+        precondition(!BrowserManual.acceptsReveal(from:original,focus:30,to:original,newFocus:30))
         func counted() -> Fixture {
             let tree = example()
             tree.identifiers[21] = "SearchResultsCountLabel"
@@ -565,6 +623,25 @@ import Foundation
             tree.selectors[31] = "22 results"
             return tree
         }
+        // Wrapping a conflicting label in an unnamed group must not hide
+        // the conflict or grant access to the unlabelled text.
+        for role in ["AXGroup","AXSplitGroup"] {
+            for count in [false,true] {
+                let nested = count ? counted() : example()
+                nested.links[20] = [21,22]
+                nested.parents[22] = 20
+                nested.roles[22] = role
+                nested.links[22] = [23]
+                nested.parents[23] = 22
+                nested.roles[23] = "AXStaticText"
+                nested.selectors[23] = count ? "No results" : "12 results"
+                let result = try? BrowserManual.searchStatus(nested,window:0)
+                precondition(result == nil && nested.enumerated.contains(22))
+                precondition(!nested.contentReads.contains(23) && !nested.enumerated.contains(30))
+                precondition(nested.values.isEmpty)
+            }
+        }
+        print("Delayed Search, focus, replacement, reveal and nested status conflicts passed")
         for (label,count) in [("1 result",1),("12 results",12),("1 Search Result",1),("345 search results",345)] {
             let tree = counted()
             tree.selectors[21] = label

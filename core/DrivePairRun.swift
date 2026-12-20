@@ -52,3 +52,31 @@ struct DrivePairRun {
         return destination
     }
 }
+
+/// A newly activated app may still be creating its window. Never substitute
+/// another window once a candidate has appeared, even at identical bounds.
+struct SearchWindowGate {
+    enum Decision:Equatable { case wait, ready(ScreenBinding.Window), reject }
+    let deadline:TimeInterval
+    private var first:ScreenBinding.Window?
+    private var closed = false
+
+    init(now:TimeInterval,limit:TimeInterval) {
+        deadline = min(now + 2,limit)
+    }
+
+    mutating func observe(_ window:ScreenBinding.Window?,permitted:Bool,now:TimeInterval) -> Decision {
+        guard !closed, permitted, now < deadline else { closed = true; return .reject }
+        if let first {
+            closed = true
+            return window == first ? .ready(first) : .reject
+        }
+        if let window {
+            guard window.id != 0, !window.bounds.isEmpty, window.bounds.width.isFinite,
+                  window.bounds.height.isFinite, window.bounds.minX.isFinite,
+                  window.bounds.minY.isFinite else { closed = true; return .reject }
+            first = window
+        }
+        return .wait
+    }
+}

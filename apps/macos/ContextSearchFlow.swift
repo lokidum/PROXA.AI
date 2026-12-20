@@ -100,12 +100,13 @@ struct SearchOffer {
         return true
     }
 
-    func searchInApp(_ run:DrivePairRun,identity:AppIdentity,window:CGWindowID) async {
+    func searchInApp(_ run:DrivePairRun,identity:AppIdentity,pinned:ScreenBinding.Window) async {
+        let window = pinned.id
         guard case .local(let query,_) = pairRun?.consume(id:run.id,active:appWorkspace.active,
                                                          now:ProcessInfo.processInfo.systemUptime),
               identity.name == run.name, ContextSearch.followUp(run.name) == run.name else { return }
         bubble.showRetryCue("Looking for Search in " + run.name)
-        let outcome = await NativeSearch.enter(query,in:identity,window:window) { [weak self] in
+        let outcome = await NativeSearch.enter(query,in:identity,window:window,expectedWindow:pinned) { [weak self] in
             guard let self else { return false }
             return pairRun?.id == run.id && pairAllowed && voice.recording && voice.inputRunning &&
                 ProcessInfo.processInfo.systemUptime < run.deadline
@@ -113,7 +114,7 @@ struct SearchOffer {
         guard !Task.isCancelled, pairRun?.id == run.id else { return }
         pairRun = nil
         pairTask = nil
-        guard appWorkspace.active == identity, LearningScreen.frontWindowID(identity.pid) == window else { return }
+        guard appWorkspace.active == identity, LearningScreen.frontWindowSnapshot(identity.pid) == pinned else { return }
         if case .empty(let field) = outcome { offerAnotherApp(identity,window:window,field:field,query:query) }
         else { bubble.showRetryCue(outcome.message) }
     }
