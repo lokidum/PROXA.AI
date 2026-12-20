@@ -111,14 +111,13 @@ enum SnapshotWeb {
                         let ready = try enabled && !tree.flag(node,"AXBusy")
                         if let kind = controls[role] {
                             if try tree.childCount(node) > 0 { partial = true }
-                            var label = ""
+                            var label = ("",RiskTier.read)
                             if [.button,.menuButton,.checkbox,.radio].contains(kind),
                                try !tree.flag(node,"AXEditable"), try !tree.writable(node) {
-                                let title = try tree.text(node,"AXTitle") ?? ""
-                                label = try ScreenSnapshot.mask(title.isEmpty ? tree.text(node,"AXDescription") ?? "" : title)
+                                label = try SnapshotReader.controlName(tree,node)
                             }
-                            entries.append(.init(role:kind,label:label,enabled:try ready && tree.flag(node,"AXEnabled"),
-                                focused:node == expected.focus,frame:frame,source:.web,path:location))
+                            entries.append(.init(role:kind,label:label.0,enabled:try ready && tree.flag(node,"AXEnabled"),
+                                focused:node == expected.focus,frame:frame,source:.web,path:location,labelRisk:label.1))
                         } else {
                             pending.append((node,location,clip.intersection(frame),try ready && tree.containerEnabled(node)))
                         }
@@ -203,6 +202,8 @@ extension SnapshotWeb {
             case "AXURL" where node == 1: return changedURL && reads > 1 ? "https://example.org/changed" : address
             case "AXTitle" where node == 0: return title
             case "AXTitle" where node == 2: return "Save"
+            case "AXDescription" where node == 2: return "Pay $50"
+            case "AXHelp" where node == 2: return nil
             case "AXTitle" where node == 8: return "File"
             default: preconditionFailure("Unexpected content access")
             }
@@ -218,6 +219,7 @@ extension SnapshotWeb {
         }
         let base = read(Fixture())
         precondition(base?.host == "example.org" && base?.partial == false && base?.elements.count == 4)
+        precondition(base?.elements.first(where: { $0.label == "Save" })?.labelRisk == .blocked)
         precondition(base?.elements.filter({ !$0.label.isEmpty }).map(\.label).sorted() == ["File","Save"])
         let json = try? base?.modelJSON()
         precondition(json?.contains("secret") == false && json?.contains("example.org") == false)

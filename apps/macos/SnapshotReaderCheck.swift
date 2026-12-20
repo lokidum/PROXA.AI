@@ -53,6 +53,7 @@ extension SnapshotReader {
                 if web && n == 2 { return "AXWebArea" }
                 return n == 0 ? "AXWindow" : n == 1 ? "AXTextField" : n == 3 ? "AXRow" : "AXButton"
             case "AXSubrole": return n == 0 ? "AXStandardWindow" : n == 1 && secure ? "AXSecureTextField" : nil
+            case "AXHelp": return "Send"
             case "AXTitle","AXDescription":
                 precondition(n == 2 || n > 3)
                 return "Crop"
@@ -69,6 +70,7 @@ extension SnapshotReader {
         }
         let tree = Fixture()
         let first = sample(tree)
+        precondition(first?.elements.first(where: { $0.label == "Crop" })?.labelRisk == .consequential)
         precondition(first?.partial == false && first?.elements.count == 3)
         precondition(first?.elements.first?.role == .field && first?.elements.first?.label == "")
         precondition(first?.elements.last?.enabled == false && first?.elements.last?.role == .row)

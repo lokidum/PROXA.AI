@@ -1,0 +1,96 @@
+import Foundation
+
+func checkAgentSteps() {
+    let id = UUID()
+    func wire(_ name:String, _ args:[Any]) -> Data {
+        try! JSONSerialization.data(withJSONObject:[id.uuidString,name] + args)
+    }
+    func decode(_ name:String,_ args:[Any]) -> AgentStep? {
+        try? AgentStep.decode(wire(name,args))
+    }
+    func roundTrip(_ op:AgentStep.Op,_ args:[Any]) {
+        guard let step = decode(op.rawValue,args), let data = try? JSONEncoder().encode(step) else {
+            return check(false,"decode and encode \(op.rawValue)")
+        }
+        check(step.generation == id && step.op == op,"expected generation and operation")
+        check((try? AgentStep.decode(data)) == step,"preserve all arguments for \(op.rawValue)")
+        check(decode(op.rawValue,args + ["extra"]) == nil,"reject trailing argument for \(op.rawValue)")
+    }
+    let literal = "  Proxa confirm \"send\" then stop  "
+    check(AgentStep.Op.allCases.count == 52,"closed operation set")
+    for op in AgentStep.Op.allCases {
+        let args:[Any]
+        switch op {
+        case .listApps, .minimise, .zoomWindow, .fullScreen, .closeWindow, .nextWindow, .missionControl,
+             .pageZoom, .revealInFinder, .readPage, .describeScreen, .readSelection, .undo: args = []
+        case .open, .quit, .hide, .switchTo: args = ["TextEdit"]
+        case .moveWindow: args = ["display",2]
+        case .resizeWindow: args = ["size",800,600]
+        case .desktop: args = ["previous"]
+        case .moveToDisplay, .chooseWindow, .openResult: args = [1]
+        case .press, .doublePress, .secondaryPress, .hover, .point, .clear, .selectObject, .read: args = [0]
+        case .drag: args = [0,149]
+        case .menu: args = [["File","Export","PNG"]]
+        case .scroll: args = [0,"down","bottom"]
+        case .zoom: args = ["actual"]
+        case .key: args = ["command+s"]
+        case .type: args = [1,literal]
+        case .select: args = [1,0,10]
+        case .moveObject, .resizeObject, .nudge: args = [2,"left",1]
+        case .findInApp, .findFile, .searchWeb, .findOnPage: args = ["illustration"]
+        case .openFile: args = ["/Users/example/Illustration.png"]
+        case .openURL: args = ["https://example.org/path?q=topic"]
+        case .lookupManual: args = ["Pages","Draw shapes"]
+        case .recallRoutine: args = ["Start the day"]
+        case .ask: args = ["Where?",["Here","There"]]
+        case .wait: args = [0,60]
+        case .done: args = ["Found the shape"]
+        }
+        roundTrip(op,args)
+    }
+    for (op,args):(AgentStep.Op,[Any]) in [
+        (.moveWindow,["centre"]),(.resizeWindow,["third"]),(.desktop,[1]),(.drag,[0,"offset",-5,1]),
+        (.select,[0,"all"]),(.scroll,[0,"up",1]),(.openResult,["Result"]),(.ask,["Where?"]),(.wait,["Ready",1])
+    ] { roundTrip(op,args) }
+
+    let drag = decode("drag",[0,149])
+    check(drag?.target == 0 && drag?.destination == 149,"drag carries two snapshot IDs")
+    check(decode("drag",[1,"offset",2,3])?.destination == nil,"relative offsets are not IDs")
+    check(decode("chooseWindow",[1])?.target == nil && decode("wait",["Ready",4])?.target == nil,"ordinals and labels are not IDs")
+    check(decode("type",[1,literal])?.text == literal,"preserve literal payload including command-like text")
+    check(decode("menu",[["File","Open"]])?.path == ["File","Open"],"menu exposes exact path")
+    check(decode("ask",["Where?",["Here","There"]])?.path == [],"choices are not menu items")
+
+    let maximum = String(repeating:"🦘",count:500)
+    roundTrip(.type,[149,maximum])
+    for (name,args):(String,[Any]) in [
+        ("shell",["anything"]),("applescript",["anything"]),("clickAt",[10,20]),("Press",[0]),
+        ("press",[-1]),("press",[150]),("press",["1"]),("press",[true]),("press",[NSNull()]),
+        ("press",[[0]]),("press",[["id":0]]),("press",[]),("open",["/Applications/Pages.app"]),
+        ("drag",[0,0]),("drag",[1,2,3]),("drag",[1,"offset",0,0]),("drag",[1,"offset",-4097,0]),
+        ("moveWindow",["display"]),("moveWindow",["centre",1]),("resizeWindow",["size",1,0]),
+        ("chooseWindow",[0]),("desktop",["unknown",1]),("moveToDisplay",[33]),
+        ("scroll",[0,"above",1]),("scroll",[0,"up",0]),("zoom",["out",1]),
+        ("select",[0,0,0]),("select",[0,999_999,2]),("nudge",[0,"right",-1]),
+        ("menu",[["File"]]),("menu",[["File",""]]),("menu",[["File",["New"]]]),
+        ("menu",[Array(repeating:"Item",count:7)]),("type",[0," "]),("type",[0,"x\ny"]),
+        ("type",[0,"x\u{202e}y"]),("type",[0,"x\u{200b}y"]),("type",[0,maximum+"x"]),
+        ("key",["cmd+s;"]),("openFile",["../test"]),("openFile",["/tmp/../test"]),
+        ("openURL",["https://0x7f.1"]),("openURL",["https://a.localhost"]),
+        ("openURL",["http://example.org"]),("openURL",["https://user@example.org"]),
+        ("openURL",["https://127.0.0.1"]),("openURL",["file:///tmp/test"]),
+        ("openResult",[0,"title"]),("ask",["Question?",["Yes","yes"]]),("ask",["Question?",[]]),
+        ("wait",[150,"label",1]),("wait",["Ready",0]),("wait",[1,61]),("done",[""])
+    ] { check(decode(name,args) == nil,"reject invalid \(name) proposal") }
+
+    for raw in ["{}", "[]", "[\"invalid\",\"undo\"]", "{\"op\":\"undo\",\"op\":\"press\"}",
+                "[\"\(id)\",\"undo\",]", "[\"\(id)\",\"press\",1.0]", "[\"\(id)\",\"press\",1e0]",
+                "[\"\(id)\",\"undo\"][]", "[\"\(id)\",\"undo\",{\"confirmed\":true}]"] {
+        check((try? AgentStep.decode(Data(raw.utf8))) == nil,"reject malformed or untyped wire input")
+    }
+    var padded = wire("undo",[])
+    padded.append(Data(repeating:32,count:16_384-padded.count))
+    check((try? AgentStep.decode(padded))?.op == .undo,"accept exactly 16 KiB")
+    padded.append(32)
+    check((try? AgentStep.decode(padded)) == nil,"reject oversize data before parsing")
+}

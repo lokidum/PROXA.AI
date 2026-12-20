@@ -16,6 +16,8 @@ struct ScreenSnapshot: Sendable {
         let frame:CGRect
         let source:Source
         let path:[Int]
+        // A masked title can still describe a payment. Keep only its risk tier.
+        var labelRisk:RiskTier = .read
         // Never collect field contents. State can be added as a typed enum
         // when a verified action needs it.
         var value:String? { nil }
@@ -66,7 +68,7 @@ struct ScreenSnapshot: Sendable {
             else { truncated = true; continue }
             valid.append(Element(role:item.role,label:[.row,.field].contains(item.role) ? "" : Self.mask(item.label),
                                  enabled:item.enabled,focused:item.focused,frame:item.frame,
-                                 source:item.source,path:item.path))
+                                 source:item.source,path:item.path,labelRisk:max(item.labelRisk,RiskTier.label(item.label))))
         }
         let focus = valid.first(where: { $0.focused })?.frame
         func rank(_ e:Element) -> Int {

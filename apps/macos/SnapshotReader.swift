@@ -80,13 +80,18 @@ enum SnapshotReader {
         return pair
     }
 
-    private static func label<T:SnapshotTree>(_ tree:T, _ node:T.Node, role:ScreenSnapshot.Role) throws -> String {
+    static func controlName<T:SnapshotTree>(_ tree:T,_ node:T.Node) throws -> (String,RiskTier) {
+        let names = try ["AXTitle","AXDescription","AXHelp"].map { try tree.text(node,$0) ?? "" }
+        let preferred = names[0].isEmpty ? names[1] : names[0]
+        return (ScreenSnapshot.mask(preferred),names.map(RiskTier.label).max() ?? .blocked)
+    }
+
+    private static func label<T:SnapshotTree>(_ tree:T, _ node:T.Node, role:ScreenSnapshot.Role) throws -> (String,RiskTier) {
         switch role {
         case .button, .menuButton, .checkbox, .radio, .tab, .popup:
-            guard try !tree.flag(node,"AXEditable") else { return "" }
-            if let title = try tree.text(node,"AXTitle"), !title.isEmpty { return ScreenSnapshot.mask(title) }
-            return ScreenSnapshot.mask(try tree.text(node,"AXDescription") ?? "")
-        default: return ""
+            guard try !tree.flag(node,"AXEditable") else { return ("",.consequential) }
+            return try controlName(tree,node)
+        default: return ("",.read)
         }
     }
 
@@ -151,8 +156,9 @@ enum SnapshotReader {
                         let enabled = try parentEnabled && !tree.flag(child,"AXBusy")
                         if let role {
                             let active = try enabled && tree.flag(child,"AXEnabled")
-                            entries.append(.init(role:role,label:try label(tree,child,role:role),enabled:active,
-                                focused:child == root.focus,frame:frame,source:.ax,path:location))
+                            let name = try label(tree,child,role:role)
+                            entries.append(.init(role:role,label:name.0,enabled:active,
+                                focused:child == root.focus,frame:frame,source:.ax,path:location,labelRisk:name.1))
                         }
                         if !branch, try tree.childCount(child) > 0 { partial = true }
                         if branch {

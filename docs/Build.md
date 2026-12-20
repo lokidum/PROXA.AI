@@ -1,6 +1,14 @@
-# Proxa 0.115.0 | Build record
+# Proxa 0.116.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 122 | Proposed actions and risk checks
+
+A8 adds 52 typed operations. Use AgentStep.decode for incoming bytes. It checks the 16 KiB limit, integer syntax, tuple arity and argument bounds. A proposal carries a snapshot generation and cannot grant approval. RiskTier.assess requires separate local evidence for the exact proposal, current process, window, cancellation token and secure input state. Sensitive name checks run on AXTitle, AXDescription and AXHelp before masking. Only the preferred masked name and highest risk survive. An unfamiliar press requires review even if its name looks harmless. No executor or planner is enabled by this change. Resource resolution, form inspection, shortcut policy, verified navigation and trusted review still need live integration.
+
+./test.sh passed 10,219 core checks and the integration suites. A hundred synthetic wrong-process cases do not count towards live focus changes. The development build, strict signature, bundled notices and smoke passed. Synthetic Escape had zero failures in 100 idle and 100 working trials. Working revocation p95 was 0.018 ms. Generated speech exited 10. General cancelled on a variant before exact wake wording was confirmed. Both Drive speeds matched the exact phrase. No microphone trial.
+
+The disposable control test initially missed Volume, then missed the selection change. Its fixed eight second timer could race the model. Signalling after a verified hit passed once, then the next run lost focus. With a key window and field readiness signal, three consecutive signed trials located Volume, pointed, rechecked the hit and rejected the old selection. The fixture contains fictional text and does not click. These trials do not establish behaviour in third-party apps.
 
 ## Build 121 | Read-only window descriptions
 

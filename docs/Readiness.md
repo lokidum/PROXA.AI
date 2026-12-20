@@ -240,13 +240,13 @@ Build 119 keeps the weighted MVP at 45/100. Generated speech reached a real nati
 
 Build 120 remains at 45/100. Native rechecks handle an additional hit test timeout and the diagnostic now separates Stop dispatch from cue grading. Repeat the strengthened foreground trials with a stable test window. The original early cue withdrawal, live speech and exact general wake recognition remain open.
 
-## Agent release plan | Build 121
+## Agent release plan | Build 122
 
 20 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP remains 45/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures.
 
 | Gate | Evidence and outstanding work |
 | --- | --- |
-| A. Perceive and act | In progress. A1 named buttons committed. A2 eight structural measurements. A3 to A7 read-only components and a Drive overview. Native selection invalidation passed on retry. Header menus and Chrome inspected in fixtures only. Inconsistent focus capture, live page support, the action schema, risk tiers, executor, tool verification and 100 target changes remain open. |
+| A. Perceive and act | In progress. A1 named buttons committed. A2 eight structural measurements. A3 to A7 read-only components and a Drive overview. Native selection invalidation passed on retry. Header menus and Chrome inspected in fixtures only. A8 proposal decoding and classification passed fixtures. Three consecutive synchronised pointer trials passed. Live page support, the executor, all tool verification and 100 scripted focus changes remain open. |
 | B. Brain | Open. Bounded planner, routing, hostile input and 60-goal trials outstanding. |
 | C. Dictation | Open. Format data, protected tokens and five destination trials outstanding. |
 | D. Teaching | Open. Three unfamiliar workflows and stale cue evidence outstanding. |
