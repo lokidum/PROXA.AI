@@ -206,6 +206,31 @@ func checkAgentPlan() {
     check(AgentPlan.reviewTier(.reversible,grounded:false) == .consequential,"ungrounded needs review")
     check(AgentPlan.reviewTier(.reversible,grounded:true) == .reversible,"grounded keeps the native tier")
     check(AgentPlan.reviewTier(.blocked,grounded:false) == .blocked,"never lowers blocked")
+    // Pack risk raises menu paths and shortcuts to review, in Swift, and only upwards.
+    let calm = AppPacks.builtIn.packs.first { $0.name == "Finder" }
+    func stepFor(_ op:String,_ args:[Any]) -> AgentStep { planned(op,args) }
+    for path in [["File","Close Window"],["Finder","Empty Bin"],["File","Move to Trash"],["Mail","Quit Mail"],["Edit","Delete"],["File","Don’t Save"]] {
+        check(AgentPlan.reviewTier(.reversible,grounded:true,step:stepFor("menu",[path]),pack:calm) == .consequential,"risky menu path \(path.last!)")
+        check(AgentPlan.packRisky(stepFor("menu",[path]),pack:nil),"risky menu path without a pack \(path.last!)")
+    }
+    for path in [["File","New Folder"],["View","Zoom In"],["Edit","Select All"]] {
+        check(AgentPlan.reviewTier(.reversible,grounded:true,step:stepFor("menu",[path]),pack:calm) == .reversible,"calm menu path keeps its tier \(path.last!)")
+    }
+    for keys in ["cmd+q","command+w","cmd+shift+delete","cmd+opt+escape","cmd+p","cmd+f13","cmd+shift+3","return"] {
+        check(AgentPlan.packRisky(stepFor("key",[keys]),pack:calm),"refused shortcut is risky \(keys)")
+        check(AgentPlan.reviewTier(.reversible,grounded:true,step:stepFor("key",[keys]),pack:calm) == .consequential,"shortcut raised \(keys)")
+    }
+    for keys in ["cmd+n","command+shift+n","cmd+minus","opt+f12"] {
+        check(!AgentPlan.packRisky(stepFor("key",[keys]),pack:calm),"ordinary shortcut not raised \(keys)")
+    }
+    var filed = calm!
+    filed.shortcuts["close the tab"] = "cmd+t"
+    filed.menus["quit it all"] = ["Window","Merge All Windows"]
+    check(AgentPlan.packRisky(stepFor("key",["cmd+t"]),pack:filed) && !AgentPlan.packRisky(stepFor("key",["cmd+t"]),pack:calm),"shortcut filed under a risky intent")
+    check(AgentPlan.packRisky(stepFor("menu",[["Window","Merge All Windows"]]),pack:filed),"menu path filed under a risky intent")
+    check(AgentPlan.reviewTier(.blocked,grounded:true,step:stepFor("menu",[["File","Close Window"]]),pack:calm) == .blocked,"pack risk never lowers blocked")
+    check(AgentPlan.reviewTier(.consequential,grounded:true,step:stepFor("key",["cmd+n"]),pack:calm) == .consequential,"pack risk never lowers consequential")
+    check(!AgentPlan.packRisky(stepFor("press",[0]),pack:calm) && !AgentPlan.packRisky(stepFor("open",["Safari"]),pack:calm),"only menu and key steps are consulted")
 
     // 2. Only the exact wake name starts a goal.
     check(AgentPlan.startsGoal("Proxa, tidy this window") && AgentPlan.startsGoal("proxa. go back") &&

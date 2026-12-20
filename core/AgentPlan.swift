@@ -386,8 +386,40 @@ extension AgentPlan {
     }
 
     /// The review floor for a planned step. Never lowers the native tier.
-    static func reviewTier(_ risk: RiskTier, grounded: Bool) -> RiskTier {
-        grounded || risk == .blocked ? risk : max(risk, .consequential)
+    /// A menu path or shortcut that the pack rules call risky is also raised
+    /// to review. The model never decides this: it is read from Swift data.
+    static func reviewTier(_ risk: RiskTier, grounded: Bool, step: AgentStep? = nil, pack: AppPack? = nil) -> RiskTier {
+        guard risk != .blocked else { return risk }
+        var tier = grounded ? risk : max(risk, .consequential)
+        if let step, packRisky(step, pack: pack) { tier = max(tier, .consequential) }
+        return tier
+    }
+
+    private static func canonicalShortcut(_ text: String) -> String {
+        var parts = text.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
+        let names = ["command": "cmd", "option": "opt", "alt": "opt", "control": "ctrl"]
+        for i in parts.indices.dropLast() { parts[i] = names[parts[i]] ?? parts[i] }
+        return parts.joined(separator: "+")
+    }
+
+    /// True when a menu path or shortcut step is one the pack rules treat as
+    /// risky: wording that names a risky action, a shortcut the pack validator
+    /// refuses (quit, close, delete and so on), or one the pack files under a
+    /// risky intent. Anything unreadable counts as risky.
+    static func packRisky(_ step: AgentStep, pack: AppPack?) -> Bool {
+        switch step.op {
+        case .menu:
+            let path = step.path
+            if path.isEmpty || path.contains(where: { PackRisk.risky($0) }) { return true }
+            return pack?.menus.contains { PackRisk.risky($0.key) && $0.value == path } ?? false
+        case .key:
+            guard let raw = step.text else { return true }
+            let keys = canonicalShortcut(raw)
+            guard AppPack.validShortcut(keys) else { return true }
+            return pack?.shortcuts.contains { PackRisk.risky($0.key) && canonicalShortcut($0.value) == keys } ?? false
+        default:
+            return false
+        }
     }
 
     private static let affirmations = ["confirm", "approve", "yes", "continue"]

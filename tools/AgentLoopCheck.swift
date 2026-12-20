@@ -60,7 +60,7 @@ import Foundation
             evidence.resolvedResource = resolved
             evidence.fieldRisk = .consequential
             if [.open,.quit,.hide,.switchTo].contains(step.op) { evidence.resolvedBundle = step.text }
-            let risk = AgentPlan.reviewTier(RiskTier.assess(step,in:s,evidence:evidence),grounded:grounded)
+            let risk = AgentPlan.reviewTier(RiskTier.assess(step,in:s,evidence:evidence),grounded:grounded,step:step,pack:pack)
             if risk == .blocked { refusedBlocked += 1; return .refused }
             var unreviewed = AgentPermit(step:step,snapshot:s,origin:origin,gate:gate,token:token)
             if risk == .consequential {

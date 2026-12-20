@@ -177,7 +177,9 @@ import Carbon
         var risk = RiskTier.assess(step,in:screen,evidence:evidence)
         guard risk != .blocked else { return .refused }
         // Planned text that the person never said can only run after review.
-        if case .planner(let grounded,_) = source { risk = AgentPlan.reviewTier(risk,grounded:grounded) }
+        if case .planner(let grounded,_) = source {
+            risk = AgentPlan.reviewTier(risk,grounded:grounded,step:step,pack:AppPacks.builtIn.pack(bundle:screen.bundle,host:screen.host))
+        }
         var reviewed = false
         if risk == .consequential {
             guard var prompt = detail, !prompt.isEmpty, current() else { return .refused }
