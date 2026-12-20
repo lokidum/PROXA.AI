@@ -68,15 +68,19 @@ import AppKit
                       avoiding:island.hasCard ? [rail.frame,panel.frame] : [rail.frame])
     }
 
-    func advanceMatchingGuide(_ plan:LaunchPlan) {
+    func advanceMatchingGuide(_ plan:LaunchPlan,searchEvidence:BrowserManual.ArrivalSample? = nil) {
         guard model.driveStep == 0 else { return }
         switch (model.driveTopic, plan.browser) {
-        case ("chrome", .search), ("chrome", .searchCanva), ("youtube", .youtube), ("news", .news): break
+        case ("chrome", .search), ("youtube", .youtube), ("news", .news):
+            guard searchEvidence != nil else { return }
+        case ("chrome", .searchCanva):
+            guard plan.hit != nil else { return }
         case ("mail", nil) where plan.target.bundle == "com.apple.mail": break
         case ("photos", nil) where plan.target.bundle == "com.apple.Photos": break
         default: return
         }
         model.coachHelp = false
         model.driveStep = 1
+        refreshCoach()
     }
 }

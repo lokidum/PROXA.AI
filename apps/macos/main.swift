@@ -79,6 +79,9 @@ final class Strip: NSPanel {
     var pairReceipt: UUID?
     var pairRun: DrivePairRun?
     var pairTask: Task<Void,Never>?
+    var browserGuide: BrowserGuideRun? {
+        didSet { if oldValue !== browserGuide { oldValue?.cancel() } }
+    }
     let canvaArrival = CanvaArrival()
     var spokenCanvaPlan: UUID?
     var earlyCanvaSource: ResultSource?
@@ -177,7 +180,7 @@ final class Strip: NSPanel {
     #endif
     private var rearmingArrival = false
     func renewCaptureTicket() {
-        rearmingArrival = model.continuous && canvaArrival.pending?.drive == true
+        rearmingArrival = model.continuous && (canvaArrival.pending?.drive == true || browserGuide?.drive == true)
         defer { rearmingArrival = false }
         ticket = UUID()
     }
@@ -185,7 +188,7 @@ final class Strip: NSPanel {
     var ticket = UUID() {
         didSet {
             if oldValue != ticket {
-                if !rearmingArrival { canvaArrival.cancel() }
+                if !rearmingArrival { canvaArrival.cancel(); browserGuide = nil }
                 launchHitTask?.cancel()
                 launchHitTask = nil
             }
@@ -219,6 +222,7 @@ final class Strip: NSPanel {
     }
 
     private func interruptForSpeech() {
+        browserGuide = nil
         canvaArrival.cancel()
         cancelObservation()
         cancelPair("Sequence interrupted")
@@ -228,6 +232,7 @@ final class Strip: NSPanel {
 
     private func bindSpeechTarget() {
         guard model.continuous, !hasSpeechTarget else { return }
+        browserGuide = nil
         canvaArrival.cancel()
         highlightTurn = highlightTurn || pointLesson.offersClick
         pointLesson.bindSpeech(self)
@@ -853,6 +858,7 @@ final class Strip: NSPanel {
         }
     }
     @objc private func pointSpaceChanged(_ notification:Notification) {
+        if let run = browserGuide { endBrowserGuide(run.id) }
         interruptArrival()
         tutor.withdrawHint()
         speechOrigin = nil

@@ -29,15 +29,16 @@ import AVFoundation
     var approvalStatus = ""
     var continuous = false
     var historyEnabled = true
-    var mode = ProxaMode.selfDrive
+    private(set) var guideRevision = UUID()
+    var mode = ProxaMode.selfDrive { didSet { if mode != oldValue { guideRevision = UUID() } } }
     var dockLeft = UserDefaults.standard.bool(forKey:"proxa.left")
     var dockHeight = UserDefaults.standard.object(forKey:"proxa.height") as? Double ?? 0.5
     var requireWake = UserDefaults.standard.bool(forKey:"proxa.requireWake")
     var pointerVisible = false
     var coachHelp = false
     var simpleGuide = false
-    var driveTopic = ""
-    var driveStep = 0
+    var driveTopic = "" { didSet { if driveTopic != oldValue { guideRevision = UUID() } } }
+    var driveStep = 0 { didSet { if driveStep != oldValue { guideRevision = UUID() } } }
     var drawer: Drawer?
     var railHovered = false
     var railDimmed = false

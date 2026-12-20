@@ -35,6 +35,18 @@ import SwiftUI
             case .youtube: "play.rectangle"
             }
         }
+        func literalSearch(_ terms:String) -> BrowserCommand? {
+            guard !terms.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+                  terms.count <= 120, terms.utf8.count <= 480,
+                  !terms.unicodeScalars.contains(where:{
+                      CharacterSet.controlCharacters.contains($0) || $0.properties.isDefaultIgnorableCodePoint
+                  }) else { return nil }
+            switch self {
+            case .chrome: return .search(terms)
+            case .youtube: return .youtube(terms)
+            default: return nil
+            }
+        }
         var launch: String {
             switch self {
             case .chrome: "Search Google"
@@ -236,13 +248,14 @@ import SwiftUI
             HStack {
                 if step == 0 && !model.mode.teaching {
                     Button {
-                        run(hasSearch ? (topic == .chrome ? "Search for " : "Search YouTube for ") + search : topic.launch)
+                        if hasSearch { owner.reviewGuideQuery(search,topic:topic) }
+                        else { run(topic.launch) }
                     } label: {
                         Label(topic.launch, systemImage: "arrow.up.forward")
                             .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 16).frame(minWidth: 44, minHeight: 44)
                             .background(Ink.primary, in: .rect(cornerRadius: 12))
-                    }.disabled(model.practice || (hasSearch && (search.isEmpty || search.count > 120)))
+                    }.disabled(model.practice || (hasSearch && topic.literalSearch(search) == nil))
                 } else if step > 0 {
                     Button { owner.navigateCoach("back") } label: { Text("Back").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
                 }

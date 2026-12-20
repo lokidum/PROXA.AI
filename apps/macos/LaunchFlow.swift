@@ -281,9 +281,16 @@ struct CanvaSearchHit: Equatable {
             return
         }
         var request = plan
-        if case .searchCanva = plan.browser, let active = appWorkspace.active,
+        let guidedSearch = (guideAfterLaunch || model.continuous) &&
+            BrowserGuideRun.matches(plan,model:model)
+        let canvaSearch = if case .searchCanva = plan.browser { true } else { false }
+        if (guidedSearch || canvaSearch), let active = appWorkspace.active,
            active.bundle == plan.target.bundle {
             request.previousArea = BrowserManual.chromeOnset(pid:active.pid)?.area
+        }
+        if guidedSearch {
+            if !sendGuideSearch(request) { launchError("Search expired. Try again.") }
+            return
         }
         let submitted = request
         let configuration = NSWorkspace.OpenConfiguration()
@@ -336,6 +343,7 @@ struct CanvaSearchHit: Equatable {
     }
 
     func driveLaunchActivation(_ active:AppIdentity?) {
+        if let run = browserGuide, !run.pin(active) { endBrowserGuide(run.id) }
         if let receipt = canvaArrival.pending, receipt.source.chrome != active {
             interruptArrival()
         }
@@ -385,7 +393,9 @@ struct CanvaSearchHit: Equatable {
                 bubble.showRetryCue(missingHit)
                 return
             }
-            advanceMatchingGuide(plan)
+            var verified = plan
+            verified.hit = hit
+            advanceMatchingGuide(verified)
             if pendingDriveLaunch?.requested != true {
                 canvaFollowUp = LaunchPlan(target:plan.target,browser:.canva(page),
                     deadline:min(plan.deadline,ProcessInfo.processInfo.systemUptime+30),previousChrome:identity,hit:hit)
@@ -653,6 +663,8 @@ struct CanvaSearchHit: Equatable {
         model.continuous = true
         // Exercise the actual post-launch transition without opening an app.
         let chrome = LaunchTarget.resolve("Chrome") ?? target
+        checkBrowserGuideRun(chrome)
+        model.continuous = true
         let opening = LaunchPlan(target:chrome,browser:nil,deadline:now+30,previousChrome:nil)
         island.launchPlan = opening
         island.phase = .working

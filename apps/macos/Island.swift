@@ -172,6 +172,8 @@ import AppKit
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        if let run = browserGuide { endBrowserGuide(run.id) }
+        interruptArrival()
         cancelObservation()
         speechOrigin = nil
         clearSearchOffer()
