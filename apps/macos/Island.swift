@@ -172,6 +172,9 @@ import AppKit
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        speechOrigin = nil
+        clearSearchOffer()
+        cancelPair()
         editorSession.cancel()
         clearResults()
         pointer.hideLessonRing()

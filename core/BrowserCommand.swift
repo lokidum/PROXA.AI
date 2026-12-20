@@ -123,7 +123,8 @@ enum BrowserCommand: Equatable {
             guard let page = canvaPage(), words.isEmpty else { return nil }
             return .canva(page)
         }
-        guard take("search for") || take("search") || take("google"), !words.isEmpty else { return nil }
+        guard take("search google for") || take("search the web for") || take("search web for") ||
+              take("search for") || take("search") || take("google"), !words.isEmpty else { return nil }
         let saved = words
         if let page = canvaPage() {
             if words.isEmpty { return .searchCanva(page,follow:false) }

@@ -11,7 +11,7 @@ import Carbon
         if let message, model.continuous { bubble.showRetryCue(message) }
     }
 
-    private var pairAllowed:Bool {
+    var pairAllowed:Bool {
         model.continuous && model.mode == .selfDrive && !model.practice && !model.guided &&
         !model.recovered && !model.checking && !model.meetingLive && model.input.isEmpty &&
         !island.paused && !island.reading && island.request == nil && island.numbersID == nil &&
@@ -32,6 +32,10 @@ import Carbon
             bubble.showRetryCue("Try “Proxa open Notes then browse news”")
             return
         }
+        beginPair(name,.browser(browser))
+    }
+
+    func beginPair(_ name:String,_ destination:DrivePairRun.Destination) {
         #if DEBUG
         guard driveSequence == nil else { waitForDrive(); return }
         #endif
@@ -40,7 +44,7 @@ import Carbon
             bubble.showRetryCue("App changed. Please repeat")
             return
         }
-        let run = DrivePairRun(origin:origin,name:name,destination:browser,
+        let run = DrivePairRun(origin:origin,name:name,destination:destination,
                                deadline:ProcessInfo.processInfo.systemUptime+12)
         pairRun = run
         // Rearm before either workspace request. The listener has its own ticket.
@@ -62,12 +66,21 @@ import Carbon
 
     private func performPair(_ run:DrivePairRun) async {
         let targets = await Task.detached(priority:.userInitiated) {
-            (LaunchTarget.resolve(run.name),LaunchTarget.resolve("Chrome"))
+            let first = LaunchTarget.resolve(run.name)
+            if case .browser = run.destination { return (first,LaunchTarget.resolve("Chrome")) }
+            return (first,nil)
         }.value
-        guard pairReady(run), let app = targets.0, let chrome = targets.1, chrome.isChrome,
+        guard pairReady(run), let app = targets.0,
               app.url.path == AppIdentity.systemPath(run.name), app.name == run.name else { return }
+        if case .browser = run.destination, targets.1?.isChrome != true { return }
         guard voice.recording, voice.inputRunning,
               pairRun?.open(id:run.id,active:appWorkspace.active,now:ProcessInfo.processInfo.systemUptime) == true else { return }
+        if case .local(_,let window?) = run.destination {
+            guard run.origin.name == run.name, appWorkspace.active == run.origin,
+                  pairRun?.validate(id:run.id,callback:run.origin,active:run.origin,now:ProcessInfo.processInfo.systemUptime) == true else { return }
+            await searchInApp(run,identity:run.origin,window:window)
+            return
+        }
         let (events,callback) = AsyncStream<AppIdentity?>.makeStream(bufferingPolicy:.bufferingOldest(1))
         defer { callback.finish() }
         let limit = Task {
@@ -94,10 +107,17 @@ import Carbon
             }
             guard pairRun?.validate(id:run.id,callback:identity,active:appWorkspace.active,
                                     now:ProcessInfo.processInfo.systemUptime) == true else { return }
+            if case .local = run.destination {
+                guard let window = LearningScreen.frontWindowID(identity.pid), await Task.detached(priority:.userInitiated,operation:{ app.valid() }).value,
+                      pairReady(run) else { return }
+                await searchInApp(run,identity:identity,window:window)
+                return
+            }
+            guard let chrome = targets.1 else { return }
             bubble.showRetryCue("2 of 2 · Checking Chrome")
             let valid = await Task.detached(priority:.userInitiated) { chrome.valid() && app.valid() }.value
             guard valid, pairReady(run), voice.recording, voice.inputRunning,
-                  let browser = pairRun?.consume(id:run.id,active:appWorkspace.active,
+                  case .browser(let browser) = pairRun?.consume(id:run.id,active:appWorkspace.active,
                                                 now:ProcessInfo.processInfo.systemUptime) else { return }
             pairRun = nil
             pairTask = nil
@@ -151,6 +171,17 @@ import Carbon
         stage()
         cancelPair("Sequence interrupted")
         precondition(bubble.retryCue == "Sequence interrupted" && pairRun == nil)
+        let offer = SearchOffer(origin:fake.origin,window:44,query:"test",deadline:.now.advanced(by:.seconds(2)))
+        precondition(offer.matches(fake.origin,window:44))
+        precondition(!offer.matches(fake.origin,window:45) && !offer.matches(fake.candidates.first,window:44))
+        precondition(!offer.matches(fake.origin,window:44,now:offer.deadline))
+        searchOffer = offer
+        routeVoiceFinal("Proxa undo Canva edit")
+        precondition(searchOffer == nil && pairRun == nil)
+        searchOffer = offer
+        stop()
+        precondition(searchOffer == nil && offerTimeout == nil)
+        model.continuous = true
         let current = UUID()
         pairReceipt = current
         finishPairReceipt(UUID(),accepted:false)

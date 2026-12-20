@@ -1,0 +1,116 @@
+import AppKit
+import Carbon
+
+struct SearchOffer {
+    let id = UUID()
+    let origin:AppIdentity
+    let window:CGWindowID
+    let query:String
+    let deadline:ContinuousClock.Instant
+
+    func matches(_ active:AppIdentity?,window:CGWindowID?,now:ContinuousClock.Instant = .now) -> Bool {
+        now < deadline && active == origin && self.window == window
+    }
+}
+
+@MainActor extension App {
+    func clearSearchOffer() {
+        if searchOffer != nil && bubble.retryCue == "No results. Did you mean another app?" { bubble.clearRetryCue() }
+        searchOffer = nil
+        offerTimeout?.cancel()
+        offerTimeout = nil
+    }
+
+    private func offerAnotherApp(_ origin:AppIdentity, window:CGWindowID, query:String) {
+        clearSearchOffer()
+        let offer = SearchOffer(origin:origin,window:window,query:query,deadline:.now.advanced(by:.seconds(20)))
+        searchOffer = offer
+        let id = offer.id
+        offerTimeout = Task { [weak self] in
+            for _ in 0..<40 {
+                do { try await Task.sleep(for:.milliseconds(500)) } catch { return }
+                guard let self, let current = self.searchOffer, current.id == id else { return }
+                if !self.pairAllowed || !current.matches(self.appWorkspace.active,window:LearningScreen.frontWindowID(origin.pid)) {
+                    self.clearSearchOffer()
+                    return
+                }
+            }
+            if self?.searchOffer?.id == id { self?.clearSearchOffer() }
+        }
+        bubble.showRetryCue("No results. Did you mean another app?",duration:.seconds(20))
+    }
+
+    func handleContextSearch(_ raw:String) -> Bool {
+        var request = ContextSearch.parse(raw)
+        if let offer = searchOffer {
+            clearSearchOffer()
+            if Drive.addressed(raw) != nil, let next = ContextSearch.followUp(raw) {
+                guard offer.matches(speechOrigin,window:speechWindowID),
+                      offer.matches(appWorkspace.active,window:LearningScreen.frontWindowID(offer.origin.pid)) else {
+                    waitForDrive()
+                    return true
+                }
+                request = .named(next,offer.query)
+            }
+        }
+        guard let request else { return false }
+        guard !VoiceSession.interrupts(raw,driveInput:true) else { stop(); return true }
+        #if DEBUG
+        if driveSequence != nil, Command.normal(raw) == "search for canva" { return false }
+        #endif
+        let current = appWorkspace.active
+        let unchanged = current != nil && current == speechOrigin && current?.pid == voiceTarget &&
+            speechWindowID != nil && speechWindowID == LearningScreen.frontWindowID(voiceTarget)
+        if case .current = request, unchanged, current?.bundle == "com.google.Chrome",
+           current?.path == "/Applications/Google Chrome.app",
+           case .searchCanva = BrowserCommand.parse(Drive.addressed(raw) ?? raw) { return false }
+        clearResults()
+        canvaFollowUp = nil
+        pendingDriveLaunch = nil
+        pointLesson.cancel()
+        model.editorPrompt = ""
+        func decline(_ cue:String) -> Bool {
+            waitForDrive()
+            bubble.showRetryCue(cue)
+            return true
+        }
+        guard pairAllowed, !voice.active else { return decline("Search unavailable") }
+        let name:String, query:String
+        switch request {
+        case .invalid: return decline("Try “Search Notes for shopping”")
+        case .current(let words):
+            guard unchanged else { return decline("Window changed. Please repeat") }
+            guard let title = current?.name, ContextSearch.followUp(title) == title else {
+                return decline("Which app? Try “Search Notes for shopping”")
+            }
+            name = title
+            query = words
+        case .named(let title,let words):
+            name = title
+            query = words
+        }
+        guard AXIsProcessTrusted() else { return decline("Allow Accessibility for Proxa to search") }
+        let alreadyHere = current?.name == name
+        guard !alreadyHere || unchanged else { return decline("Window changed. Please repeat") }
+        beginPair(name,.local(query,window:alreadyHere ? speechWindowID : nil))
+        return true
+    }
+
+    func searchInApp(_ run:DrivePairRun,identity:AppIdentity,window:CGWindowID) async {
+        guard case .local(let query,_) = pairRun?.consume(id:run.id,active:appWorkspace.active,
+                                                         now:ProcessInfo.processInfo.systemUptime),
+              identity.name == run.name, ContextSearch.followUp(run.name) == run.name else { return }
+        bubble.showRetryCue("Looking for Search in " + run.name)
+        let outcome = await NativeSearch.enter(query,in:identity,window:window) { [weak self] in
+            guard let self else { return false }
+            return pairRun?.id == run.id && pairAllowed && voice.recording && voice.inputRunning &&
+                ProcessInfo.processInfo.systemUptime < run.deadline
+        }
+        guard !Task.isCancelled, pairRun?.id == run.id else { return }
+        pairRun = nil
+        pairTask = nil
+        guard appWorkspace.active == identity, LearningScreen.frontWindowID(identity.pid) == window else { return }
+        if outcome == .empty { offerAnotherApp(identity,window:window,query:query) }
+        else { bubble.showRetryCue(outcome.rawValue) }
+    }
+}

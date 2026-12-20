@@ -2,6 +2,8 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
+        speechOrigin = nil
+        clearSearchOffer()
         cancelPair()
         editorSession.cancel()
         if model.continuous { model.wordings = nil }
@@ -107,6 +109,7 @@ import Cocoa
     }
 
     func retryDriveSpeech(_ raw:String, incomplete:Bool) {
+        clearSearchOffer()
         editorSession.cancel()
         if incomplete { model.wordings = nil; wordingCapture = nil }
         guard model.continuous, !voice.active, !model.practice, !model.guided,
@@ -135,6 +138,7 @@ import Cocoa
     }
 
     func recoverDrive() -> Bool {
+        clearSearchOffer()
         cancelPair()
         editorSession.cancel()
         model.wordings = nil
@@ -185,6 +189,23 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
+        if let label = PointLesson.orientation(command) {
+            clearSearchOffer()
+            clearResults()
+            canvaFollowUp = nil
+            pendingDriveLaunch = nil
+            let origin = speechOrigin, window = speechWindowID
+            waitForDrive()
+            guard let origin, let window, origin == appWorkspace.active,
+                  LearningScreen.frontWindowID(origin.pid) == window else {
+                bubble.showRetryCue("Focus a window and ask again")
+                return
+            }
+            pointLesson.orient(self,origin:origin,window:window,label:label)
+            return
+        }
+        if model.mode == .selfDrive && handleContextSearch(raw) { return }
+        clearSearchOffer()
         if let pair = DrivePair.parse(raw) {
             guard !VoiceSession.interrupts(raw,driveInput:true) else { stop(); return }
             runPair(pair)

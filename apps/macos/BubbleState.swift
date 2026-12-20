@@ -46,11 +46,11 @@ import Observation
         retryCue = nil
     }
 
-    func showRetryCue(_ text: String) {
+    func showRetryCue(_ text: String,duration:Duration = .seconds(2)) {
         clearRetryCue()
         retryCue = text
         retryExpiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            do { try await Task.sleep(for: duration) } catch { return }
             guard !Task.isCancelled else { return }
             self?.clearRetryCue()
         }

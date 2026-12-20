@@ -179,6 +179,7 @@ private func checkDrivePairs() {
         ("Proxy open Music then search YouTube for jazz","Music",.youtube("jazz")),
         ("Proxa open Calendar then search the web for Canva","Calendar",.searchCanva(.home,follow:false))
     ] {
+        check(ContextSearch.parse(phrase) == nil,"explicit provider outranks local context")
         check(DrivePair.parse(phrase) == .request(name,browser),"two explicit Drive steps")
     }
     for phrase in ["Proxa open Notes then search for medical history","Proxa open Text Edit and browse news","open Notes then search for walks", "Hey Proxa open Notes then new tab",
@@ -205,7 +206,62 @@ private func checkDrivePairs() {
     }
 }
 
+private func checkContextSearch() {
+    for (phrase,target,query) in [
+        ("Proxa open Notes and search for coastal walks","Notes","coastal walks"),
+        ("Proxa open notes search for coastal walks","Notes","coastal walks"),
+        ("Proxa open Notes then find my shopping list","Notes","my shopping list"),
+        ("Proxa search Notes for rent","Notes","rent"),
+        ("find rent in Notes","Notes","rent"),
+        ("find a song called private recording in Notes","Notes","a song called private recording"),
+        ("find a video in Photos","Photos","a video"),
+        ("Proxa, open Note, then search for Tea and Coffee.","Notes","Tea and Coffee"),
+        ("Proxa open Apple Notes and then find Milk and Bread","Notes","Milk and Bread"),
+        ("Search in my notes for my birthday","Notes","my birthday"),
+        ("Search for July in Calendar","Calendar","July"),
+        ("find Pier 7 in Finder","Finder","Pier 7"),
+        ("find a café in Photos","Photos","a café"),
+        ("search Reminders for shopping","Reminders","shopping"),
+        ("open Contacts then find Alex","Contacts","Alex"),
+        ("find it in Preview","Preview","it")
+    ] {
+        check(ContextSearch.parse(phrase) == .named(target,query),"local search stays with the named app")
+    }
+    for (phrase,query) in [("Proxa find rent","rent"),("search for Canva","Canva"),
+                           ("search for bread and milk","bread and milk"),("search for café","café")] {
+        check(ContextSearch.parse(phrase) == .current(query),"front app search preserves query")
+    }
+    for phrase in ["Proxa search Unknown for secrets","search Safari for rent","find my bills in Maps",
+                   "Proxa open Bank then search for transactions","open Notes then find","find rent in Music",
+                   "search TextEdit for rent","search Calendar for rent in Notes","find rent in","find in Notes",
+                   "search for","find pin in Notes","find password in Notes","search for 123456789","find rent then send",
+                   "search Notes for rent and delete it","Proxa,, search for rent","Proxa search Notes for x\ny",
+                   "search Notes for x\u{200b}y","find https://example.com in Notes","search Notes for rent then Proxa stop",
+                   "open Notes then then search for rent","open Notes and find rent in Finder"] {
+        check(ContextSearch.parse(phrase) == .invalid,"unsafe search must not become a web query")
+    }
+    for phrase in ["Proxa search Google for weather","search the web for coastal walks","search YouTube for jazz",
+                   "open Notes then search Google for walks","Proxa open Preview then open Canva poster templates",
+                   "Proxa open Chrome then search for Canva","find rent in TextEdit","find notes in the text editor",
+                   "find the manual for Preview","find a video called guitar","find a song called yesterday",
+                   "open Canva","show templates","Proxa add to draft find rent in Notes"] {
+        check(ContextSearch.parse(phrase) == nil,"dedicated command remains available")
+    }
+    for phrase in ["Notes", "in Notes", "try Note", "Proxa, try Apple Notes.", "search in Notes", "search Notes"] {
+        check(ContextSearch.followUp(phrase) == "Notes","use a compatible local app")
+    }
+    check(ContextSearch.followUp("Preview") == "Preview","bare Preview follow-up")
+    for phrase in ["open Notes","Notes then send","Proxa stop","Safari","Music","Maps","TextEdit","in Notes\n"] {
+        check(ContextSearch.followUp(phrase) == nil,"reject unexpected follow-up")
+    }
+}
+
 func checkDriveLaunch() {
+    for phrase in ["search Google for weather","search the web for weather","search web for weather"] {
+        check(BrowserCommand.parse(phrase) == .search("weather"),"explicit web search strips provider")
+    }
+    check(ContextSearch.parse("Proxa open template about find joy") == nil,"template selection stays separate")
+    checkContextSearch()
     checkDrivePairs()
     checkPairOrdering()
     checkCanvaExports()
@@ -303,7 +359,7 @@ private func checkPairOrdering() {
     let replaced = AppIdentity(pid:202,path:notes.path,bundle:notes.bundle,launched:.distantFuture)
     let fake = AppIdentity(pid:203,path:"/tmp/Notes.app",bundle:notes.bundle,launched:.distantPast)
     func start() -> DrivePairRun {
-        DrivePairRun(origin:origin,name:"Notes",destination:.search("coastal walks"),deadline:10)
+        DrivePairRun(origin:origin,name:"Notes",destination:.browser(.search("coastal walks")),deadline:10)
     }
     for early in [true,false] {
         var run = start()
@@ -317,7 +373,7 @@ private func checkPairOrdering() {
         check(!run.validate(id:id,callback:notes,active:notes,now:3),"duplicate callback")
         check(run.activation(notes),"matching activation after callback")
         check(run.consume(id:UUID(),active:notes,now:4) == nil,"stale worker isolated")
-        check(run.consume(id:id,active:notes,now:5) == .search("coastal walks"),"one browser request")
+        check(run.consume(id:id,active:notes,now:5) == .browser(.search("coastal walks")),"one browser request")
         check(run.consume(id:id,active:notes,now:6) == nil,"one-use continuation")
     }
     for wrong in [nil,origin,replaced,fake] {

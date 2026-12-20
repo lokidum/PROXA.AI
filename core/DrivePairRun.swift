@@ -6,13 +6,17 @@ struct DrivePairRun {
     let id = UUID()
     let origin: AppIdentity
     let name: String
-    let destination: BrowserCommand
+    enum Destination: Equatable, Sendable {
+        case browser(BrowserCommand)
+        case local(String, window:UInt32?)
+    }
+    let destination: Destination
     let deadline: TimeInterval
     private enum Phase { case checking, opening, validating, closed }
     private var phase = Phase.checking
     private var first: AppIdentity?
 
-    init(origin: AppIdentity, name: String, destination: BrowserCommand, deadline: TimeInterval) {
+    init(origin: AppIdentity, name: String, destination: Destination, deadline: TimeInterval) {
         self.origin = origin
         self.name = name
         self.destination = destination
@@ -41,7 +45,7 @@ struct DrivePairRun {
         return true
     }
 
-    mutating func consume(id:UUID, active:AppIdentity?, now:TimeInterval) -> BrowserCommand? {
+    mutating func consume(id:UUID, active:AppIdentity?, now:TimeInterval) -> Destination? {
         guard id == self.id, phase == .validating else { return nil }
         phase = .closed
         guard now < deadline, let first, active == first else { return nil }

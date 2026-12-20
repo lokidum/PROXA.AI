@@ -66,6 +66,9 @@ final class Strip: NSPanel {
     var highlightedSince:TimeInterval = 0
     let editorSession = EditorSession()
     let resultSession = ResultSession()
+    var searchOffer: SearchOffer?
+    var offerTimeout: Task<Void,Never>?
+    var speechOrigin: AppIdentity?
     var pairReceipt: UUID?
     var pairRun: DrivePairRun?
     var pairTask: Task<Void,Never>?
@@ -151,6 +154,7 @@ final class Strip: NSPanel {
     func bindSampleResult() {
         guard driveSequence?.results == true, !hasSpeechTarget, let sample = island.results else { return }
         hasSpeechTarget = true
+        speechOrigin = appWorkspace.active
         resultSpeechBegan()
         voiceTarget = sample.chrome.pid
         speechWindowID = sample.window
@@ -164,6 +168,7 @@ final class Strip: NSPanel {
         guard !hasSpeechTarget else { return }
         editorSession.cancel(keepingEdit:true)
         hasSpeechTarget = true
+        speechOrigin = appWorkspace.active
         resultSpeechBegan()
         speechPoint = NSEvent.mouseLocation
         spokenChapterID = tutor.chapterPrompt?.revision
@@ -185,6 +190,20 @@ final class Strip: NSPanel {
             return
         }
         let arguments = CommandLine.arguments
+        if arguments.contains("--notes-toolbar-check") {
+            item.isVisible = false
+            Task {
+                guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) else { print("Proxa needs Accessibility access"); exit(2) }
+                guard let notes = MacWorkspace().active, notes.name == "Notes",
+                      let window = LearningScreen.frontWindowID(notes.pid) else { print("Focus Notes first"); exit(3) }
+                let outcome = await NativeSearch.enter("ProxaSampleCobalt462",in:notes,window:window) {
+                    !Task.isCancelled
+                }
+                print(outcome.rawValue)
+                exit(outcome == .empty ? 0 : 4)
+            }
+            return
+        }
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
         if let index = arguments.firstIndex(of:"--literal-note-test") {
@@ -676,8 +695,10 @@ final class Strip: NSPanel {
             quit()
         }
     }
-    @objc private func pointSpaceChanged(_ notification:Notification) { cancelPair("Space changed. Sequence ended"); editorSession.cancel(); pointLesson.cancel(); clearResults() }
+    @objc private func pointSpaceChanged(_ notification:Notification) { speechOrigin = nil; clearSearchOffer(); cancelPair("Space changed. Sequence ended"); editorSession.cancel(); pointLesson.cancel(); clearResults() }
     @objc private func windowAppChanged(_ notification: Notification) {
+        speechOrigin = nil
+        clearSearchOffer()
         editorSession.cancel()
         clearResults()
         pointLesson.cancel()
@@ -833,6 +854,7 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func routeVoiceFinal(_ text:String) {
+        if Drive.addressed(text) == nil || ContextSearch.followUp(text) == nil { clearSearchOffer() }
         if Command.parse(text) == .stop { stop(); return }
         if wordingOnly || (WordingCommand.parse(text) != nil && !model.practice && !model.guided) {
             let command = WordingCommand.parse(text) ?? .invalid
@@ -930,6 +952,7 @@ final class Strip: NSPanel {
         startedByKey = !handsFree
         capturedAt = ProcessInfo.processInfo.systemUptime
         editorSession.clearCapture()
+        speechOrigin = nil
         hasSpeechTarget = false
         resultSession.spokenList = nil
         speechPoint = NSEvent.mouseLocation

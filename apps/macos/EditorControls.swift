@@ -41,7 +41,11 @@ enum EditorControls {
     }
 
     /// Check the running code independently of the installation on disk.
-    private static func signed(_ origin: AppIdentity, editor: EditorApp) -> Bool {
+    static func signedSystemApp(_ origin:AppIdentity) -> Bool {
+        origin.name != nil && signed(origin,editor:nil)
+    }
+
+    private static func signed(_ origin: AppIdentity, editor: EditorApp?) -> Bool {
         var guest: SecCode?
         var code: SecStaticCode?
         var requirement: SecRequirement?
@@ -59,7 +63,7 @@ enum EditorControls {
         switch editor {
         case .capcut: return team == "22MMUN2RN5"
         case .premiere: return team == "JQ525L2MZD"
-        case .finalCut, .iMovie: return true
+        case .finalCut, .iMovie, nil: return true
         case .resolve: return false
         }
     }

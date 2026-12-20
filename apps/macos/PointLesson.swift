@@ -130,7 +130,87 @@ import SwiftUI
         })
     }
 
+    static func orientation(_ command:String) -> String? {
+        let phrase = Command.normal(command)
+        if ["what can i do here","what is on my screen","what controls can you see"].contains(phrase) { return "" }
+        for prefix in ["where is ","point to ","circle "] where phrase.hasPrefix(prefix) {
+            let label = String(phrase.dropFirst(prefix.count))
+            return PointTutor.vocabulary[label]
+        }
+        return nil
+    }
+
+    /// Explain only controls confirmed under a fresh hit test in the same window.
+    func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String) {
+        cancel()
+        guard app.model.continuous, !app.model.practice, !app.model.guided,
+              !app.island.exclusive, app.island.request == nil else { return }
+        let id = UUID(), mode = app.model.mode
+        active = id
+        owner = app
+        app.model.pointTitle = "On this screen"
+        app.model.pointHint = "Checking visible controls…"
+        app.position()
+        watch = Task { @MainActor [weak self,weak app] in
+            guard let self,let app else { return }
+            @MainActor func valid() -> Bool {
+                !Task.isCancelled && active == id && app.model.continuous && app.model.mode == mode &&
+                app.appWorkspace.active == origin && LearningScreen.frontWindowID(origin.pid) == window &&
+                !app.island.exclusive && app.island.request == nil
+            }
+            defer { if active == id { cancel() } }
+            guard valid() else { return }
+            var names = [String]()
+            var frame:CGRect?
+            if let name = origin.name, ContextSearch.followUp(name) == name, label.isEmpty || label == "Search" {
+                if let rect = await NativeSearch.location(in:origin,window:window) {
+                    names = ["Search"]
+                    frame = rect
+                }
+            } else {
+                let page = await LearningScreen.read()
+                guard valid(), LearningScreen.isCurrent(page) else { return }
+                for name in page.labels.filter({ label.isEmpty || $0 == label }).prefix(8) {
+                    guard valid(), LearningScreen.isCurrent(page) else { return }
+                    guard let point = page.targets[name],
+                          let hit = await LearningScreen.pointed(at:point,pid:origin.pid,windowID:window,allowVision:mode.teaching),
+                          hit.label == name, LearningScreen.isCurrent(hit.snapshot) else { continue }
+                    names.append(name)
+                    if frame == nil { frame = hit.frame }
+                    if names.count == 3 { break }
+                }
+            }
+            guard valid() else { return }
+            let message:String
+            if let first = names.first, let frame {
+                if UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool != false {
+                    _ = overlay.show(target:frame,label:first,avoiding:exclusions(app))
+                }
+                if first == "Search", let name = origin.name, ContextSearch.followUp(name) == name {
+                    message = "I can see Search in " + name + ". Say “Proxa, find shopping list” to search here."
+                } else if !label.isEmpty {
+                    message = PointTutor.reference(first) ?? "I found " + first + " in this window."
+                } else {
+                    message = "I can see " + names.joined(separator:", ") + ". Ask me where a control is."
+                }
+            } else {
+                message = "I couldn’t verify that control here. Check the toolbar and Accessibility access."
+            }
+            app.model.pointHint = message
+            narrated = true
+            app.tutor.announce(app,wordsOverride:message,pointing:true)
+            for tick in 0..<60 {
+                try? await Task.sleep(for:.milliseconds(200))
+                guard valid() else { return }
+                if tick == 12 { overlay.hide() }
+            }
+        }
+    }
+
     func check(_ app:App) {
+        precondition(Self.orientation("Where is Search?") == "Search")
+        precondition(Self.orientation("What can I do here?") == "")
+        precondition(Self.orientation("Circle Export and click it") == nil)
         overlay.check()
         app.model.pointHint = "Example"
         self.owner = app
