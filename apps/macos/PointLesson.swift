@@ -219,8 +219,14 @@ import SwiftUI
 
     static func orientation(_ command:String,raw:String? = nil) -> String? {
         let phrase = Command.normal(command)
+        if PromptField.requested(phrase) {
+            let source = raw ?? command
+            guard source.utf8.count <= 144, source.rangeOfCharacter(from:.controlCharacters) == nil,
+                  Drive.addressed(source) == nil || Drive.validWake(source) else { return nil }
+            return PromptField.label
+        }
         if ["what can i do here","what is on my screen","what controls can you see"].contains(phrase) { return "" }
-        for prefix in ["where is ","point to ","circle "] where phrase.hasPrefix(prefix) {
+        for prefix in ["where is ","point to ","circle ","move the cursor to ","move the pointer to ","move to ","show me where "] where phrase.hasPrefix(prefix) {
             let label = String(phrase.dropFirst(prefix.count))
             if let known = PointTutor.vocabulary[label] { return known }
             let source = raw ?? command
@@ -257,13 +263,25 @@ import SwiftUI
             var names = [String]()
             var frame:CGRect?
             var refresh:(@MainActor () async -> Bool)?
-            let custom = !label.isEmpty && PointTutor.vocabulary[label.lowercased()] == nil
-            if custom {
+            let prompt = label == PromptField.label
+            let custom = !prompt && !label.isEmpty && PointTutor.vocabulary[label.lowercased()] == nil
+            if prompt {
+                if let proof = await PromptField.locate(origin,binding:binding) {
+                    names = [PromptField.label]
+                    frame = proof.frame
+                    refresh = { await PromptField.locate(origin,binding:binding) == proof }
+                }
+            } else if custom {
                 if let proof = await LearningScreen.spokenToolbar(label,origin:origin,id:window) {
                     names = ["Here"]
                     buttonNode = proof.match.node
                     frame = proof.frame
                     refresh = { await LearningScreen.spokenToolbar(label,origin:origin,id:window) == proof }
+                } else if let proof = await PromptField.locate(origin,binding:binding,named:label) {
+                    names = ["Here"]
+                    frame = proof.frame
+                    buttonNode = proof.match.path.last
+                    refresh = { await PromptField.locate(origin,binding:binding,named:label) == proof }
                 }
             } else if let name = origin.name, ContextSearch.followUp(name) == name, label.isEmpty || label == "Search" {
                 if let location = await NativeSearch.location(in:origin,window:window) {
@@ -305,7 +323,7 @@ import SwiftUI
             if let first = names.first, let frame {
                 if UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool != false {
                     var target:FollowTarget?
-                    if mode == .selfDrive, !label.isEmpty, names.count == 1 {
+                    if !prompt, mode == .selfDrive, !label.isEmpty, names.count == 1 {
                         if let searchLocation { target = .search(searchLocation) }
                         else if let buttonNode, let button = HighlightedButton.capture(
                             buttonNode,name:label,origin:origin,window:window,frame:frame) {
@@ -314,15 +332,27 @@ import SwiftUI
                     }
                     let duration:Duration = target == nil ? .seconds(3) : .seconds(16)
                     let deadline = ContinuousClock.now.advanced(by:duration)
-                    if overlay.show(target:frame,label:first,avoiding:exclusions(app),duration:duration),
-                       let target, let refresh, valid() {
+                    let shown = overlay.show(target:frame,label:first,avoiding:exclusions(app),duration:duration)
+                    if shown, !label.isEmpty, app.model.pointerVisible, !app.pointerDriver.active, valid() {
+                        let tip = CGPoint(x:frame.midX,y:frame.midY)
+                        app.pointerPoint = tip
+                        app.pointer.show(at:tip)
+                    }
+                    if shown, let target, let refresh, valid() {
                         cue = Cue(lease:HighlightLease(id:id,origin:origin,window:window,deadline:deadline),
                                   target:target,refresh:refresh)
                         app.highlightAppeared()
                     }
                 }
-                if custom {
-                    message = "I found that control in the toolbar."
+                if prompt {
+                    let bounds = binding.window.bounds
+                    let side = (frame.midX - bounds.minX) / bounds.width
+                    let height = ((binding.displays.first?.frame.maxY ?? 0) - frame.midY - bounds.minY) / bounds.height
+                    let row = height < 0.33 ? "top" : height > 0.67 ? "bottom" : "middle"
+                    let column = side < 0.33 ? "left" : side > 0.67 ? "right" : "centre"
+                    message = "Write your prompt in the text box near the " + row + " " + column + " of this window."
+                } else if custom {
+                    message = "Here’s the control you asked for."
                 } else if first == "Search", let name = origin.name, ContextSearch.followUp(name) == name {
                     message = "I can see Search in " + name + ". Say “Proxa, find shopping list” to search here."
                 } else if !label.isEmpty {
@@ -331,7 +361,8 @@ import SwiftUI
                     message = "I can see " + names.joined(separator:", ") + ". Ask me where a control is."
                 }
             } else {
-                message = "I couldn’t verify that control here. Check the toolbar and Accessibility access."
+                message = prompt ? "I couldn’t identify a single prompt box. Bring the prompt into view and ask again." :
+                    "I couldn’t verify that control here. Check the toolbar and Accessibility access."
             }
             app.model.pointHint = cue == nil ? message : "When listening resumes, say “Proxa, click that”."
             narrated = true
@@ -356,6 +387,12 @@ import SwiftUI
         precondition(Self.orientation("Where is Search?") == "Search")
         precondition(Self.orientation("What can I do here?") == "")
         precondition(Self.orientation("Circle Export and click it") == nil)
+        precondition(Self.orientation("Where do I write a prompt on what’s open on my screen right now?") == PromptField.label)
+        precondition(Self.orientation("Where can I type my prompt here?") == PromptField.label)
+        precondition(Self.orientation("Where do I write a prompt then send it?") == nil)
+        precondition(Self.orientation("Where do I write a prompt",raw:"Where do I write\na prompt") == nil)
+        precondition(Self.orientation("Move the cursor to the Colour Balance button") == "colour balance")
+        PromptField.check()
         overlay.check()
         app.model.pointHint = "Example"
         self.owner = app

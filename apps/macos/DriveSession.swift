@@ -68,6 +68,7 @@ import Cocoa
         guard driveReady else { enable(); return }
         endDrive()
         model.continuous = true
+        if !model.pointerVisible { showPointerAtLaunch() }
         voice.directSpeech = model.mode != .learn
         voice.renewSilence = { [weak self] in
             self?.driveRecovery = DriveRecovery()
@@ -367,9 +368,20 @@ import Cocoa
             executeNavigation(navigation)
             return
         }
+        if case .browser(let rejected) = parsed, rejected.query != nil {
+            waitForDrive()
+            bubble.showRetryCue("Check the search wording. Nothing sent.")
+            return
+        }
         if DirectControl.parse(command) != nil {
             supersedeSearch()
             if handleDirectControl(command) { return }
+        }
+        if model.mode == .selfDrive, let label = SpokenLabel.buttonRequest(raw),
+           let origin = speechOrigin, let screen = speechScreen, speechScreenMatches(origin) {
+            supersedeSearch()
+            requestVisibleButton(label,origin:origin,screen:screen)
+            return
         }
         // Skip unrelated conversation and never treat a fuzzy correction as direct authority.
         if addressed == nil, PointerCommand.parse(command) == nil,
@@ -401,7 +413,7 @@ import Cocoa
 
     func showPointerAtLaunch() {
         guard !UserDefaults.standard.bool(forKey:"proxa.pointer.hidden"), let area = NSScreen.main?.visibleFrame else { return }
-        pointerPoint = CGPoint(x:area.midX-100,y:area.midY)
+        pointerPoint = CGPoint(x:area.midX,y:max(area.minY,area.maxY-36))
         pointer.show(at:pointerPoint,animated:false)
         model.pointerVisible = true
     }

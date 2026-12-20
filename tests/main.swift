@@ -182,6 +182,11 @@ for phrase in ["Colour balance","Circle Export and click it","Point to my passwo
                "Point to one two three four five six","Where is " + String(repeating:"a",count:41)] {
     check(SpokenLabel.request(phrase) == nil,"reject ambiguous or private labels")
 }
+check(SpokenLabel.buttonRequest("Click on the Colour Balance button") == "colour balance","resolve an unfamiliar button from live labels")
+check(SpokenLabel.request("Move the pointer to the Colour Balance button") == "colour balance","point to an unfamiliar control")
+for phrase in ["Proxa!! click the colour button","Proxa, click\nthe colour button","click that button","click the delete button","click the password button","click on the save and send button","please click the export button"] {
+    check(SpokenLabel.buttonRequest(phrase) == nil,"reject ambiguous and sensitive button requests")
+}
 checkActionEvidence()
 checkHighlightRequest()
 checkScreenBinding()

@@ -244,6 +244,24 @@ extension ScreenBinding {
         observeAction(observation)
     }
 
+    func requestVisibleButton(_ label:String,origin:AppIdentity,screen:ScreenBinding) {
+        guard canDirect(origin) else { finish("Check the front window and Accessibility access"); return }
+        let session = ticket
+        present(.thinking)
+        Task { @MainActor [weak self] in
+            let match = await PromptField.locate(origin,binding:screen,named:label,nativeOnly:true)
+            guard let self, ticket == session, island.phase == .thinking, model.continuous else { return }
+            guard let match, let node = match.match.path.last,
+                  canDirect(origin), let button = HighlightedButton.capture(node,name:label,origin:origin,
+                      window:screen.window.id,frame:match.frame),
+                  button.binding.focus == match.match.focus, button.binding.window == match.match.window else {
+                finish("I couldn’t verify one native button. Try Show grid.")
+                return
+            }
+            clickHighlight(button)
+        }
+    }
+
     func clickHighlight(_ button:HighlightedButton) {
         guard speechWindowID == button.window, canDirect(button.origin) else {
             finish("Target changed")

@@ -143,6 +143,19 @@ import SwiftUI
         hide()
         precondition(!lessonRing.isVisible && ringID == nil && ringWatch == nil && ringExpiry == nil)
         precondition(saved == location && !cursor.isVisible)
+        let parked = CGPoint(x:area.midX,y:area.maxY-36)
+        show(at:parked,animated:false)
+        show(at:CGPoint(x:area.minX+48,y:area.midY))
+        try? await Task.sleep(for:.milliseconds(60))
+        show(at:point)
+        for _ in 0..<60 where location != point { try? await Task.sleep(for:.milliseconds(15)) }
+        precondition(location == point && cursor.isVisible && cursor.ignoresMouseEvents && NSApp.keyWindow === prior)
+        show(at:parked)
+        interruptMotion(at:point)
+        try? await Task.sleep(for:.milliseconds(340))
+        precondition(location == point && motion == nil)
+        hide()
+        print("On-screen pointer reached the replacement target and stopped without stealing focus")
         print("Lesson ring withdrew on stale evidence, ignored a late reply and cleared on dismissal without moving the pointer")
     }
 
@@ -203,14 +216,22 @@ import SwiftUI
             place(point)
             return
         }
+        // Adapted from Clicky OverlayWindow.animateBezierFlightArc (MIT).
+        // AppKit's Y axis points up. Only lift within a shared visible display.
+        let distance = hypot(point.x-start.x,point.y-start.y)
+        let area = NSScreen.screens.first { $0.visibleFrame.contains(start) && $0.visibleFrame.contains(point) }?.visibleFrame
+        let clearance = max(0,(area?.maxY ?? max(start.y,point.y)) - max(start.y,point.y) - 8)
+        let lift = min(distance * 0.2,80,clearance)
+        let duration = min(0.30,max(0.15,distance / 3200))
         motion = Task { @MainActor [weak self] in
             let began = ProcessInfo.processInfo.systemUptime
             while !Task.isCancelled {
-                let t = min(1, (ProcessInfo.processInfo.systemUptime - began) / 0.16)
-                let progress = 1 - pow(1 - t, 3)
+                let t = min(1, (ProcessInfo.processInfo.systemUptime - began) / duration)
+                if t >= 1 { self?.place(point); self?.motion = nil; return }
+                let progress = t * t * (3 - 2 * t)
+                let arc = 2 * progress * (1-progress) * lift
                 self?.place(CGPoint(x: start.x + (point.x - start.x) * progress,
-                                    y: start.y + (point.y - start.y) * progress))
-                if t >= 1 { return }
+                                    y: start.y + (point.y - start.y) * progress + arc))
                 do { try await Task.sleep(for: .milliseconds(12)) } catch { return }
             }
         }

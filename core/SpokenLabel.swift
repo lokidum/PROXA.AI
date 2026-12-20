@@ -21,12 +21,27 @@ enum SpokenLabel {
         return (2...40).contains(result.count) ? result : nil
     }
 
+    // A named button is a request to inspect and review, never authority to
+    // click a guessed location. Keep this separate from direct navigation.
+    static func buttonRequest(_ raw:String) -> String? {
+        guard raw.utf8.count <= 96, raw.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
+        if Drive.addressed(raw) != nil && !Drive.validWake(raw) { return nil }
+        let phrase = Command.normal(Drive.addressed(raw) ?? raw)
+        guard phrase.hasPrefix("click "), phrase.hasSuffix(" button") else { return nil }
+        var name = String(phrase.dropFirst(6).dropLast(7))
+        if name.hasPrefix("on ") { name.removeFirst(3) }
+        if name.hasPrefix("the ") { name.removeFirst(4) }
+        return key(name)
+    }
+
     static func request(_ raw:String) -> String? {
         guard raw.utf8.count <= 96, raw.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
         let phrase = raw.lowercased().trimmingCharacters(in:CharacterSet(charactersIn:" "))
-        for prefix in ["where is ","point to ","circle "] where phrase.hasPrefix(prefix) {
+        for prefix in ["where is ","point to ","circle ","move the cursor to ","move the pointer to ","move to ","show me where "] where phrase.hasPrefix(prefix) {
             var label = String(phrase.dropFirst(prefix.count))
             if label.hasSuffix("?") || label.hasSuffix(".") { label.removeLast() }
+            if label.hasPrefix("the ") { label.removeFirst(4) }
+            if label.hasSuffix(" button") { label.removeLast(7) }
             return key(label)
         }
         return nil
