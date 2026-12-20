@@ -239,3 +239,19 @@ The user confirmed that the Proxa pointer moved left and right and a spoken sear
 Build 119 keeps the weighted MVP at 45/100. Generated speech reached a real native control through the Drive callbacks, including rejection after a selection change. A cue disappeared early in one repeat. This is partial evidence only. Live speech, background noise, sustained cue reliability, real app actions and external acceptance remain open.
 
 Build 120 remains at 45/100. Native rechecks handle an additional hit test timeout and the diagnostic now separates Stop dispatch from cue grading. Repeat the strengthened foreground trials with a stable test window. The original early cue withdrawal, live speech and exact general wake recognition remain open.
+
+## Agent release plan | Build 121
+
+20 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP remains 45/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures.
+
+| Gate | Evidence and outstanding work |
+| --- | --- |
+| A. Perceive and act | In progress. A1 named buttons committed. A2 eight structural measurements. A3 to A7 read-only components and a Drive overview. Native selection invalidation passed on retry. Header menus and Chrome inspected in fixtures only. Inconsistent focus capture, live page support, the action schema, risk tiers, executor, tool verification and 100 target changes remain open. |
+| B. Brain | Open. Bounded planner, routing, hostile input and 60-goal trials outstanding. |
+| C. Dictation | Open. Format data, protected tokens and five destination trials outstanding. |
+| D. Teaching | Open. Three unfamiliar workflows and stale cue evidence outstanding. |
+| E. Meetings | Open. Real consented meeting and isolation soak outstanding. |
+| F. Access | Open. Wake soak, switch and gaze, memory and replay outstanding. |
+| G. Release | Open. 25 tasks repeated three times, accessibility field trials, independent security review and distribution evidence outstanding. |
+
+The installed app stays at 0.112.0 until a phase gate passes. The scratch build is not a release candidate.

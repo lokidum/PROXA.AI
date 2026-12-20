@@ -1,6 +1,35 @@
-# Proxa 0.114.0 | Build record
+# Proxa 0.115.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 121 | Read-only window descriptions
+
+A1 preserves the local wake-addressed button patch. Its 9,759 checks, signed smoke and GitHub run 50619338770 passed. Share remains outside the direct navigation allow-list and requires review. No live Share press. The original checkout was archived on archive/pre-sync-spoken-button before fast-forwarding.
+
+A3 to A7 introduce bounded generation-scoped inventories, ranking, masking, path diffs, paged AX discovery, menu inspection, a signed Chrome reader and event invalidation. The first consumer is “Describe this window” in Drive. The spoken summary uses role counts and focus. The card separates quoted control labels from the summary. No screen content goes to a remote model. The inventory cannot authorise a press. Hidden branches and truncation prevent absence proofs. PromptField's existing click and suggestion proofs remain strict. The generic reader pages through 32 children at a time under 650 ms and keeps at most 150 controls. Live Chrome discovery requires affirmative non-private AX metadata, a matching in-process address fingerprint, signed app, normal title and matching area. It can refuse Chrome when those attributes are unavailable. The web tests are synthetic. Public page node counts below are independent of this reader.
+
+The AX observer invalidates immediately and coalesces change notifications for 100 ms. Host notification support varies. The card checks focus and binding twice a second and expires within eight seconds. A host that changes a label silently without changing focus can leave an outdated label until expiry. No label is dispatched. Menu resolution is read-only. No new package, model or copied code. See ReferenceStudy.md for reference comparisons and ThirdPartyNotices.txt for existing attributions.
+
+Final local ./test.sh passed 9,792 checks plus integration suites. Development ./build.sh, codesign --verify --strict, notice comparison and --smoke passed. In --stop-benchmark 100 idle and 100 working simulated Escape events passed. Idle revocation median, p95 and max were 0.004, 0.010 and 0.032 ms. Working revocation was 0.010, 0.017 and 0.024 ms. Working full events measured 2.617, 4.692 and 27.682 ms. Generated check-speech.sh returned 10 for the existing early General variant. Drive matched bare Stop and exact wake Stop at both speeds. This excludes physical microphone and hardware key latency.
+
+The signed tools/check-control-goal.sh fixture found the native button, masked the focused field, observed a selection change, rejected the old binding and accepted the new binding. Final successful run measured 7.45 ms for onset and 15.26 ms for discovery. Earlier runs missed a selection event and a cold focus sample. The first generated overview trial overlapped another fixture and failed its focus or configuration guard. Running the same DEBUG executable alone passed the changed selection, overview, continued listening, exact Stop and 550 ms delayed closure checks. The overview appeared 27.37 ms after the final transcript and Stop dispatch took 1.41 ms through cleanup. Generated audio, no narration or microphone. The overview test can be repeated with tools/check-control-goal.sh --speech-overview.
+
+## Phase A | Structural window measurements
+
+20 December 2026, Apple M4 Pro, macOS 27.2, Swift 6.4. The user authorised bringing each app forward. The standalone tools/check-ax-walk.sh probe reads structure and focused role metadata only. It verifies the front app and AX window before and after each sample. No text, individual labels, URLs, field values, audio, screenshots, clicks or project edits. Times are three consecutive walks in milliseconds, excluding setup and final checks. These are structural node counts, not usable button counts, model latency or full label scans.
+
+| Front window | Visited | Largest child count | Walk times (ms) | Coverage |
+| --- | ---: | ---: | --- | --- |
+| Finder | 126 | 27 | 62.19, 17.92, 21.11 | Complete structural walk |
+| Notes | 92 | 12 | 47.19, 4.59, 3.67 | Complete structural walk |
+| Mail | 71 | over 8,192 | 37.32, 22.67, 22.85 | Partial, queue cap |
+| Chrome, disposable local page | 41 | 6 | 12.40, 3.71, 3.48 | Complete structural walk |
+| Canva public URL in isolated Chrome | 768 | 27 | 47.29, 36.45, 37.33 | Complete structural walk, no editor tested |
+| CapCut | 4 | 3 | 1.40, 0.33, 0.41 | Sparse, no timeline verified |
+| Premiere Pro 2027 | 4 | 3 | 0.37, 0.27, 0.27 | Sparse, no timeline verified |
+| TextEdit | 153 | 31 | 74.54, 32.19, 33.41 | Partial, incomplete child enumeration |
+
+The brief lists seven apps. TextEdit was added for comparison. Chrome used temporary profiles with forced renderer accessibility and no sync. The probe requires the disposable child PID as well as the bundle identifier. Neither page content nor the Canva login state was inspected. Private apps remain excluded from general lesson discovery. The initial system-wide focus query refused all six native checks. The probe now requires both the expected workspace PID and that app's own AXFrontmost status. Premiere refused early checks. A warm-up using a 120 ms per-read timeout succeeded before the standard 25 ms repeat above. All runs share a 650 ms total deadline and reserve 70 ms for final checks. The structural probe caps the queue at 8,192. No partial list can establish a unique actionable target.
 
 ## Build 120 | Recheck native hits and test Stop after withdrawal
 

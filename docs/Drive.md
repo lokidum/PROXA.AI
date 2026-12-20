@@ -1,5 +1,11 @@
 # Proxa Drive
 
+## Describe this window
+
+With Drive listening, say “Proxa, describe this window”. Keep the same window in front. Proxa summarises the control types and whether a text field has focus. The card lists a few control and menu labels. “Partial view” means there may be more controls. Nothing is clicked.
+
+This needs Accessibility access. Field contents and document rows stay out of the summary. Some apps, including private windows and browsers that cannot confirm ordinary browsing, may not provide a description. The card clears on observed changes. Ask again after switching windows.
+
 ## Ask where to do something
 
 With Drive listening and the relevant window in front, ask “Where do I make the sound louder?” or “Show me where to crop”. If wake words are on, say “Proxa” first. Keep the window still while Proxa checks it. The cue points to a possible control and describes its position. It cannot be used as approval to click. Say the name of a button for an exact lookup.

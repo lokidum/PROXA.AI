@@ -1,6 +1,8 @@
-# Proxa 0.114.0 | Voice control for Mac
+# Proxa 0.115.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+Try **Proxa, describe this window** in Drive for a read-only control summary. [How it works](docs/Drive.md#describe-this-window)
 
 With Drive listening, ask **Where do I make the sound louder?** On a supported Mac, Proxa can suggest a visible control using Apple Intelligence. [How to ask about a control](docs/Drive.md#ask-where-to-do-something)
 
