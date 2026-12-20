@@ -260,7 +260,7 @@ import SwiftUI
     private func pointToStep(_ lesson:GuideLesson,snapshot:LearningSnapshot,owner:App) {
         guard owner.model.pointerVisible, LearningScreen.isCurrent(snapshot),
               let label = lesson.target(at:stepIndex,app:snapshot.app,labels:snapshot.labels),
-              let point = snapshot.targets[label], !owner.rail.frame.contains(point), !owner.panel.frame.contains(point)
+              let point = snapshot.targets[label], !(owner.rail.isVisible && owner.rail.frame.contains(point)), !(owner.panel.isVisible && owner.panel.frame.contains(point))
         else { return }
         owner.pointerPoint = point
         owner.pointer.show(at:point,animated:false)
@@ -777,7 +777,7 @@ import SwiftUI
                 return
             }
             if let label = self.session.target, let point = snapshot.targets[label],
-               owner.model.pointerVisible, !owner.rail.frame.contains(point), !owner.panel.frame.contains(point),
+               owner.model.pointerVisible, !(owner.rail.isVisible && owner.rail.frame.contains(point)), !(owner.panel.isVisible && owner.panel.frame.contains(point)),
                LearningScreen.isCurrent(snapshot) {
                 owner.pointerPoint = point
                 owner.pointer.show(at:point,animated:false)

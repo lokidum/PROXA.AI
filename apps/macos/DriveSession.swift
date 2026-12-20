@@ -450,14 +450,19 @@ import Cocoa
     func performPointer(_ plan:PointerDriver.Plan) {
         let session = ticket
         let end = plan.end ?? plan.start
-        let path = CGRect(x:min(plan.start.x,end.x),y:min(plan.start.y,end.y),
-                          width:abs(end.x-plan.start.x)+1,height:abs(end.y-plan.start.y)+1)
-        guard !rail.frame.intersects(path), !panel.frame.intersects(path), front == plan.pid,
+        // Account for pending AppKit changes before the next Window Server snapshot.
+        guard front == plan.pid,
               pointerPoint == plan.start, model.pointerVisible else { finish("Target obscured or changed"); return }
         model.plan = plan.end == nil ? "Click" : "Drag"
         report("At the pointer")
         present(.working)
-        guard !panel.frame.intersects(path) else { finish("Target obscured"); return }
+        for surface in [rail, panel] where surface.isVisible && !surface.ignoresMouseEvents {
+            guard !PointerOcclusion.crosses(surface.frame,from:plan.start,to:end) else {
+                pointerDriver.cancel()
+                finish("Target obscured")
+                return
+            }
+        }
         pointerDriver.perform(plan) { [weak self] ok in
             guard let self, self.ticket == session, self.island.phase == .working else { return }
             if ok { self.pointerPoint = end; self.pointer.show(at:end,animated:false) }

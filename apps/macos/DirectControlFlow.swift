@@ -220,7 +220,7 @@ extension ScreenBinding {
         let location = screen.scrollLocation
         let point = CGPoint(x:location.x,y:top-location.y)
         defer { pointerDriver.cancel() }
-        guard !rail.frame.contains(point), !panel.frame.contains(point),
+        guard !(rail.isVisible && rail.frame.contains(point)), !(panel.isVisible && panel.frame.contains(point)),
               let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
                                   wheel1:down ? -360 : 360,wheel2:0,wheel3:0),
               let hit = ControlLookup.hit(location,app:app,window:window,allowWindow:true),
@@ -258,7 +258,7 @@ extension ScreenBinding {
                                expected:ControlLookup.Match?,highlight:HighlightedButton? = nil) {
         let app = AXUIElementCreateApplication(origin.pid)
         guard let top = NSScreen.screens.first?.frame.maxY, let window = ControlLookup.window(app),
-              !rail.frame.contains(point), !panel.frame.contains(point), canDirect(origin) else {
+              !(rail.isVisible && rail.frame.contains(point)), !(panel.isVisible && panel.frame.contains(point)), canDirect(origin) else {
             finish("Target obscured or changed")
             return
         }

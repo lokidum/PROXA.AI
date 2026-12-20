@@ -36,12 +36,7 @@ import Carbon
         }
     }
 
-    fileprivate struct Window: Equatable {
-        let id: CGWindowID
-        let pid: pid_t
-        let bounds: CGRect
-        let layer: Int
-    }
+    fileprivate typealias Window = PointerOcclusion.Window
 
     private var pending: UUID?
     private var operation: UUID?
@@ -65,28 +60,6 @@ import Carbon
               NSEvent.modifierFlags.intersection([.shift,.control,.option,.command]).isEmpty
         else { return nil }
         return app
-    }
-
-    /// Window metadata only. Ignore our click-through pointer, but never aim
-    /// through another app's floating panel or a window from a different PID.
-    private static func windows() -> [Window] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],
-                                                    kCGNullWindowID) as? [[String:Any]] else { return [] }
-        return list.compactMap { row in
-            guard let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
-                  let id = row[kCGWindowNumber as String] as? CGWindowID,
-                  let rect = row[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation:rect),
-                  let layer = row[kCGWindowLayer as String] as? Int,
-                  (row[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { return nil }
-            return Window(id:id,pid:pid,bounds:bounds,layer:layer)
-        }
-    }
-
-    private static func target(_ point:CGPoint, in windows:[Window], pid:pid_t) -> Window? {
-        guard let first = windows.first(where:{ $0.bounds.contains(point) }),
-              first.pid == pid, first.layer == 0 else { return nil }
-        return first
     }
 
     // Restrict both endpoints to ordinary controls in the focused standard window.
@@ -116,9 +89,9 @@ import Carbon
         guard !active, !DirectControl.isProtected(origin.bundle),
               ContinuousClock.now < deadline, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
               NSEvent.pressedMouseButtons == 0 else { return nil }
-        let windows = Self.windows()
+        let windows = PointerOcclusion.current()
         func read(_ point:CGPoint) -> PointerProof? {
-            guard let window = Self.target(point,in:windows,pid:origin.pid),
+            guard let window = windows.target(point,pid:origin.pid),
                   window.id == screen.window.id, window.bounds == screen.window.bounds,
                   let proof = PointerProof.read(pid:origin.pid,point:point,deadline:deadline),
                   proof.bounds.integral == window.bounds.integral else { return nil }
@@ -140,9 +113,8 @@ import Carbon
               displays.contains(where:{ $0.visible.contains(start) && $0.visible.contains(end ?? start) })
         else { return nil }
         let a = Self.quartz(start,top), b = Self.quartz(end ?? start,top)
-        let windows = Self.windows()
-        guard let window = Self.target(a,in:windows,pid:pid),
-              Self.target(b,in:windows,pid:pid) == window,
+        let windows = PointerOcclusion.current()
+        guard let window = windows.target(a,through:b,pid:pid),
               let hit = Self.element(a,pid:pid) else { return nil }
         let proof:PointerProof?
         switch source {
@@ -167,9 +139,8 @@ import Carbon
     private func valid(_ plan:Plan, point:CGPoint) -> Bool {
         guard now < plan.deadline, let app = Self.standardProcess(plan.pid),
               MacWorkspace.identity(app) == plan.app, ScreenBinding.currentDisplays() == plan.displays else { return false }
-        let windows = Self.windows()
-        return Self.target(point,in:windows,pid:plan.pid) == plan.window &&
-            Self.target(Self.quartz(plan.end ?? plan.start,plan.top),in:windows,pid:plan.pid) == plan.window
+        let windows = PointerOcclusion.current()
+        return windows.target(point,through:Self.quartz(plan.end ?? plan.start,plan.top),pid:plan.pid) == plan.window
     }
 
     /// Repeat the occlusion check after the final, potentially slow AX calls.
@@ -226,7 +197,7 @@ import Carbon
                 guard let self, self.operation == plan.id else { return }
                 let t = CGFloat(step)/20
                 let point = CGPoint(x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t)
-                guard self.now < limit, self.valid(plan,point:point),
+                guard self.now < limit, self.valid(plan,point:up.location),
                       let move = self.event(.leftMouseDragged,at:point) else {
                     self.cancel()
                     completion(false)
@@ -256,10 +227,10 @@ import Carbon
         let overlay = Window(id:23,pid:101,bounds:window.bounds,layer:1)
         let point = Self.quartz(CGPoint(x:20,y:750),800)
         precondition(point == CGPoint(x:20,y:50))
-        precondition(Self.target(point,in:[window],pid:100) == window)
-        precondition(Self.target(point,in:[overlay,window],pid:100) == nil)
-        precondition(Self.target(point,in:[window],pid:101) == nil)
-        precondition(Self.target(CGPoint(x:310,y:10),in:[window],pid:100) == nil)
+        precondition(PointerOcclusion(windows:[window]).target(point,pid:100) == window)
+        precondition(PointerOcclusion(windows:[overlay,window]).target(point,pid:100) == nil)
+        precondition(PointerOcclusion(windows:[window]).target(point,pid:101) == nil)
+        precondition(PointerOcclusion(windows:[window]).target(CGPoint(x:310,y:10),pid:100) == nil)
         let origin = AppIdentity(pid:100,path:"/Fixture",bundle:"test.fixture",launched:.distantPast)
         let source = AXUIElementCreateApplication(getpid())
         let frame = CGRect(x:0,y:0,width:1200,height:800)

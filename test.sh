@@ -32,3 +32,5 @@ build.nosync/model-comparison
 tools/check-local-vision.sh
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/PointTutor.swift tools/PointTutorCheck.swift -o build.nosync/point-tutor-check
 build.nosync/point-tutor-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/ScreenBinding.swift apps/macos/ScreenBindingMac.swift tools/PointerOcclusionCheck.swift -o build.nosync/occlusion-check
+build.nosync/occlusion-check
