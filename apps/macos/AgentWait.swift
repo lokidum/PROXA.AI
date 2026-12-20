@@ -112,7 +112,7 @@ import Carbon
             let until = min(deadline,ContinuousClock.now.advanced(by:.milliseconds(pause)))
             while !settled, ContinuousClock.now < until {
                 guard current(), !Task.isCancelled else { return nil }
-                do { try await Task.sleep(until:min(until,.now.advanced(by:.milliseconds(50))),clock:.continuous) }
+                do { try await Task.sleep(until:min(until,ContinuousClock.now.advanced(by:.milliseconds(50))),clock:.continuous) }
                 catch { return nil }
             }
         }

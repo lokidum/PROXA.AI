@@ -1,6 +1,12 @@
-# Proxa 0.119.0 | Build record
+# Proxa 0.119.1 | Build record
 
 21 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 126 | Clock compatibility and Chrome privacy findings
+
+Both build 125 GitHub jobs passed the test script and then failed compiling the app on macOS 15. The wait polling loop now names ContinuousClock explicitly. Its deadline, cancellation and observation rules are unchanged.
+
+Separate blank Chrome profiles exposed neither AXPrivateBrowsing nor AXIncognito. The Incognito window had a distinct title and toolbar button. A missing warning string is not evidence of ordinary browsing. Do not enable generic capture based on English labels. Chrome's installed scripting dictionary describes an explicit window mode. A future permission-aware adapter needs to bind the reported mode to the same process, window and tab before and after reading. Do not prompt for Automation silently or treat a refusal as permission.
 
 ## Build 125 | Stable window trials and bounded execution
 
