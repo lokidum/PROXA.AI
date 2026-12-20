@@ -10,54 +10,12 @@ enum QwenProbe {
     }
     private enum Failure: Error { case refused }
 
-    private final class DirectOnly: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask,
-                        willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest,
-                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-            completionHandler(nil)
-        }
-        func urlSession(_ session: URLSession, task: URLSessionTask,
-                        didReceive challenge: URLAuthenticationChallenge,
-                        completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-            completionHandler(.cancelAuthenticationChallenge, nil)
-        }
-    }
-
     private static func fetch(_ endpoint: Endpoint, body: Data? = nil) async throws -> Data {
-        let config = URLSessionConfiguration.ephemeral
-        config.connectionProxyDictionary = [
-            "HTTPEnable": false, "HTTPSEnable": false, "SOCKSEnable": false,
-            "ProxyAutoConfigEnable": false, "ProxyAutoDiscoveryEnable": false
-        ]
-        config.httpCookieStorage = nil
-        config.httpShouldSetCookies = false
-        config.urlCredentialStorage = nil
-        config.urlCache = nil
-        config.timeoutIntervalForResource = endpoint == .tags ? 2 : 12
-        let session = URLSession(configuration: config, delegate: DirectOnly(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        var request = URLRequest(url: endpoint.url)
-        if let body {
-            request.httpMethod = "POST"
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        try Task.checkCancellation()
-        let (bytes, response) = try await session.bytes(for: request)
-        guard accepts(response, for: endpoint) else { throw Failure.refused }
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < limit else { throw Failure.refused }
-            try Task.checkCancellation()
-            data.append(byte)
-        }
-        return data
+        try await LoopbackHTTP.fetch(endpoint.url, body: body, timeout: endpoint == .tags ? 2 : 12, limit: limit)
     }
 
     private static func accepts(_ response: URLResponse, for endpoint: Endpoint) -> Bool {
-        response.url == endpoint.url && (response as? HTTPURLResponse)?.statusCode == 200 &&
-            response.expectedContentLength <= limit
+        LoopbackHTTP.accepts(response, for: endpoint.url, limit: limit)
     }
 
     private static func validPin(_ digest: String) -> Bool {

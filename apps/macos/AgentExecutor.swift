@@ -88,7 +88,8 @@ import Carbon
 
     func perform(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,
                  onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
-                 beforeRecheck:(@MainActor () async -> Void)? = nil) async -> Result {
+                 beforeRecheck:(@MainActor () async -> Void)? = nil,
+                 source:AgentStepSource = .person) async -> Result {
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
         else { return .refused }
@@ -97,7 +98,8 @@ import Carbon
         checking = true
         let watch = SnapshotWatch()
         defer { watch.stop(); if running == token { running = nil; checking = false } }
-        let deadline = screen.takenAt.advanced(by:.seconds(8))
+        var deadline = screen.takenAt.advanced(by:.seconds(8))
+        if case .planner(_,let until) = source { deadline = min(deadline,until) }
         let live:@MainActor () -> Bool = { [gate] in
             gate.accepts(token) && !Task.isCancelled && authorised() && ContinuousClock.now < deadline &&
             AXIsProcessTrusted() && !IsSecureEventInputEnabled() && NSEvent.pressedMouseButtons == 0 &&
@@ -172,11 +174,17 @@ import Carbon
              .desktop,.describeScreen,.read: break
         default: return .refused
         }
-        let risk = RiskTier.assess(step,in:screen,evidence:evidence)
+        var risk = RiskTier.assess(step,in:screen,evidence:evidence)
         guard risk != .blocked else { return .refused }
+        // Planned text that the person never said can only run after review.
+        if case .planner(let grounded,_) = source { risk = AgentPlan.reviewTier(risk,grounded:grounded) }
         var reviewed = false
         if risk == .consequential {
-            guard let prompt = detail, !prompt.isEmpty, current() else { return .refused }
+            guard var prompt = detail, !prompt.isEmpty, current() else { return .refused }
+            if case .planner = source {
+                guard let marked = AgentPlan.reviewDetail(prompt) else { return .refused }
+                prompt = marked
+            }
             reviewed = await review.ask(step.op,detail:prompt,deadline:deadline)
             guard reviewed else { return .cancelled }
         }

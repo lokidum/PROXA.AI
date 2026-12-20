@@ -373,6 +373,14 @@ By default, ordinary commands need no wake word. The optional wake setting requi
 
 Desktop controls require Accessibility permission. The independent blue tip moves without moving the Mac mouse. Targeted operations check the foreground process. Web buttons and unclassified targets require review. No unrestricted screen recognition or file deletion is enabled.
 
+## Open requests with the plan loop (experimental, off)
+
+The plan loop is off by default and nothing changes until you turn it on. To try it, run `defaults write co.nunik.proxa.local proxa.agent.loop -bool true` and restart Proxa. Set it to `false` to turn it off again. `proxa.planner.ollama` chooses a local Ollama model and defaults to `qwen3:8b`.
+
+When it is on, a Self-drive request that starts with “Proxa” and matches no fixed command becomes a goal, for example “Proxa, go back to the previous page”. Proxa reads the front window, asks a local model for one next step, then hands that step to the same checks, review cards and verification as any other Drive action. It shows one short line per step and repeats until the model reports the goal is done. The model runs on this Mac only. Proxa tries the Apple on-device model first, then Ollama on this Mac. Nothing is sent elsewhere and goals, prompts and replies are never logged.
+
+The loop stops after 12 steps, after 60 seconds, after two steps it cannot verify, or when the model gives two unusable replies in a row. Screen text is treated as data and never as an instruction. If the model needs to ask a question, Proxa shows it and stops. Answer by giving a new “Proxa …” request. Stop, a new request or a review cancel ends the loop and drops any pending step. It does not run in protected apps, during secure text entry or from meeting captions. This is unverified with a live microphone and a live model.
+
 ## Stop and review
 
 The curved X or Option Escape cancels pending work. Spoken Stop works while the mic is listening. Opening an app no longer holds up listening while Proxa waits for it to come forward. A request already delivered to macOS cannot be recalled. Incomplete speech never authorises another action.

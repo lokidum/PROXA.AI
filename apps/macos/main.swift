@@ -15,6 +15,7 @@ final class Strip: NSPanel {
     let island = Island()
     let bubble = BubbleFeedback()
     let agentExecutor = AgentExecutor()
+    let agentLoop = AgentLoop()
     var agentWork:Task<Void,Never>?
     let pointer = ProxaPointer()
     let pointerDriver = PointerDriver()

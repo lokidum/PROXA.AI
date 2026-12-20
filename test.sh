@@ -27,8 +27,10 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core
 build.nosync/chapter-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift apps/macos/LessonFile.swift apps/macos/LocalTutor.swift apps/macos/ReferenceTutor.swift tools/ReferenceTutorCheck.swift -o build.nosync/reference-check
 build.nosync/reference-check
-swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/LocalTutor.swift apps/macos/TutorRequest.swift tools/QwenProbe.swift tools/ModelComparison.swift -o build.nosync/model-comparison
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/LocalTutor.swift apps/macos/TutorRequest.swift apps/macos/LoopbackHTTP.swift tools/QwenProbe.swift tools/ModelComparison.swift -o build.nosync/model-comparison
 build.nosync/model-comparison
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/LoopbackHTTP.swift apps/macos/Planner.swift tools/AgentLoopCheck.swift -o build.nosync/agent-loop-check
+build.nosync/agent-loop-check
 tools/check-local-vision.sh
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps/macos/PointTutor.swift tools/PointTutorCheck.swift -o build.nosync/point-tutor-check
 build.nosync/point-tutor-check

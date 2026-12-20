@@ -1,0 +1,118 @@
+import Foundation
+
+/// Mirrors the executor's outcome so the loop logic stays testable without AppKit.
+enum AgentOutcome: Equatable, Sendable {
+    case verified(String), refused, uncertain, cancelled
+}
+
+/// Who proposed a step. A person's own command keeps the existing rules.
+/// A planned step carries its grounding and the loop's hard end time.
+enum AgentStepSource: Equatable, Sendable {
+    case person
+    case planner(grounded: Bool, until: ContinuousClock.Instant)
+}
+
+/// Everything the loop touches is injected. The perform closure is the only
+/// path to an effect, and it owns risk assessment, review and verification.
+struct AgentLoopEffects {
+    /// Authorised, not cancelled and still the same Drive turn.
+    var live: @MainActor () -> Bool
+    var now: @MainActor () -> ContinuousClock.Instant = { .now }
+    /// Nil asks for a planning inventory. An operation asks for the snapshot
+    /// the executor expects for that operation.
+    var read: @MainActor (AgentStep.Op?) async -> ScreenSnapshot?
+    var model: @MainActor (String, Duration) async throws -> String
+    var perform: @MainActor (AgentStep, ScreenSnapshot, AgentStepSource) async -> AgentOutcome
+    var tell: @MainActor (String) -> Void
+}
+
+struct AgentLoopResult: Equatable, Sendable {
+    let reason: AgentStopReason
+    /// The model's done summary or ask question, shown once and never logged.
+    let message: String
+    let steps: Int
+}
+
+enum AgentPlanLoop {
+    static let modelDeadline: Duration = .seconds(12)
+
+    @MainActor static func run(goal: String, effects e: AgentLoopEffects) async -> AgentLoopResult {
+        var budget = AgentBudget(now: e.now())
+        var history = AgentHistory()
+        var loops = AgentLoopGuard()
+        func end(_ reason: AgentStopReason, _ message: String? = nil) -> AgentLoopResult {
+            let text = message ?? reason.message
+            if reason != .cancelled, e.live() { e.tell(text) }
+            return AgentLoopResult(reason: reason, message: text, steps: budget.steps)
+        }
+        while true {
+            if case .stop(let reason) = budget.verdict(now: e.now(), cancelled: !e.live()) { return end(reason) }
+            guard let screen = await e.read(nil) else { return e.live() ? end(.refused) : end(.cancelled) }
+            guard e.live() else { return end(.cancelled) }
+            guard let built = AgentPrompt.build(goal: goal, snapshot: screen, history: history.turns) else {
+                return end(.invalid)
+            }
+            var prompt = built.text
+            var repairs = 0
+            var proposal: AgentStep?
+            while proposal == nil {
+                let left = min(modelDeadline, budget.remaining(e.now()))
+                guard left > .zero else { return end(.timeLimit) }
+                let reply: String
+                do { reply = try await e.model(prompt, left) }
+                catch { return e.live() ? end(.refused) : end(.cancelled) }
+                guard e.live() else { return end(.cancelled) }
+                switch AgentPlan.decide(reply, built: built, snapshot: screen, repairs: repairs) {
+                case .accept(let step): proposal = step
+                case .repair(let next): prompt = next; repairs += 1
+                case .invalid: return end(.invalid)
+                }
+            }
+            guard let step = proposal else { return end(.invalid) }
+            switch step.op {
+            case .done: return end(.done, AgentPlan.shown(step.text ?? "", as: .done))
+            case .ask:
+                // No existing path carries a free-form answer back, so a
+                // question ends the loop and the next utterance is a new goal.
+                let choices = step.arguments.compactMap { if case .list(let l) = $0 { return l }; return nil }.first
+                let question = (step.text ?? "") + (choices.map { " " + $0.joined(separator: " or ") + "?" } ?? "")
+                return end(.done, AgentPlan.shown(question, as: .ask))
+            default: break
+            }
+            let line = AgentPlan.describe(step, in: screen)
+            if loops.repeated(step, in: screen) {
+                budget.recordFailure()
+                history.record(AgentTurn(step: line, outcome: "repeated without a change"))
+                continue
+            }
+            budget.recordStep()
+            e.tell("Step \(budget.steps): " + line)
+            guard let fresh = await e.read(step.op) else { return e.live() ? end(.refused) : end(.cancelled) }
+            guard e.live() else { return end(.cancelled) }
+            guard let bound = AgentPlan.rebind(step, from: screen, to: fresh) else {
+                budget.recordFailure()
+                history.record(AgentTurn(step: line, outcome: "the screen changed before acting"))
+                continue
+            }
+            guard budget.remaining(e.now()) > .zero else { return end(.timeLimit) }
+            let source = AgentStepSource.planner(grounded: AgentPlan.grounded(bound, goal: goal, snapshot: fresh),
+                                                 until: budget.start + AgentBudget.wallClock)
+            let outcome = await e.perform(bound, fresh, source)
+            guard e.live() else { return end(.cancelled) }
+            switch outcome {
+            case .cancelled:
+                if case .stop(.timeLimit) = budget.verdict(now: e.now()) { return end(.timeLimit) }
+                return end(.cancelled)
+            case .verified(let detail):
+                let safe = step.op == .findFile ? AgentPlan.fileSummary(detail) : detail
+                history.record(AgentTurn(step: line, outcome: "verified: " + safe))
+            case .refused:
+                budget.recordFailure()
+                history.record(AgentTurn(step: line, outcome: "refused by the safety check"))
+            case .uncertain:
+                budget.recordFailure()
+                history.record(AgentTurn(step: line, outcome: "could not be verified"))
+            }
+        }
+    }
+}

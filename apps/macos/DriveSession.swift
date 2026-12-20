@@ -425,6 +425,9 @@ import Cocoa
         default: allowed = false
         }
         guard allowed else {
+            // Off by default. Only speech that starts with exactly “Proxa” reaches here.
+            if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
+               model.mode == .selfDrive, startAgentLoop(addressed,raw:raw) { return }
             report("Try a Drive command")
             finish("Try “Proxa, show grid”")
             return
