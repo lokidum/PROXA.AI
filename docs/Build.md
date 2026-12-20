@@ -1,6 +1,14 @@
-# Proxa 0.97.0 | Build record
+# Proxa 0.98.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 103 | Check arrival after a Canva search
+
+Combined Drive, separate spoken follow-ups and reviewed search links share a single handoff. The app retires the approval timer before sending the URL and accepts one workspace callback. For up to six seconds it checks the original signed Chrome process, window and screen geometry. A different focused web area must expose the exact official address and a matching title in two stable readings at least 200 ms apart. An in-memory title hash allows comparison without saving page titles. The arrival check reads no page body, selection or form values. It never retries navigation. A passive Drive restart preserves the check. Stop, new speech, app departure and Space changes cancel it. No new dependencies or third-party snippets.
+
+On this Mac, ./test.sh passed 9,276 core checks and the integration suites. Synthetic browser fixtures covered five destinations, refusal before title access, unsuitable titles, focus swaps, private browsing and late changes. The signed development app passed --smoke, strict signature verification and bundled notice comparison. Smoke covered Drive rearming, duplicate and stale callbacks, Stop and app departure. The final --stop-benchmark recorded zero failures across 100 simulated Escape events with software p95 of 0.014 ms. Another 100 working trials measured revocation p95 of 0.022 ms and maximum of 0.025 ms. Full event p95 was 7.198 ms and maximum was 8.210 ms.
+
+tools/check-speech.sh returned 10. The accelerated general “Proxa stop” cancelled on a variant. Bare Stop, practice and rolling checks passed. The installed --chrome-access-check returned 2 with microphone granted and Accessibility unavailable. The diagnostic requests no grants and captures no audio or page content. Live speech, physical Stop and real Chrome arrival are unverified. Test the combined command, separate follow-up and interrupted tab change after enabling Accessibility. Verify the reported outcome against the visible tab. The signature of the 0.97.0 rollback copy passed.
 
 ## Build 102 | Verify the Canva search before following a link
 

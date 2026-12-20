@@ -253,6 +253,8 @@ Say “Search for Canva poster templates”, wait for the search results and say
 
 Proxa needs Accessibility access for this check. It looks for the exact Google query and a single visible heading with the expected official address. It checks again before opening the address. Tab changes, changed labels, duplicate links, dialogs or visible English ad markers can stop the follow-up. Chrome may omit ad markers. Slow loading, regional links or tracking parameters can also cause a valid result to be declined. The verified choice expires within 30 seconds. If you already know the destination, say “Open Canva” or “Open Canva poster templates” directly. Chrome controls redirects after the handoff.
 
+After following a verified search result, Proxa checks for a different web page in the same Chrome window. It compares the exact official address and page title twice, at least 200 ms apart. The check lasts up to six seconds and never opens a second link. “Canva visible” means Chrome exposed the expected address and title. It does not confirm sign-in, a completed download or a usable editor. A redirect, a different window or a changed tab can leave the outcome uncertain. Check Chrome before repeating the command. Direct “Open Canva” still reports a handoff only.
+
 ## Ask about a control
 
 Choose Guide or Learning mode and start listening. Leave the app you are learning in front. Hold the Mac cursor still over a button such as Play and ask “Proxa, what does this button do?” You can also type “What am I pointing at?”, move the cursor to the control and press Return. Use the Mac cursor for this question. Proxa’s separate blue pointer stays in place.
