@@ -171,4 +171,14 @@ let hover = CGPoint(x:-600,y:1350)
 check(PointQuestion.stable(hover,now:hover,obstacles:[]),"secondary screen point")
 check(!PointQuestion.stable(hover,now:CGPoint(x:-590,y:1350),obstacles:[]),"moved pointer")
 check(!PointQuestion.stable(hover,now:hover,obstacles:[CGRect(x:-630,y:1200,width:60,height:200)]),"panel obscures cursor")
+
+for phrase in ["Where is Colour Balance?", "Point to colour balance", "Circle colour balance."] {
+    check(SpokenLabel.request(phrase) == "colour balance","explicit toolbar label")
+}
+check(SpokenLabel.key("Éclairage…") == "éclairage","accessible title with ellipsis")
+for phrase in ["Colour balance","Circle Export and click it","Point to my password","Where is Proxa stop?",
+               "Circle blue\nbutton","Circle blue\u{200B}button","Circle task 123","Circle abc@example.com",
+               "Point to one two three four five six","Where is " + String(repeating:"a",count:41)] {
+    check(SpokenLabel.request(phrase) == nil,"reject ambiguous or private labels")
+}
 print("\(checks) checks passed")

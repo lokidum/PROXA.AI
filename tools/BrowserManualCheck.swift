@@ -1,7 +1,11 @@
 import Foundation
 
 @main struct BrowserManualCheck {
-    private final class Fixture: BrowserManual.Tree {
+    private final class Fixture: BrowserManual.ToolbarTree {
+        var foreign = Set<Int>()
+        var disabled = Set<Int>()
+        func owned(_ node: Int) -> Bool { !foreign.contains(node) }
+        func containerEnabled(_ node: Int) -> Bool { !disabled.contains(node) }
         var parents = [Int:Int]()
         var main: Int?
         var roles = [0:"AXWindow", 1:"AXToolbar", 2:"AXWebArea", 3:"AXGroup", 4:"AXStaticText", 5:"AXTextField",
@@ -66,6 +70,56 @@ import Foundation
         }
         func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
         func writable(_ node: Int) -> Bool { node == 13 || writableFields.contains(node) }
+    }
+
+    private static func checkSpokenToolbar() throws {
+        func example() -> Fixture {
+            let tree = Fixture()
+            tree.parents = [1:0, 2:0, 3:1, 5:1, 8:3, 9:3, 20:8]
+            tree.links = [0:[1,2], 1:[3,5], 3:[8], 8:[20], 2:[9], 5:[9]]
+            tree.roles[8] = "AXButton"
+            tree.roles[9] = "AXButton"
+            tree.roles[20] = "AXImage"
+            tree.enabled = [8,9]
+            tree.descriptions[8] = "Colour Balance…"
+            tree.titles[9] = "Colour balance"
+            tree.frames[8] = CGRect(x:30, y:12, width:70, height:24)
+            return tree
+        }
+        for role in ["AXButton", "AXMenuButton", "AXRadioButton"] {
+            let tree = example()
+            tree.roles[8] = role
+            let found = try BrowserManual.toolbarMatch(tree, requested:"colour balance")
+            precondition(found?.node == 8 && found?.path == [0,1,3] && found?.role == role)
+            precondition(tree.values.isEmpty && !tree.enumerated.contains(2) && !tree.enumerated.contains(5))
+            tree.frames[8]?.origin.x += 1
+            let moved = try BrowserManual.toolbarMatch(tree, requested:"Colour balance")
+            precondition(moved != nil && found != moved)
+            tree.links[3] = [9]
+            tree.frames[9] = tree.frames[8]
+            let replaced = try BrowserManual.toolbarMatch(tree, requested:"Colour balance")
+            precondition(replaced != nil && moved != replaced)
+        }
+        for mutate: (Fixture) -> Void in [
+            { $0.descriptions[8] = "Colour balance tools" }, { $0.titles[8] = "Other" },
+            { $0.links[3] = [8,9] }, { $0.enabled.remove(8) }, { $0.disabled.insert(3) },
+            { $0.hidden.insert(1) }, { $0.hidden.insert(8) }, { $0.active = 11 },
+            { $0.writableFields.insert(8) }, { $0.writableFields.insert(3) },
+            { $0.roles[3] = "AXTabGroup" }, { $0.subroles[8] = "AXTabButton" },
+            { $0.roles[3] = "AXDocument" }, { $0.roles[3] = "AXWebArea" },
+            { $0.roles[3] = "AXButton" }, { $0.roles[20] = "AXButton" },
+            { $0.roles[2] = "AXSheet" }, { $0.subroles[0] = "AXDialog" },
+            { $0.busy = true }, { $0.changedWindow = true }, { $0.privateMode = true },
+            { $0.foreign.insert(8) }, { $0.foreign.insert(3) }, { $0.parents[8] = 1 },
+            { $0.frames[8] = .zero }, { $0.frames[3] = CGRect(x:8,y:10,width:30,height:20) },
+            { $0.links[3] = Array(repeating:8,count:129) }
+        ] {
+            let tree = example()
+            mutate(tree)
+            let rejected = try? BrowserManual.toolbarMatch(tree, requested:"Colour balance")
+            precondition(rejected == nil && tree.values.isEmpty)
+        }
+        print("Spoken toolbar labels, identity, bounds and content isolation checks passed")
     }
 
     private static func checkLocalSearch() throws {
@@ -580,6 +634,7 @@ import Foundation
         try checkCanvaInsertion()
         try checkCanvaDownload()
         try checkLocalSearch()
+        try checkSpokenToolbar()
         let example = Fixture()
         example.active = 4
         let result = try BrowserManual.collect(example)
