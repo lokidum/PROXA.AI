@@ -17,6 +17,7 @@ checkGuideLessons()
 checkPublisherChapters()
 checkChapterPrompts()
 checkLessonContinuity()
+checkLessonTargets()
 let guideTrace = GuideLesson.match("How do I trim a clip in iMovie?",app:"iMovie")!
 check(guideTrace.target(at:0,app:"iMovie",labels:["Import","Timeline"]) == "Timeline","guide target overrides generic import")
 check(guideTrace.target(at:0,app:"iMovie",labels:["Timeline","Timeline"]) == nil,"reject duplicate target")
