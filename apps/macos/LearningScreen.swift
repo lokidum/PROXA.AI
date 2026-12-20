@@ -13,6 +13,7 @@ struct LearningSnapshot: Sendable {
     let targets: [String:CGPoint]
     fileprivate var window: LearningWindow? = nil
     fileprivate var usedVision = false
+    fileprivate var originalHit: LearningScreen.Hit? = nil
     fileprivate var pointedAt: CGPoint? = nil
 }
 
@@ -278,8 +279,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
 
     // Pointer positions enter and leave in AppKit coordinates. AX, window metadata
     // and ScreenCaptureKit use global top-left coordinates in logical points.
-    /// The overlay polls window metadata only. A fresh AX hit is still required
-    /// after inference, before the lesson is first shown.
+    /// Cheap metadata check between fresh Accessibility hit tests.
     static func pointWindowCurrent(_ snapshot:LearningSnapshot,at point:CGPoint) -> Bool {
         guard let window = snapshot.window, let location = snapshot.pointedAt,
               location == CGPoint(x:point.x,y:window.top-point.y),
@@ -316,7 +316,9 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return false
     }
 
-    private struct Hit: Sendable, Equatable {
+    fileprivate struct Hit: @unchecked Sendable, Equatable {
+        // Immutable AX identity for comparison across asynchronous reads.
+        var identity: AXUIElement?
         var name: String?
         var control: CGRect?
         var toolbar: CGRect?
@@ -351,12 +353,15 @@ fileprivate struct LearningWindow: Equatable, Sendable {
                 return result
             }
             guard let role:String = attribute(node,"AXRole"),
+                  attribute(node,"AXHidden") as Bool? != true,
+                  attribute(node,"AXEnabled") as Bool? != false,
                   attribute(node,"AXSubrole") as String? != "AXSecureTextField",
                   attribute(node,"AXEditable") as Bool? != true else { return nil }
             switch role {
             case "AXButton","AXRadioButton","AXCheckBox","AXPopUpButton","AXMenuButton","AXSlider","AXDisclosureTriangle","AXTab":
                 guard control == nil, let frame = bounds(node), frame.contains(point), window.frame.contains(frame),
                       let attached:AXUIElement = attribute(node,"AXWindow"), CFEqual(attached,root) else { return nil }
+                result.identity = node
                 result.control = frame
                 control = node
             case "AXToolbar":
@@ -525,9 +530,72 @@ fileprivate struct LearningWindow: Equatable, Sendable {
                                         targets:[name:CGPoint(x:frame.midX,y:frame.midY)])
         snapshot.window = window
         snapshot.usedVision = optical
+        snapshot.originalHit = original
         snapshot.pointedAt = location
         guard isCurrent(snapshot) else { return nil }
         return (snapshot,name,frame)
+    }
+
+    static func samePointTarget(_ a:LearningSnapshot,_ b:LearningSnapshot) -> Bool {
+        a.window == b.window && a.pointedAt == b.pointedAt && a.originalHit != nil &&
+            a.originalHit == b.originalHit && a.usedVision == b.usedVision
+    }
+
+    /// Recheck the underlying AX identity without ever repeating an OCR capture.
+    static func stillPointing(_ snapshot:LearningSnapshot) async -> Bool {
+        guard let window = snapshot.window, let point = snapshot.pointedAt,
+              let original = snapshot.originalHit, isCurrent(snapshot),
+              await hit(point,in:window) == original, !Task.isCancelled else { return false }
+        return isCurrent(snapshot)
+    }
+
+    static func guideFrame(origin:AppIdentity,id:CGWindowID,bounds:CGRect,rect:CGRect) -> CGRect? {
+        guard let top = NSScreen.screens.first?.frame.maxY, bounds.contains(rect),
+              unobscured(LearningWindow(id:id,frame:bounds,top:top,owner:origin),
+                         at:CGPoint(x:rect.midX,y:rect.midY)) else { return nil }
+        let frame = CGRect(x:rect.minX,y:top-rect.maxY,width:rect.width,height:rect.height)
+        return NSScreen.screens.contains(where:{ $0.visibleFrame.contains(frame) }) ? frame : nil
+    }
+
+    // Immutable AX handles are compared only. All traversal runs on the worker.
+    struct ToolbarProof: @unchecked Sendable, Equatable {
+        let match:BrowserManual.ToolbarMatch<AXUIElement>
+        let frame:CGRect
+    }
+
+    // Exclude browsers (including private windows) without inspecting window titles.
+    nonisolated private static func supportsNamedToolbar(_ bundle:String) -> Bool {
+        supportsVision(bundle) || ["com.apple.finder","com.apple.preview","com.apple.textedit",
+            "com.apple.keynote","com.apple.iwork.keynote","com.apple.iwork.pages","com.apple.iwork.numbers"]
+            .contains(bundle.lowercased())
+    }
+
+    static func spokenToolbar(_ label:String,origin:AppIdentity,id:CGWindowID) async -> ToolbarProof? {
+        guard supportsNamedToolbar(origin.bundle), !Task.isCancelled, let window = currentWindow(origin), window.id == id else { return nil }
+        let worker = Task.detached(priority:.userInitiated) { () throws -> ToolbarProof? in
+            let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(400)),timeout:0.012)
+            guard let match = try BrowserManual.toolbarMatch(tree,requested:label),
+                  match.windowFrame == window.frame,
+                  let attached = try tree.attribute(match.node,"AXWindow"),
+                  CFEqual(attached,match.window) else { return nil }
+            let app = AXUIElementCreateApplication(origin.pid)
+            try tree.prepare(app)
+            let r = match.frame
+            var element:AXUIElement?
+            guard AXUIElementCopyElementAtPosition(app,Float(r.midX),Float(r.midY),&element) == .success,
+                  let element, try tree.owned(element) else { return nil }
+            if element != match.node {
+                guard try tree.parent(element) == match.node,
+                      try ["AXImage","AXStaticText"].contains(tree.text(element,"AXRole")) else { return nil }
+            }
+            guard try tree.frame(match.node) == r, try tree.flag(match.node,"AXEnabled"),
+                  try !tree.flag(match.node,"AXHidden") else { return nil }
+            return ToolbarProof(match:match,frame:CGRect(x:r.minX,y:window.top-r.maxY,width:r.width,height:r.height))
+        }
+        let proof = await withTaskCancellationHandler { try? await worker.value } onCancel: { worker.cancel() }
+        guard let proof, !Task.isCancelled, currentWindow(origin) == window,
+              guideFrame(origin:origin,id:id,bounds:window.frame,rect:proof.match.frame) == proof.frame else { return nil }
+        return proof
     }
 
     static func check() {
@@ -536,6 +604,8 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         precondition(label("My project.flp") == nil && label("Send code 1234") == nil)
         precondition(label("Play\nStop") == nil && label("someone@example.org") == nil)
         precondition(supportsVision("com.image-line.FLStudio") && !supportsVision("com.apple.Safari"))
+        precondition(supportsNamedToolbar("com.apple.Preview") && supportsNamedToolbar("com.apple.dt.Xcode"))
+        precondition(!supportsNamedToolbar("com.google.Chrome") && !supportsNamedToolbar("com.apple.Notes"))
         var controls = Controls()
         controls.add("Play",point:.zero)
         controls.add("Play",point:CGPoint(x:120,y:0))

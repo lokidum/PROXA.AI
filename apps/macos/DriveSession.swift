@@ -189,7 +189,7 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
-        if let label = PointLesson.orientation(command) {
+        if let label = PointLesson.orientation(command,raw:raw) {
             clearSearchOffer()
             clearResults()
             canvaFollowUp = nil

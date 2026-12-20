@@ -70,7 +70,9 @@ import SwiftUI
         var delivered = false
         let deadline = ContinuousClock.now.advanced(by:.seconds(22))
         watch = Task { @MainActor [weak self] in
+            var tick = 0
             while !Task.isCancelled {
+                tick += 1
                 do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
                 guard let self, self.active == id else { return }
                 guard sameSession(), ContinuousClock.now < deadline else { self.cancel(); return }
@@ -84,6 +86,11 @@ import SwiftUI
                 } else if !valid() {
                     self.cancel()
                     return
+                }
+                if let tracked, delivered, valid(), tick.isMultiple(of:4) {
+                    let current = await LearningScreen.stillPointing(tracked)
+                    guard self.active == id else { return }
+                    guard current else { self.cancel(); return }
                 }
                 if let tracked, !LearningScreen.pointWindowCurrent(tracked,at:point) {
                     self.cancel()
@@ -105,7 +112,9 @@ import SwiftUI
             guard !Task.isCancelled, valid(), LearningScreen.isCurrent(hit.snapshot),
                   let fresh = await LearningScreen.pointed(at:point,pid:pid,windowID:windowID,allowVision:mode.teaching),
                   !Task.isCancelled, valid(), fresh.label == hit.label, fresh.frame == hit.frame,
+                  LearningScreen.samePointTarget(hit.snapshot,fresh.snapshot),
                   fresh.frame.contains(NSEvent.mouseLocation), LearningScreen.isCurrent(hit.snapshot) else { return .unavailable(unclear) }
+            tracked = fresh.snapshot
             target = (fresh.snapshot,fresh.label,fresh.frame)
             return .lesson(explanation,[])
         },deliver:{ [weak self] result in
@@ -130,12 +139,15 @@ import SwiftUI
         })
     }
 
-    static func orientation(_ command:String) -> String? {
+    static func orientation(_ command:String,raw:String? = nil) -> String? {
         let phrase = Command.normal(command)
         if ["what can i do here","what is on my screen","what controls can you see"].contains(phrase) { return "" }
         for prefix in ["where is ","point to ","circle "] where phrase.hasPrefix(prefix) {
             let label = String(phrase.dropFirst(prefix.count))
-            return PointTutor.vocabulary[label]
+            if let known = PointTutor.vocabulary[label] { return known }
+            let source = raw ?? command
+            guard source.utf8.count <= 112, source.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
+            return SpokenLabel.request(command)
         }
         return nil
     }
@@ -162,23 +174,46 @@ import SwiftUI
             guard valid() else { return }
             var names = [String]()
             var frame:CGRect?
-            if let name = origin.name, ContextSearch.followUp(name) == name, label.isEmpty || label == "Search" {
-                if let rect = await NativeSearch.location(in:origin,window:window) {
+            var refresh:(@MainActor () async -> Bool)?
+            let custom = !label.isEmpty && PointTutor.vocabulary[label.lowercased()] == nil
+            if custom {
+                if let proof = await LearningScreen.spokenToolbar(label,origin:origin,id:window) {
+                    names = ["Here"]
+                    frame = proof.frame
+                    refresh = { await LearningScreen.spokenToolbar(label,origin:origin,id:window) == proof }
+                }
+            } else if let name = origin.name, ContextSearch.followUp(name) == name, label.isEmpty || label == "Search" {
+                if let location = await NativeSearch.location(in:origin,window:window) {
                     names = ["Search"]
-                    frame = rect
+                    frame = location.frame
+                    refresh = { await NativeSearch.location(in:origin,window:window) == location }
                 }
             } else {
                 let page = await LearningScreen.read()
                 guard valid(), LearningScreen.isCurrent(page) else { return }
+                var snapshots = [LearningSnapshot]()
                 for name in page.labels.filter({ label.isEmpty || $0 == label }).prefix(8) {
                     guard valid(), LearningScreen.isCurrent(page) else { return }
                     guard let point = page.targets[name],
                           let hit = await LearningScreen.pointed(at:point,pid:origin.pid,windowID:window,allowVision:mode.teaching),
                           hit.label == name, LearningScreen.isCurrent(hit.snapshot) else { continue }
                     names.append(name)
+                    snapshots.append(hit.snapshot)
                     if frame == nil { frame = hit.frame }
                     if names.count == 3 { break }
                 }
+                refresh = { [snapshots] in
+                    // Validate the highlighted control last, nearest to presentation.
+                    for snapshot in snapshots.reversed() {
+                        guard await LearningScreen.stillPointing(snapshot) else { return false }
+                    }
+                    return true
+                }
+            }
+            guard valid() else { return }
+            // Discovery can outlive the original control, even in the same window.
+            if let refresh, !(await refresh()) {
+                names.removeAll()
             }
             guard valid() else { return }
             let message:String
@@ -186,7 +221,9 @@ import SwiftUI
                 if UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool != false {
                     _ = overlay.show(target:frame,label:first,avoiding:exclusions(app))
                 }
-                if first == "Search", let name = origin.name, ContextSearch.followUp(name) == name {
+                if custom {
+                    message = "I found that control in the toolbar."
+                } else if first == "Search", let name = origin.name, ContextSearch.followUp(name) == name {
                     message = "I can see Search in " + name + ". Say “Proxa, find shopping list” to search here."
                 } else if !label.isEmpty {
                     message = PointTutor.reference(first) ?? "I found " + first + " in this window."
@@ -203,11 +240,19 @@ import SwiftUI
                 try? await Task.sleep(for:.milliseconds(200))
                 guard valid() else { return }
                 if tick == 12 { overlay.hide() }
+                if !names.isEmpty, let refresh, tick.isMultiple(of:2), tick < 12 || app.tutor.speaking {
+                    guard await refresh(), valid() else { return }
+                }
             }
         }
     }
 
     func check(_ app:App) {
+        for phrase in ["circle it","circle that","point to it"] {
+            precondition(Self.orientation(phrase) == nil)
+        }
+        precondition(Self.orientation("circle colour balance",raw:"Proxa circle colour\nbalance") == nil)
+        precondition(Self.orientation("Where is Colour Balance?") == "colour balance")
         precondition(Self.orientation("Where is Search?") == "Search")
         precondition(Self.orientation("What can I do here?") == "")
         precondition(Self.orientation("Circle Export and click it") == nil)

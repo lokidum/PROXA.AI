@@ -69,8 +69,13 @@ enum NativeSearch {
         return try tree.text(hit,"AXRole") == "AXImage"
     }
 
+    struct Location: @unchecked Sendable, Equatable {
+        let target:BrowserManual.SearchTarget<AXUIElement>
+        let frame:CGRect
+    }
+
     /// A read-only location for guidance. Never expose a query or document value.
-    @MainActor static func location(in origin:AppIdentity,window:CGWindowID) async -> CGRect? {
+    @MainActor static func location(in origin:AppIdentity,window:CGWindowID) async -> Location? {
         guard let name = origin.name, ContextSearch.followUp(name) == name, AXIsProcessTrusted(),
               !IsSecureEventInputEnabled(), !Task.isCancelled, MacWorkspace().active == origin,
               await Task.detached(priority:.userInitiated,operation:{ EditorControls.signedSystemApp(origin) }).value,
@@ -78,9 +83,9 @@ enum NativeSearch {
         let field = state.field, rect = field.frame
         let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(32)),timeout:0.004)
         guard (try? live(field,tree:tree,focus:state.focus)) == true, MacWorkspace().active == origin,
-              EditorControls.windowFrame(pid:origin.pid,id:window,point:CGPoint(x:rect.midX,y:rect.midY)) == field.windowFrame.integral,
-              let top = NSScreen.screens.first?.frame.maxY else { return nil }
-        return CGRect(x:rect.minX,y:top-rect.maxY,width:rect.width,height:rect.height)
+              let frame = LearningScreen.guideFrame(origin:origin,id:window,bounds:field.windowFrame,rect:rect)
+        else { return nil }
+        return Location(target:field,frame:frame)
     }
 
     @MainActor static func enter(_ query:String,in origin:AppIdentity,window:CGWindowID,
