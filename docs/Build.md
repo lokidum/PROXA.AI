@@ -1,6 +1,14 @@
-# Proxa 0.104.1 | Build record
+# Proxa 0.105.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 111 | Interrupting a command by voice
+
+The independent General monitor accepts the exact wake pair followed by “please” or “now”. It can join a confirmed name to the next segment within the existing timing limits. Only cancellation leaves the monitor. Extended and interrupted speech cannot earn standalone credit. No changes to command dispatch, third-party code or dependencies. Removing punctuation from the helper did not improve either wake fixture and was discarded.
+
+On this Mac ./test.sh passed 9,519 checks including 68 new cases and the integration suites. ./build.sh, strict signature, bundled notice comparison and --smoke passed. For 100 idle and 100 working simulated Escape events in --stop-benchmark, working revocation median, p95 and maximum measured 0.006, 0.015 and 0.029 ms. Full working events measured 2.320, 2.975 and 4.357 ms. These exclude speech and physical controls.
+
+tools/check-wake-recovery.sh passed six injected failure and recovery cases. tools/check-noisy-stop.sh cancelled all 56 generated interruptions on both runs. Each mode had 15 interrupted commands, one paused search and 12 standalone samples. No interrupted request executed or went to review. Drive reported 15 unconfirmed cancellations for interrupted commands. Standalone exact recognition was 12/12 in Drive and 10/12 in General. tools/check-speech.sh exited 10. General cancelled on a variant at accelerated and paced speeds. Bare Stop, Drive, practice and rolling checks passed. No live microphone, physical Stop or cross-app actions tested. Next measure human speech during playback and verify cancellation before any desktop effects.
 
 ## Build 110 | Search observer compatibility
 
