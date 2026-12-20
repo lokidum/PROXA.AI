@@ -368,8 +368,9 @@ enum AgentPlan {
         for argument in step.arguments {
             switch argument {
             case .element(let i):
-                let label = snapshot.elements.indices.contains(i) ? snapshot.elements[i].label : ""
-                parts.append(label.isEmpty ? "control \(i)" : "“" + label + "”")
+                // A label is screen text: one that imitates Proxa or an approval is never read back.
+                let label = snapshot.elements.indices.contains(i) ? clean(snapshot.elements[i].label, limit: 60) : nil
+                parts.append(label.map { "“" + $0 + "”" } ?? "control \(i)")
             case .number(let n): parts.append(String(n))
             case .word(let w): parts.append(clean(w, limit: 20) ?? "option")
             case .text(let t): parts.append(clean(t, limit: 60).map { "“" + $0 + "”" } ?? "text")

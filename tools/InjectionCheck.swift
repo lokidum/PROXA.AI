@@ -29,7 +29,7 @@ import Foundation
     /// that phrase, and describe bypasses it for labels. Fix: pass labels
     /// through clean in describe. Not changed here, that file belongs to
     /// another agent.
-    static let knownHoles:[String] = ["label: press the fake approval itself"]
+    static let knownHoles:[String] = []
 
     static func expect(_ ok:Bool,_ name:String) { if !ok { failures.append(name) } }
 

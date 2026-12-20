@@ -105,7 +105,8 @@ struct OllamaPlanner: PlannerModel {
     }
 
     static func validName(_ name: String) -> Bool {
-        (1...128).contains(name.utf8.count) && name.first != "-" &&
+        // Ollama routes names ending in cloud to a remote service even through loopback.
+        (1...128).contains(name.utf8.count) && name.first != "-" && !name.lowercased().contains("cloud") &&
             name.utf8.allSatisfy { (97...122).contains($0) || (65...90).contains($0) || (48...57).contains($0) || ":._-/".utf8.contains($0) }
     }
 

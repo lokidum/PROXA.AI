@@ -289,7 +289,7 @@ Commits on this branch: injection check and stop matrix `1c085ad`, log hygiene `
 
 ### Safety and security
 
-- [x] Hostile content cannot cause an unrequested action in the pure loop. Done, `tools/InjectionCheck.swift`: 66 fixtures over five carriers, fully obedient scripted model. One fixture is a named known hole (announcement wording, nothing ran), see `docs/Security.md` section 5. Automated only for the real executor and any live model.
+- [x] Hostile content cannot cause an unrequested action in the pure loop. Done, `tools/InjectionCheck.swift`: 66 fixtures over five carriers, fully obedient scripted model. The one hole it first found (a label read back in the step announcement) was fixed the same day; the check now lists no known holes.
 - [x] Stop at every loop stage ends as cancelled with nothing further told, performed or asked of the model. Done in the pure loop, `tools/StopMatrixCheck.swift`: 795 cases. Automated only for live microphone, key and executor latency.
 - [x] No transcript, field or model text printed outside DEBUG and check modes. Done, `tools/check-logs.sh`.
 - [x] Written threat model with an honest untested list. Done, `docs/Security.md`.
