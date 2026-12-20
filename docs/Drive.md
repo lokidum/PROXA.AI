@@ -34,6 +34,18 @@ This command can add an element to an autosaved design. Proxa checks the active 
 
 “Text verified in Canva” means the same field contained the exact requested text when checked. It does not confirm layout, cloud saving or export. The live Chrome and Canva combination still needs testing. Existing elements and multi-page selections are outside this command.
 
+## Replace Canva text and undo
+
+In Chrome, keep one page visible. Put the text cursor in an existing short line of design text, or select the entire line. A partial selection is refused. For a box containing “Coastal Walks”, say “Proxa, change Canva text from Coastal Walks to Ocean Views”.
+
+* Say the entire original wording. Letter case can differ. Punctuation and spacing must match. The word “to” separates the two phrases and cannot occur as a separate word inside either phrase. Each side is limited to 240 UTF-16 units.
+* The replacement uses the recognised case, punctuation and spacing. Check the result on screen. Canva can save changes automatically.
+* After verification, keep the same field focused. As the next command within 30 seconds, say “Proxa, undo Canva edit” or “Proxa, undo Canva”. Proxa restores the original characters only if that same field still contains the exact verified replacement. This does not undo element creation, restore styling or invoke a global keyboard shortcut.
+
+Proxa checks the focused field and selection metadata locally at speech onset. For a revision it reads the eligible field, compares the original, selects the whole value if needed and attempts one write. If a safeguard fails after selection, text may still be selected. Review the design before pressing keys or repeating a request.
+
+The original and replacement stay in memory for one undo opportunity. Stop, an unrelated command, a failed capture, an app or desktop switch, or expiry removes that opportunity. Undo consumes it even if verification fails. A later Stop cannot recall a write already sent. These commands still need live testing on a disposable design.
+
 ## Interrupt a command
 
 During continuous Drive, the X stays in place between commands. A filled microphone means capture is active. An outlined microphone means capture is off. You can still select the X to cancel a pending restart.

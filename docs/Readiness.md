@@ -135,3 +135,5 @@ Version 0.77.0 holds at 44%. Test the picker on a real Canva gallery in Chrome w
 Version 0.78.0 holds at 44%. Verify a public template copy and a placeholder in a disposable Canva design with consent. Confirm the actual Chrome button roles, tab switches, duplicate handling, focus, autosave effects, VoiceOver, microphone rearming and Stop before dispatch. Custom text entry, result verification and export remain open.
 
 Version 0.79.0 holds at 44%. Verify both spoken text insertions on a disposable design with consent. Confirm Chrome exposes a labelled page, editable text area, writable selection and exact readback. Check interruption before and after placeholder creation, changed focus, slow page updates and cloud autosave effects. Existing text edits, hands-free undo and export remain open.
+
+Version 0.80.0 holds at 44%. Trial a replacement and a spoken undo in a disposable Canva design. Verify the focused field, the actual selection and readback attributes, formatting, autosave, late cancellation and a tab switch. Confirm no change after the original text is edited independently. Export and end-to-end design acceptance remain open.

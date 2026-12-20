@@ -1,6 +1,16 @@
-# Proxa 0.79.0 | Build record
+# Proxa 0.80.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Existing Canva text and undo
+
+Build 84 adds addressed whole-field replacement and single-use undo. The Canva-only capture path can bind focused DIV text areas without reading their contents. Other Chrome readers keep their editable-field exclusions. The existing-field path checks the active signed Chrome process, window, web area, address, design page, focus, selection and full text before dispatch. Revalidation after selecting the whole field uses a fresh bounded check and yields for cancellation. Only an exact readback makes an undo available. The previous and replacement strings are retained in memory for at most a 30 second undo window. They are excluded from the activity log. No new dependency.
+
+An edit can leave text selected if Chrome becomes unavailable after selection. Proxa warns rather than issuing a second write. Live microphone use, visible changes in a real design, styling, cloud synchronisation and accessibility field testing remain unverified.
+
+All 7,944 core checks, 46 component tests, four continuous Drive simulations and 700 simulated Escape trials passed. The first generated “Proxa undo Canva edit” lost the final word. The shorter command is now accepted only for a current verified Canva replacement. Both undo samples and the replacement phrase passed. The generated Drive suite matched 48 of 50. “Show Canva templates” and “Proxa go to the in point” missed. Use “Show templates” and “Proxa go to In point”. All 26 standalone interruption samples cancelled with 24 exact matches and all six interrupted commands were blocked. The accelerated general “Proxa stop” check returned code 10 after safe cancellation without an exact phrase match. General Chrome reached review only. These tests do not demonstrate live desktop control.
+
+## Previous build 0.79.0 | Dictation into new Canva elements
 
 ## Dictation into new Canva elements
 

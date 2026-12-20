@@ -1,6 +1,8 @@
-# Proxa 0.79.0 | Voice control for Mac
+# Proxa 0.80.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+In a disposable Canva design, focus an editable text box containing “Coastal Walks”. In Self Drive, say **Proxa, change Canva text from Coastal Walks to Ocean Views**. If verified, say **Proxa, undo Canva edit** as the next command within 30 seconds. This can change an autosaved design. [Check the limits](docs/Drive.md#replace-canva-text-and-undo).
 
 With one page visible in a disposable Canva design and the Text panel open in Chrome, try **Proxa, add a heading saying Coastal Walks**. The new Self Drive command can change an autosaved design. Check the page before repeating. [Canva dictation](docs/Drive.md#dictate-into-a-new-canva-box) explains the safeguards and limits.
 
