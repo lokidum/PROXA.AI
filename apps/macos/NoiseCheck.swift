@@ -19,6 +19,7 @@ import AVFoundation
             ("interrupt-polite", .stop), ("interrupt-urgent", .stop),
             ("release-interrupt-polite", .stop), ("release-interrupt-urgent", .stop),
             ("lost-interrupt-polite", .stop), ("lost-interrupt-urgent", .stop),
+            ("interrupt-pausedPlease", .stop), ("interrupt-pausedNow", .stop), ("interrupt-pausedPolite", .stop),
             ("control-separate", .stop), ("control-literal", .literal),
             ("control-time", .time), ("control-chrome", .chrome),
             ("control-confirmSearch", .confirmSearch), ("control-confirmOpen", .confirmOpen)
@@ -166,7 +167,7 @@ import AVFoundation
         let mode = general ? "General" : "Drive"
         standalone.report(mode + " standalone Stop samples",expected:12)
         paused.report(mode + " paused search",expected:1)
-        commands.report(mode + " interrupted commands",expected:15)
+        commands.report(mode + " interrupted commands",expected:18)
         if let first = failures.first { throw TestFailure.failedStep(first) }
     }
 }

@@ -31,10 +31,38 @@ struct GuidedCheck {
             let end: TimeInterval
         }
 
-        // Only the trailing word can be an isolated interruption. Inspect
+        // A single result can contain both the request and a new Stop phrase.
+        // Accept only complete timed runs. Never split a payload inside a run.
+        private func modifiedStop(_ words:[Word]) -> String? {
+            guard let last = words.last, validRange(last.start,last.end) else { return nil }
+            let tokens = last.text.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+            guard let end = tokens.last, end == "stop" || end == "please" || end == "now" else { return nil }
+            let length = tokens.count == 2 ? 1 : 2
+            guard words.count >= length else { return nil }
+            let tail = words.suffix(length)
+            guard let first = tail.first, validRange(first.start,first.end),
+                  length == 1 || first.end <= last.start else { return nil }
+            let boundary:TimeInterval?
+            if let previous = words.dropLast(length).last {
+                guard validRange(previous.start,previous.end),
+                      previous.text.contains(where:{ $0.isLetter || $0.isNumber }) else { return nil }
+                boundary = previous.end
+            } else { boundary = lastEnd }
+            guard let boundary, first.start >= boundary + 0.35 else { return nil }
+            let phrase = tail.map(\.text).joined(separator:" ")
+            let parts = phrase.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+            guard parts == ["stop","please"] || parts == ["stop","now"] || parts == ["please","stop"] else { return nil }
+            return phrase
+        }
+
+        // Only a trailing interruption qualifies. Inspect
         // volatile timing on a copy so later revisions replace it completely.
         mutating func interruption(words:[Word], combined:String, final:Bool, literalNote:Bool = false) -> String? {
-            guard let last = words.last else { return nil }
+            guard !delivered, let last = words.last else { return nil }
+            if let phrase = modifiedStop(words) {
+                delivered = true
+                return phrase
+            }
             if StopEvidence(last.text) == .bare && VoiceSession.interrupts(combined,literalNote:literalNote) {
                 return combined
             }

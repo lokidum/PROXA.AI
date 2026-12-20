@@ -71,6 +71,52 @@ private func checkSegmentTiming() {
     check(revised.interruption("stop",final:true,start:1.6,end:2) == nil,"measure the pause from the latest final")
 }
 
+private func checkPausedStopPhrases() {
+    typealias Word = GuidedCheck.SegmentStop.Word
+    let prefix = Word(text:"bus",start:0.3,end:0.65)
+    for (first,second) in [("Stop","please"), ("Stop","now"), ("Please","stop")] {
+        let phrase = first + " " + second
+        let combined = "Search for bus " + phrase
+        for final in [false,true] {
+            for start in [0.65, (1.0).nextDown, 1.0, 1.1] {
+                let pair = [Word(text:first,start:start,end:1.2), Word(text:second,start:1.2,end:1.5)]
+                let single = [Word(text:phrase,start:start,end:1.5)]
+                for suffix in [pair,single] {
+                    for committed in [false,true] {
+                        var gate = GuidedCheck.SegmentStop()
+                        if committed {
+                            _ = gate.interruption(words:[prefix],combined:"Search for bus",final:true)
+                        }
+                        let words = committed ? suffix : [prefix] + suffix
+                        let signal = gate.interruption(words:words,combined:combined,final:final)
+                        let expected = start >= 1 ? Command.normal(phrase) : nil
+                        check(signal.map(Command.normal) == expected,"require 350 ms before the complete Stop phrase")
+                        if expected != nil {
+                            check(gate.interruption(words:words,combined:combined,final:true) == nil,"deliver a paused phrase only once")
+                        }
+                    }
+                }
+            }
+        }
+        let suffix = [Word(text:first,start:1,end:1.2), Word(text:second,start:1.2,end:1.5)]
+        var revision = GuidedCheck.SegmentStop()
+        _ = revision.interruption(words:[prefix],combined:"Draft bus",final:false)
+        check(revision.interruption(words:suffix,combined:"Draft bus " + phrase,final:true) == nil,"discard the timing of a revised draft")
+        var note = GuidedCheck.SegmentStop()
+        check(note.interruption(words:[prefix] + suffix,combined:"bus " + phrase,final:true,literalNote:true).map(Command.normal) == Command.normal(phrase),"support a separate interruption in a literal note")
+        for (start,end) in [(1.1,1.5), (1.2,1.1), (Double.nan,1.5), (1.2,Double.infinity)] {
+            var invalid = GuidedCheck.SegmentStop()
+            let words = [prefix,suffix[0],Word(text:second,start:start,end:end)]
+            check(invalid.interruption(words:words,combined:combined,final:true) == nil,"reject overlapping or invalid modifier timing")
+        }
+    }
+    for start in [0.9,1.6] {
+        var gate = GuidedCheck.SegmentStop()
+        let words = [prefix,Word(text:"stop",start:0.65,end:0.9),Word(text:"please",start:start,end:1.8)]
+        check(gate.interruption(words:words,combined:"bus stop please",final:true,literalNote:true) == nil,"a pause after bus stop does not interrupt a literal note")
+    }
+}
+
 private func checkExtendedWakeStop() {
     for ending in ["please", "now"] {
         let tail = "Stop, " + ending + "!"
@@ -104,6 +150,7 @@ private func checkExtendedWakeStop() {
 func runGuidedTests() {
     checkExtendedWakeStop()
     checkSegmentTiming()
+    checkPausedStopPhrases()
     for split in [true,false] {
         var gate = GuidedCheck.WakeGate()
         for text in ["Draft bus stop", "Proxy stop", "Stop", "Open Chrome", "Proxa stop tomorrow"] {
