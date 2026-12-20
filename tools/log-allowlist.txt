@@ -1,0 +1,39 @@
+# One entry per line: path[count]:reason. The count pins how many log calls the file may hold.
+# Everything listed runs only in a command-line check or trial mode and prints fixed pass lines,
+# counts or timings. Nothing here prints a transcript, field value, screen text or model output.
+# A call that could print any of those must not be listed; remove it or wrap it in #if DEBUG.
+apps/macos/AppRouteCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/AppSwitcherCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/BrowserBoundaryCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/BrowserGuideRun.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/BubbleState.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/DirectControlFlow.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/DraftHandoff.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/DraftWordings.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/DrivePairFlow.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/DriveReview.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/DriveSession.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/ExamplePlayer.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/ImageCheck.swift[2]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/LaunchFlow.swift[3]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/LearningCoach.swift[2]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/MeetingCapture.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/NativeSearch.swift[4]:prints only when the diagnostic flag is set, which only the --agent-notes-trial mode passes; fixed status words and a stage enum
+apps/macos/Numbers.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/PlanCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/PointLesson.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/PointerDriver.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/ProxaPointer.swift[2]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/ScreenAccess.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/SearchCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/SnapshotReaderCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/SpeechFixture.swift[3]:--speech-fixture mode only; prints the recogniser name, a timing and an interruption category, never recognised words
+apps/macos/SpokenWordings.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/StopCheck.swift[4]:--stop-benchmark and check modes only; prints fixed lines and median, p95 and max timings
+apps/macos/SwitchCheck.swift[2]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/TutorRequest.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/VideoSession.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/VoiceInputBoundary.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/WindowCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/WordCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/main.swift[15]:command-line check modes only (--teacher-voice-check, --chrome-access-check, --control-goal-check, --lesson-ring-check, --check); fixed words, booleans, a voice name and timings, no transcript or field text
