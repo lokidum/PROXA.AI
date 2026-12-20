@@ -1,6 +1,14 @@
-# Proxa 0.85.0 | Build record
+# Proxa 0.86.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Voice recovery for two-step commands and Premiere marks
+
+Build 90 keeps the live recognition vocabulary unchanged. A bounded local second reading is available for a specific Preview and Canva misrecognition. Every missing word must be supported by the original segment alternatives, without a competing app or destination. A separate recogniser must then supply the full command in its top final reading. Its vocabulary includes product names only. The ordinary Stop checks, complete audio limit, cancellation and app identity checks still apply. Otherwise Drive can suggest splitting the request. The app never executes an alternative on its own.
+
+The first generated Australian run matched 58 of 60 commands with other speech tests running. Preview failed in that run, passed after the preceding five commands, passed six consecutive isolated repeats and passed on a separate full run. That final run matched 59 of 60, with both similar post template requests rejected and both delayed checks passing. The reason for the intermittent Preview miss is unproven. The longer Premiere In point request still produced a retry instead of navigation. Both new “go to mark” commands passed. These tests compare intent only, without executing desktop actions.
+
+The signed build, smoke tests, 8,353 core checks, 46 component tests, four simulated Drive sequences and 700 software Escape trials passed. All 26 generated noisy interruptions cancelled with 24 exact phrases. The accelerated general wake sample returned code 10 for cancellation on a variant. The separate practice and rolling wake checks passed. No live microphone, personal app or editing project was used.
 
 ## Checking visible changes after a command
 

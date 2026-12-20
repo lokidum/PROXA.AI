@@ -1,4 +1,4 @@
-# Proxa 0.85.0 | Voice control for Mac
+# Proxa 0.86.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -10,7 +10,7 @@ In Self Drive, say **Proxa, open Notes and search for coastal walks** to use the
 
 To choose the web, say **Proxa, open Notes then search Google for coastal walks**. Drive checks both apps before it opens Notes, then sends the search to Chrome. [Supported app pairs and privacy](docs/Drive.md#open-an-app-and-continue-in-chrome).
 
-For Canva’s gallery, try **Show templates**. For Premiere marks, say **Proxa, go to In point** or **Proxa, go to Out point**. If the target sounds unclear, Proxa can prompt you to repeat it without moving the playhead.
+For Canva’s gallery, try **Show templates**. For Premiere marks, say **Proxa, go to mark in** or **Proxa, go to mark out**. If the target sounds unclear, Proxa can prompt you to repeat it without moving the playhead.
 
 Self Drive can request a Canva download in Chrome. Say **Proxa, download Canva as PNG** for all pages. This is experimental. [Check the required settings](docs/Drive.md#download-a-canva-design) before trying it.
 

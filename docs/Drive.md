@@ -46,6 +46,9 @@ In Self Drive, say both steps together. Start with “Proxa” even when the wak
 * “Proxa, open Calculator then browse news”
 * “Proxa, open Music then search YouTube for jazz”
 * “Proxa, open TextEdit then open a new tab”
+* “Proxa, open Preview then open Canva poster templates”
+
+For the Preview command, say both instances of “open” and the full word “poster”. If the first reading drops a word, Proxa can check the same audio locally when the alternatives support the complete request. The second recogniser must hear the entire command, including “Proxa”. This check uses a short in-memory buffer. It does not record a file or send audio to a server. If Proxa asks you to split the request, say “Proxa, open Preview”, wait for listening to resume, then say “Proxa, open Canva poster templates”. Switching away and back while speaking invalidates the request.
 
 The first app can be Calculator, Calendar, Contacts, Finder, Maps, Music, Notes, Photos, Preview, Reminders, Safari or TextEdit. Both applications must pass local signing checks. Opening an app may show its previous windows. Proxa does not read the contents of that app for the second step.
 
@@ -143,7 +146,7 @@ For hands-free navigation, open a sequence and target the tracks you want to rev
 Switch to Self Drive. Keep the editor in front, with no text field selected.
 
 * Say “Proxa, next cut” or “Proxa, previous cut” to move the playhead to a neighbouring edit.
-* Say “Proxa, go to In point” or “Proxa, go to Out point” to revisit an existing mark. Leave out “the” for more reliable recognition. If Proxa hears “employment” or “end point” in this request with the same Premiere window still active, it can show both shorter phrases. It does not guess which mark you meant.
+* Say “Proxa, go to mark in” or “Proxa, go to mark out” to revisit an existing mark. “Proxa, go to In point” and “Proxa, go to Out point” also work. These commands never set or clear marks. Leave out “the” for more reliable recognition. If Proxa hears “employment” or “end point” in this request with the same Premiere window still active, it can show both shorter phrases. It does not guess which mark you meant.
 
 These commands do not create marks, split clips or trim footage. They require an English Program Monitor and a visible, enabled button with the exact control name exposed to macOS Accessibility. Proxa will not guess a keyboard shortcut. Check where the playhead landed before repeating a request.
 
