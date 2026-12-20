@@ -137,3 +137,5 @@ Version 0.78.0 holds at 44%. Verify a public template copy and a placeholder in 
 Version 0.79.0 holds at 44%. Verify both spoken text insertions on a disposable design with consent. Confirm Chrome exposes a labelled page, editable text area, writable selection and exact readback. Check interruption before and after placeholder creation, changed focus, slow page updates and cloud autosave effects. Existing text edits, hands-free undo and export remain open.
 
 Version 0.80.0 holds at 44%. Trial a replacement and a spoken undo in a disposable Canva design. Verify the focused field, the actual selection and readback attributes, formatting, autosave, late cancellation and a tab switch. Confirm no change after the original text is edited independently. Export and end-to-end design acceptance remain open.
+
+Version 0.81.0 holds at 44%. Trial both download commands on a disposable design. Check the actual Chrome Accessibility roles, popup markers, format choices, all pages, PDF notes and file contents. Interrupt at each panel, switch tabs and confirm no later press. Verify payment warnings with fixtures only. End to end acceptance remains open.

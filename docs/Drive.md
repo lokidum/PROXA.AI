@@ -1,5 +1,16 @@
 # Proxa Drive
 
+## Download a Canva design
+
+In Self Drive, keep the Canva editor in the foreground in Chrome with Accessibility enabled. Leave text editing first. Choose a disposable design for the first trial. Both commands request **all pages** immediately.
+
+* “Proxa, download Canva as PNG”
+* “Proxa, download Canva as PDF Standard”
+
+Proxa checks for a Share popup on the toolbar, a separate Download popup in Share and a Download settings panel. You can also start with the settings panel open. Proxa can open File type and choose the requested format. The change may persist in Canva. Select pages must already show All pages. For a PDF, Include notes must be visibly off. Other settings remain as configured. Proxa stops if it detects purchase prompts, ambiguous controls or missing evidence. Some English labels and panel structures may differ in live Canva.
+
+Say “Stop” or press Option Escape to cancel remaining steps. A press already sent cannot be recalled. “Download requested” means Chrome accepted the final button press. Check Chrome for completion, a save prompt or an error before repeating. Proxa does not choose a destination, inspect your downloads or dismiss a browser prompt.
+
 ## Choose a Canva template
 
 1. In Self Drive say “Proxa, open Canva Instagram post templates”. You can also ask for Canva templates, poster templates or presentation templates.

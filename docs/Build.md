@@ -1,6 +1,14 @@
-# Proxa 0.80.0 | Build record
+# Proxa 0.81.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Canva downloads
+
+Build 85 adds explicit Self Drive requests for PNG and PDF Standard exports of all pages. A bounded sequence checks Chrome identity, the original design, panel ancestry, selected settings, focus and the hit target before dispatch. No control is pressed twice in a sequence. The sequence expires after 12 seconds and shares the editor cancellation token. A successful press is reported as a request only.
+
+Synthetic browser trees cover the toolbar, Share, Download, format changes, nested prices, repeated controls, changed page choices and PDF notes. Live Chrome panel names, timing, file creation and Stop during a real export still need verification.
+
+Local verification passed 7,979 core checks, 46 component tests, four simulated Drive sequences, 600 streamed Escape trials and 100 software Stop trials. All 26 generated noisy interruptions cancelled safely, with 24 exact phrases. The accelerated general speech check returned 10 because “Proxa stop” cancelled without an exact match. Australian Drive speech matched 50 of 52 after accepting “Canva’s” for “Canva as” in the two exact export requests. “Show Canva templates” and “Proxa go to the in point” still missed. No live microphone, Canva account or download was used.
 
 ## Existing Canva text and undo
 

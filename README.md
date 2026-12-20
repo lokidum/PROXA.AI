@@ -1,6 +1,8 @@
-# Proxa 0.80.0 | Voice control for Mac
+# Proxa 0.81.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+Self Drive can now request a Canva download in Chrome. Say **Proxa, download Canva as PNG** for all pages. This is experimental. [Check the required settings](docs/Drive.md#download-a-canva-design) before trying it.
 
 In a disposable Canva design, focus an editable text box containing “Coastal Walks”. In Self Drive, say **Proxa, change Canva text from Coastal Walks to Ocean Views**. If verified, say **Proxa, undo Canva edit** as the next command within 30 seconds. This can change an autosaved design. [Check the limits](docs/Drive.md#replace-canva-text-and-undo).
 
