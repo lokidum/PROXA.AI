@@ -1,5 +1,7 @@
 import SwiftUI
 import AppKit
+import AVFoundation
+import Combine
 
 enum ProxaMode:String,CaseIterable {
     case selfDrive = "Self-drive", assisted = "Assisted drive", guide = "Guide mode", learn = "Learning mode"
@@ -102,8 +104,9 @@ enum ProxaMode:String,CaseIterable {
                             .onChange(of:automaticGuides) { _, enabled in if !enabled { owner.tutor.clear() } }
                         Text("Name an app and a topic to let Proxa choose one article from Apple, Blender, Image-Line, Ableton, Audacity, LibreOffice or Microsoft. The site sees your IP, topic and request time. Questions and screen content stay on this Mac.")
                             .font(.caption).foregroundStyle(palette.textSecondary).fixedSize(horizontal:false,vertical:true)
-                        Toggle("Read creative app controls visually",isOn:$vision)
-                        Text("Guide and Learn can read toolbar controls locally with Screen Recording permission. Pointer questions use a small crop. No images are saved.").font(.caption).foregroundStyle(palette.textSecondary)
+                    }
+                    group("Permissions") {
+                        permissionControls
                     }
                     group("Pointer and captions") {
                         Toggle("Show coaching hints",isOn:$hints)
@@ -116,6 +119,67 @@ enum ProxaMode:String,CaseIterable {
                 }.padding(.trailing, 4)
             }
         }.padding(20).frame(width:400,height:530).buttonStyle(.plain).glass(24, adaptive: true)
+        .onAppear(perform: refreshAccess)
+        .onChange(of: vision) { _, _ in refreshAccess() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshAccess()
+        }
+        // The floating panel can become key without activating the app.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification, object: owner.panel)) { _ in
+            refreshAccess()
+        }
+    }
+
+    private func refreshAccess() {
+        owner.model.refresh()
+        owner.model.screenAccess = ScreenAccess.status(enabled: vision, supported: ScreenAccess.supported,
+                                           accessibility: owner.model.accessibility,
+                                           preflight: CGPreflightScreenCaptureAccess)
+        if owner.model.screenAccess != .needsScreenRecording { owner.model.requestedScreenAccess = false }
+    }
+
+    private func requestScreenAccess() {
+        refreshAccess()
+        guard vision, owner.model.screenAccess == .needsScreenRecording else { return }
+        owner.model.requestedScreenAccess = true
+        _ = CGRequestScreenCaptureAccess()
+        refreshAccess()
+    }
+
+    @ViewBuilder private var permissionControls: some View {
+        let model = owner.model
+        Toggle("Read creative app controls visually", isOn: $vision)
+            .disabled(!ScreenAccess.supported)
+        Text(owner.model.screenAccess.detail)
+            .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+        if owner.model.screenAccess == .needsScreenRecording {
+            if owner.model.requestedScreenAccess {
+                Text("In System Settings, open Privacy & Security, then Screen Recording. Allow Proxa and reopen it if prompted.")
+                    .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                row("Open Screen Recording settings", "gearshape") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            } else {
+                row("Request Screen Recording", "display", requestScreenAccess)
+            }
+        }
+        if model.accessibility {
+            Label("Accessibility allowed", systemImage: "checkmark.circle")
+        } else {
+            row("Allow Accessibility", "accessibility", owner.access)
+        }
+        switch model.mic {
+        case .authorized:
+            Label("Microphone allowed", systemImage: "checkmark.circle")
+        case .restricted:
+            Label("Microphone restricted by this Mac", systemImage: "lock")
+        default:
+            row(model.mic == .denied ? "Open microphone settings" : "Allow microphone", "mic", owner.enableMic)
+                .disabled(model.active || model.probing || model.checking)
+        }
+        row("Check permissions again", "arrow.clockwise", refreshAccess)
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

@@ -588,6 +588,7 @@ final class Strip: NSPanel {
             approve(late.id)
             precondition(island.request == nil && model.status.contains("expired"))
             LearningScreen.check()
+            ScreenAccess.check()
             pointLesson.check(self)
             checkHistory()
             checkWordFlow()
