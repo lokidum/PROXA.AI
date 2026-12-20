@@ -161,3 +161,7 @@ Version 0.89.0 holds at 44%. The [full release goal](CompletionGoal.md) includes
 Version 0.90.0 holds at 44%. A disposable nonactivating panel passed real Window Server identity and position checks on two displays at different backing scales. It remained the same window across a move, resize and display transfer. No user input was sent. This does not verify live microphone targeting, overlay pixel alignment, changing tabs or selection, switch input or gaze hardware.
 
 Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the same results. Start “show results” in one and finish in the other. Repeat during selection, then test switching away and back, changed focus, scrolling, zoom, navigation within a page and an unchanged successful selection. Repeat with a public Canva gallery. Test selection changes in a disposable design. The initial focus sample cannot detect every change to content inside a reused web area.
+
+## Build 97 | 0.92.0
+
+44% of the weighted MVP. Pointer identity and selection fixtures passed. Live click, drag approval, scroll, selection changes, blocked valid commands, physical Stop and microphone trials remain open. See [the release goal](NextGoal.md). Full release is unverified.

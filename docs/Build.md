@@ -1,6 +1,14 @@
-# Proxa 0.91.0 | Build record
+# Proxa 0.92.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Spoken pointer targets
+
+Build 97 checks the Accessibility hit at the original click and scroll locations, window, focus, roles, frames and native selection offsets. Drive samples at speech onset and Talk Once at capture start. The 24 ms sampling budget can expire, especially on busy apps. It is not a measured latency guarantee. No selected text, labels or pixels are needed for this check. Reused elements with unchanged metadata can still represent new content. See [the next goal](NextGoal.md) for real Mac trials.
+
+Local verification on the environment above passed ./test.sh (9,186 core checks plus integration checks), the development build, strict signature, notice comparison and smoke tests. The synthetic Escape benchmark recorded zero failures in 100 trials. Another 100 working-state stops had a full event p95 of 7.190 ms and maximum of 8.274 ms. These exclude physical input and live speech. tools/check-speech.sh returned 10. The general recogniser cancelled on a variant of Proxa stop. Bare Stop, practice and rolling checks matched. No new third-party code.
+
+tools/check-rehearsal.sh --stress passed both generated speech steps and 600 simulated Escape interruptions during capture and finalisation. Highest group p95 was 0.62 ms and maximum test event time was 3.05 ms. No physical keys or microphone were used.
 
 ## Chrome focus and page identity
 
