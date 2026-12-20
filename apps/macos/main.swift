@@ -435,6 +435,11 @@ final class Strip: NSPanel {
             Task { await agentChromeTrial() }
             return
         }
+        if (3...4).contains(arguments.count), arguments[1] == "--agent-plan-trial" {
+            item.isVisible = false
+            Task { await agentPlanTrial(arguments[2]) }
+            return
+        }
         if arguments.contains("--agent-action-check") {
             item.isVisible = false
             Task { await checkAgentActions(arguments) }
