@@ -1,5 +1,24 @@
 import Foundation
 
+/// The only preferences that can be stored. A closed list with a closed set of values each, so free text
+/// cannot be routed into memory through a preference.
+enum MemoryPreference: String, CaseIterable {
+    case speechPace = "speech.pace"
+    case lessonVoice = "lesson.voice"
+    case dockSide = "dock.side"
+    case captionSize = "caption.size"
+    case coachingHints = "coach.hints"
+
+    func accepts(_ value: String) -> Bool {
+        switch self {
+        case .speechPace: ["gentle", "natural", "quick"].contains(value)
+        case .lessonVoice, .coachingHints: ["on", "off"].contains(value)
+        case .dockSide: ["left", "right"].contains(value)
+        case .captionSize: Int(value).map { (20...48).contains($0) && String($0) == value } ?? false
+        }
+    }
+}
+
 /// The only things Proxa remembers between runs, all of them put there by the person.
 /// There is deliberately no field for drafts, dictation, transcripts, screen text or audio.
 struct MemorySnapshot: Codable, Equatable {
@@ -29,13 +48,11 @@ struct MemorySnapshot: Codable, Equatable {
 
     // MARK: Limits
 
-    static let maxPreferences = 100
+    static let maxPreferences = MemoryPreference.allCases.count
     static let maxVocabulary = 100
     static let maxSnippets = 100
     static let maxRoutines = RoutineBook.maxRoutines
     static let maxCorrections = 200
-    static let maxKey = 60
-    static let maxPreferenceValue = 200
     static let maxSnippetName = 60
     static let maxSnippetText = 2000
     static let maxBundle = 255
@@ -46,13 +63,8 @@ struct MemorySnapshot: Codable, Equatable {
 
     private static func normalised(_ text: String) -> String { PackText.normalised(text) }
 
-    static func validPreferenceKey(_ key: String) -> Bool {
-        (1...maxKey).contains(key.utf8.count) &&
-            key.utf8.allSatisfy { ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 46 || $0 == 45 || $0 == 95 }
-    }
-
-    static func validPreferenceValue(_ value: String) -> Bool {
-        value.utf8.count <= maxPreferenceValue && PackText.plain(value, limit: maxPreferenceValue)
+    static func validPreference(_ key: String, _ value: String) -> Bool {
+        MemoryPreference(rawValue: key)?.accepts(value) ?? false
     }
 
     static func validSnippetName(_ name: String) -> Bool {
@@ -84,7 +96,7 @@ struct MemorySnapshot: Codable, Equatable {
     /// Every record valid, within its limit, and no duplicate keys.
     var isValid: Bool {
         guard preferences.count <= Self.maxPreferences,
-              preferences.allSatisfy({ Self.validPreferenceKey($0.key) && Self.validPreferenceValue($0.value) }),
+              preferences.allSatisfy({ Self.validPreference($0.key, $0.value) }),
               vocabulary.count <= Self.maxVocabulary, snippets.count <= Self.maxSnippets,
               routines.count <= Self.maxRoutines, corrections.count <= Self.maxCorrections else { return false }
         var seen = Set<String>()
@@ -113,10 +125,9 @@ struct MemorySnapshot: Codable, Equatable {
 
     // MARK: Edits (each returns false and changes nothing when the record would be invalid)
 
-    @discardableResult mutating func setPreference(_ key: String, _ value: String) -> Bool {
-        guard Self.validPreferenceKey(key), Self.validPreferenceValue(value),
-              preferences[key] != nil || preferences.count < Self.maxPreferences else { return false }
-        preferences[key] = value
+    @discardableResult mutating func setPreference(_ preference: MemoryPreference, _ value: String) -> Bool {
+        guard preference.accepts(value) else { return false }
+        preferences[preference.rawValue] = value
         return true
     }
 
@@ -132,6 +143,8 @@ struct MemorySnapshot: Codable, Equatable {
         return true
     }
 
+    /// The one way a snippet is stored. Call it only from an explicit "save this snippet" action by the person,
+    /// never from dictation, a draft or a screen read.
     @discardableResult mutating func saveSnippet(name: String, text: String) -> Bool {
         guard Self.validSnippetName(name), Self.validSnippetText(text) else { return false }
         let key = Self.normalised(name)
@@ -161,6 +174,7 @@ struct MemorySnapshot: Codable, Equatable {
     /// A new routine is stored unreviewed. Replacing a routine of the same name resets the review flag too,
     /// so changed steps are always seen once before they run.
     @discardableResult mutating func saveRoutine(_ routine: Routine) -> Bool {
+        let routine = routine.wholeSecond
         guard routine.isValid else { return false }
         let key = Self.normalised(routine.name)
         if let at = routines.firstIndex(where: { Self.normalised($0.routine.name) == key }) {
@@ -179,10 +193,11 @@ struct MemorySnapshot: Codable, Equatable {
         return true
     }
 
-    /// Counts a completed, reviewed replay.
-    @discardableResult mutating func markReplayed(_ name: String) -> Bool {
-        let key = Self.normalised(name)
-        guard let at = routines.firstIndex(where: { Self.normalised($0.routine.name) == key }) else { return false }
+    /// Counts a completed, reviewed replay of exactly this routine. A record that was replaced since the replay
+    /// began (different steps, bundle, host or creation time) is left needing review.
+    @discardableResult mutating func markReplayed(_ routine: Routine) -> Bool {
+        let routine = routine.wholeSecond
+        guard let at = routines.firstIndex(where: { $0.routine == routine }) else { return false }
         routines[at].markReplayed()
         return true
     }
@@ -204,7 +219,7 @@ struct MemorySnapshot: Codable, Equatable {
             if !ok { report.dropped += 1 } else if existed { report.replaced += 1 } else { report.added += 1 }
         }
         for (key, value) in other.preferences.sorted(by: { $0.key < $1.key }) {
-            note(preferences[key] != nil, setPreference(key, value))
+            note(preferences[key] != nil, MemoryPreference(rawValue: key).map { setPreference($0, value) } ?? false)
         }
         for item in other.vocabulary {
             let existed = vocabulary.contains { Vocabulary.Entry(heard: $0.heard, spelling: "x", saved: true)?.id == Vocabulary.Entry(heard: item.heard, spelling: "x", saved: true)?.id }
@@ -229,6 +244,15 @@ struct MemorySnapshot: Codable, Equatable {
 
     /// "Forget everything": an empty snapshot. The store also deletes the file and the key.
     mutating func forgetEverything() { self = .empty }
+}
+
+private extension Routine {
+    /// The stored form keeps whole seconds, so a routine compares equal before and after a save and reload.
+    var wholeSecond: Routine {
+        var copy = self
+        copy.created = Date(timeIntervalSince1970: created.timeIntervalSince1970.rounded(.down))
+        return copy
+    }
 }
 
 /// The versioned wire format. The version is outside the payload so a newer file is recognised and
@@ -280,5 +304,28 @@ enum MemoryCodec {
     static func exportJSON(_ snapshot: MemorySnapshot) -> Data? {
         guard snapshot.isValid else { return nil }
         return try? encoder(pretty: true).encode(Envelope(version: version, memory: snapshot))
+    }
+}
+
+/// A short plain header before the sealed box: magic bytes and a one byte format version. It is checked
+/// before any decryption, so a file from a newer Proxa is recognised as newer and never as damaged.
+enum MemoryFileHeader {
+    static let magic = Data("PXMEM".utf8)
+    static let version: UInt8 = 1
+    static var current: Data { magic + Data([version]) }
+    static let maxFileBytes = 2 * 1024 * 1024
+
+    enum Parsed: Equatable {
+        case supported(body: Data)
+        case newer(Int)
+        case invalid
+    }
+
+    static func parse(_ file: Data) -> Parsed {
+        guard file.count > magic.count + 1, file.count <= maxFileBytes, file.prefix(magic.count) == magic else { return .invalid }
+        let found = file[file.startIndex + magic.count]
+        if found > version { return .newer(Int(found)) }
+        guard found == version else { return .invalid }
+        return .supported(body: Data(file.dropFirst(magic.count + 1)))
     }
 }

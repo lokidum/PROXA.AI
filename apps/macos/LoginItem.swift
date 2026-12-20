@@ -6,6 +6,7 @@ protocol LoginItemService {
     var state: LoginItemState { get }
     func register() throws
     func unregister() throws
+    func openSettings()
 }
 
 struct SystemLoginItem: LoginItemService {
@@ -20,6 +21,7 @@ struct SystemLoginItem: LoginItemService {
     }
     func register() throws { try SMAppService.mainApp.register() }
     func unregister() throws { try SMAppService.mainApp.unregister() }
+    func openSettings() { SMAppService.openSystemSettingsLoginItems() }
 }
 
 /// "Open Proxa at login". Off by default. It changes only when a person flips the switch, and the
@@ -32,6 +34,9 @@ struct LoginItem {
     var checkMode: Bool = CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") }
 
     var state: LoginItemState { service.state }
+
+    /// Opens System Settings at Login Items. Harmless in check mode, so it is not blocked.
+    func openSettings() { service.openSettings() }
 
     /// Applies the person's choice and returns the status read back afterwards.
     @discardableResult

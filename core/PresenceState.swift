@@ -99,55 +99,69 @@ struct PresenceMachine: Equatable {
     /// The state a settled machine rests in: asleep while anything holds it down, otherwise ready.
     var restingState: PresenceState { canBeAwake ? .ready : .asleep }
 
-    /// Applies one event and returns whether it was accepted. A refused event changes nothing.
+    /// What an event did. `cancelWork` is true exactly when this event ended work that was in flight, so the
+    /// caller must cancel it now. It is signalled once, on the move into `.stopped`, and never again.
+    struct Outcome: Equatable {
+        var accepted: Bool
+        var state: PresenceState
+        var cancelWork: Bool
+    }
+
+    /// Applies one event. A refused event changes nothing.
     @discardableResult
-    mutating func apply(_ event: PresenceEvent) -> Bool {
+    mutating func apply(_ event: PresenceEvent) -> Outcome {
+        let before = state
+        var accepted = true
+        var cancel = false
         switch event {
         case .stop:
             // Stop is accepted everywhere. Asleep there is nothing to cancel, so it stays asleep.
-            if state != .asleep { state = .stopped }
-            return true
+            if state != .asleep {
+                cancel = state.hasWorkToCancel
+                state = .stopped
+            }
         case .autoSleep(let reason):
             reasons.insert(reason)
-            state = .asleep
-            return true
+            if state.hasWorkToCancel {
+                // Work is running. Go through stopped so the caller cancels it, then rest asleep.
+                cancel = true
+                state = .stopped
+            } else {
+                state = .asleep
+            }
         case .autoClear(let reason):
-            guard reasons.contains(reason) else { return false }
-            reasons.remove(reason)
-            if state == .asleep && canBeAwake { state = .ready }
-            return true
+            if reasons.contains(reason) {
+                reasons.remove(reason)
+                if state == .asleep && canBeAwake { state = .ready }
+            } else { accepted = false }
         case .sleepPhrase:
-            // Thinking and acting need a Stop first, so a mis-heard phrase never drops work half done.
-            guard state == .ready || state == .listening || state == .waitingForYou || state == .stopped,
-                  !personAsleep else { return false }
-            personAsleep = true
-            state = .asleep
-            return true
+            if personAsleep {
+                accepted = false
+            } else if state == .asleep {
+                // Already asleep for a reason. Remember the request so it stays asleep when the reason clears.
+                personAsleep = true
+            } else if state == .ready || state == .listening || state == .waitingForYou || state == .stopped {
+                // Thinking and acting need a Stop first, so a mis-heard phrase never drops work half done.
+                personAsleep = true
+                state = .asleep
+            } else { accepted = false }
         case .wakePhrase:
-            guard state == .asleep, personAsleep else { return false }
-            personAsleep = false
-            // A lock, secure input or another app on the microphone still holds it asleep.
-            if canBeAwake { state = .ready }
-            return true
+            if state == .asleep && personAsleep {
+                personAsleep = false
+                // A lock, secure input or another app on the microphone still holds it asleep.
+                if canBeAwake { state = .ready }
+            } else { accepted = false }
         case .stopSettled:
-            guard state == .stopped else { return false }
-            state = restingState
-            return true
-        case .beginListening:
-            return move(from: [.ready], to: .listening)
-        case .heardNothing:
-            return move(from: [.listening], to: .ready)
-        case .heardSomething:
-            return move(from: [.listening], to: .thinking)
-        case .planned:
-            return move(from: [.thinking], to: .acting)
-        case .needsPerson:
-            return move(from: [.thinking, .acting], to: .waitingForYou)
-        case .personAnswered:
-            return move(from: [.waitingForYou], to: .thinking)
-        case .finished:
-            return move(from: [.thinking, .acting], to: .ready)
+            if state == .stopped { state = restingState } else { accepted = false }
+        case .beginListening: accepted = move(from: [.ready], to: .listening)
+        case .heardNothing: accepted = move(from: [.listening], to: .ready)
+        case .heardSomething: accepted = move(from: [.listening], to: .thinking)
+        case .planned: accepted = move(from: [.thinking], to: .acting)
+        case .needsPerson: accepted = move(from: [.thinking, .acting], to: .waitingForYou)
+        case .personAnswered: accepted = move(from: [.waitingForYou], to: .thinking)
+        case .finished: accepted = move(from: [.thinking, .acting], to: .ready)
         }
+        return Outcome(accepted: accepted, state: accepted ? state : before, cancelWork: cancel)
     }
 
     private mutating func move(from allowed: Set<PresenceState>, to next: PresenceState) -> Bool {

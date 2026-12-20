@@ -60,9 +60,10 @@ Needs a person at the Mac. Use a copy built to its own path, never the installed
 
 - Login item on a real restart: in Settings, Always on, switch on Open Proxa at login. Restart the Mac and log in. Pass: Proxa appears in the menu bar without being started, and the switch still reads on. Switch it off, restart again. Pass: Proxa does not open.
 - Default state: on a fresh copy the switch is off and System Settings, General, Login Items has no Proxa entry until the switch is used.
-- Approval state: if macOS asks for approval, the row must read "Requires approval in System Settings" with the switch off. Approve it in System Settings, return to Proxa. Pass: the row reads on without a relaunch. Remove Proxa in System Settings. Pass: the row reads off.
+- Approval state: if macOS asks for approval, the row must read "Requires approval in System Settings" with the switch off. Approve it in System Settings, return to Proxa. Pass: the row reads on without a relaunch. While waiting, the switch shows on with "Waiting for approval" and an Open Login Items settings button, and switching it off withdraws the request. Remove Proxa in System Settings. Pass: the row reads off.
 - Smoke and check launches: run `Proxa --smoke`. Pass: no Login Items entry appears.
 - Keychain prompt behaviour: on the first save of a snippet or routine, note whether macOS asks for the login keychain. Pass: at most one prompt, Deny leaves Memory reading "unavailable" and nothing is written to Application Support, Always Allow stops later prompts. Repeat with an ad hoc signed copy and a development signed copy, because the prompt differs.
+- Key location: after the first save, Settings says whether the key is in the data protection keychain or the login keychain. Note which one an ad hoc build and a development signed build get.
 - Encrypted file: after saving a snippet, open `~/Library/Application Support/co.nunik.proxa.local/memory/memory.bin` in a text editor. Pass: no readable words, mode 600.
 - Forget everything: save a spelling and a routine, choose Forget everything and confirm. Pass: the file is gone, Keychain Access has no "Proxa memory key" item, the summary reads zero for every kind, and a later save makes a new key.
 - Export: choose Export. Pass: readable JSON with the saved items and no key or draft text.

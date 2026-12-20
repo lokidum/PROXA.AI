@@ -9,6 +9,9 @@ struct Routine: Codable, Equatable {
         var target: String?
         var text: String?
         var words: [String]
+        /// Set when the target is content (a row, link or item) whose text was not kept. A replay of such a
+        /// step cannot find its control by name, so it always needs a person to confirm it.
+        var reviewFirst: Bool? = nil
     }
 
     typealias Turn = (op: AgentStep.Op, target: String?, text: String?, words: [String])
@@ -32,6 +35,9 @@ struct Routine: Codable, Equatable {
     ]
 
     static func target(label: String, role: ScreenSnapshot.Role) -> String { role.rawValue + ":" + label }
+
+    /// Rows, links and items hold content, such as a person's name in a list or a page title, not a control name.
+    static let contentRoles: Set<ScreenSnapshot.Role> = [.row, .link, .item]
 
     private static func parts(_ target: String) -> (role: ScreenSnapshot.Role, label: String)? {
         guard let colon = target.firstIndex(of: ":"),
@@ -82,7 +88,15 @@ struct Routine: Codable, Equatable {
                               words: turn.op == .menu ? turn.words : []))
         }
         let routine = Routine(name: name, bundle: bundle, host: host, created: created, steps: steps)
-        return routine.isValid ? routine : nil
+        guard routine.isValid else { return nil }
+        // Validated with the full labels above, then the labels of content roles are dropped before storing.
+        var kept = routine
+        for index in kept.steps.indices {
+            guard let target = kept.steps[index].target, let split = parts(target), contentRoles.contains(split.role) else { continue }
+            kept.steps[index].target = split.role.rawValue + ":"
+            kept.steps[index].reviewFirst = true
+        }
+        return kept.isValid ? kept : nil
     }
 
     /// The index of the one element with this role and exact label, or nil. Nil too when the snapshot is
