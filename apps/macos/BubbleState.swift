@@ -40,7 +40,23 @@ import Observation
         clearConfirmation()
     }
 
+    @ObservationIgnored private var observedCue = false
+    @ObservationIgnored private var observedBadge = false
+
+    func showObservedChange(_ message:String) {
+        showRetryCue(message)
+        confirm()
+        observedCue = true
+        observedBadge = true
+    }
+
+    func clearObservedChange() {
+        if observedCue { clearRetryCue() }
+        if observedBadge { clearConfirmation() }
+    }
+
     func clearRetryCue() {
+        observedCue = false
         retryExpiry?.cancel()
         retryExpiry = nil
         retryCue = nil
@@ -57,6 +73,7 @@ import Observation
     }
 
     func clearConfirmation() {
+        observedBadge = false
         confirmation?.cancel()
         confirmation = nil
         recent = .notice

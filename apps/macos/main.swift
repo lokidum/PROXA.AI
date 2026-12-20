@@ -69,6 +69,8 @@ final class Strip: NSPanel {
     var searchOffer: SearchOffer?
     var offerTimeout: Task<Void,Never>?
     var speechOrigin: AppIdentity?
+    var observationID: UUID?
+    var observationTask: Task<Void,Never>?
     var pairReceipt: UUID?
     var pairRun: DrivePairRun?
     var pairTask: Task<Void,Never>?
@@ -162,6 +164,7 @@ final class Strip: NSPanel {
     #endif
     private func bindSpeechTarget() {
         guard model.continuous else { return }
+        cancelObservation()
         cancelPair("Sequence interrupted")
         // A tap can stage a result after the first level but before a caption.
         if resultSession.opening { clearResults() }
@@ -690,13 +693,15 @@ final class Strip: NSPanel {
             }
             #endif
             checkDirectControl()
+            checkObservationCancellation()
             checkMeeting()
             print("Rail, approval, pause, wake, draft, undo, redo and stop passed")
             quit()
         }
     }
-    @objc private func pointSpaceChanged(_ notification:Notification) { speechOrigin = nil; clearSearchOffer(); cancelPair("Space changed. Sequence ended"); editorSession.cancel(); pointLesson.cancel(); clearResults() }
+    @objc private func pointSpaceChanged(_ notification:Notification) { cancelObservation(); speechOrigin = nil; clearSearchOffer(); cancelPair("Space changed. Sequence ended"); editorSession.cancel(); pointLesson.cancel(); clearResults() }
     @objc private func windowAppChanged(_ notification: Notification) {
+        cancelObservation()
         speechOrigin = nil
         clearSearchOffer()
         editorSession.cancel()

@@ -2,6 +2,7 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
+        cancelObservation()
         speechOrigin = nil
         clearSearchOffer()
         cancelPair()
@@ -138,6 +139,7 @@ import Cocoa
     }
 
     func recoverDrive() -> Bool {
+        cancelObservation()
         clearSearchOffer()
         cancelPair()
         editorSession.cancel()
@@ -175,6 +177,7 @@ import Cocoa
     }
 
     func driveHeard(_ raw:String) {
+        cancelObservation()
         cancelPair()
         driveRecovery = DriveRecovery()
         let capture = draftCapture

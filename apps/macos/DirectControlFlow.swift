@@ -201,8 +201,13 @@ private enum ControlLookup {
                                   wheel1:down ? -360 : 360,wheel2:0,wheel3:0),
               let hit = ControlLookup.hit(location,app:app,window:window,allowWindow:true),
               let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid),
-              plan.matches(origin,windowID:speechWindowID,hit:hit),
-              let fresh = ControlLookup.hit(location,app:app,window:window,allowWindow:true), CFEqual(fresh,hit),
+              plan.matches(origin,windowID:speechWindowID,hit:hit) else {
+            finish("Choose a visible scroll area")
+            return
+        }
+        let observation = DriveObservation.capture(origin:origin,id:speechWindowID,window:window,
+                                                    hit:hit,point:location,down:down)
+        guard let fresh = ControlLookup.hit(location,app:app,window:window,allowWindow:true), CFEqual(fresh,hit),
               let current = ControlLookup.window(app), CFEqual(window,current), canDirect(origin),
               pointerDriver.isCurrent(plan) else {
             finish("Choose a visible scroll area")
@@ -212,6 +217,7 @@ private enum ControlLookup {
         event.flags = []
         event.postToPid(origin.pid)
         finish("Scroll sent")
+        observeAction(observation)
     }
 
     private func directPointer(_ action:DirectControl,at point:CGPoint,origin:AppIdentity,expected:ControlLookup.Match?) {
@@ -275,6 +281,10 @@ private enum ControlLookup {
             return
         }
         defer { pointerDriver.cancel() }
+        let sidebar = info.labels.contains { ["show sidebar","hide sidebar"].contains($0.lowercased()) }
+        let observation = sidebar ? DriveObservation.capture(origin:origin,id:speechWindowID,window:window,
+                                                             hit:fresh,point:location,down:nil,
+                                                             sidebarShowing:info.labels.first?.lowercased() == "hide sidebar") : nil
         guard let latest = ControlLookup.describe(fresh), latest.labels == info.labels, latest.role == info.role,
               latest.frame == info.frame, canDirect(origin),
               let lastHit = ControlLookup.hit(location,app:app,window:window), CFEqual(lastHit,fresh),
@@ -282,6 +292,7 @@ private enum ControlLookup {
               pointerDriver.isCurrent(plan) else { finish("Target changed"); return }
         let result = AXUIElementPerformAction(fresh,"AXPress" as CFString)
         finish(result == .success ? "Press sent" : "Check the control")
+        if result == .success { observeAction(observation) }
     }
 
     func checkDirectControl() {
