@@ -1,6 +1,40 @@
 import Foundation
 
+private func checkContextChromeSearch() {
+    for phrase in ["search Chrome for secret in Chrome", "search Notes for dogs in Chrome"] {
+        check(ContextSearch.namesChrome(phrase) && ContextSearch.chromeSearch(phrase,currentChrome:true) == nil,
+              "reserve conflicting destinations without returning them to generic navigation")
+    }
+    for phrase in ["open new tab and search for secret with Chrome","open new tab and search for 123 456 789"] {
+        check(ActionPolicy.navigation(phrase) == nil,"tab chains use the same sensitive query checks")
+    }
+    let explicit = [
+        "search for dogs with Chrome", "search for dogs in Google Chrome",
+        "search Chrome for dogs", "search with Chrome for dogs"
+    ]
+    for active in [false,true] {
+        for phrase in explicit + ["Proxa, search for dogs with Chrome"] {
+            check(ContextSearch.chromeSearch(phrase,currentChrome:active) == .search("dogs"),"explicit Chrome search sends only the query")
+        }
+        check(ContextSearch.chromeSearch("search for dogs",currentChrome:active) == (active ? .search("dogs") : nil),"only the current Chrome context permits an implicit web search")
+        for phrase in [
+            "search Notes for dogs", "search for dogs in Notes", "find dogs", "find dogs in Chrome",
+            "search for password with Chrome", "search Chrome for login", "search for pin 1234",
+            "search for 123 456 789 with Chrome", "search for 123 456 789",
+            "\nsearch for dogs with Chrome", "Proxa,\tsearch for dogs with Chrome",
+            "search for dogs then open Mail with Chrome", "search for dogs and delete with Chrome",
+            "Proxa!! search for dogs with Chrome", "Proxa? search for dogs in Chrome"
+        ] {
+            check(ContextSearch.chromeSearch(phrase,currentChrome:active) == nil,"keep local, sensitive and invalid searches out of Chrome")
+        }
+    }
+    for phrase in explicit + ["open a new tab and search for dogs with Chrome", "Chrome new tab search for dogs with Chrome"] {
+        check(BrowserCommand.parse(phrase) == .search("dogs"),"strip browser wording from plain and chained searches")
+    }
+}
+
 func checkBrowserCommands() {
+    checkContextChromeSearch()
     for phrase in ["Find a song Ocean Eyes", "Find a video called Ocean Eyes", "Search YouTube for Ocean Eyes", "Chrome new tab search You Tube for Ocean Eyes in Chrome"] {
         check(Command.parse(phrase) == .browser(.youtube("Ocean Eyes")),"review YouTube search")
     }

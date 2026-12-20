@@ -125,7 +125,7 @@ struct CanvaSearchHit: Equatable {
         }
     }
 
-    func executeNavigation(_ action:ActionPolicy.Navigation) {
+    func executeNavigation(_ action:ActionPolicy.Navigation,searchOrigin:AppIdentity? = nil) {
         guard model.continuous, !model.practice, !model.guided, !model.recovered,
               !voice.active, island.request == nil, !island.exclusive,
               island.page != .writing, !pointerDriver.active else { return }
@@ -146,7 +146,7 @@ struct CanvaSearchHit: Equatable {
         #endif
         switch action {
         case .launch(let name): resolveLaunch(name,review:false)
-        case .browser(let browser): resolveLaunch("Chrome",review:false,browser:browser,spoken:true)
+        case .browser(let browser): resolveLaunch("Chrome",review:false,browser:browser,spoken:true,searchOrigin:searchOrigin)
         case .followCanva:
             guard let plan = previous, let origin = plan.previousChrome, origin == appWorkspace.active,
                   ProcessInfo.processInfo.systemUptime < plan.deadline else {
@@ -176,7 +176,7 @@ struct CanvaSearchHit: Equatable {
     }
 
     func resolveLaunch(_ name:String, review:Bool, browser:BrowserCommand? = nil, spoken:Bool = false,
-                       deadline:TimeInterval = ProcessInfo.processInfo.systemUptime + 90) {
+                       deadline:TimeInterval = ProcessInfo.processInfo.systemUptime + 90,searchOrigin:AppIdentity? = nil) {
         desktop.cancel()
         let session = ticket
         model.plan = browser?.title ?? "Open " + name
@@ -210,6 +210,13 @@ struct CanvaSearchHit: Equatable {
                 guard let target else {
                     self.unresolvedLaunch(name)
                     return
+                }
+                if let searchOrigin {
+                    guard target.isChrome, self.chromeSearchCurrent(searchOrigin),
+                          let running = NSRunningApplication(processIdentifier:searchOrigin.pid), target.matches(running) else {
+                        self.returnToDrive("Chrome changed. Please repeat the search.")
+                        return
+                    }
                 }
                 let plan = LaunchPlan(target:target,browser:browser,deadline:deadline,previousChrome:nil,lessonRevision:revision)
                 // These editors have no pinned publisher team yet. Review the exact path.

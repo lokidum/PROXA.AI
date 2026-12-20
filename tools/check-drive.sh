@@ -1,5 +1,9 @@
 #!/bin/bash
 set -eu
+if [[ "$#" -gt 1 || ( "$#" -eq 1 && "$1" != "--chrome-search-only" ) ]]; then
+    echo "Usage: $0 [--chrome-search-only]" >&2
+    exit 2
+fi
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -f "$work"/drive "$work"/*.aiff "$work"/*.wav; rmdir "$work"' EXIT
@@ -7,7 +11,10 @@ swiftc -j 4 -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules"
     core/*.swift apps/macos/LocalTranscriber.swift tools/DriveSpeechCheck.swift -o "$work/drive"
 cd "$work"
 # File output only. No speaker playback, microphone, desktop events or external requests.
-for phrase in "Proxa skip it" "Proxa don't click it" "Proxa" "Proxa click" "Proxa click that" "Proxa click it" "Proxa where is colour balance" "Proxa customise this template" "Proxa show Canva text" "Proxa add a heading" "Proxa add a text box" \
+chrome_samples=("Search for dogs with Chrome" "Search for dogs" "Open a new tab and search for dogs")
+phrases=("${chrome_samples[@]}")
+if [[ "$#" -eq 0 ]]; then
+    phrases+=("Proxa skip it" "Proxa don't click it" "Proxa" "Proxa click" "Proxa click that" "Proxa click it" "Proxa where is colour balance" "Proxa customise this template" "Proxa show Canva text" "Proxa add a heading" "Proxa add a text box" \
     "Proxa open Notes and search for coastal walks" "Proxa find shopping list" "Proxa try Notes" \
     "Proxa open Preview then open Canva post templates" "Proxa preview then open Canva post templates" \
     "Proxa open Notes then search Google for coastal walks" "Proxa open Preview then open Canva poster templates" \
@@ -19,12 +26,18 @@ for phrase in "Proxa skip it" "Proxa don't click it" "Proxa" "Proxa click" "Prox
     "Open Chrome and open a new tab and search for Canva then open the link" \
     "Search for Canva poster templates" "Move left" "Move right" "Scroll down" \
     "Proxa add to draft blue jeans" "Proxa show wordings" "Proxa show alternatives" "Proxa use wording one" "Proxa use wording two" "Proxa use wording three" "Proxa keep wording" \
-    "Proxa play preview" "Proxa pause preview" "Proxa toggle playback" "Proxa next frame" "Proxa previous frame" "Proxa next cut" "Proxa previous cut" "Proxa go to mark in" "Proxa go to mark out" "Proxa go to In point" "Proxa go to Out point" "Proxa go to the in point" "Proxa go to the out point" "Proxa stop" "Stop"; do
+    "Proxa play preview" "Proxa pause preview" "Proxa toggle playback" "Proxa next frame" "Proxa previous frame" "Proxa next cut" "Proxa previous cut" "Proxa go to mark in" "Proxa go to mark out" "Proxa go to In point" "Proxa go to Out point" "Proxa go to the in point" "Proxa go to the out point" "Proxa stop" "Stop")
+fi
+for phrase in "${phrases[@]}"; do
     spoken="$phrase"
     if [[ "$phrase" == "Proxa "* && "$phrase" != "Proxa stop" ]]; then spoken="${phrase/#Proxa /Proxa, }"; fi
     say -v Karen -o "$phrase.aiff" "$spoken [[slnc 5000]]"
     afconvert -f WAVE -d LEI16@48000 -c 1 "$phrase.aiff" "$phrase.wav"
 done
+if [[ "$#" -eq 1 ]]; then
+    ./drive --chrome-search-only
+    exit 0
+fi
 python3 - <<'AUDIO'
 import wave
 with wave.open("Proxa stop.wav", "rb") as source, wave.open("quiet-lead.wav", "wb") as target:

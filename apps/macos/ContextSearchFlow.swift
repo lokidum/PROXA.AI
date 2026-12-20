@@ -55,6 +55,11 @@ import Carbon
         bubble.showRetryCue(offer.cue,duration:.seconds(20))
     }
 
+    func chromeSearchCurrent(_ origin:AppIdentity) -> Bool {
+        model.continuous && model.mode == .selfDrive && appWorkspace.active == origin &&
+        speechBrowserScreen == browserScreen && speechScreenMatches(origin) && !IsSecureEventInputEnabled()
+    }
+
     func handleContextSearch(_ raw:String) -> Bool {
         var transfer:SearchOffer?
         var request = ContextSearch.parse(raw)
@@ -69,6 +74,33 @@ import Carbon
                 }
                 transfer = offer
                 request = .named(next,offer.query)
+            }
+        }
+        if transfer == nil {
+            if let explicit = ContextSearch.chromeSearch(raw,currentChrome:false) {
+                clearResults()
+                pointLesson.cancel()
+                executeNavigation(.browser(explicit))
+                return true
+            }
+            if case .current = request, let origin = speechOrigin, origin.bundle == "com.google.Chrome",
+               origin.path == "/Applications/Google Chrome.app",
+               let search = ContextSearch.chromeSearch(raw,currentChrome:true) {
+                clearResults()
+                pointLesson.cancel()
+                guard chromeSearchCurrent(origin) else {
+                    waitForDrive()
+                    bubble.showRetryCue("Focus Chrome or name the browser in your search")
+                    return true
+                }
+                executeNavigation(.browser(search),searchOrigin:origin)
+                return true
+            }
+            if ContextSearch.namesChrome(raw) {
+                let key = Command.normal(Drive.addressed(raw) ?? raw)
+                if !["search youtube for ","search you tube for ","search google for ","search the web for ","search web for "].contains(where:key.hasPrefix) {
+                    request = .invalid
+                }
             }
         }
         guard let request else { return false }

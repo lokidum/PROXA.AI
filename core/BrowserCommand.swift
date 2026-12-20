@@ -68,6 +68,11 @@ enum BrowserCommand: Equatable {
         }
     }
 
+    static let chromeSuffixes = [["in","google","chrome"],["with","google","chrome"],
+                                 ["in","chrome"],["with","chrome"]]
+    static let chromePrefixes = ["search chrome for","search google chrome for","search with chrome for",
+                                 "search with google chrome for","search in chrome for","search in google chrome for"]
+
     static func parse(_ raw:String) -> Self? {
         guard raw.utf8.count <= 320, !raw.unicodeScalars.contains(where:{
             CharacterSet.controlCharacters.contains($0) || $0.properties.isDefaultIgnorableCodePoint
@@ -90,7 +95,10 @@ enum BrowserCommand: Equatable {
             if words.isEmpty || words.map(key) == ["in","chrome"] { return .newTab }
             joiner()
         }
-        if words.suffix(2).map(key) == ["in","chrome"] { words.removeLast(2) }
+        for suffix in chromeSuffixes where words.suffix(suffix.count).map(key) == suffix {
+            words.removeLast(suffix.count)
+            break
+        }
         func safeQuery() -> String? {
             let query = words.joined(separator:" ")
             guard !words.isEmpty, query.count <= 120, !words.map(key).contains("then"),
@@ -123,7 +131,7 @@ enum BrowserCommand: Equatable {
             guard let page = canvaPage(), words.isEmpty else { return nil }
             return .canva(page)
         }
-        guard take("search google for") || take("search the web for") || take("search web for") ||
+        guard chromePrefixes.contains(where:take) || take("search google for") || take("search the web for") || take("search web for") ||
               take("search for") || take("search") || take("google"), !words.isEmpty else { return nil }
         let saved = words
         if let page = canvaPage() {

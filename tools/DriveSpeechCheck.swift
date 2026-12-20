@@ -13,6 +13,10 @@ import Accelerate
         case notesSearch = "Proxa open Notes then search Google for coastal walks"
         case previewCanva = "Proxa open Preview then open Canva poster templates"
         case chrome = "Open Chrome", tab = "New tab", canva = "Search for Canva"
+        case explicitChrome = "Search for dogs with Chrome"
+        case currentChrome = "Search for dogs"
+        case tabSearch = "Open a new tab and search for dogs"
+
         case show = "Show results", choose = "Open result two", dismiss = "Dismiss results"
         case shortGallery = "Show templates", shortHide = "Hide templates"
         case gallery = "Show Canva templates", template = "Open template two", hideTemplates = "Dismiss templates"
@@ -56,6 +60,8 @@ import Accelerate
         case addDraft = "Proxa add to draft blue jeans"
         case wakeStop = "Proxa stop", stop = "Stop"
 
+        static let chromeSearchSamples: [Sample] = [.explicitChrome, .currentChrome, .tabSearch]
+
         func matches(_ text:String) -> Bool {
             let command = Drive.addressed(text) ?? text
             switch self {
@@ -71,6 +77,12 @@ import Accelerate
             case .chrome: return ActionPolicy.navigation(command) == .launch("Chrome")
             case .tab: return ActionPolicy.navigation(command) == .browser(.newTab)
             case .canva: return ActionPolicy.navigation(command) == .browser(.searchCanva(.home,follow:false))
+            case .explicitChrome, .currentChrome:
+                guard case .search(let query) = ContextSearch.chromeSearch(text,currentChrome:self == .currentChrome) else { return false }
+                return query.lowercased() == "dogs"
+            case .tabSearch:
+                guard case .browser(.search(let query)) = ActionPolicy.navigation(command) else { return false }
+                return query.lowercased() == "dogs"
             case .gallery, .shortGallery: return ResultCommand.parse(command) == .showTemplates
             case .template: return ResultCommand.parse(command) == .template(2)
             case .hideTemplates, .shortHide: return ResultCommand.parse(command) == .dismissTemplates
@@ -195,13 +207,19 @@ import Accelerate
                 guard await primary.value == false else { exit(1) }
             }
             print("Wake monitor completion, veto and cancellation passed")
+            let chromeOnly = CommandLine.arguments.dropFirst().elementsEqual(["--chrome-search-only"])
+            let samples = chromeOnly ? Sample.chromeSearchSamples : Sample.allCases
             var passed = 0
-            for sample in Sample.allCases {
+            for sample in samples {
                 let result = try await check(sample,locale:locale,highlight:sample == .clickIt || sample == .clickThat)
                 print(sample.rawValue,result)
                 if result == "passed" { passed += 1 }
             }
-            print(passed,"of",Sample.allCases.count,"passed")
+            print(passed,"of",samples.count,"passed")
+            if chromeOnly {
+                guard passed == samples.count else { exit(1) }
+                return
+            }
             let afterSilence = try await check(.wakeStop,locale:locale,filename:"quiet-lead")
             print("Wake interruption after 12 seconds of silence", afterSilence)
             let delayed = try await check(.gallery,locale:locale,filename:"gallery-lead")

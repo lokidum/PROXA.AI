@@ -48,6 +48,33 @@ enum ContextSearch: Equatable, Sendable {
         return app(key)
     }
 
+    // Only an explicit browser destination or an independently bound Chrome
+    // window may turn a current-app request into a network search.
+    static func namesChrome(_ raw:String) -> Bool {
+        let key = body(raw).lowercased()
+        return key.hasPrefix("search ") && (BrowserCommand.chromePrefixes.contains { key.hasPrefix($0 + " ") } ||
+            BrowserCommand.chromeSuffixes.contains { key.hasSuffix(" " + $0.joined(separator:" ")) })
+    }
+
+    static func chromeSearch(_ raw:String,currentChrome:Bool) -> BrowserCommand? {
+        guard safe(raw), Drive.addressed(raw) == nil || Drive.validWake(raw),
+              !VoiceSession.interrupts(raw,driveInput:true) else { return nil }
+        let command = body(raw)
+        let key = command.lowercased()
+        guard namesChrome(raw) || currentChrome,
+              key.hasPrefix("search for ") || BrowserCommand.chromePrefixes.contains(where:{ key.hasPrefix($0 + " ") }),
+              case .browser(let browser) = ActionPolicy.navigation(command),
+              let query = browser.query, case .current(let checked) = parse("search for " + query),
+              checked == query else { return nil }
+        let terms = query.lowercased().split { !$0.isLetter && !$0.isNumber }
+        let localTerms:Set<Substring> = ["notes","finder","mail","messages","contacts","calendar","reminders","photos","chrome"]
+        guard !terms.contains(where:localTerms.contains) else { return nil }
+        switch browser {
+        case .search, .searchCanva(_,false): return browser
+        default: return nil
+        }
+    }
+
     static func parse(_ raw:String) -> Self? {
         let text = body(raw)
         let lower = text.lowercased()

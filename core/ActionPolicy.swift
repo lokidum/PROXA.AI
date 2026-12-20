@@ -17,8 +17,11 @@ enum ActionPolicy {
         if case .browser(let browser) = Command.parse(command) {
             if let query = browser.query {
                 let words = query.lowercased().split { !$0.isLetter && !$0.isNumber }
-                guard !words.contains(where: { ["password","passcode","pin","cvv","otp"].contains($0) }),
-                      !words.contains(where: { $0.count >= 9 && $0.allSatisfy(\.isNumber) }) else { return nil }
+                let sensitive:Set<Substring> = ["password","passwords","passcode","pin","cvv","otp","secret","token",
+                    "login","passphrase","verification","authentication","keychain","account","bank","credit"]
+                let digits:Set<Substring> = ["zero","one","two","three","four","five","six","seven","eight","nine","oh"]
+                guard !words.contains(where:sensitive.contains),
+                      query.filter(\.isNumber).count + words.filter(digits.contains).count <= 8 else { return nil }
             }
             return .browser(browser)
         }
