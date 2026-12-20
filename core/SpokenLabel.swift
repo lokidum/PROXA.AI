@@ -27,8 +27,12 @@ enum SpokenLabel {
         guard raw.utf8.count <= 96, raw.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
         if Drive.addressed(raw) != nil && !Drive.validWake(raw) { return nil }
         let phrase = Command.normal(Drive.addressed(raw) ?? raw)
-        guard phrase.hasPrefix("click "), phrase.hasSuffix(" button") else { return nil }
-        var name = String(phrase.dropFirst(6).dropLast(7))
+        guard phrase.hasPrefix("click ") else { return nil }
+        var name = String(phrase.dropFirst(6))
+        // “Proxa, click Share” is how people name a control. Without the
+        // trailing noun the phrase is looser, so it needs the wake word.
+        if name.hasSuffix(" button") { name.removeLast(7) }
+        else if Drive.addressed(raw) == nil { return nil }
         if name.hasPrefix("on ") { name.removeFirst(3) }
         if name.hasPrefix("the ") { name.removeFirst(4) }
         return key(name)

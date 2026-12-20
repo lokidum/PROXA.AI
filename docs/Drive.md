@@ -349,6 +349,7 @@ By default, ordinary commands need no wake word. The optional wake setting requi
 | Scroll down | Scrolls the visible area in the front app. |
 | Next desktop | Sends the standard Mission Control shortcut if available. |
 | Click the back button | Presses an unambiguous supported native navigation control. |
+| Proxa, click Share | In Self Drive, looks for one visible native button with that exact name and shows a review before any click. Needs the wake word unless the phrase ends in “button”. Unverified with a live microphone. |
 | Click that square | Looks for a unique accessible square. Use the grid if the target is unclear. |
 | Drag left 80 | Moves a verified scroll thumb directly or opens a review for another drag. |
 

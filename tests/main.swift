@@ -187,6 +187,15 @@ check(SpokenLabel.request("Move the pointer to the Colour Balance button") == "c
 for phrase in ["Proxa!! click the colour button","Proxa, click\nthe colour button","click that button","click the delete button","click the password button","click on the save and send button","please click the export button"] {
     check(SpokenLabel.buttonRequest(phrase) == nil,"reject ambiguous and sensitive button requests")
 }
+for (phrase,label) in [("Proxa, click Share","share"),("Proxa click the Colour Balance","colour balance"),
+                       ("Proxa, click on Add Page.","add page")] {
+    check(SpokenLabel.buttonRequest(phrase) == label,"a wake word lets a control be named without the word button")
+}
+for phrase in ["click share","Proxa, click send","Proxa, click that","Proxa, click here","Proxa, click it",
+               "Proxa, click delete","Proxa, click my password","Proxa, click export and send","Proxa, click task 123",
+               "Proxa, click","Proxa!! click share","Proxa, click one two three four five six"] {
+    check(SpokenLabel.buttonRequest(phrase) == nil,"reject unaddressed, vague, sensitive or compound control names")
+}
 checkActionEvidence()
 checkHighlightRequest()
 checkScreenBinding()
