@@ -20,6 +20,8 @@ import Foundation
         var addresses = [Int:String]()
         var frames = [Int:CGRect]()
         var enabled = Set<Int>()
+        var popup = Set<Int>()
+        var selectors = [Int:String]()
         var tags = [Int:String]()
         var busy = false
         var dialog = false
@@ -35,7 +37,7 @@ import Foundation
             case "AXSubrole": node == main ? "AXLandmarkMain" : node == 0 ? "AXStandardWindow" : node == 11 ? "AXSecureTextField" : nil
             case "AXDOMTag": tags[node] ?? (node == 14 ? "form" : node == 3 && dialog ? "DIALOG" : nil)
             case "AXURL": node == 2 ? (reads > 1 ? secondURL ?? url : url) : addresses[node]
-            case "AXValue": value(node)
+            case "AXValue": selectors[node] ?? value(node)
             default: nil
             }
         }
@@ -44,7 +46,7 @@ import Foundation
             return node == 4 ? "Open the piano roll." : node == 9 ? "Adjust the notes." : "private"
         }
         func flag(_ node: Int, _ key: String) -> Bool {
-            (key == "AXFocused" && active == node) || (key == "AXEnabled" && enabled.contains(node)) || (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && node == 12) ||
+            (key == "AXHasPopup" && popup.contains(node)) || (key == "AXFocused" && active == node) || (key == "AXEnabled" && enabled.contains(node)) || (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && node == 12) ||
                 (key == "AXPrivateBrowsing" && privateMode)
         }
         func parent(_ node: Int) -> Int? { parents[node] ?? (node == 4 ? 3 : 2) }
@@ -55,6 +57,132 @@ import Foundation
         }
         func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
         func writable(_ node: Int) -> Bool { node == 13 }
+    }
+
+    private static func checkCanvaDownload() throws {
+        func editor() -> Fixture {
+            let tree = Fixture()
+            tree.url = "https://www.canva.com/design/DAG12345678/Abc_123-abc/edit"
+            tree.links = [0:[1,2],2:[20],20:[21]]
+            tree.parents = [20:2,21:20]
+            tree.roles[20] = "AXToolbar"
+            tree.roles[21] = "AXButton"
+            tree.titles[21] = "Share"
+            tree.tags[21] = "button"
+            tree.enabled = [21]
+            tree.popup = [21]
+            return tree
+        }
+        func settings(_ format: String = "PNG") -> Fixture {
+            let tree = editor()
+            tree.roles[20] = "AXDialog"
+            tree.titles[20] = "Download"
+            tree.titles[21] = "Download"
+            tree.popup = []
+            tree.links[20] = [22,23,21]
+            for (node,title,value) in [(22,"File type",format),(23,"Select pages","All pages")] {
+                tree.roles[node] = "AXPopUpButton"
+                tree.titles[node] = title
+                tree.selectors[node] = value
+                tree.parents[node] = 20
+                tree.enabled.insert(node)
+            }
+            return tree
+        }
+        let toolbar = editor()
+        let share = try BrowserManual.downloadStep(toolbar,format:.png)
+        precondition(share?.kind == .share && toolbar.values.isEmpty)
+        toolbar.popup = []
+        let unsafeShare = try? BrowserManual.downloadStep(toolbar,format:.png)
+        precondition(unsafeShare == nil)
+        let panel = editor()
+        panel.roles[20] = "AXDialog"
+        panel.titles[20] = "Share this design"
+        panel.titles[21] = "Download"
+        panel.popup = []
+        let direct = try? BrowserManual.downloadStep(panel,format:.png)
+        precondition(direct == nil)
+        panel.popup = [21]
+        let entry = try BrowserManual.downloadStep(panel,format:.png)
+        precondition(entry?.kind == .settings)
+        let menu = settings("JPG")
+        let format = try BrowserManual.downloadStep(menu,format:.png)
+        precondition(format?.kind == .format)
+        menu.links[20]?.append(24)
+        menu.roles[24] = "AXListBox"
+        menu.titles[24] = "File type"
+        menu.parents[24] = 20
+        menu.links[24] = [25]
+        menu.roles[25] = "AXListItem"
+        menu.titles[25] = "PNG"
+        menu.parents[25] = 24
+        menu.enabled.insert(25)
+        let choice = try BrowserManual.downloadStep(menu,format:.png)
+        precondition(choice?.kind == .option)
+        menu.titles[25] = "PNG with watermark"
+        let wrongChoice = try? BrowserManual.downloadStep(menu,format:.png)
+        precondition(wrongChoice == nil)
+        let png = settings()
+        let final = try BrowserManual.downloadStep(png,format:.png)
+        precondition(final?.kind == .download && png.values.isEmpty)
+        png.selectors[22] = "PDF Standard"
+        let changed = try? BrowserManual.downloadStep(png,format:.png)
+        precondition(changed?.kind != .download)
+        let pdf = settings("PDF Standard")
+        let missingNotes = try? BrowserManual.downloadStep(pdf,format:.pdf)
+        precondition(missingNotes?.kind != .download)
+        pdf.links[20]?.append(26)
+        pdf.roles[26] = "AXCheckBox"
+        pdf.titles[26] = "Include notes"
+        pdf.parents[26] = 20
+        pdf.enabled.insert(26)
+        pdf.selectors[26] = "0"
+        let withoutNotes = try BrowserManual.downloadStep(pdf,format:.pdf)
+        precondition(withoutNotes?.kind == .download)
+        pdf.selectors[26] = "1"
+        let withNotes = try? BrowserManual.downloadStep(pdf,format:.pdf)
+        precondition(withNotes?.kind != .download)
+        for mutate: (Fixture) -> Void in [
+            { $0.links[20]?.append(27); $0.roles[27] = "AXButton"; $0.parents[27] = 20
+              $0.enabled.insert(27); $0.titles[27] = "Download"; $0.tags[27] = "button" },
+            { $0.links[20]?.append(28); $0.roles[28] = "AXStaticText"; $0.parents[28] = 20
+              $0.titles[28] = "Pay and download $5" },
+            { $0.links[20]?.append(40); $0.roles[40] = "AXList"; $0.parents[40] = 20
+              $0.links[40] = [41]; $0.roles[41] = "AXListItem"; $0.parents[41] = 40
+              $0.links[41] = [42]; $0.roles[42] = "AXStaticText"; $0.parents[42] = 41
+              $0.titles[42] = "Pay $5" },
+            { $0.popup = [21] },
+            { $0.titles[21] = "Pay and download" }, { $0.enabled.remove(21) },
+            { $0.links[20] = [21,22] }, { $0.selectors[23] = "Custom" },
+            { $0.links[20] = [21,23] }, { $0.titles[20] = "Publish" },
+            { $0.privateMode = true }, { $0.busy = true }, { $0.active = 1 },
+            { $0.url = "https://www.canva.com/design/DAG12345678/view" }
+        ] {
+            let tree = settings()
+            mutate(tree)
+            let step = try? BrowserManual.downloadStep(tree,format:.png)
+            precondition(step?.kind != .download)
+        }
+        var sequence = BrowserManual.DownloadSequence<Int>()
+        func move(_ original:BrowserManual.DownloadStep<Int>, _ id:Int, _ scope:Int) -> BrowserManual.DownloadStep<Int> {
+            let m = original.match
+            return .init(kind:original.kind,match:.init(node:id,path:[2,scope],frame:m.frame,label:m.label,role:m.role),
+                         scope:scope,proof:original.proof)
+        }
+        precondition(sequence.accept(share!))
+        precondition(!sequence.accept(share!))
+        precondition(!sequence.accept(move(final!,30,31)))
+        precondition(sequence.accept(move(entry!,30,31)))
+        precondition(!sequence.accept(move(final!,30,32)))
+        precondition(!sequence.accept(move(final!,33,31)))
+        precondition(sequence.accept(move(format!,34,32)))
+        precondition(!sequence.accept(move(choice!,35,39)))
+        precondition(sequence.accept(move(choice!,35,32)))
+        precondition(sequence.accept(move(final!,33,32)))
+        precondition(!sequence.accept(move(final!,36,32)))
+        let invalid = try? BrowserManual.downloadStep(settings(),format:.invalid)
+        precondition(invalid == nil)
+        print("Canva export format, pages, notes, price, ambiguity and scope checks passed")
     }
 
     private static func checkCanvaInsertion() throws {
@@ -370,6 +498,7 @@ import Foundation
         try checkTemplates()
         try checkControls()
         try checkCanvaInsertion()
+        try checkCanvaDownload()
         let example = Fixture()
         example.active = 4
         let result = try BrowserManual.collect(example)

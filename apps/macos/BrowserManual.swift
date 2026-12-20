@@ -71,7 +71,7 @@ enum BrowserManual {
         func writable(_ node: Node) throws -> Bool
     }
 
-    private struct Snapshot<Node: Equatable>: Equatable {
+    struct Snapshot<Node: Equatable>: Equatable {
         let window: Node
         let area: Node
         let address: String
@@ -89,7 +89,7 @@ enum BrowserManual {
         return !["iframe", "frame", "input", "textarea", "select", "form", "button", "script", "style"].contains(tag)
     }
 
-    private static func snapshot<T: Tree>(_ tree: T, controls: Bool = false, editing: T.Node? = nil) throws -> Snapshot<T.Node> {
+    static func snapshot<T: Tree>(_ tree: T, controls: Bool = false, editing: T.Node? = nil, exporting: Bool = false) throws -> Snapshot<T.Node> {
         let (window, focus) = try tree.focused()
         let title = try tree.text(window, "AXTitle")?.lowercased() ?? ""
         guard !["incognito", "private browsing", "private window", "private mode", "inprivate"].contains(where: title.contains),
@@ -129,8 +129,8 @@ enum BrowserManual {
         for _ in 0..<24 {
             if ancestor == area { return Snapshot(window: window, area: area, address: address, viewport: frame.intersection(bounds)) }
             guard let role = try tree.text(ancestor, "AXRole"),
-                  contentRoles.contains(role) || (controls && (controlContainers.contains(role) || controlRoles.contains(role))),
-                  try safe(tree, ancestor, button: controls && ancestor == focus && controlRoles.contains(role)), let parent = try tree.parent(ancestor) else { throw Failure.rejected }
+                  (exporting && exportRoles.contains(role)) || contentRoles.contains(role) || (controls && (controlContainers.contains(role) || controlRoles.contains(role))),
+                  try safe(tree, ancestor, button: controls && ancestor == focus && (controlRoles.contains(role) || (exporting && ["AXMenuItem","AXPopUpButton"].contains(role)))), let parent = try tree.parent(ancestor) else { throw Failure.rejected }
             ancestor = parent
         }
         throw Failure.rejected
@@ -208,6 +208,7 @@ enum BrowserManual {
 
         func text(_ node: Node, _ key: String) throws -> String? {
             let value = try attribute(node, key)
+            if key == "AXValue", let number = value as? NSNumber, try text(node,"AXRole") == "AXCheckBox" { return number.stringValue }
             if let url = value as? URL { return url.absoluteString }
             return value as? String
         }
@@ -500,7 +501,7 @@ extension BrowserManual {
         await readPage(pid: pid, chromeOnly: true) { tree in
             let focus = try tree.focused().focus
             let editing = try tree.text(focus,"AXRole") == "AXTextArea" ? focus : nil
-            let page = try snapshot(tree, controls: true, editing: editing)
+            let page = try snapshot(tree, controls: true, editing: editing, exporting: editing == nil)
             guard templateURL(page.address) != nil || editorAddress(page.address) else { return nil }
             var target: EditingTarget?
             if let editing {
@@ -619,7 +620,7 @@ extension BrowserManual {
         let expiry: ContinuousClock.Instant
     }
 
-    private static func visible(_ tree: LiveTree, _ match: CanvaMatch<AXUIElement>) throws -> Bool {
+    static func visible(_ tree: LiveTree, _ match: CanvaMatch<AXUIElement>) throws -> Bool {
         let app = AXUIElementCreateApplication(tree.pid)
         guard AXUIElementSetMessagingTimeout(app,tree.timeout) == .success else { return false }
         var hit: AXUIElement?

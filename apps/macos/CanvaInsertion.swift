@@ -4,6 +4,8 @@ import Carbon
 extension BrowserManual {
     enum CanvaOutcome: String {
         case unavailable = "Check the Canva page and Text panel"
+        case downloadRequested = "Download requested. Check Chrome"
+        case checkDownload = "Check Canva download settings and file type"
         case sent = "Sent to Canva"
         case placeholder = "Check the new box. No text sent"
         case uncertain = "Check Canva before repeating"
