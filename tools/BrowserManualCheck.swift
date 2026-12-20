@@ -968,6 +968,71 @@ import Foundation
             let result = try? BrowserManual.collectResults(tree)
             precondition(result == nil, "Invalid result was accepted")
         }
+        func guide(_ command:BrowserCommand, _ address:String, _ link:String,
+                   unread:Bool = false, change:(Fixture)->Void = { _ in }) -> Int? {
+            let tree = example()
+            tree.parents[2] = 0
+            tree.url = address
+            tree.addresses[21] = link
+            if command == .news {
+                tree.links[2] = [20,22]
+                tree.roles[22] = "AXHeading"
+                tree.roles[23] = "AXLink"
+                tree.links[22] = [23]
+                tree.addresses[23] = "https://news.google.com/articles/AnotherArticle"
+                tree.titles[23] = "Second story"
+                tree.frames[22] = CGRect(x:10,y:175,width:230,height:30)
+                tree.frames[23] = tree.frames[22]
+            }
+            let anchor = BrowserManual.ResultFocus(window:0,focus:2,area:2)
+            change(tree)
+            let sample = try? BrowserManual.guideSample(tree,focus:anchor,command:command)
+            precondition(tree.selectionReads.isEmpty && tree.values.isEmpty)
+            if unread { precondition(!tree.enumerated.contains(2) && !tree.contentReads.contains(21)) }
+            return sample?.titleID
+        }
+        let watch = "https://www.youtube.com/watch?v=abc123ABC_9"
+        let news = BrowserCommand.news.destination.absoluteString
+        let story = "https://news.google.com/read/Abcde_123-"
+        for (command,address,link) in [(BrowserCommand.search("coastal walks"),google,target),
+                                      (.youtube("ocean"),youtube,watch),(.news,news,story)] {
+            let first = guide(command,address,link)
+            precondition(first != nil && guide(command,address,link) == first)
+            let changedTitle = guide(command,address,link) { $0.titles[21] = "Different headline" }
+            let changedFrame = guide(command,address,link) { $0.frames[20]?.origin.x += 5 }
+            precondition(changedTitle != nil && changedTitle != first && changedFrame != nil && changedFrame != first)
+            for invalid:(Fixture)->Void in [
+                { $0.privateMode = true }, { $0.dialog = true }, { $0.busy = true },
+                { $0.foreign.insert(2) }, { $0.active = 5 }, { $0.secondFocus = 5 }, { $0.hidden.insert(2) },
+                { $0.changedWindow = true }, { $0.url = "https://example.org/" }
+            ] { precondition(guide(command,address,link,unread:true,change:invalid) == nil) }
+            for invalid:(Fixture)->Void in [
+                { $0.links[2] = [] }, { $0.addresses[21] = "javascript:void(0)" }, { $0.hidden.insert(20) },
+                { $0.titles[21] = "Sponsored result" }, { $0.titles[20] = "Different heading" },
+                { $0.frames[21]?.origin.x = 700 }, { $0.modalNodes.insert(20) },
+                { $0.tags[20] = "input" }, { $0.links[2] = [5,6,13] },
+                { $0.links[21] = [4]; $0.frames[4] = $0.frames[21]; $0.selectors[4] = "Sponsored" },
+                { $0.links[21] = [4]; $0.frames[4] = $0.frames[21]; $0.selectors[4] = "Other title" },
+                { $0.links[21] = [3]; $0.tags[3] = "dialog" }
+            ] { precondition(guide(command,address,link,change:invalid) == nil) }
+        }
+        precondition(guide(.search("C++ tips"),"https://www.google.com.au/search?q=C%2B%2B+tips",target) != nil)
+        precondition(guide(.search("coastal walks"),google,target) != guide(.search("coastal walks"),google,"https://example.org/"))
+        precondition(guide(.news,"https://news.google.com/home",story) != nil)
+        precondition(guide(.news,news,story) { $0.links[2] = [20] } == nil)
+        precondition(guide(.news,news,story) { $0.addresses[23] = story + "?hl=en" } == nil)
+        precondition(guide(.news,news,story) { $0.titles[23] = "Southern walks" } == nil)
+        precondition(guide(.news,news,story) { $0.titles[23] = "Changed story" } != guide(.news,news,story))
+        precondition(guide(.news,news,target) == nil && guide(.youtube("ocean"),youtube,target) == nil)
+        for (command,address) in [(BrowserCommand.search("C++ tips"),"https://www.google.com/search?q=C+++tips"),
+                                  (.search("coastal walks"),google+"&q=coastal+walks"),(.search("ocean"),youtube),
+                                  (.youtube("ocean"),youtube+"&search_query=ocean"),(.youtube("Ocean"),youtube),
+                                  (.news,"https://news.google.com.evil.example/home"),(.news,"https://news.google.com/search"),
+                                  (.news,news+"&gl=AU"),(.news,news+"#fragment"),(.newTab,google),(.canva(.home),google)] {
+            precondition(guide(command,address,target,unread:true) == nil)
+        }
+        rejects { $0.url = news; $0.addresses[21] = story }
+        print("Google, YouTube and News guide queries, visible headings, identity and privacy passed")
         func canva(_ page:CanvaPage = .home) -> Fixture {
             let tree = example()
             tree.parents[2] = 0

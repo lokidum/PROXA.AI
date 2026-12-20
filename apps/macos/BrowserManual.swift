@@ -393,7 +393,7 @@ extension BrowserManual {
         return try choices(rows, tree: tree, page: page)
     }
 
-    private enum Engine { case google, youtube }
+    private enum Engine { case google, youtube, news }
 
     // Compare the original authority with the parsed DNS name. This excludes
     // ports, credentials, escaped hostnames, IP literals and Unicode lookalikes.
@@ -430,6 +430,16 @@ extension BrowserManual {
     private static func destination(_ raw: String, engine: Engine) -> URL? {
         guard let (name, parts) = webAddress(raw) else { return nil }
         let items = parts.queryItems ?? []
+        if engine == .news {
+            // This destination is only evidence of a headline, never a navigation target.
+            let path = parts.percentEncodedPath.split(separator:"/",omittingEmptySubsequences:false)
+            guard name == "news.google.com", parts.fragment == nil,
+                  path.count == 3, path[0].isEmpty, ["read","articles"].contains(path[1]),
+                  (8...2048).contains(path[2].utf8.count),
+                  path[2].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") })
+            else { return nil }
+            return parts.url
+        }
         if engine == .youtube || name == "www.youtube.com" || name == "youtube.com" {
             let ids = items.filter { $0.name == "v" }
             guard ["www.youtube.com", "youtube.com"].contains(name), parts.percentEncodedPath == "/watch",
@@ -542,15 +552,80 @@ extension BrowserManual {
         }
     }
 
+    private static func guideEngine(_ address:String, command:BrowserCommand) -> Engine? {
+        let expected: Engine
+        switch command {
+        case .search: expected = .google
+        case .youtube: expected = .youtube
+        case .news:
+            guard let (name,parts) = webAddress(address), name == "news.google.com",
+                  parts.percentEncodedPath == "/home", parts.fragment == nil else { return nil }
+            let region = ["hl":"en-AU","gl":"AU","ceid":"AU:en"]
+            var seen = Set<String>()
+            for item in parts.queryItems ?? [] {
+                guard seen.insert(item.name).inserted, let value = region[item.name], item.value == value else { return nil }
+            }
+            return .news
+        default: return nil
+        }
+        // Form encoding treats + as a space. Decode %2B only after that conversion.
+        guard engine(address) == expected, let query = command.query,
+              let items = URLComponents(string:address.replacingOccurrences(of:"+",with:"%20"))?.queryItems else { return nil }
+        let key = expected == .google ? "q" : "search_query"
+        let terms = items.filter { $0.name == key }
+        guard terms.count == 1, terms.first?.value == query else { return nil }
+        return expected
+    }
+
+    static func guideSample<T:ObservationTree>(_ tree:T, focus:ResultFocus<T.Node>, command:BrowserCommand)
+        throws -> (page:Snapshot<T.Node>, titleID:Int)? {
+        try Task.checkCancellation()
+        guard try resultFocus(tree) == focus else { return nil }
+        let page = try snapshot(tree)
+        guard page.window == focus.window, page.area == focus.area,
+              guideEngine(page.address,command:command) != nil,
+              try resultFocus(tree) == focus,
+              let rows = try collectResults(tree,expected:page,guide:command)?.rows, !rows.isEmpty,
+              try resultFocus(tree) == focus else { return nil }
+        try Task.checkCancellation()
+        var identity = Hasher()
+        if command == .news {
+            guard rows.count >= 2, rows[0].title.lowercased() != rows[1].title.lowercased(),
+                  rows[0].url.path != rows[1].url.path, !rows[0].frame.intersects(rows[1].frame) else { return nil }
+        }
+        for row in rows.prefix(command == .news ? 2 : 1) {
+            identity.combine(row.title)
+            identity.combine(row.url.absoluteString)
+            identity.combine(row.frame.minX)
+            identity.combine(row.frame.minY)
+            identity.combine(row.frame.width)
+            identity.combine(row.frame.height)
+        }
+        return (page,identity.finalize())
+    }
+
+    @MainActor static func guideArrival(pid:pid_t, onset:ChromeOnset, command:BrowserCommand) async -> ArrivalSample? {
+        await readPage(pid:pid,chromeOnly:true) { tree -> ArrivalSample? in
+            let focus = ResultFocus(window:onset.window,focus:onset.focus,area:onset.area)
+            guard let sample = try guideSample(tree,focus:focus,command:command) else { return nil }
+            return ArrivalSample(binding:ResultBinding(focus:focus,page:sample.page),titleID:sample.titleID)
+        }
+    }
+
     /// Only a visible heading paired with a visible link is a choice. Chrome
     /// can nest either role inside the other, with groups between them.
     static func collectResults<T: Tree>(
-        _ tree: T, expected:Snapshot<T.Node>? = nil, official:CanvaPage? = nil
+        _ tree: T, expected:Snapshot<T.Node>? = nil, official:CanvaPage? = nil, guide:BrowserCommand? = nil
     ) throws -> ResultPage? {
         try Task.checkCancellation()
         let page = try snapshot(tree)
         guard expected == nil || expected == page else { return nil }
-        guard let engine = engine(page.address) else { return nil }
+        let provider: Engine?
+        if let guide {
+            guard official == nil, expected != nil else { return nil }
+            provider = guideEngine(page.address,command:guide)
+        } else { provider = engine(page.address) }
+        guard let engine = provider else { return nil }
         if let official, !canvaQuery(page.address,page:official) { return nil }
         let canonical = official.map { BrowserCommand.canva($0).destination.absoluteString }
         var officialLinks = 0
@@ -567,7 +642,7 @@ extension BrowserManual {
             guard !["AXDialog","AXSheet","AXSystemDialog"].contains(role), !subrole.contains("Dialog"),
                   try !tree.flag(node,"AXModal"), try tree.text(node,"AXDOMTag")?.lowercased() != "dialog" else { return nil }
             guard contentRoles.contains(role), try safe(tree, node) else { continue }
-            if official != nil {
+            if official != nil || (guide != nil && labelledRow != nil) {
                 // Inspect exposed ad markers on visible, non-editable content only.
                 // No page text is retained beyond this request.
                 let bounds = try tree.frame(node)
@@ -593,7 +668,7 @@ extension BrowserManual {
                 let name = try tree.text(node,"AXTitle")
                 let description = try tree.text(node,"AXDescription")
                 let title = resultTitle(name) ?? resultTitle(description)
-                if official != nil {
+                if official != nil || guide != nil {
                     for raw in [name,description].compactMap({ $0 }) where !raw.isEmpty {
                         guard let label = resultTitle(raw), label.lowercased() == title?.lowercased() else { return nil }
                     }
@@ -621,9 +696,13 @@ extension BrowserManual {
             if let pair = link, let header = heading, let title = header.title ?? pair.title,
                pair.frame.intersects(header.frame) {
                 let row = ResultRow(title:title,url:pair.url,frame:header.frame)
+                if guide != nil {
+                    guard !sponsored(title) else { continue }
+                    if let one = header.title, let two = pair.title, one.lowercased() != two.lowercased() { continue }
+                }
                 rows.append(row)
-                if official == nil { continue }
-                if pair.url.absoluteString == canonical {
+                if official == nil && guide == nil { continue }
+                if guide != nil || pair.url.absoluteString == canonical {
                     if let one = header.title, let two = pair.title, one.lowercased() != two.lowercased() { return nil }
                     label = row
                 }
