@@ -14,6 +14,7 @@ import AVFoundation
     private var changed:GuideOnset?
     private var stable:GuideOnset?
     private var staleRejected = false
+    private let overview = CommandLine.arguments.contains("--speech-overview")
     private let staleTrial = CommandLine.arguments.contains("--speech-stale")
     private var arrived = false
     private var arrivedAt:ContinuousClock.Instant?
@@ -57,6 +58,13 @@ import AVFoundation
         do {
             try Data().write(to:folder.appendingPathComponent("\(prefix)-\(pid)"),options:.withoutOverwriting)
         } catch { fail("selection signal") }
+    }
+
+    private func showing(_ app:App) -> Bool {
+        guard overview else { return app.pointLesson.showingControl }
+        let hint = app.model.pointHint
+        return hint.contains("Volume") && hint.contains("text field") && !hint.contains("Fictional") &&
+            !app.pointLesson.panelVisible && app.pointer.settledTip == parked && app.pointerPoint == parked
     }
 
     private func cueAbsent(_ app:App) -> Bool {
@@ -109,7 +117,7 @@ import AVFoundation
             if Command.parse(raw) == .stop {
                 // Record the pre-dispatch observation only. Never let a test
                 // assertion prevent the real emergency path from running.
-                self.visibleAtStop = app.pointLesson.showingControl
+                self.visibleAtStop = self.showing(app)
                 self.absentAtStop = self.cueAbsent(app)
                 let began = ContinuousClock.now
                 execute(raw)
@@ -121,7 +129,8 @@ import AVFoundation
             }
             self.validate(app)
             guard self.turn < 2 else { self.fail("missing Stop") }
-            guard Command.normal(raw) == "where do i make the sound louder" else { self.fail("unexpected phrase") }
+            let expected = self.overview && self.turn == 1 ? "describe this window" : "where do i make the sound louder"
+            guard Command.normal(raw) == expected else { self.fail("unexpected phrase") }
             guard let original = self.first, let bound = app.guideOnset else { self.fail("no onset") }
             guard let current = self.changed else { self.fail("no changed focus before final") }
             guard original.focus.window == current.focus.window, original.focus.focus == current.focus.focus else { self.fail("different field") }
@@ -157,8 +166,12 @@ import AVFoundation
                     print("Changed selection rejected before guidance")
                 }
             }
-            if arrived, !staleTrial, !app.pointLesson.showingControl { lostCue = true }
-            if turn == 2, !arrived, app.pointLesson.showingControl, let tip = app.pointer.settledTip,
+            if arrived, !staleTrial, !showing(app) { lostCue = true }
+            if overview, turn == 2, !arrived, showing(app), app.voice.recording, stable?.current(owner) == true {
+                arrived = true
+                print("Masked overview during listening, final to arrival",finalAt.duration(to:.now))
+            }
+            if !overview, turn == 2, !arrived, app.pointLesson.showingControl, let tip = app.pointer.settledTip,
                hypot(tip.x-expected.x,tip.y-expected.y) < 9 {
                 guard tip == app.pointerPoint, app.voice.recording, stable?.current(owner) == true,
                       !app.model.pointHint.isEmpty else { fail("cue without live listening or correct target") }
@@ -201,6 +214,7 @@ import AVFoundation
         if staleTrial {
             guard withdrawn, absentAtStop else { fail("Stop preceded cue withdrawal") }
         } else if lostCue || !visibleAtStop { fail("cue vanished before Stop") }
+        if overview { print("Passed read-only overview, continued listening and exact Stop"); exit(0) }
         print(staleTrial ? "Passed selection change after arrival, cue withdrawal and exact Stop" :
               "Passed generated Drive question, changed selection, repeat, visible cue and exact Stop")
         exit(0)
@@ -209,7 +223,7 @@ import AVFoundation
     func feed(_ app:App) {
         guard starts == turn, turn <= 2 else { fail("unexpected restart") }
         starts += 1
-        let name = turn == 2 ? "stop.wav" : "goal.wav"
+        let name = turn == 2 ? "stop.wav" : overview && turn == 1 ? "overview.wav" : "goal.wav"
         Task {
             if turn == 0 { await app.guidePreparation?.value }
             validate(app)
