@@ -282,10 +282,67 @@ extension BrowserManual {
         }
     }
 
-    @MainActor static func results(pid: pid_t) async -> ResultPage? {
-        await readPage(pid: pid, chromeOnly: true) { tree in
-            try collectResults(tree) { PageIdentity(window: $0, area: $1) }
+    /// Immutable AX handles are compared by identity. No selected text, page
+    /// titles, result rows or pixels are read by the synchronous onset check.
+    struct ChromeOnset: @unchecked Sendable {
+        let window:AXUIElement
+        let focus:AXUIElement
+        let area:AXUIElement
+    }
+
+    @MainActor static func chromeOnset(pid:pid_t) -> ChromeOnset? {
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return nil }
+        let tree = LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(16)),timeout:0.003)
+        do {
+            let pair = try tree.focused()
+            guard try tree.owned(pair.window), try tree.owned(pair.focus),
+                  try !["AXSecureTextField","AXSecureTextArea"].contains(tree.text(pair.focus,"AXSubrole")),
+                  let area = try nearestArea(tree,from:pair.focus),
+                  ContinuousClock.now < tree.deadline else { return nil }
+            return ChromeOnset(window:pair.window,focus:pair.focus,area:area)
+        } catch { return nil }
+    }
+
+    struct ResultBinding: @unchecked Sendable, Equatable {
+        let focus:ResultFocus<AXUIElement>
+        let page:Snapshot<AXUIElement>
+    }
+
+    enum ChromeBinding: Sendable {
+        case editor(CanvaPageBinding)
+        case results(ResultBinding)
+    }
+
+    static func boundResults<T:ObservationTree>(_ tree:T, focus:ResultFocus<T.Node>,
+                                            page:Snapshot<T.Node>, gallery:Bool) throws -> ResultPage? {
+        guard try resultFocus(tree) == focus, focus.window == page.window, focus.area == page.area else { return nil }
+        let result = gallery ? try collectTemplates(tree,expected:page) : try collectResults(tree,expected:page)
+        guard try resultFocus(tree) == focus else { return nil }
+        return result
+    }
+
+    @MainActor static func results(pid:pid_t, binding:ResultBinding, gallery:Bool) async -> ResultPage? {
+        await readPage(pid:pid,chromeOnly:true) { tree -> ResultPage? in
+            guard var result = try boundResults(tree,focus:binding.focus,page:binding.page,gallery:gallery) else { return nil }
+            result.identity = PageIdentity(window:binding.page.window,area:binding.page.area)
+            return result
         }
+    }
+
+    @MainActor static func resultStillCurrent(pid:pid_t,binding:ResultBinding) -> Bool {
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return false }
+        let tree = LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(24)),timeout:0.004)
+        do {
+            let pair = try tree.focused()
+            guard pair.window == binding.focus.window, pair.focus == binding.focus.focus,
+                  try nearestArea(tree,from:pair.focus) == binding.focus.area, try tree.sheetFree(pair.window),
+                  try !tree.flag(binding.focus.area,"AXBusy"),
+                  try tree.text(binding.focus.area,"AXURL") == binding.page.address,
+                  let bounds = try tree.frame(binding.focus.area), let frame = try tree.frame(binding.focus.window),
+                  bounds.intersection(frame) == binding.page.viewport else { return false }
+            let end = try tree.focused()
+            return end.window == pair.window && end.focus == pair.focus && ContinuousClock.now < tree.deadline
+        } catch { return false }
     }
 
     private static let galleries: Set<String> = [
@@ -300,23 +357,14 @@ extension BrowserManual {
         return URL(string: raw)
     }
 
-    @MainActor static func templates(pid: pid_t) async -> ResultPage? {
-        await readPage(pid: pid, chromeOnly: true) { tree in
-            try collectTemplates(tree) { PageIdentity(window: $0, area: $1) }
-        }
-    }
-
-    static func collectTemplates<T: Tree>(_ tree: T) throws -> ResultPage? {
-        try collectTemplates(tree) { _, _ in nil }
-    }
-
     // Gallery cards can be labelled links without headings. Never infer a
     // destination from nearby text or read values from the design editor.
-    private static func collectTemplates<T: Tree>(
-        _ tree: T, identify: (T.Node, T.Node) -> PageIdentity?
+    static func collectTemplates<T: Tree>(
+        _ tree: T, expected:Snapshot<T.Node>? = nil
     ) throws -> ResultPage? {
         try Task.checkCancellation()
         let page = try snapshot(tree)
+        guard expected == nil || expected == page else { return nil }
         guard galleries.contains(page.address) else { return nil }
         let budget = 1_280
         var stack = try tree.children(page.area, limit: budget)
@@ -342,7 +390,7 @@ extension BrowserManual {
             count += children.count
             stack.append(contentsOf: children)
         }
-        return try choices(rows, tree: tree, page: page, identify: identify)
+        return try choices(rows, tree: tree, page: page)
     }
 
     private enum Engine { case google, youtube }
@@ -415,15 +463,12 @@ extension BrowserManual {
 
     /// Only a visible heading paired with a visible link is a choice. Chrome
     /// can nest either role inside the other, with groups between them.
-    static func collectResults<T: Tree>(_ tree: T) throws -> ResultPage? {
-        try collectResults(tree, identify: { _, _ in nil })
-    }
-
-    private static func collectResults<T: Tree>(
-        _ tree: T, identify: (T.Node, T.Node) -> PageIdentity?
+    static func collectResults<T: Tree>(
+        _ tree: T, expected:Snapshot<T.Node>? = nil
     ) throws -> ResultPage? {
         try Task.checkCancellation()
         let page = try snapshot(tree)
+        guard expected == nil || expected == page else { return nil }
         guard let engine = engine(page.address) else { return nil }
         typealias Link = (url: URL, frame: CGRect, title: String?)
         typealias Heading = (frame: CGRect, title: String?)
@@ -462,20 +507,17 @@ extension BrowserManual {
             count += children.count
             stack.append(contentsOf: children.reversed().map { ($0, link, heading) })
         }
-        return try choices(rows, tree: tree, page: page, identify: identify)
+        return try choices(rows, tree: tree, page: page)
     }
 
-    private static func choices<T: Tree>(_ collected: [ResultRow], tree: T, page: Snapshot<T.Node>,
-                                         identify: (T.Node, T.Node) -> PageIdentity?) throws -> ResultPage? {
+    private static func choices<T: Tree>(_ collected: [ResultRow], tree: T, page: Snapshot<T.Node>) throws -> ResultPage? {
         var rows = collected
         guard !rows.isEmpty, try snapshot(tree) == page else { return nil }
         try Task.checkCancellation()
         rows.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
         var seen = Set<URL>()
         let choices = rows.filter { seen.insert($0.url).inserted }
-        var result = ResultPage(address: page.address, viewport: page.viewport, rows: Array(choices.prefix(3)))
-        result.identity = identify(page.window, page.area)
-        return result
+        return ResultPage(address: page.address, viewport: page.viewport, rows: Array(choices.prefix(3)))
     }
 }
 
@@ -497,11 +539,20 @@ extension BrowserManual {
         let editing: EditingTarget?
     }
 
-    @MainActor static func bindCanva(pid: pid_t) async -> CanvaPageBinding? {
-        await readPage(pid: pid, chromeOnly: true) { tree in
-            let focus = try tree.focused().focus
+    @MainActor static func bindChrome(pid:pid_t, onset:ChromeOnset) async -> ChromeBinding? {
+        await readPage(pid:pid,chromeOnly:true) { tree -> ChromeBinding? in
+            let pair = try tree.focused()
+            guard pair.window == onset.window, pair.focus == onset.focus,
+                  try nearestArea(tree,from:pair.focus) == onset.area else { return nil }
+            let focus = pair.focus
             let editing = try tree.text(focus,"AXRole") == "AXTextArea" ? focus : nil
             let page = try snapshot(tree, controls: true, editing: editing, exporting: editing == nil)
+            guard page.window == onset.window, page.area == onset.area, try tree.focused().focus == focus else { return nil }
+            if galleries.contains(page.address) || engine(page.address) != nil {
+                guard editing == nil, let anchor = try resultFocus(tree),
+                      anchor.window == page.window, anchor.focus == focus, anchor.area == page.area else { return nil }
+                return .results(ResultBinding(focus:anchor,page:page))
+            }
             guard templateURL(page.address) != nil || editorAddress(page.address) else { return nil }
             var target: EditingTarget?
             if let editing {
@@ -509,7 +560,7 @@ extension BrowserManual {
                       let range = try singleSelection(tree,editing), try tree.focused().focus == editing else { return nil }
                 target = EditingTarget(node:editing,frame:frame,selection:range)
             }
-            return CanvaPageBinding(window:page.window,area:page.area,address:page.address,viewport:page.viewport,editing:target)
+            return .editor(CanvaPageBinding(window:page.window,area:page.area,address:page.address,viewport:page.viewport,editing:target))
         }
     }
 

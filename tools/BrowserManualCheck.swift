@@ -38,6 +38,7 @@ import Foundation
         var reads = 0
         var privateMode = false
         var changedWindow = false
+        var secondFocus: Int?
         var values = [Int]()
         var titles = [Int:String]()
         var addresses = [Int:String]()
@@ -57,7 +58,7 @@ import Foundation
 
         func focused() -> (window: Int, focus: Int) {
             reads += 1
-            return (changedWindow && reads > 1 ? 99 : 0, active)
+            return (changedWindow && reads > 1 ? 99 : 0, reads > 1 ? secondFocus ?? active : active)
         }
         func text(_ node: Int, _ key: String) -> String? {
             if ["AXValue","AXTitle","AXDescription","AXHelp","AXURL"].contains(key) { contentReads.append(node) }
@@ -92,6 +93,48 @@ import Foundation
         }
         func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
         func writable(_ node: Int) -> Bool { node == 13 || writableFields.contains(node) }
+    }
+
+    private static func checkResultFocus() throws {
+        func example() -> Fixture {
+            let tree = Fixture()
+            tree.active = 4
+            tree.parents = [4:3,3:2,2:20,20:0]
+            tree.roles[20] = "AXScrollArea"
+            return tree
+        }
+        for focus in [2,3,4] {
+            let tree = example()
+            tree.active = focus
+            let area = try BrowserManual.nearestArea(tree,from:focus)
+            precondition(area == 2)
+            let proof = try BrowserManual.resultFocus(tree)
+            precondition(proof == .init(window:0,focus:focus,area:2))
+            precondition(tree.contentReads.isEmpty && tree.enumerated.isEmpty)
+        }
+        for mutate: (Fixture) -> Void in [
+            { $0.foreign.insert(3) }, { $0.foreign.insert(0) }, { $0.foreign.insert(2) },
+            { $0.hidden.insert(3) }, { $0.hidden.insert(2) }, { $0.hidden.insert(20) },
+            { $0.disabled.insert(3) }, { $0.busy = true }, { $0.privateMode = true },
+            { $0.active = 11 }, { $0.active = 5 }, { $0.active = 6 }, { $0.active = 1 },
+            { $0.tags[3] = "iframe" }, { $0.roles[3] = "AXWebArea" }, { $0.roles[3] = "AXRow" },
+            { $0.writableFields.insert(3) }, { $0.subroles[3] = "AXSecureTextField" },
+            { $0.roles[20] = "AXSheet" }, { $0.dialog = true; $0.active = 2 },
+            { $0.changedWindow = true }, { $0.secondFocus = 2 }, { $0.parents[3] = 3 },
+            { $0.parents[2] = 21; for n in 21...43 { $0.roles[n] = "AXGroup"; $0.parents[n] = n+1 }; $0.parents[43] = 0 }
+        ] {
+            let tree = example()
+            mutate(tree)
+            let proof = try BrowserManual.resultFocus(tree)
+            precondition(proof == nil && tree.contentReads.isEmpty && tree.enumerated.isEmpty)
+        }
+        let reused = example()
+        let before = try BrowserManual.nearestArea(reused,from:4)
+        reused.parents[3] = 90
+        reused.roles[90] = "AXWebArea"
+        let after = try BrowserManual.nearestArea(reused,from:4)
+        precondition(before == 2 && after == 90 && reused.contentReads.isEmpty)
+        print("Browser result focus identity, ancestry, content isolation and stale page checks passed")
     }
 
     private static func checkButtonBinding() throws {
@@ -710,6 +753,17 @@ import Foundation
             tree.addresses[23] = tree.addresses[24]
             return tree
         }
+        let original = sample()
+        original.parents[2] = 0
+        let focus = try BrowserManual.resultFocus(original)!
+        let page = try BrowserManual.snapshot(original)
+        let listing = try BrowserManual.boundResults(original,focus:focus,page:page,gallery:true)
+        precondition(listing?.isCanva == true)
+        let other = sample()
+        other.parents[2] = 0
+        other.url = base + "presentations/templates/"
+        let wrong = try BrowserManual.boundResults(other,focus:focus,page:page,gallery:true)
+        precondition(wrong == nil && !other.enumerated.contains(2))
         for path in ["templates/","posters/templates/","presentations/templates/","instagram-posts/templates/"] {
             let tree = sample()
             tree.url = base + path
@@ -761,6 +815,28 @@ import Foundation
             let result = try? BrowserManual.collectResults(tree)
             precondition(result == nil, "Invalid result was accepted")
         }
+        let original = example()
+        original.parents[2] = 0
+        let focus = try BrowserManual.resultFocus(original)!
+        let page = try BrowserManual.snapshot(original)
+        let bound = try BrowserManual.boundResults(original,focus:focus,page:page,gallery:false)
+        precondition(bound?.rows.first?.url.absoluteString == target)
+        for mutate:(Fixture)->Void in [
+            { $0.active = 3; $0.parents[3] = 2 },
+            { $0.active = 70; $0.roles[70] = "AXWebArea"; $0.parents[70] = 0
+              $0.addresses[70] = google; $0.links[0] = [1,70]; $0.links[70] = [20] },
+            { $0.url = youtube }, { $0.privateMode = true }, { $0.hidden.insert(2) },
+            { $0.frames[2] = CGRect(x:40,y:50,width:200,height:110) },
+            { $0.foreign.insert(2) }, { $0.secondFocus = 3 }
+        ] {
+            let changed = example()
+            changed.parents[2] = 0
+            mutate(changed)
+            let rejected = try? BrowserManual.boundResults(changed,focus:focus,page:page,gallery:false)
+            precondition(rejected == nil && !changed.contentReads.contains(21) &&
+                         !changed.enumerated.contains(2) && !changed.enumerated.contains(70))
+        }
+        print("Same-window tab, focus, viewport and address changes blocked before reading result rows")
         let tree = example()
         let single = try BrowserManual.collectResults(tree)
         precondition(single?.rows.count == 1 && single?.rows.first?.title == "Southern walks")
@@ -887,6 +963,7 @@ import Foundation
         try checkLocalSearch()
         try checkSpokenToolbar()
         try checkButtonBinding()
+        try checkResultFocus()
         try checkActionObservation()
         let example = Fixture()
         example.active = 4
