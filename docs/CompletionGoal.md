@@ -30,6 +30,15 @@ Astra plans architecture and summarises research. Sol reviews privacy, permissio
 | Accessible interface | Verify the approved palette, twelve expressive states, persistent microphone and hard stop, Self Drive, Assisted Drive, Guide, Learn, meeting controls and settings. Capture light and dark comparisons. Test VoiceOver, Voice Control, keyboard, 44 pt targets, largest text, reduced motion and transparency, increased contrast and non-colour cues. Check 4.5:1 text and 7:1 captions and overlays. |
 | Release | Test independent onboarding, permission recovery, updates and rollback on clean Macs. Complete privacy and adversarial reviews, signing, notarisation and three external accessibility trials with consent. Resolve release blockers and retest. |
 
+### Next screen awareness milestone
+
+Use a spoken request to prove one complete workflow at a time. Record the last stage reached separately for recognition, intent, target, execution and verified outcome. Diagnose the earliest failed stage before changing later ones.
+
+1. Say “Open Chrome”, “New tab” and “Search for Canva” in one continuous Drive session. Verify the browser came forward, a new tab appeared and the query reached that tab. Identify the intended official result from its destination and visible label. Do not follow a sponsored or ambiguous result automatically. Verify the destination after navigation.
+2. Ask Notes to find a made-up term. Confirm the visible search field received it and distinguish loading, an empty result and an unreadable result. Offer another app only after a verified empty result. Wait for a spoken choice. Keep note contents out of diagnostics.
+3. Repeat with a different tab, a moved window, an overlapping panel and revoked permission between observation and action. A stale target must produce no click or keystroke. Drop the cue, explain briefly and ask one question if the target is ambiguous.
+4. Interrupt each stage with Stop. Verify the mic, narration, pending actions and visual cues close. Measure from the spoken interruption through the last observable effect. Keep synthetic timing separate.
+
 ### Evidence and delivery
 
 After every feature, phase and redesign, build, run relevant regressions and safety checks, review the diff, verify signatures and notices, commit a focused change, push it to PROXA.AI and check CI on that exact revision. Preserve rollback. Never publish personal transcripts, audio or screenshots. Record the build, environment, command, observed result, failed and skipped checks and next action. Distinguish simulations from live evidence.
