@@ -223,3 +223,7 @@ Build 114 stays at 44%. Two of three Notes trials entered the test query. One ve
 Build 115 stays at 44%. Six generated paused interruptions that previously reached execution or review now cancel. The full noisy suite cancelled 62 of 62. General exact wake recognition and live microphone acceptance remain open.
 
 Build 116 moves the weighted MVP estimate to 45%. One routing point reflects a generated final reaching the real Chrome launcher, opening a new tab with the verified query and no confirmation. Unlike the earlier typed or guided browser checks this used ordinary Drive speech routing. It does not count as a user microphone task. No extra points for cursor geometry, synthetic button fixtures, voice selection or the number of builds. Same-tab changes, unlabelled controls and end-to-end user trials remain open.
+
+### Installed build 116 | User trial on 20 December 2026
+
+The user confirmed that the Proxa pointer moved left and right and a spoken search worked with Chrome in front. This was the installed Self-drive build with the pointer visible. Count the foreground search as one real desktop task and the two movements as pointer evidence. Keep the estimate at 45% to avoid counting the same search twice. The query and tab count were independently checked only in the earlier generated trial. Continuous listening through extended silence, prompt guidance, clicking a new control, changed tabs and physical Stop latency still need separate trials. No personal transcript or recording is stored here.
