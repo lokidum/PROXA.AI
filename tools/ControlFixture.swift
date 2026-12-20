@@ -18,18 +18,24 @@ for (i,name) in ["Crop","Volume","Rotate"].enumerated() {
 window.makeKeyAndOrderFront(nil)
 window.makeFirstResponder(field)
 app.activate(ignoringOtherApps:true)
-let speech = CommandLine.arguments.contains("--speech")
+let staleTrial = CommandLine.arguments.contains("--speech-stale")
+let speech = staleTrial || CommandLine.arguments.contains("--speech")
 if speech {
-    let signal = Bundle.main.bundleURL.deletingLastPathComponent()
-        .appendingPathComponent("selection-\(getpid())")
-    Timer.scheduledTimer(withTimeInterval:0.04,repeats:true) { timer in
-        MainActor.assumeIsolated {
-            guard FileManager.default.fileExists(atPath:signal.path),
-                  let editor = field.currentEditor() else { return }
-            editor.selectedRange = NSRange(location:3,length:4)
-            timer.invalidate()
+    let folder = Bundle.main.bundleURL.deletingLastPathComponent()
+    let signal = folder.appendingPathComponent("selection-\(getpid())")
+    let second = folder.appendingPathComponent("after-arrival-\(getpid())")
+    func watch(_ file:URL, selection:NSRange) {
+        _ = Timer.scheduledTimer(withTimeInterval:0.04,repeats:true) { timer in
+            MainActor.assumeIsolated {
+                guard FileManager.default.fileExists(atPath:file.path),
+                      let editor = field.currentEditor() else { return }
+                editor.selectedRange = selection
+                timer.invalidate()
+            }
         }
     }
+    watch(signal,selection:NSRange(location:3,length:4))
+    if staleTrial { watch(second,selection:NSRange(location:9,length:3)) }
 }
 DispatchQueue.main.asyncAfter(deadline:.now()+8) {
     guard !speech else { return }

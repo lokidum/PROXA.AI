@@ -14,7 +14,7 @@ cat > "$fixture/Contents/Info.plist" <<'PLIST'
 PLIST
 swiftc tools/ControlFixture.swift -o "$fixture/Contents/MacOS/ControlFixture"
 codesign -s - "$fixture"
-if [[ "$app" == --speech ]]; then
+if [[ "$app" == --speech || "$app" == --speech-stale ]]; then
     swiftc -D DEBUG -j 6 -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift apps/macos/DesignSystem/*.swift -o "$dir/drive"
     for name in goal stop; do
         phrase="Where do I make the sound louder"
@@ -22,11 +22,11 @@ if [[ "$app" == --speech ]]; then
         say -v Karen -o "$dir/$name.aiff" "$phrase [[slnc 5000]]"
         afconvert -f WAVE -d LEI16@48000 -c 1 "$dir/$name.aiff" "$dir/$name.wav"
     done
-    "$fixture/Contents/MacOS/ControlFixture" --speech &
+    "$fixture/Contents/MacOS/ControlFixture" "$app" &
     pid=$!
     trap 'kill "$pid" 2>/dev/null || true' EXIT
     sleep 2
-    "$dir/drive" --drive-sequence-test "$dir" --guide-fixture "$pid" -proxa.learning.voice NO -proxa.requireWake NO -proxa.coach.enabled YES
+    "$dir/drive" --drive-sequence-test "$dir" --guide-fixture "$pid" "$app" -proxa.learning.voice NO -proxa.requireWake NO -proxa.coach.enabled YES
     exit 0
 fi
 open -n "$fixture"
