@@ -17,7 +17,7 @@ import SwiftUI
     func prepareWordingCapture() {
         var offer = model.wordings.flatMap { validWording($0) ? $0 : nil }
         if island.page == .console && model.drawer == .draft { offer?.shown = true }
-        ticket = UUID()
+        renewCaptureTicket()
         resetIsland(resumingDrive:model.continuous)
         guard var offer else { return }
         offer.id = UUID()

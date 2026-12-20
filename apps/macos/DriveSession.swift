@@ -2,6 +2,7 @@ import Cocoa
 
 @MainActor extension App {
     func endDrive(reportClosure:Bool = true) {
+        canvaArrival.cancel()
         cancelObservation()
         speechOrigin = nil
         clearSearchOffer()

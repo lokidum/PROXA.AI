@@ -79,6 +79,7 @@ final class Strip: NSPanel {
     var pairReceipt: UUID?
     var pairRun: DrivePairRun?
     var pairTask: Task<Void,Never>?
+    let canvaArrival = CanvaArrival()
     var spokenCanvaPlan: UUID?
     var earlyCanvaSource: ResultSource?
     var driveHitTask: Task<Void,Never>?
@@ -174,9 +175,17 @@ final class Strip: NSPanel {
     var driveSequence: DriveSequenceTest?
     private let rehearsalTest = CommandLine.arguments.contains("--rehearsal-test")
     #endif
+    private var rearmingArrival = false
+    func renewCaptureTicket() {
+        rearmingArrival = model.continuous && canvaArrival.pending?.drive == true
+        defer { rearmingArrival = false }
+        ticket = UUID()
+    }
+
     var ticket = UUID() {
         didSet {
             if oldValue != ticket {
+                if !rearmingArrival { canvaArrival.cancel() }
                 launchHitTask?.cancel()
                 launchHitTask = nil
             }
@@ -210,6 +219,7 @@ final class Strip: NSPanel {
     }
 
     private func interruptForSpeech() {
+        canvaArrival.cancel()
         cancelObservation()
         cancelPair("Sequence interrupted")
         // A tap can stage a result after the first level but before a caption.
@@ -218,6 +228,7 @@ final class Strip: NSPanel {
 
     private func bindSpeechTarget() {
         guard model.continuous, !hasSpeechTarget else { return }
+        canvaArrival.cancel()
         highlightTurn = highlightTurn || pointLesson.offersClick
         pointLesson.bindSpeech(self)
         editorSession.cancel(keepingEdit:true)
@@ -266,6 +277,15 @@ final class Strip: NSPanel {
             return
         }
         let arguments = CommandLine.arguments
+        if arguments.contains("--chrome-access-check") {
+            // Report only existing grants. Never request access, inspect a window or start audio.
+            item.isVisible = false
+            let trusted = AXIsProcessTrusted()
+            let mic = AVCaptureDevice.authorizationStatus(for:.audio) == .authorized
+            print("Accessibility granted",trusted)
+            print("Microphone granted",mic)
+            exit(trusted && mic ? 0 : 2)
+        }
         if arguments.contains("--lesson-ring-check") {
             item.isVisible = false
             Task {
@@ -833,6 +853,7 @@ final class Strip: NSPanel {
         }
     }
     @objc private func pointSpaceChanged(_ notification:Notification) {
+        interruptArrival()
         tutor.withdrawHint()
         speechOrigin = nil
         if pointerDriver.active { stop(); return }

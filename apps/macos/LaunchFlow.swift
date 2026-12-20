@@ -277,6 +277,8 @@ struct CanvaSearchHit: Equatable {
                 launchError(missingHit)
                 return
             }
+            sendCanvaHit(hit,target:plan.target,deadline:plan.deadline,resume:model.continuous)
+            return
         }
         var request = plan
         if case .searchCanva = plan.browser, let active = appWorkspace.active,
@@ -334,6 +336,9 @@ struct CanvaSearchHit: Equatable {
     }
 
     func driveLaunchActivation(_ active:AppIdentity?) {
+        if let receipt = canvaArrival.pending, receipt.source.chrome != active {
+            interruptArrival()
+        }
         if pairRun?.activation(active) == false { cancelPair("App changed. Sequence ended") }
         if pendingDriveLaunch?.acceptsActivation(active) == false { pendingDriveLaunch = nil }
         if let previous = canvaFollowUp?.previousChrome, previous != active { canvaFollowUp = nil }
@@ -404,8 +409,7 @@ struct CanvaSearchHit: Equatable {
             }
             finishDriveLink(id:plan.id,valid:true) { destination in
                 guard destination == hit.page else { return }
-                NSWorkspace.shared.open([BrowserCommand.canva(destination).destination],withApplicationAt:plan.target.url,
-                                        configuration:NSWorkspace.OpenConfiguration(),completionHandler:nil)
+                self.sendCanvaHit(hit,target:plan.target,deadline:plan.deadline,resume:false)
             }
         }
     }
@@ -526,6 +530,33 @@ struct CanvaSearchHit: Equatable {
                 page:.init(window:node,area:node,address:query,viewport:bounds)))
         }
         let source = sample(.posters)
+        func receipt(_ drive:Bool = true) -> CanvaArrival.Receipt {
+            CanvaArrival.Receipt(source:source,page:.posters,
+                deadline:ProcessInfo.processInfo.systemUptime+6,drive:drive)
+        }
+        let first = receipt()
+        model.continuous = true
+        canvaArrival.begin(first)
+        prepareWordingCapture()
+        precondition(canvaArrival.pending?.id == first.id)
+        precondition(canvaArrival.accept(first.id) != nil && canvaArrival.accept(first.id) == nil)
+        let nextReceipt = receipt()
+        canvaArrival.begin(nextReceipt)
+        precondition(canvaArrival.accept(first.id) == nil && canvaArrival.pending?.id == nextReceipt.id)
+        let worker = Task<Void,Never> {}
+        canvaArrival.observation = worker
+        driveLaunchActivation(fake.origin)
+        precondition(canvaArrival.pending == nil && worker.isCancelled)
+        canvaArrival.begin(receipt())
+        stop()
+        precondition(canvaArrival.pending == nil)
+        canvaArrival.begin(receipt(false))
+        present(.working)
+        driveLaunchActivation(fake.origin)
+        precondition(canvaArrival.pending == nil && island.phase == .completed && island.outcome == .notice)
+        let one = BrowserManual.ArrivalSample(binding:source.binding,titleID:1)
+        precondition(one != BrowserManual.ArrivalSample(binding:source.binding,titleID:2))
+        print("Canva arrival rearm, late callbacks, title changes, app departure and Stop passed")
         _ = stage()
         driveHeard("Proxa open the link")
         precondition(pendingDriveLaunch == nil)
