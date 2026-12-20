@@ -451,6 +451,11 @@ final class Strip: NSPanel {
                     print("No shared pointer and selection evidence"); exit(5)
                 }
                 print("Speech onset captured pointer and selection",start.duration(to:.now))
+                guard let snapshot = await SnapshotReader.read(origin,binding:binding,onset:onset),
+                      snapshot.elements.contains(where:{ $0.role == .field && $0.focused && $0.label.isEmpty }),
+                      snapshot.elements.filter({ $0.role == .button && $0.label == "Volume" }).count == 1
+                else { print("Native snapshot did not identify the fixture"); exit(8) }
+                print("Native snapshot found the button and masked the focused field",snapshot.takenAt.duration(to:.now))
                 guard let proof = await PromptField.suggest("make the sound louder",origin:origin,binding:binding,onset:onset),
                       proof.match.labels.first == "Volume", abs(proof.frame.midX - window.bounds.midX) < 12 else {
                     print("No verified Volume target"); exit(3)
@@ -465,7 +470,9 @@ final class Strip: NSPanel {
                     guard let changed = GuideOnset.capture(origin,deadline:.now.advanced(by:.milliseconds(16))),
                           changed.focus.focus == onset.focus.focus, changed.focus.window == onset.focus.window,
                           changed.focus.selection != nil, changed.focus.selection != onset.focus.selection else { continue }
-                    guard await PromptField.locate(origin,binding:binding,onset:onset,named:"volume") == nil,
+                    guard await SnapshotReader.read(origin,binding:binding,onset:onset) == nil,
+                          await SnapshotReader.read(origin,binding:binding,onset:changed) != nil,
+                          await PromptField.locate(origin,binding:binding,onset:onset,named:"volume") == nil,
                           await PromptField.locate(origin,binding:binding,onset:changed,named:"volume") != nil else {
                         print("Selection invalidation failed"); exit(6)
                     }
@@ -818,6 +825,8 @@ final class Strip: NSPanel {
             stop()
             precondition(!highlightTurn)
             pointLesson.check(self)
+            SnapshotReader.check()
+            SnapshotMenu.check()
             checkHistory()
             checkWordFlow()
             checkNumbers()
