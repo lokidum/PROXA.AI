@@ -230,6 +230,15 @@ final class Strip: NSPanel {
             return
         }
         let arguments = CommandLine.arguments
+        if arguments.contains("--lesson-ring-check") {
+            item.isVisible = false
+            Task {
+                guard let screen = NSScreen.main else { exit(2) }
+                await pointer.checkTrackedRing(in:screen.visibleFrame)
+                exit(0)
+            }
+            return
+        }
         if arguments.contains("--notes-toolbar-check") {
             item.isVisible = false
             Task {
@@ -788,6 +797,7 @@ final class Strip: NSPanel {
         }
     }
     @objc private func pointSpaceChanged(_ notification:Notification) {
+        tutor.withdrawHint()
         speechOrigin = nil
         if pointerDriver.active { stop(); return }
         if case .pointer = island.request?.action { stop(); return }

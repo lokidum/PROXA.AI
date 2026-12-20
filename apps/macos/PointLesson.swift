@@ -115,6 +115,7 @@ import SwiftUI
               !app.island.exclusive, app.island.request == nil, !app.tutor.library.attached,
               !app.tutor.library.busy, !app.tutor.reading, !app.tutor.thinking else { return }
         app.tutor.silence(resuming:app)
+        app.tutor.withdrawHint()
         app.pointer.hideLessonRing()
         app.pointer.hideCoach()
         owner = app
@@ -235,6 +236,7 @@ import SwiftUI
         guard app.model.continuous, !app.model.practice, !app.model.guided,
               !app.island.exclusive, app.island.request == nil else { return }
         let id = UUID(), mode = app.model.mode
+        app.tutor.withdrawHint()
         orienting = true
         active = id
         owner = app

@@ -13,6 +13,8 @@ struct LearningSnapshot: Sendable {
     let targets: [String:CGPoint]
     fileprivate var window: LearningWindow? = nil
     fileprivate var usedVision = false
+    fileprivate var anchors: [String:LearningScreen.Anchor] = [:]
+    fileprivate var displays: [ScreenBinding.Display] = []
     fileprivate var originalHit: LearningScreen.Hit? = nil
     fileprivate var pointedAt: CGPoint? = nil
 }
@@ -129,34 +131,40 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return owner == window.owner && currentWindow(owner) == window
     }
 
+    // Only compare these opaque AX identities. Do not retain field values or pixels.
+    fileprivate struct Anchor: @unchecked Sendable, Equatable {
+        let root:AXUIElement
+        let focus:AXUIElement
+        let node:AXUIElement
+        let role:String
+        let frame:CGRect
+    }
+
     private struct Controls:Sendable {
-        var labels:[String] = []
-        var targets:[String:CGPoint] = [:]
+        var entries = LessonTargets<Anchor>()
         var allowPixels = true
-        mutating func add(_ name:String, point:CGPoint) {
-            if labels.contains(name) {
-                if let old = targets[name], hypot(old.x-point.x,old.y-point.y) > 8 {
-                    targets.removeValue(forKey:name)
-                }
-            } else if labels.count < 32 {
-                labels.append(name)
-                targets[name] = point
-            }
+        var complete = true
+        mutating func incomplete() {
+            complete = false
+            allowPixels = false
         }
     }
 
     nonisolated private static func inspect(_ window:LearningWindow, strip:CGRect) async -> Controls? {
         guard let root = focused(window.owner.pid), bounds(root) == window.frame else { return nil }
         let limit = ProcessInfo.processInfo.systemUptime + 0.55
+        let tree = BrowserManual.LiveTree(pid:window.owner.pid,deadline:.now.advanced(by:.milliseconds(550)),timeout:0.018)
+        guard let pair = try? tree.focused(), pair.window == root,
+              (try? safeFocus(tree,pair.focus)) == true else { return nil }
         var nodes = [root], index = 0
         var result = Controls()
         while index < nodes.count {
             guard !Task.isCancelled else { return nil }
-            guard ProcessInfo.processInfo.systemUptime < limit else { result.allowPixels = false; break }
+            guard ProcessInfo.processInfo.systemUptime < limit else { result.incomplete(); break }
             let node = nodes[index]
             index += 1
             AXUIElementSetMessagingTimeout(node,0.018)
-            guard let role:String = attribute(node,"AXRole") else { result.allowPixels = false; continue }
+            guard let role:String = attribute(node,"AXRole") else { result.incomplete(); continue }
             if ["AXSheet","AXDialog","AXSystemDialog"].contains(role) || secure(role) { return nil }
             if ["AXTextArea","AXTextField","AXComboBox","AXWebArea","AXDocument","AXSearchField"].contains(role) {
                 if secure(attribute(node,"AXSubrole")) { return nil }
@@ -165,14 +173,21 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             }
             if ["AXButton","AXRadioButton","AXCheckBox","AXPopUpButton","AXMenuButton","AXSlider",
                 "AXDisclosureTriangle","AXTab"].contains(role) {
-                guard let frame = bounds(node), window.frame.contains(frame),
-                      let attached:AXUIElement = attribute(node,"AXWindow"), CFEqual(attached,root) else { continue }
-                // Never use AXValue, AXHelp, file names, window titles or text content as instructions.
-                for key in ["AXTitle","AXDescription"] {
-                    guard let raw:String = attribute(node,key), let name = label(raw) else { continue }
-                    result.add(name,point:CGPoint(x:frame.midX,y:window.top-frame.midY))
-                    break
-                }
+                do {
+                    guard let frame = try tree.frame(node) else { result.incomplete(); continue }
+                    guard window.frame.intersects(frame) else { continue }
+                    guard window.frame.contains(frame), try tree.owned(node),
+                          try tree.related(node,"AXWindow") == root else { result.incomplete(); continue }
+                    // Unsupported labels are normal. A timed-out read could conceal a duplicate.
+                    let names = try Set(["AXTitle","AXDescription"].compactMap { key in
+                        try tree.text(node,key).flatMap(label)
+                    })
+                    guard names.count <= 1 else { result.incomplete(); continue }
+                    guard let name = names.first else { continue }
+                    let anchor = Anchor(root:root,focus:pair.focus,node:node,role:role,frame:frame)
+                    let rect = CGRect(x:frame.minX,y:window.top-frame.maxY,width:frame.width,height:frame.height)
+                    result.entries.add(name,point:CGPoint(x:rect.midX,y:rect.midY),node:anchor,frame:rect)
+                } catch { result.incomplete() }
                 continue
             }
             guard ["AXWindow","AXGroup","AXToolbar","AXSplitGroup","AXTabGroup","AXRadioGroup",
@@ -181,18 +196,20 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             switch AXUIElementGetAttributeValueCount(node,"AXChildren" as CFString,&count) {
             case .success: break
             case .attributeUnsupported,.noValue: continue
-            default: result.allowPixels = false; continue
+            default: result.incomplete(); continue
             }
             if count == 0 { continue }
-            guard count <= 450-nodes.count else { result.allowPixels = false; continue }
+            guard count <= 450-nodes.count else { result.incomplete(); continue }
             var values:CFArray?
             guard AXUIElementCopyAttributeValues(node,"AXChildren" as CFString,0,count,&values) == .success,
                   let children = values as? [AXUIElement], children.count == count else {
-                result.allowPixels = false
+                result.incomplete()
                 continue
             }
             nodes += children
         }
+        guard let final = try? tree.focused(), final.window == root, final.focus == pair.focus,
+              (try? safeFocus(tree,final.focus)) == true else { return nil }
         return result
     }
 
@@ -211,7 +228,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             let box = observation.boundingBox
             let point = CGPoint(x:strip.minX + box.midX * strip.width,
                                 y:top - strip.maxY + box.midY * strip.height)
-            result.add(name,point:point)
+            result.entries.add(name,point:point)
         }
         return result
     }
@@ -323,7 +340,12 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return await recognise(image,strip:region,top:window.top)
     }
 
-    static func read() async -> LearningSnapshot {
+    static func sameLessonWindow(_ before:LearningSnapshot,_ after:LearningSnapshot) -> Bool {
+        before.window != nil && before.window == after.window && before.displays == after.displays &&
+            isCurrent(before) && isCurrent(after)
+    }
+
+    static func read(allowVision:Bool = true) async -> LearningSnapshot {
         let active = NSWorkspace.shared.frontmostApplication
         let name = String((active?.localizedName ?? "Current app").prefix(64))
         let pid = active?.processIdentifier ?? -1
@@ -340,11 +362,12 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         }
         let strip = CGRect(x:window.frame.minX,y:window.frame.minY,
                            width:min(window.frame.width,2400),height:min(window.frame.height*0.20,96))
+        let displays = ScreenBinding.currentDisplays()
         guard var controls = await inspect(window,strip:strip),
               !Task.isCancelled, currentWindow(owner) == window else { return empty("Screen changed or private.") }
         var usedVision = false
-        var status = controls.labels.isEmpty ? "No recognised controls. Using the app name." : "Accessible controls"
-        if #available(macOS 14.2, *), UserDefaults.standard.bool(forKey:visionKey),
+        var status = controls.entries.labels.isEmpty ? "No recognised controls. Using the app name." : "Accessible controls"
+        if #available(macOS 14.2, *), allowVision, UserDefaults.standard.bool(forKey:visionKey),
            supportsVision(owner.bundle), controls.allowPixels, strip.height >= 18 {
             if CGPreflightScreenCaptureAccess() {
                 do {
@@ -353,18 +376,25 @@ fileprivate struct LearningWindow: Equatable, Sendable {
                               CGPreflightScreenCaptureAccess(), currentWindow(owner) == window else {
                             return empty("Screen changed or private.")
                         }
-                        for key in optical.labels where !controls.labels.contains(key) {
-                            if let point = optical.targets[key] { controls.add(key,point:point); usedVision = true }
+                        if !optical.entries.labels.isEmpty {
+                            controls.entries.mergeOptical(optical.entries)
+                            usedVision = true
+                            status = "Controls and local toolbar reading"
                         }
-                        if !optical.labels.isEmpty { status = "Controls and local toolbar reading" }
                     }
                 } catch { status = "Toolbar reading unavailable. Using accessible controls only." }
             } else { status = "Screen access is off. Using accessible controls only." }
         }
         guard !Task.isCancelled, currentWindow(owner) == window else { return empty("Screen changed or private.") }
-        let screens = NSScreen.screens.map(\.visibleFrame)
-        controls.targets = controls.targets.filter { item in screens.contains { $0.contains(item.value) } }
-        var result = LearningSnapshot(app:name,labels:controls.labels,status:status,pid:pid,targets:controls.targets)
+        guard displays == ScreenBinding.currentDisplays(), ScreenBinding.valid(displays) else {
+            return empty("Display changed. Ask again when you’re ready.")
+        }
+        let targets = controls.complete ? controls.entries.targets.filter { item in
+            displays.contains { $0.visible.contains(item.value) }
+        } : [:]
+        var result = LearningSnapshot(app:name,labels:controls.entries.labels,status:status,pid:pid,targets:targets)
+        result.displays = displays
+        result.anchors = controls.entries.nodes.filter { targets[$0.key] != nil }
         result.window = window
         result.usedVision = usedVision
         return result
@@ -411,6 +441,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
 
     fileprivate struct Hit: @unchecked Sendable, Equatable {
         // Immutable AX identity for comparison across asynchronous reads.
+        var role:String?
         var identity: AXUIElement?
         var name: String?
         var control: CGRect?
@@ -455,6 +486,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             case "AXButton","AXRadioButton","AXCheckBox","AXPopUpButton","AXMenuButton","AXSlider","AXDisclosureTriangle","AXTab":
                 guard control == nil, let frame = bounds(node), frame.contains(point), window.frame.contains(frame),
                       let attached:AXUIElement = attribute(node,"AXWindow"), CFEqual(attached,root) else { return nil }
+                result.role = role
                 result.identity = node
                 result.control = frame
                 control = node
@@ -603,6 +635,40 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return (snapshot,name,frame)
     }
 
+    /// No capture during tracking. OCR can inform a lesson but cannot
+    /// establish a stable native control identity by itself.
+    static func lessonPoint(_ name:String, in snapshot:LearningSnapshot) async -> CGPoint? {
+        guard let anchor = snapshot.anchors[name], let point = snapshot.targets[name],
+              let window = snapshot.window else { return nil }
+        let location = CGPoint(x:point.x,y:window.top-point.y)
+        func current() -> Bool {
+            guard !Task.isCancelled, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+                  MacWorkspace().active == window.owner, allowed(window.owner),
+                  snapshot.displays == ScreenBinding.currentDisplays(),
+                  !snapshot.usedVision || (UserDefaults.standard.bool(forKey:visionKey) && CGPreflightScreenCaptureAccess()),
+                  let visible = PointerOcclusion.current().target(location,pid:snapshot.pid)
+            else { return false }
+            return visible.id == window.id && visible.bounds.integral == window.frame.integral
+        }
+        guard current(), await verify(anchor,name:name,point:location,window:window), current() else { return nil }
+        return point
+    }
+
+    nonisolated private static func verify(_ anchor:Anchor,name:String,point:CGPoint,window:LearningWindow) async -> Bool {
+        let tree = BrowserManual.LiveTree(pid:window.owner.pid,deadline:.now.advanced(by:.milliseconds(180)),timeout:0.012)
+        func sameFocus() -> Bool {
+            guard let pair = try? tree.focused(), pair.window == anchor.root, pair.focus == anchor.focus,
+                  (try? safeFocus(tree,pair.focus)) == true else { return false }
+            return true
+        }
+        guard sameFocus(), let fresh = await hit(point,in:window), fresh.identity == anchor.node,
+              fresh.name == name, fresh.control == anchor.frame, fresh.role == anchor.role,
+              (try? tree.flag(anchor.node,"AXEnabled")) == true,
+              (try? tree.flag(anchor.node,"AXBusy")) == false,
+              sameFocus(), !Task.isCancelled else { return false }
+        return true
+    }
+
     static func accessibleButton(_ snapshot:LearningSnapshot) -> AXUIElement? {
         guard !snapshot.usedVision, snapshot.originalHit?.name != nil else { return nil }
         return snapshot.originalHit?.identity
@@ -678,7 +744,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         precondition(supportsVision("com.image-line.FLStudio") && !supportsVision("com.apple.Safari"))
         precondition(supportsNamedToolbar("com.apple.Preview") && supportsNamedToolbar("com.apple.dt.Xcode"))
         precondition(!supportsNamedToolbar("com.google.Chrome") && !supportsNamedToolbar("com.apple.Notes"))
-        var controls = Controls()
+        var controls = LessonTargets<Anchor>()
         controls.add("Play",point:.zero)
         controls.add("Play",point:CGPoint(x:120,y:0))
         precondition(controls.labels == ["Play"] && controls.targets["Play"] == nil)

@@ -8,6 +8,7 @@ import SwiftUI
     private let hint = PointerPanel()
     private let target = PointerPanel()
     private let lessonRing = PointerPanel()
+    private var ringWatch: Task<Void, Never>?
     private var ringExpiry: Task<Void, Never>?
     private var ringID: UUID?
     private var exclusions: [CGRect] = []
@@ -71,15 +72,29 @@ import SwiftUI
 
     /// The caller verifies a single control in the focused window. The ring
     /// has its own lifetime so a routine coach refresh cannot dismiss it.
-    @discardableResult func circleLesson(at point: CGPoint) -> Bool {
+    @discardableResult func circleLesson(at point: CGPoint,
+        validate: (@MainActor () async -> Bool)? = nil) -> Bool {
         hideLessonRing()
-        guard point.x.isFinite, point.y.isFinite, cursor.isVisible, !grid.isVisible,
+        guard point.x.isFinite, point.y.isFinite, (validate != nil || cursor.isVisible), !grid.isVisible,
               NSScreen.screens.contains(where: { $0.visibleFrame.contains(point) }) else { return false }
         let id = UUID()
         ringID = id
         let size = lessonRing.frame.size
         lessonRing.setFrameOrigin(CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2))
         lessonRing.orderFrontRegardless()
+        // Validation never delays expiry or an explicit Stop. A late result
+        // from an earlier ring cannot retire the next one.
+        if let validate {
+            ringWatch = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for:.milliseconds(160)) } catch { return }
+                    guard self?.ringID == id else { return }
+                    let valid = await validate()
+                    guard !Task.isCancelled, self?.ringID == id else { return }
+                    if !valid { self?.expireLessonRing(id); return }
+                }
+            }
+        }
         ringExpiry = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
             self?.expireLessonRing(id)
@@ -94,9 +109,41 @@ import SwiftUI
 
     func hideLessonRing() {
         ringID = nil
+        ringWatch?.cancel()
+        ringWatch = nil
         ringExpiry?.cancel()
         ringExpiry = nil
         if lessonRing.isVisible { lessonRing.orderOut(nil) }
+    }
+
+    /// Exercise real nonactivating windows with synthetic, delayed AX results.
+    func checkTrackedRing(in area:CGRect) async {
+        let prior = NSApp.keyWindow
+        let point = CGPoint(x:area.midX,y:area.midY)
+        let saved = location
+        var checks = 0
+        precondition(circleLesson(at:point) {
+            checks += 1
+            return checks == 1
+        })
+        for _ in 0..<50 where lessonRing.isVisible { try? await Task.sleep(for:.milliseconds(20)) }
+        precondition(checks == 2 && !lessonRing.isVisible && ringWatch == nil && ringExpiry == nil)
+        var reply:CheckedContinuation<Bool,Never>?
+        precondition(circleLesson(at:point) {
+            await withCheckedContinuation { reply = $0 }
+        })
+        for _ in 0..<40 where reply == nil { try? await Task.sleep(for:.milliseconds(20)) }
+        guard let reply else { preconditionFailure("The pending validation never started") }
+        precondition(circleLesson(at:point) { true })
+        let replacement = ringID
+        reply.resume(returning:false)
+        try? await Task.sleep(for:.milliseconds(220))
+        precondition(lessonRing.isVisible && ringID == replacement && ringWatch != nil)
+        precondition(!lessonRing.canBecomeKey && lessonRing.ignoresMouseEvents && NSApp.keyWindow === prior)
+        hide()
+        precondition(!lessonRing.isVisible && ringID == nil && ringWatch == nil && ringExpiry == nil)
+        precondition(saved == location && !cursor.isVisible)
+        print("Lesson ring withdrew on stale evidence, ignored a late reply and cleared on dismissal without moving the pointer")
     }
 
     func checkOverlay(in area:CGRect) {
@@ -109,8 +156,11 @@ import SwiftUI
         circleLesson(at:point)
         precondition(lessonRing.isVisible && lessonRing.ignoresMouseEvents && !lessonRing.canBecomeKey && !lessonRing.canBecomeMain)
         precondition(abs(lessonRing.frame.midX-point.x) <= 1 && abs(lessonRing.frame.midY-point.y) <= 1)
+        circleLesson(at:point,validate:{ false })
+        precondition(ringWatch != nil)
         let first = ringID!
         circleLesson(at:point)
+        precondition(ringWatch == nil)
         expireLessonRing(first)
         precondition(lessonRing.isVisible && ringID != first && ringExpiry != nil)
         expireLessonRing(ringID!)

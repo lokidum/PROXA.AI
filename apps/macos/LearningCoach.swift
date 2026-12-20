@@ -257,15 +257,26 @@ import SwiftUI
         return readingSteps ? nil : session.diagram
     }
 
-    private func pointToStep(_ lesson:GuideLesson,snapshot:LearningSnapshot,owner:App) {
-        guard owner.model.pointerVisible, LearningScreen.isCurrent(snapshot),
-              let label = lesson.target(at:stepIndex,app:snapshot.app,labels:snapshot.labels),
-              let point = snapshot.targets[label], !(owner.rail.isVisible && owner.rail.frame.contains(point)), !(owner.panel.isVisible && owner.panel.frame.contains(point))
-        else { return }
-        owner.pointerPoint = point
-        owner.pointer.show(at:point,animated:false)
-        _ = owner.pointer.circleLesson(at:point)
+    // A teaching cue never changes where a later Drive click will land.
+    private func circle(_ label:String,snapshot:LearningSnapshot,owner:App,token:UUID) async -> Bool {
+        let hint = hintID
+        guard owner.model.pointerVisible, revision == token, !Task.isCancelled,
+              let point = await LearningScreen.lessonPoint(label,in:snapshot),
+              !Task.isCancelled, hint == hintID, revision == token, owner.model.mode == .learn, owner.model.pointerVisible,
+              !(owner.rail.isVisible && owner.rail.frame.contains(point)),
+              !(owner.panel.isVisible && owner.panel.frame.contains(point)) else { return false }
+        return owner.pointer.circleLesson(at:point) { [weak self,weak owner] in
+            guard self?.revision == token, owner?.model.mode == .learn, owner?.model.pointerVisible == true,
+                  await LearningScreen.lessonPoint(label,in:snapshot) == point else { return false }
+            return self?.revision == token && owner?.model.mode == .learn && owner?.model.pointerVisible == true
+        }
     }
+
+    private func pointToStep(_ lesson:GuideLesson,snapshot:LearningSnapshot,owner:App,token:UUID) async {
+        guard let label = lesson.target(at:stepIndex,app:snapshot.app,labels:snapshot.labels) else { return }
+        _ = await circle(label,snapshot:snapshot,owner:owner,token:token)
+    }
+
     private func forgetGuide() {
         explainingStep = false
         guidedTask = nil
@@ -312,7 +323,23 @@ import SwiftUI
         }
         interruptExplanation()
         if let procedure { displayProcedure(procedure) }
-        else if let guidedTask { displayGuide(guidedTask) }
+        else if let guidedTask {
+            displayGuide(guidedTask)
+            if let context, owner.model.pointerVisible {
+                let token = revision, hint = hintID
+                pending = Task { @MainActor [weak self,weak owner] in
+                    guard let self, let owner, !Task.isCancelled, self.revision == token,
+                          LearningScreen.isCurrent(context), owner.model.mode == .learn else { return }
+                    // Refresh native controls on navigation without another pixel capture.
+                    let fresh = await LearningScreen.read(allowVision:false)
+                    guard !Task.isCancelled, self.revision == token, self.hintID == hint, owner.model.mode == .learn,
+                          LearningScreen.sameLessonWindow(context,fresh),
+                          let label = guidedTask.target(at:self.stepIndex,app:fresh.app,labels:fresh.labels),
+                          !context.labels.contains(label) || context.targets[label] != nil else { return }
+                    await self.pointToStep(guidedTask,snapshot:fresh,owner:owner,token:token)
+                }
+            }
+        }
         showingEvidence = false
         if recent.last?.role == .teacher { recent.removeLast() }
         remember(.teacher,reply)
@@ -349,9 +376,15 @@ import SwiftUI
             speaking = false
         }
     }
+    // Only invalidate visual reads. Keep the underlying lesson and its place.
+    @ObservationIgnored private var hintID = UUID()
+    func withdrawHint() {
+        hintID = UUID()
+        pointer?.hideLessonRing()
+    }
     private func endHint(resuming owner:App? = nil) {
         silence(resuming:owner)
-        pointer?.hideLessonRing()
+        withdrawHint()
     }
     var reading = false
     private(set) var researching = false
@@ -731,6 +764,7 @@ import SwiftUI
         if (LearningSession.request(text) != nil && !LearningSession.isQuestion(text)) || ["new topic","new goal","start over","change goal"].contains(Command.normal(text)) {
             recent.removeAll()
         }
+        let hint = hintID
         let origin = manualPID ?? owner.front
         pending = Task { @MainActor [weak self, weak owner] in
             guard !Task.isCancelled else { return }
@@ -741,6 +775,7 @@ import SwiftUI
             let snapshot = await LearningScreen.read()
             guard let self, let owner, self.revision == token, !Task.isCancelled, owner.model.mode == .learn else { return }
             self.reading = false
+            guard self.hintID == hint else { return }
             guard snapshot.pid == origin, LearningScreen.isCurrent(snapshot) else {
                 self.changedWindow()
                 return
@@ -770,20 +805,19 @@ import SwiftUI
             if let lesson = query.asksForDiagram ? nil : linked {
                 if refresh { self.stepIndex = priorStep }
                 self.displayGuide(lesson)
-                self.pointToStep(lesson,snapshot:snapshot,owner:owner)
+                await self.pointToStep(lesson,snapshot:snapshot,owner:owner,token:token)
+                guard self.revision == token, self.hintID == hint, !Task.isCancelled, owner.model.mode == .learn,
+                      LearningScreen.isCurrent(snapshot) else { delegated = true; return }
                 self.remember(.teacher,self.reply)
                 delegated = true
                 self.announce(owner,wordsOverride:self.reply)
                 return
             }
-            if let label = self.session.target, let point = snapshot.targets[label],
-               owner.model.pointerVisible, !(owner.rail.isVisible && owner.rail.frame.contains(point)), !(owner.panel.isVisible && owner.panel.frame.contains(point)),
-               LearningScreen.isCurrent(snapshot) {
-                owner.pointerPoint = point
-                owner.pointer.show(at:point,animated:false)
-                if owner.pointer.circleLesson(at:point) {
-                    self.reply = "I’ve circled " + label + ". " + self.session.prompt
-                }
+            if let label = self.session.target {
+                let shown = await self.circle(label,snapshot:snapshot,owner:owner,token:token)
+                guard self.revision == token, self.hintID == hint, !Task.isCancelled, owner.model.mode == .learn,
+                      LearningScreen.isCurrent(snapshot) else { delegated = true; return }
+                if shown { self.reply = "Look for " + label + ". " + self.session.prompt }
             }
             if pointAgain {
                 if self.reply.isEmpty { self.reply = "I can’t see a single matching control yet. " + self.session.prompt }
