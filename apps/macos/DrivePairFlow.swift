@@ -169,6 +169,10 @@ import Carbon
             routeVoiceFinal("Proxa open Preview then open Canva poster templates")
             precondition(pairRun == nil && pairTask == nil && bubble.retryCue == "App changed. Please repeat")
         }
+        speechOrigin = fake.origin
+        routeVoiceFinal("Proxa preview then open Canva post templates")
+        precondition(pairRun == nil && pairTask == nil && model.continuous &&
+                     driveTask != nil && bubble.retryCue == "Say the two commands separately")
         // All tasks are cancelled synchronously before yielding to the workspace.
         stage()
         let first = pairTask!

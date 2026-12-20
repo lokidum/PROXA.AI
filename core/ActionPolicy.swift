@@ -67,11 +67,16 @@ enum ActionPolicy {
         return "Show Canva templates"
     }
 
+    // A missed pair is a prompt to repeat, never permission to launch.
+    static func previewRetry(_ raw:String) -> Bool {
+        raw.lowercased() == "proxa preview then open canva post templates"
+    }
+
     // The first pass must contain every word of the proposed pair among its
     // own segment alternatives. This check only permits a second reading.
     static func needsPreviewReading(_ parts:[String], alternatives:[[String]]) -> Bool {
         guard parts.count == alternatives.count, (1...8).contains(parts.count),
-              parts.joined(separator:" ").lowercased() == "proxa preview then open canva post templates"
+              previewRetry(parts.joined(separator:" "))
         else { return false }
         let target = "proxa open preview then open canva poster templates"
         let permitted = [target, "proxa preview then open canva post templates",
@@ -100,7 +105,7 @@ enum ActionPolicy {
     // Never insert an absent wake word, launch verb or destination. The
     // independent top final must supply all three, without action hints.
     static func previewReading(_ raw:String, second:String) -> String {
-        guard raw.lowercased() == "proxa preview then open canva post templates",
+        guard previewRetry(raw),
               second.utf8.count <= 80, second.utf8.allSatisfy({ (32...126).contains($0) }),
               second.lowercased().hasPrefix("proxa ") || second.lowercased().hasPrefix("proxa, "),
               DrivePair.parse(second) == .request("Preview",.canva(.posters)) else { return raw }

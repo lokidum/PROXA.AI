@@ -209,6 +209,16 @@ import Cocoa
         }
         if model.mode == .selfDrive && handleContextSearch(raw) { return }
         clearSearchOffer()
+        if model.mode == .selfDrive, ActionPolicy.previewRetry(raw) {
+            clearResults()
+            pendingDriveLaunch = nil
+            canvaFollowUp = nil
+            pointLesson.cancel()
+            model.editorPrompt = ""
+            waitForDrive()
+            bubble.showRetryCue("Say the two commands separately")
+            return
+        }
         if let pair = DrivePair.parse(raw) {
             guard !VoiceSession.interrupts(raw,driveInput:true) else { stop(); return }
             runPair(pair)

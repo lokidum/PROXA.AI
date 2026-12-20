@@ -224,14 +224,14 @@ final class LocalTranscriber {
     }
 
     // Only a final result from the independent local model can corroborate
-    // the gallery. The live session deadline still owns cancellation.
-    private static func galleryReading(_ chunks:[Chunk], locale:Locale) async throws -> String {
+    // the first reading. The live session deadline still owns cancellation.
+    private static func secondReading(_ chunks:[Chunk], locale:Locale, preview:Bool) async throws -> String {
         guard !chunks.isEmpty else { return "" }
         let module = SpeechTranscriber(locale:locale,transcriptionOptions:[],
-            reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[.audioTimeRange])
+            reportingOptions:preview ? [.volatileResults,.alternativeTranscriptions] : [.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[.audioTimeRange])
         let (stream,writer) = AsyncStream<String>.makeStream(bufferingPolicy:.bufferingOldest(1))
         let reader = LocalTranscriber(module:module,locale:locale,drive:true,rollingCaptions:false,
-                                      commandSegments:true,replayCapacity:chunks.count,interruptSegment:nil) { text,final,failed in
+                                      commandSegments:true,role:preview ? .previewReader : .standard,replayCapacity:chunks.count,interruptSegment:nil) { text,final,failed in
             if failed { writer.yield("") }
             else if VoiceSession.interrupts(text,driveInput:true) { writer.yield(text) }
             else if final { writer.yield(text) }
@@ -247,7 +247,7 @@ final class LocalTranscriber {
         throw CancellationError()
     }
 
-    private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor }
+    private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor, previewReader }
 
     private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,
         commandSegments:Bool = false, literalNote:Bool = false,
@@ -283,7 +283,7 @@ final class LocalTranscriber {
         let analyzer = SpeechAnalyzer(modules: [module])
         self.analyzer = analyzer
         task = Task { [weak self] in
-            let reader = Task { @MainActor [weak self] () throws -> String in
+            let reader = Task { @MainActor [weak self] () throws -> (String,Bool) in
                 // A reader failure must also end the producer, even if the
                 // microphone continues to supply valid audio.
                 defer {
@@ -359,12 +359,14 @@ final class LocalTranscriber {
                     let combined = unsettled ? confirmed + [phrase] : confirmed
                     if !combined.isEmpty { receive(combined.joined(separator: " "), false, false) }
                 }
-                if role == .wakeMonitor { return "" }
+                if role == .wakeMonitor { return ("",false) }
                 guard !unsettled, !confirmed.isEmpty else { throw Failure.incomplete }
                 if let draftOptions, let alternatives = DraftAlternatives(parts:confirmed,options:finalOptions,drive:drive) {
                     draftOptions(alternatives)
                 }
-                return drive ? ActionPolicy.preferredFinal(confirmed,alternatives:finalOptions) : confirmed.joined(separator:" ")
+                let text = drive ? ActionPolicy.preferredFinal(confirmed,alternatives:finalOptions) : confirmed.joined(separator:" ")
+                return (text,drive && module is DictationTranscriber &&
+                        ActionPolicy.needsPreviewReading(confirmed,alternatives:finalOptions))
             }
             do {
                 guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
@@ -375,6 +377,9 @@ final class LocalTranscriber {
                     context.contextualStrings[.general] = !drive
                         ? ["Proxa","Proxa stop"]
                         : ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab","In Point","Out Point","go to the in point","go to the out point","Proxa go to the in point","Proxa go to the out point","Proxa open the result about","Proxa open result about","Proxa open template about","Proxa show Canva text","Proxa add a heading","Proxa add a text box","Proxa add a text box saying","Proxa add to draft","add to draft","make a note"]
+                    if role == .previewReader {
+                        context.contextualStrings[.general] = ["Proxa","Canva","Preview","Chrome","Premiere Pro","Final Cut Pro","iMovie","Notes","Finder","Pages"]
+                    }
                     try? await analyzer.setContext(context)
                 }
                 let converter = Resampler(format)
@@ -385,17 +390,18 @@ final class LocalTranscriber {
                     throw Failure.incomplete
                 }
                 try await analyzer.finalizeAndFinish(through: end)
-                var transcript = try await reader.value
-                if retain && ActionPolicy.needsGalleryReading(transcript) {
+                let (first,preview) = try await reader.value
+                var transcript = first
+                if retain && (preview || ActionPolicy.needsGalleryReading(first)) {
                     try Task.checkCancellation()
-                    let second = try await Self.galleryReading(converter.takeSamples(),locale:locale)
+                    let second = try await Self.secondReading(converter.takeSamples(),locale:locale,preview:preview)
                     try Task.checkCancellation()
                     guard self?.cancelled == false else { return }
                     if VoiceSession.interrupts(second,driveInput:true) {
                         receive(second,false,false)
                         return
                     }
-                    transcript = ActionPolicy.galleryReading(transcript,second:second)
+                    transcript = preview ? ActionPolicy.previewReading(first,second:second) : ActionPolicy.galleryReading(first,second:second)
                 }
                 guard !Task.isCancelled, self?.cancelled == false else { return }
                 if let result = self?.monitorResult {
