@@ -197,3 +197,7 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 105 | 0.100.0
 
 44% of the weighted MVP. Simulated Space and display interruptions passed. Live Chrome and exact general wake recognition remain open.
+
+## Build 106 | 0.101.0
+
+44% of the weighted MVP. All 44 generated speech interruptions cancelled. General recognition still missed exact wording on abrupt input loss and release. Physical Stop and live Chrome trials remain open.

@@ -1,6 +1,25 @@
-# Proxa 0.100.0 | Build record
+# Proxa 0.101.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 106 | Compare Stop on identical audio
+
+The first interruption still cancels immediately. The file diagnostic now records which reader interrupted, flags wake suffixes and separated Stop segments, and never prints the transcript. Use tools/check-speech.sh with a signed app path to compare the same two bundled Australian samples across General and Drive on macOS 26. Paced input makes each block available only after its duration. Times start at file input and include spoken words. They do not measure latency after speech or physical microphone closure. Rolling captions check final text only. No new dependency or external code.
+
+On this Mac the first test run was invalidated by a concurrent source edit. The fresh run of ./test.sh passed 9,288 checks and integration suites. ./build.sh, strict codesign, bundled notice comparison and --smoke passed. The signed speech diagnostic returned 10. Both speeds matched bare Stop in both modes. For Proxa stop the primary General reader cancelled on a variant at both speeds. Drive matched exactly at both speeds. Practice, rolling, time and editor checks passed. Do not wait for a later reader or promote a variant to exact evidence.
+
+tools/check-noisy-stop.sh passed all 44 generated interruptions without execution or review. Drive matched 12 of 12 standalone phrases exactly. General matched 10 of 12. Input loss and immediate release both cancelled without exact wording. Both paused searches cancelled, as did 18 commands interrupted mid-sentence. Literal bus stop, Chrome and competing words passed. Live noise, microphone and device removal remain untested.
+
+The signed --stop-benchmark passed 100 idle and 100 working synthetic Escape trials. Times below are milliseconds. Physical keys, speech, Accessibility calls and observed desktop effects are excluded.
+
+| Stage | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Idle revocation | 0.005 | 0.009 | 0.038 |
+| Idle full event | 0.120 | 0.385 | 5.366 |
+| Working revocation | 0.011 | 0.019 | 0.026 |
+| Working full event | 2.885 | 7.228 | 26.651 |
+
+Next compare real microphone release and natural trailing silence with the same speaker. Keep the unconfirmed cancellation path and verify the next request runs exactly once.
 
 ## Build 105 | Screen changes during browser actions
 
