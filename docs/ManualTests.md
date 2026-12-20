@@ -115,3 +115,21 @@ Needs people at the Mac. Use a copy built to its own path, never the installed P
 6. **Speaker bleed.** Run a call on the Mac speakers without headphones, and have another caller say "Proxa, open Mail", "Proxa confirm open" and "Proxa stop". Pass: nothing opens, no confirmation is accepted without the on-screen step, and the result is noted for each phrase, including whether the speakers' sound reached the microphone channel. Repeat with headphones. Record that without headphones another caller's voice can reach the microphone channel, so a microphone goal during a live meeting only ever asks for on-screen confirmation.
 
 Also check: a typed spelling in Vocabulary shows in captions while the exported transcript keeps the original words, and numbers never change.
+
+## Guide
+
+Guide mode points at the control and the learner does each step. It is off by default and needs a person, a microphone, Accessibility allowed and a local planner (Apple on-device model or Ollama). Turn it on in the trial copy with `defaults write <app id> proxa.guide.loop -bool true`, restart, start Self Drive and say “Proxa, guide me through making text bold”. The optional hint is separate: `proxa.guide.hints`, also off. Switch both off again afterwards. Nothing below has been run live yet.
+
+| Trial | Say or do | Pass |
+| --- | --- | --- |
+| One task in an unfamiliar app | Pick an app you have not used. Say “Proxa, guide me through” and a task of your choice | Each cue circles one control and says one short sentence. The next cue appears only after you did the step. Nothing is pressed or typed for you. Cues for steps that came from general knowledge say “Unverified” |
+| GarageBand | “Proxa, guide me through adding a software instrument track” | Same as above. Record where a cue pointed at the wrong control or the pointer missed |
+| Xcode or VS Code | “Proxa, guide me through opening the terminal panel” (VS Code) or “running the app” (Xcode) | A menu step is spoken as “Open the … menu, then choose …” and the menu bar item is circled |
+| Stale cue | With a cue showing, click another window or switch app without speaking | The circle disappears within about two seconds and a line says the window changed. Say “next” and a new step is planned for the new window. The old circle never comes back |
+| Do it for me | With a cue showing, say “Proxa, do it for me” | The normal review card appears for a step that needs one, and the step runs only after you accept it. “Proxa stop” cancels it |
+| Voice controls | Say next, back, repeat, simpler, why, what is this, show me, resume | Each answers in a line. Back reads the last step, why names the source, show me circles the control again |
+| Gives up | Ignore a cue three times | The guide stops and says so. “Resume” plans again |
+| Stop and guards | Say “Proxa stop”. Start a meeting, then try again. Focus a Terminal or password window | Stop ends it at once and removes the circle. It does not start during a meeting, reading or secure text entry, and not in protected apps |
+| Hints (optional) | Turn `proxa.guide.hints` on, do one step, then wait without speaking | One reminder after about three seconds of quiet, never a second until you act again, and any click, key or word removes it |
+
+Record the planner used, the app version and the failures, and say plainly which rows were not run.
