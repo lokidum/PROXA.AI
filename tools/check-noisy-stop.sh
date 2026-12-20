@@ -23,6 +23,8 @@ sample crime 'Open crime'
 sample cream 'Open cream'
 sample prime 'Open prime'
 sample draftChrome 'Draft open Chrome'
+sample polite 'Open Chrome, Proxa stop please.'
+sample urgent 'New tab, Proxa stop now.'
 python3 - "$work" <<'PY'
 import array
 import pathlib
@@ -37,7 +39,7 @@ with wave.open(str(root / "empty.wav"), "wb") as silent:
 random.seed(32)
 # Append new samples so existing seeded noise stays identical.
 for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen", "separate", "literal", "launch", "note", "tabs",
-             "crime", "cream", "prime", "draftChrome"):
+             "crime", "cream", "prime", "draftChrome", "polite", "urgent"):
     with wave.open(str(root / (name + ".wav")), "rb") as source:
         assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (48000, 1, 2)
         frames = array.array("h", source.readframes(source.getnframes()))
@@ -49,7 +51,7 @@ for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen", 
             out.writeframes(samples.tobytes() + tail)
 
     noisy = array.array("h", (int(0.75*x + random.uniform(-175, 175)) for x in frames))
-    if name in ("launch", "note", "tabs"):
+    if name in ("launch", "note", "tabs", "polite", "urgent"):
         write("interrupt", noisy, bytes(192000))
         # The same PCM ends without a synthetic silence tail. Release closes
         # input explicitly, while lost input leaves the session watchdog in charge.

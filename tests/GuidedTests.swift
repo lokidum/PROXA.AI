@@ -71,7 +71,38 @@ private func checkSegmentTiming() {
     check(revised.interruption("stop",final:true,start:1.6,end:2) == nil,"measure the pause from the latest final")
 }
 
+private func checkExtendedWakeStop() {
+    for ending in ["please", "now"] {
+        let tail = "Stop, " + ending + "!"
+        for final in [false, true] {
+            for prefix in ["PROXA", "Open Chrome, Proxa"] {
+                let phrase = prefix + " " + tail
+                var gate = GuidedCheck.WakeGate()
+                let signal = gate.interruption(phrase,final:final,start:0,end:2)
+                check(signal?.lowercased() == "proxa stop" && gate.embedded,"strip the command and polite ending without standalone credit")
+                check(gate.interruption(phrase,final:true,start:0,end:2) == nil,"extended wake stops only once")
+                check(GuidedCheck.StopEvidence(phrase) != .wake,"extended speech cannot pass the exact wake fixture")
+
+                var split = GuidedCheck.WakeGate()
+                check(split.interruption(prefix,final:true,start:0,end:1) == nil,"wait for the interruption after the wake name")
+                let joined = split.interruption(tail,final:final,start:1.1,end:2)
+                check(joined?.lowercased() == "proxa stop" && split.embedded,"join a confirmed wake to an extended Stop only")
+            }
+            for text in [tail, "Proxy " + tail, "Proxa stop tomorrow", "Proxa " + tail + " open Notes", "Draft bus " + tail] {
+                var gate = GuidedCheck.WakeGate()
+                check(gate.interruption(text,final:final,start:0,end:2) == nil,"reject unrelated or unaddressed speech")
+            }
+        }
+        for (confirmed, start) in [(false,1.1), (true,0.9), (true,2.2), (true,4.0)] {
+            var gate = GuidedCheck.WakeGate()
+            _ = gate.interruption("Proxa",final:confirmed,start:0,end:1)
+            check(gate.interruption(tail,final:true,start:start,end:5) == nil,"reject revised, overlapping or stale wake prefixes")
+        }
+    }
+}
+
 func runGuidedTests() {
+    checkExtendedWakeStop()
     checkSegmentTiming()
     for split in [true,false] {
         var gate = GuidedCheck.WakeGate()

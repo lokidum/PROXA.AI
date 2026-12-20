@@ -78,8 +78,23 @@ struct GuidedCheck {
 
         mutating func interruption(_ segment:String, final:Bool, start:TimeInterval, end:TimeInterval) -> String? {
             guard !delivered else { return nil }
-            let candidate = if let previousWake, validRange(start,end), start >= previousWake.end,
-                               start < previousWake.end + 1.2, StopEvidence(segment) == .bare {
+            let words = segment.split { $0.isWhitespace || $0.isPunctuation }
+            let canJoin = previousWake.map {
+                validRange(start,end) && start >= $0.end && start < $0.end + 1.2
+            } ?? false
+            // A short modifier may arrive in the same revision as Stop.
+            // Strip it before signalling, but never award standalone credit.
+            if words.count >= 2, let last = words.last?.lowercased(), last == "please" || last == "now" {
+                let stem = words.dropLast()
+                let joined = stem.count == 1 && canJoin
+                if stem.last?.lowercased() == "stop",
+                   joined || stem.dropLast().last?.lowercased() == "proxa" {
+                    delivered = true
+                    embedded = true
+                    return "Proxa stop"
+                }
+            }
+            let candidate = if let previousWake, canJoin, StopEvidence(segment) == .bare {
                 previousWake.text + " " + segment
             } else { segment }
             if StopEvidence(candidate) == .wake {
@@ -89,7 +104,6 @@ struct GuidedCheck {
             }
             // Dictation can combine the interrupted command and its wake phrase
             // in one result. Only the reserved suffix may leave this monitor.
-            let words = segment.split { $0.isWhitespace || $0.isPunctuation }
             if words.count > 2, words.suffix(2).map({ $0.lowercased() }) == ["proxa", "stop"] {
                 delivered = true
                 embedded = true
