@@ -472,6 +472,39 @@ import Foundation
         precondition(!accepts(bounds:field))
     }
 
+    private static func checkSearchPanelRead() {
+        typealias Read = BrowserManual.SearchPanelRead<Int>
+        let samples: [Read.Sample] = [.matched, .timeout, .mismatch]
+        let fronts: [Int?] = [10, 11, nil]
+        // A missing or replaced panel invalidates even a successful AX reply.
+        // A late reply cannot revive an accepted or rejected observation.
+        for first in samples {
+            for front in fronts {
+                for second in samples {
+                    for nextFront in fronts {
+                        var read = Read(panel:10)
+                        let initial: Read.Decision
+                        switch first {
+                        case _ where front != 10: initial = .reject
+                        case .matched: initial = .accept
+                        case .timeout: initial = .retry
+                        case .mismatch: initial = .reject
+                        }
+                        precondition(read.observe(first,front:front) == initial)
+                        let next: Read.Decision
+                        if initial == .retry, nextFront == 10, case .matched = second {
+                            next = .accept
+                        } else {
+                            next = .reject
+                        }
+                        precondition(read.observe(second,front:nextFront) == next)
+                        precondition(read.observe(.matched,front:10) == .reject)
+                    }
+                }
+            }
+        }
+    }
+
     private static func checkSearchReadback() {
         var panels = BrowserManual.SearchPanelBinding<Int>()
         precondition(panels.observe(nil) && panels.observe(10) && panels.observe(10))
@@ -507,6 +540,7 @@ import Foundation
     }
 
     private static func checkLocalSearch() throws {
+        checkSearchPanelRead()
         checkSearchReadback()
         checkSearchWrapper()
         // Notes can expose its main window before it assigns keyboard focus.

@@ -271,13 +271,16 @@ enum BrowserManual {
             switch AXUIElementGetAttributeValueCount(node, key as CFString, &count) {
             case .success: break
             case .attributeUnsupported, .noValue: return []
+            case .cannotComplete where classifyTimeouts: throw ReadTimeout()
             default: throw Failure.rejected
             }
             if count == 0 { return [] }
             var values: CFArray?
-            guard count > 0, count <= limit,
-                  AXUIElementCopyAttributeValues(node, key as CFString, 0, count, &values) == .success,
-                  let result = values as? [Node], result.count == count else { throw Failure.rejected }
+            guard count > 0, count <= limit else { throw Failure.rejected }
+            try prepare(node)
+            let resultCode = AXUIElementCopyAttributeValues(node, key as CFString, 0, count, &values)
+            if classifyTimeouts && resultCode == .cannotComplete { throw ReadTimeout() }
+            guard resultCode == .success, let result = values as? [Node], result.count == count else { throw Failure.rejected }
             return result
         }
     }

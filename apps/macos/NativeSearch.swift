@@ -204,7 +204,7 @@ enum NativeSearch {
 
     // Focusing Notes Search can put its suggestions above the document at
     // layer zero. Require a matching AX popover, never just a small window.
-    @MainActor private static func suggestions(_ panel:ScreenBinding.Window, above pinned:ScreenBinding.Window,
+    @MainActor private static func panelStack(_ panel:ScreenBinding.Window, above pinned:ScreenBinding.Window,
                                                anchor:Field, pid:pid_t) -> Bool {
         let rect = panel.bounds
         guard panel.id != pinned.id, pinned.bounds.integral == anchor.windowFrame.integral,
@@ -228,26 +228,52 @@ enum NativeSearch {
             }
             if bounds.contains(point) { return false }
         }
-        guard reached else { return false }
-        let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(45)),timeout:0.018)
+        return reached
+    }
+
+    private static func panelMatches(_ rect:CGRect, anchor:Field, tree:BrowserManual.LiveTree) throws -> Bool {
+        let pid = tree.pid
         let app = AXUIElementCreateApplication(pid)
-        do {
-            // Inspect window metadata directly. Do not traverse suggestions.
-            let windows = try tree.elements(app,key:"AXWindows",limit:32)
-            guard windows.contains(anchor.window) else { return false }
-            var matched = false
-            for node in windows {
-                guard try tree.owned(node) else { return false }
-                let role = try tree.text(node,"AXRole")
-                guard role == "AXPopover" else { continue }
-                guard !matched,
-                      try BrowserManual.searchPopover(rect,anchor:anchor.frame,role:role,actual:tree.frame(node)),
-                      try !tree.flag(node,"AXModal"), try !tree.flag(node,"AXHidden") else { return false }
-                matched = true
-            }
-            let pair = try tree.focused()
-            return matched && pair.window == anchor.window && (anchor.kind == .reveal || pair.focus == anchor.node)
-        } catch { return false }
+        // Inspect window metadata directly. Do not traverse suggestions.
+        let windows = try tree.elements(app,key:"AXWindows",limit:32)
+        guard windows.contains(anchor.window) else { return false }
+        var matched = false
+        for node in windows {
+            guard try tree.owned(node) else { return false }
+            let role = try tree.text(node,"AXRole")
+            guard role == "AXPopover" else { continue }
+            guard !matched,
+                  try BrowserManual.searchPopover(rect,anchor:anchor.frame,role:role,actual:tree.frame(node)),
+                  try !tree.flag(node,"AXModal"), try !tree.flag(node,"AXHidden") else { return false }
+            matched = true
+        }
+        let pair = try tree.focused()
+        return matched && pair.window == anchor.window && (anchor.kind == .reveal || pair.focus == anchor.node)
+    }
+
+    @MainActor private static func suggestions(_ panel:ScreenBinding.Window, above pinned:ScreenBinding.Window,
+                                               anchor:Field, pid:pid_t) -> Bool {
+        guard panelStack(panel,above:pinned,anchor:anchor,pid:pid) else { return false }
+        let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(45)),timeout:0.018)
+        return (try? panelMatches(panel.bounds,anchor:anchor,tree:tree)) == true
+    }
+
+    // Notes may be busy creating its suggestions. Keep this first, potentially
+    // cold AX read off the main actor. It never authorises a write on its own.
+    private typealias PanelRead = BrowserManual.SearchPanelRead<ScreenBinding.Window>
+    private static func panelSample(_ panel:ScreenBinding.Window, state:Inspection, pid:pid_t) async -> PanelRead.Sample {
+        let worker = Task.detached(priority:.userInitiated) { () -> PanelRead.Sample in
+            let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(180)),
+                                              timeout:0.060,classifyTimeouts:true)
+            do {
+                guard !Task.isCancelled, AXIsProcessTrusted(),
+                      try panelMatches(panel.bounds,anchor:state.field,tree:tree),
+                      !Task.isCancelled, ContinuousClock.now < tree.deadline else { return .mismatch }
+                return .matched
+            } catch is BrowserManual.ReadTimeout { return .timeout }
+            catch { return .mismatch }
+        }
+        return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
     }
 
     /// A late response or a query edit can invalidate an offer without changing windows.
@@ -290,11 +316,15 @@ enum NativeSearch {
         var activatedSearch = false
         var sent = false
         var panels = BrowserManual.SearchPanelBinding<ScreenBinding.Window>()
-        func current(_ field:Field? = nil) -> Bool {
+        func activeFront() -> ScreenBinding.Window? {
             guard signed, !Task.isCancelled, authorised(), AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
                   NSEvent.pressedMouseButtons == 0,
                   NSEvent.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty,
-                  MacWorkspace().active == origin, let front = LearningScreen.frontWindowSnapshot(pid) else { return false }
+                  MacWorkspace().active == origin else { return nil }
+            return LearningScreen.frontWindowSnapshot(pid)
+        }
+        func current(_ field:Field? = nil) -> Bool {
+            guard let front = activeFront() else { return false }
             if front != pinned {
                 guard activatedSearch, name == "Notes", let field else { return false }
                 if suggestions(front,above:pinned,anchor:field,pid:pid) {
@@ -347,6 +377,28 @@ enum NativeSearch {
                 else { return .unavailable }
                 activatedSearch = true
                 try await Task.sleep(for:.milliseconds(name == "Notes" ? 350 : 100))
+            }
+            stage = "focus binding"
+            guard let front = activeFront() else { return .unavailable }
+            if front != pinned {
+                stage = "focus panel stack"
+                guard activatedSearch, name == "Notes", panels.observe(front),
+                      panelStack(front,above:pinned,anchor:field,pid:pid) else { return .unavailable }
+                var gate = PanelRead(panel:front)
+                while true {
+                    stage = "focus panel metadata"
+                    let sample = await panelSample(front,state:state,pid:pid)
+                    let observed = activeFront()
+                    guard observed == front, panelStack(front,above:pinned,anchor:field,pid:pid)
+                    else { return .unavailable }
+                    switch gate.observe(sample,front:observed) {
+                    case .retry: continue
+                    case .reject: return .unavailable
+                    case .accept: break
+                    }
+                    break
+                }
+                guard activeFront() == front else { return .unavailable }
             }
             stage = "focus window"
             guard current(field) else { return .unavailable }

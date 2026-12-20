@@ -176,6 +176,28 @@ extension BrowserManual {
         }
     }
 
+    struct SearchPanelRead<Panel:Equatable> {
+        enum Sample: Sendable { case matched, mismatch, timeout }
+        enum Decision { case accept, retry, reject }
+        private let panel:Panel
+        private var retried = false
+        private var closed = false
+
+        init(panel:Panel) { self.panel = panel }
+
+        mutating func observe(_ sample:Sample, front:Panel?) -> Decision {
+            guard !closed else { return .reject }
+            closed = true
+            guard front == panel else { return .reject }
+            if sample == .timeout && !retried {
+                retried = true
+                closed = false
+                return .retry
+            }
+            return sample == .matched ? .accept : .reject
+        }
+    }
+
     /// Only transport timeouts permit another observation of the same field.
     struct SearchReadback {
         enum Sample: Sendable { case matched, mismatch, timeout }
