@@ -79,8 +79,33 @@ final class Strip: NSPanel {
     var pairReceipt: UUID?
     var pairRun: DrivePairRun?
     var pairTask: Task<Void,Never>?
-    var pendingDriveLaunch: DriveLaunch?
-    var canvaFollowUp: LaunchPlan?
+    var spokenCanvaPlan: UUID?
+    var earlyCanvaSource: ResultSource?
+    var driveHitTask: Task<Void,Never>?
+    var launchHitTask: Task<Void,Never>?
+    var pendingDriveLaunch: DriveLaunch? {
+        didSet {
+            if oldValue?.id != pendingDriveLaunch?.id {
+                earlyCanvaSource = nil
+                driveHitTask?.cancel()
+                driveHitTask = nil
+            }
+        }
+    }
+    var canvaFollowUp: LaunchPlan? {
+        didSet {
+            guard let id = canvaFollowUp?.id, let deadline = canvaFollowUp?.deadline else { return }
+            // Retain only the token in the timer, never the URL, label or AX handles.
+            let delay = max(0,deadline - ProcessInfo.processInfo.systemUptime)
+            DispatchQueue.main.asyncAfter(deadline:.now()+delay) { [weak self] in
+                self?.expireCanvaFollowUp(id)
+            }
+        }
+    }
+
+    func expireCanvaFollowUp(_ id:UUID) {
+        if canvaFollowUp?.id == id { canvaFollowUp = nil }
+    }
     var rehearsal: Voice?
     var samplePlayer: AVAudioPlayer?
     var sampleStarted: TimeInterval?
@@ -149,7 +174,14 @@ final class Strip: NSPanel {
     var driveSequence: DriveSequenceTest?
     private let rehearsalTest = CommandLine.arguments.contains("--rehearsal-test")
     #endif
-    var ticket = UUID()
+    var ticket = UUID() {
+        didSet {
+            if oldValue != ticket {
+                launchHitTask?.cancel()
+                launchHitTask = nil
+            }
+        }
+    }
     var wordingCapture: UUID?
     var wordingOnly = false
     var capturedAt: TimeInterval = 0
@@ -207,6 +239,10 @@ final class Strip: NSPanel {
                           pointer:pointerPoint,visible:model.pointerVisible)
         }
         let deadline = ContinuousClock.now.advanced(by:.milliseconds(24))
+        spokenCanvaPlan = nil
+        if let plan = canvaFollowUp, let hit = plan.hit, hit.current(speechOrigin) {
+            spokenCanvaPlan = plan.id
+        }
         if model.continuous { bindEditorOrigin() }
         speechTargets = nil
         if let screen = speechScreen, let origin = speechOrigin, origin.pid == voiceTarget,
@@ -1085,6 +1121,7 @@ final class Strip: NSPanel {
         resultSession.spokenList = nil
         speechPoint = NSEvent.mouseLocation
         spokenSearchID = nil
+        spokenCanvaPlan = nil
         spokenChapterID = nil
         voiceTarget = front
         speechWindowID = nil
@@ -1194,6 +1231,7 @@ final class Strip: NSPanel {
         if ["open link","open the link","open first link","open the first link"].contains(Command.normal(text)) {
             desktop.cancel()
             guard !model.practice, let followUp, let previous = followUp.previousChrome,
+                  !fromVoice || spokenCanvaPlan == followUp.id,
                   previous == appWorkspace.active, ProcessInfo.processInfo.systemUptime < followUp.deadline else {
                 report("Search Canva first or say “Open Canva”.")
                 if model.continuous { finish("Search Canva first") }

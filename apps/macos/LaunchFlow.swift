@@ -6,6 +6,8 @@ struct LaunchPlan: Equatable {
     let browser: BrowserCommand?
     let deadline: TimeInterval
     let previousChrome: AppIdentity?
+    var hit: CanvaSearchHit? = nil
+    var previousArea: AXUIElement? = nil
     var progressLabel: String {
         if previousChrome != nil { return "Step 2 of 2" }
         if case .searchCanva(_,true) = browser { return "Step 1 of 2" }
@@ -15,7 +17,80 @@ struct LaunchPlan: Equatable {
     var detail:String { browser?.detail ?? target.url.path }
 }
 
+/// Search evidence lives only for this follow-up. A direct "open Canva"
+/// request has no previousChrome and never reads the search page.
+struct CanvaSearchHit: Equatable {
+    let source: ResultSource
+    let page: CanvaPage
+    let row: BrowserManual.ResultRow
+
+    @MainActor func current(_ active:AppIdentity?) -> Bool {
+        let pid = source.chrome.pid
+        return active == source.chrome && source.screen.isCurrent(for:pid) &&
+            row.url == BrowserCommand.canva(page).destination &&
+            BrowserManual.resultStillCurrent(pid:pid,binding:source.binding)
+    }
+
+    @MainActor func refreshed() async -> Bool {
+        guard !Task.isCancelled, source.screen.isCurrent(for:source.chrome.pid) else { return false }
+        let fresh = await BrowserManual.canvaHit(pid:source.chrome.pid,binding:source.binding,page:page)
+        return !Task.isCancelled && fresh == row
+    }
+}
+
 @MainActor extension App {
+    // Only poll for the read. Never resubmit the search or navigate on a timeout.
+    private func searchHit(_ page:CanvaPage,chrome:AppIdentity,limit:TimeInterval,previousArea:AXUIElement?) async -> CanvaSearchHit? {
+        let pid = chrome.pid
+        guard AXIsProcessTrusted(), let window = LearningScreen.frontWindowSnapshot(pid),
+              let screen = ScreenBinding(window:window,displays:ScreenBinding.currentDisplays(),
+                                         pointer:pointerPoint,visible:model.pointerVisible) else { return nil }
+        let deadline = min(limit,ProcessInfo.processInfo.systemUptime + 4)
+        var pinned: BrowserManual.ChromeOnset?
+        for attempt in 0..<12 {
+            if attempt > 0 {
+                do { try await Task.sleep(for:.milliseconds(200)) } catch { return nil }
+            }
+            guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline,
+                  appWorkspace.active == chrome, screen.isCurrent(for:pid), AXIsProcessTrusted() else { return nil }
+            guard let onset = BrowserManual.chromeOnset(pid:pid) else {
+                if pinned != nil { return nil }
+                continue
+            }
+            if pinned == nil, onset.area == previousArea { continue }
+            if let pinned {
+                guard pinned.window == onset.window, pinned.area == onset.area, pinned.focus == onset.focus else { return nil }
+            } else { pinned = onset }
+            guard let binding = await BrowserManual.bindChrome(pid:pid,onset:onset) else { continue }
+            guard case .results(let result) = binding, BrowserManual.canvaQuery(result.page.address,page:page),
+                  !Task.isCancelled, screen.isCurrent(for:pid), appWorkspace.active == chrome else { return nil }
+            guard let row = await BrowserManual.canvaHit(pid:pid,binding:result,page:page) else { return nil }
+            let hit = CanvaSearchHit(source:ResultSource(chrome:chrome,screen:screen,binding:result),page:page,row:row)
+            guard !Task.isCancelled, hit.current(appWorkspace.active),
+                  ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+            return hit
+        }
+        return nil
+    }
+
+    private var missingHit:String {
+        AXIsProcessTrusted() ? "Can’t verify the Canva result. Check the tab." : "Allow Accessibility to check the Canva result."
+    }
+
+    private func checkFollowUp(_ plan:LaunchPlan,session:UUID) {
+        guard plan.previousChrome != nil else { dispatchLaunch(plan,session:session); return }
+        launchHitTask?.cancel()
+        launchHitTask = Task { [weak self] in
+            guard let self, launchCurrent(plan,session:session) else { return }
+            guard let hit = plan.hit, hit.current(appWorkspace.active), await hit.refreshed() else {
+                if !Task.isCancelled, launchCurrent(plan,session:session) { launchError(missingHit) }
+                return
+            }
+            guard !Task.isCancelled else { return }
+            dispatchLaunch(plan,session:session)
+        }
+    }
+
     func executeNavigation(_ action:ActionPolicy.Navigation) {
         guard model.continuous, !model.practice, !model.guided, !model.recovered,
               !voice.active, island.request == nil, !island.exclusive,
@@ -98,7 +173,7 @@ struct LaunchPlan: Equatable {
                 if review || needsReview { self.reviewLaunch(plan) }
                 else {
                     self.island.launchPlan = plan
-                    self.dispatchLaunch(plan,session:session)
+                    self.checkFollowUp(plan,session:session)
                 }
             }
         }
@@ -155,7 +230,7 @@ struct LaunchPlan: Equatable {
                         return
                     }
                     guard valid else { self.launchError("The app changed. Try again."); return }
-                    self.dispatchLaunch(plan,session:session)
+                    self.checkFollowUp(plan,session:session)
                 }
             }
         }
@@ -196,10 +271,19 @@ struct LaunchPlan: Equatable {
     private func dispatchLaunch(_ plan:LaunchPlan,session:UUID) {
         guard launchCurrent(plan,session:session) else { return }
         guard plan.browser == nil || plan.target.isChrome else { stop(); return }
-        if let previous = plan.previousChrome, appWorkspace.active != previous {
-            launchError("Chrome changed. Ask to open Canva again.")
-            return
+        if let previous = plan.previousChrome {
+            guard let hit = plan.hit, hit.source.chrome == previous, plan.browser == .canva(hit.page),
+                  hit.current(appWorkspace.active), launchCurrent(plan,session:session) else {
+                launchError(missingHit)
+                return
+            }
         }
+        var request = plan
+        if case .searchCanva = plan.browser, let active = appWorkspace.active,
+           active.bundle == plan.target.bundle {
+            request.previousArea = BrowserManual.chromeOnset(pid:active.pid)?.area
+        }
+        let submitted = request
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         let limit = min(plan.deadline,ProcessInfo.processInfo.systemUptime + 12)
@@ -208,7 +292,7 @@ struct LaunchPlan: Equatable {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if direct {
-                    self.observeDriveLaunch(error == nil ? app : nil,plan:plan,limit:limit)
+                    self.observeDriveLaunch(error == nil ? app : nil,plan:submitted,limit:limit)
                     return
                 }
                 guard self.launchCurrent(plan,session:session) else { return }
@@ -216,7 +300,7 @@ struct LaunchPlan: Equatable {
                     self.launchError("macOS couldn’t open " + plan.target.name + ".")
                     return
                 }
-                self.verifyLaunch(app,plan:plan,session:session,limit:limit)
+                self.verifyLaunch(app,plan:submitted,session:session,limit:limit)
             }
         }
         if direct {
@@ -276,35 +360,52 @@ struct LaunchPlan: Equatable {
             return
         }
         note(.opened)
-        advanceMatchingGuide(plan)
-        guard case .searchCanva(let page,_) = plan.browser,
-              let identity = MacWorkspace.identity(app), identity == appWorkspace.active,
+        guard case .searchCanva(let page,_) = plan.browser else {
+            advanceMatchingGuide(plan)
+            pendingDriveLaunch = nil
+            return
+        }
+        guard let identity = MacWorkspace.identity(app), identity == appWorkspace.active,
               pendingDriveLaunch?.acceptsActivation(identity) == true else {
             pendingDriveLaunch = nil
             return
         }
-        if pendingDriveLaunch?.requested != true {
-            pendingDriveLaunch = nil
-            canvaFollowUp = LaunchPlan(target:plan.target,browser:.canva(page),
-                deadline:min(plan.deadline,ProcessInfo.processInfo.systemUptime+30),previousChrome:identity)
-            return
-        }
-        // The initial speech session has already ended. Validate independently
-        // without cancelling the new listener or dispatching the search again.
-        canvaFollowUp = nil
-        guard pendingDriveLaunch?.beginValidation(id:plan.id,chrome:identity,
-                                                   now:ProcessInfo.processInfo.systemUptime) == true else {
-            pendingDriveLaunch = nil
-            return
-        }
-        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let valid = plan.target.valid()
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.finishDriveLink(id:plan.id,valid:valid) { page in
-                    NSWorkspace.shared.open([BrowserCommand.canva(page).destination],withApplicationAt:plan.target.url,
-                                            configuration:NSWorkspace.OpenConfiguration(),completionHandler:nil)
-                }
+        driveHitTask = Task { [weak self] in
+            guard let self else { return }
+            let evidence = await searchHit(page,chrome:identity,limit:limit,previousArea:plan.previousArea)
+            guard !Task.isCancelled, pendingDriveLaunch?.id == plan.id, model.continuous else { return }
+            guard let hit = evidence, hit.current(appWorkspace.active), !island.paused,
+                  ProcessInfo.processInfo.systemUptime < limit else {
+                pendingDriveLaunch = nil
+                bubble.showRetryCue(missingHit)
+                return
+            }
+            advanceMatchingGuide(plan)
+            if pendingDriveLaunch?.requested != true {
+                canvaFollowUp = LaunchPlan(target:plan.target,browser:.canva(page),
+                    deadline:min(plan.deadline,ProcessInfo.processInfo.systemUptime+30),previousChrome:identity,hit:hit)
+                pendingDriveLaunch = nil
+                return
+            }
+            guard pendingDriveLaunch?.beginValidation(id:plan.id,chrome:identity,
+                                                       now:ProcessInfo.processInfo.systemUptime) == true else {
+                pendingDriveLaunch = nil
+                return
+            }
+            let valid = await Task.detached(priority:.userInitiated) { plan.target.valid() }.value
+            guard !Task.isCancelled, pendingDriveLaunch?.id == plan.id else { return }
+            let fresh = await hit.refreshed()
+            guard !Task.isCancelled, pendingDriveLaunch?.id == plan.id else { return }
+            guard valid, fresh, hit.current(appWorkspace.active), !island.paused,
+                  earlyCanvaSource == nil || hit.source.matches(earlyCanvaSource) else {
+                pendingDriveLaunch = nil
+                bubble.showRetryCue(missingHit)
+                return
+            }
+            finishDriveLink(id:plan.id,valid:true) { destination in
+                guard destination == hit.page else { return }
+                NSWorkspace.shared.open([BrowserCommand.canva(destination).destination],withApplicationAt:plan.target.url,
+                                        configuration:NSWorkspace.OpenConfiguration(),completionHandler:nil)
             }
         }
     }
@@ -330,19 +431,36 @@ struct LaunchPlan: Equatable {
             }
             return
         }
-        completeVerifiedLaunch(plan,app:app)
+        guard case .searchCanva(let page,_) = plan.browser else {
+            completeVerifiedLaunch(plan,app:app)
+            return
+        }
+        guard let chrome = MacWorkspace.identity(app) else { launchError(missingHit); return }
+        launchHitTask = Task { [weak self] in
+            guard let self else { return }
+            let hit = await searchHit(page,chrome:chrome,limit:limit,previousArea:plan.previousArea)
+            guard !Task.isCancelled, launchCurrent(plan,session:session) else { return }
+            guard let hit, hit.current(appWorkspace.active), ProcessInfo.processInfo.systemUptime < limit else {
+                launchError(missingHit)
+                return
+            }
+            var verified = plan
+            verified.hit = hit
+            completeVerifiedLaunch(verified,app:app)
+        }
     }
 
     private func completeVerifiedLaunch(_ plan:LaunchPlan,app:NSRunningApplication) {
         island.launchPlan = nil
         note(.opened)
         if case .searchCanva(let page,let follow) = plan.browser {
-            guard let identity = MacWorkspace.identity(app), identity == appWorkspace.active else {
+            guard let identity = MacWorkspace.identity(app), identity == appWorkspace.active,
+                  let hit = plan.hit, hit.page == page, hit.source.chrome == identity else {
                 launchError("Check Chrome before continuing.")
                 return
             }
             let deadline = follow ? plan.deadline : min(plan.deadline,ProcessInfo.processInfo.systemUptime+30)
-            let link = LaunchPlan(target:plan.target,browser:.canva(page),deadline:deadline,previousChrome:identity)
+            let link = LaunchPlan(target:plan.target,browser:.canva(page),deadline:deadline,previousChrome:identity,hit:hit)
             if follow {
                 if model.continuous {
                     island.launchPlan = link
@@ -397,17 +515,34 @@ struct LaunchPlan: Equatable {
         func deliver(_ id:UUID,valid:Bool = true) {
             finishDriveLink(id:id,valid:valid) { sent.append($0) }
         }
+        let node = AXUIElementCreateApplication(chrome.pid)
+        let bounds = CGRect(x:0,y:0,width:800,height:600)
+        let display = ScreenBinding.Display(id:1,frame:bounds,visible:bounds,scale:2,rotation:0)
+        let screen = ScreenBinding(window:.init(id:20,bounds:bounds),displays:[display],pointer:.zero,visible:false)!
+        func sample(_ page:CanvaPage) -> ResultSource {
+            let query = BrowserCommand.searchCanva(page,follow:false).destination.absoluteString
+            return ResultSource(chrome:chrome,screen:screen,binding:.init(
+                focus:.init(window:node,focus:node,area:node),
+                page:.init(window:node,area:node,address:query,viewport:bounds)))
+        }
+        let source = sample(.posters)
+        _ = stage()
+        driveHeard("Proxa open the link")
+        precondition(pendingDriveLaunch == nil)
+        _ = stage()
+        driveHeard("Proxa open the link",resultSource:sample(.home))
+        precondition(pendingDriveLaunch == nil)
         let early = stage()
         let savedWake = model.requireWake
         model.requireWake = false
         driveHeard("The weather looks lovely today")
         model.requireWake = savedWake
         precondition(pendingDriveLaunch?.id == early && pendingDriveLaunch?.requested == false)
-        driveHeard("Proxa open the link")
-        driveHeard("Proxa open link")
+        driveHeard("Proxa open the link",resultSource:source)
+        driveHeard("Proxa open link",resultSource:source)
         precondition(model.continuous && driveTask != nil && pendingDriveLaunch?.requested == true)
         validate(early)
-        driveHeard("Proxa open first link")
+        driveHeard("Proxa open first link",resultSource:source)
         deliver(early)
         deliver(early)
         precondition(sent == [.posters] && pendingDriveLaunch == nil && driveTask != nil)
@@ -529,6 +664,11 @@ struct LaunchPlan: Equatable {
         precondition(!model.continuous && driveTask == nil)
         if let origin = appWorkspace.active {
             let link = LaunchPlan(target:target,browser:.canva(.posters),deadline:now+30,previousChrome:origin)
+            canvaFollowUp = link
+            expireCanvaFollowUp(UUID())
+            precondition(canvaFollowUp?.id == link.id)
+            expireCanvaFollowUp(link.id)
+            precondition(canvaFollowUp == nil)
             canvaFollowUp = link
             run("Open the link",pid:front)
             precondition(island.launchPlan == nil && island.request == nil && canvaFollowUp == nil)

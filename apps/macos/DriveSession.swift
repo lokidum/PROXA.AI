@@ -328,9 +328,26 @@ import Cocoa
             return
         }
         if let navigation {
-            if navigation == .followCanva, pendingDriveLaunch?.requestFollow(now:ProcessInfo.processInfo.systemUptime) == true {
-                finish("Opening Canva after search")
-                return
+            if navigation == .followCanva {
+                if let pending = pendingDriveLaunch, let page = pending.page {
+                    guard let resultSource, resultSource.chrome == appWorkspace.active,
+                          BrowserManual.canvaQuery(resultSource.binding.page.address,page:page),
+                          earlyCanvaSource == nil || resultSource.matches(earlyCanvaSource),
+                          pendingDriveLaunch?.requestFollow(now:ProcessInfo.processInfo.systemUptime) == true else {
+                        supersedeSearch()
+                        finish("Focus the Canva search and try again")
+                        return
+                    }
+                    earlyCanvaSource = resultSource
+                    finish("Checking the Canva result")
+                    return
+                }
+                guard let plan = canvaFollowUp, let hit = plan.hit,
+                      spokenCanvaPlan == plan.id || hit.source.matches(resultSource) else {
+                    supersedeSearch()
+                    finish("Search Canva first or say “Open Canva”")
+                    return
+                }
             }
             executeNavigation(navigation)
             return
