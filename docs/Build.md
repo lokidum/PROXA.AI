@@ -1,6 +1,14 @@
-# Proxa 0.99.0 | Build record
+# Proxa 0.100.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 105 | Screen changes during browser actions
+
+Space and display changes invalidate pending Canva links, browser lesson lookups, reviews and paused work. A spoken request tied to the previous screen expires even if the transcript arrives later. A changed lesson cannot silently become a plain search at dispatch. Late guide timers cannot reopen the panel across a screen change. The handlers withdraw stale grids, hints and browser feedback. Ordinary launches and passive Drive listening remain available. No external code or dependency added.
+
+On this Mac ./test.sh passed 9,276 core checks and the integration suites. The development build passed strict codesign verification, bundled notice comparison and --smoke with simulated Space and display notifications, stale approval, paused callbacks, lookup interruption and cue isolation. In --stop-benchmark 100 synthetic Escape trials had zero failures and software p95 of 0.009 ms. In 100 working trials revocation p95 was 0.016 ms and maximum 0.032 ms. Full event p95 was 6.794 ms and maximum 24.447 ms.
+
+tools/check-speech.sh returned 10 on both runs. The accelerated general wake phrase cancelled safely on a variant. Bare Stop, practice and rolling checks passed. Test real Spaces and display changes during a live Chrome lesson after Accessibility access is available. Physical keys and microphone Stop remain unverified.
 
 ## Build 104 | Browser guide evidence
 

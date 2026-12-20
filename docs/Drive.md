@@ -255,6 +255,8 @@ The heading, link and position must agree across two readings at least 200 ms ap
 
 ## Follow a Canva search
 
+If you change Spaces or connect or rearrange displays during a Canva search, Proxa clears the pending link. Check Chrome before asking again. A page may already have opened. If Drive was listening, you can keep speaking.
+
 Say “Search for Canva poster templates”, wait for the search results and say “Open the link”. Keep Chrome in front with the page focused. Start each command with “Proxa” if required. To combine the steps, say “Search Canva poster templates then open link”. Say “Stop” to cancel pending work. An address already sent to Chrome cannot be recalled.
 
 Proxa needs Accessibility access for this check. It looks for the exact Google query and a single visible heading with the expected official address. It checks again before opening the address. Tab changes, changed labels, duplicate links, dialogs or visible English ad markers can stop the follow-up. Chrome may omit ad markers. Slow loading, regional links or tracking parameters can also cause a valid result to be declined. The verified choice expires within 30 seconds. If you already know the destination, say “Open Canva” or “Open Canva poster templates” directly. Chrome controls redirects after the handoff.
