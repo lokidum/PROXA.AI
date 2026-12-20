@@ -53,6 +53,20 @@ func checkAgentSteps() {
         (.select,[0,"all"]),(.scroll,[0,"up",1]),(.openResult,["Result"]),(.ask,["Where?"]),(.wait,["Ready",1])
     ] { roundTrip(op,args) }
 
+    // Shortcuts: a small explicit punctuation set, nothing that could carry a command.
+    for good in ["cmd+=","command+=","cmd+,","cmd+.","cmd+/","cmd+[","cmd+]","cmd+;","cmd+'","cmd+shift+=","ctrl+tab",
+                 "cmd+minus","cmd+shift+left","opt+f12","cmd+0","cmd+opt+/"] {
+        check(decode("key",[good])?.text == good,"accept shortcut \(good)")
+        check(AgentStep.shortcutCharacters(good),"shortcut characters \(good)")
+    }
+    for bad in ["cmd+\\","cmd+`","cmd+\"","cmd+&","cmd+|","cmd+$","cmd+<","cmd+>","cmd+(","cmd+)","cmd+{","cmd+}","cmd+*","cmd+~",
+                "cmd+#","cmd+%","cmd+!","cmd+@","cmd+^","cmd+?","cmd+:","cmd+_","cmd+é","cmd+😀","cmd+\u{200b}=","cmd+\n=","cmd+=\t",
+                "","  ","cmd+= ","cmd+s;rm -rf ~|","$(cmd)","cmd+a`b`"] {
+        check(decode("key",[bad]) == nil,"reject shortcut \(bad.debugDescription)")
+    }
+    check(!AgentStep.shortcutCharacters("cmd+\u{FF1D}"),"full width equals is not the ASCII key")
+    check(decode("key",[String(repeating:"a",count:65)]) == nil && decode("key",[String(repeating:"=",count:64)]) != nil,"shortcut length bound")
+
     let drag = decode("drag",[0,149])
     check(drag?.target == 0 && drag?.destination == 149,"drag carries two snapshot IDs")
     check(decode("drag",[1,"offset",2,3])?.destination == nil,"relative offsets are not IDs")
@@ -75,7 +89,7 @@ func checkAgentSteps() {
         ("menu",[["File"]]),("menu",[["File",""]]),("menu",[["File",["New"]]]),
         ("menu",[Array(repeating:"Item",count:7)]),("type",[0," "]),("type",[0,"x\ny"]),
         ("type",[0,"x\u{202e}y"]),("type",[0,"x\u{200b}y"]),("type",[0,maximum+"x"]),
-        ("key",["cmd+s;"]),("openFile",["../test"]),("openFile",["/tmp/../test"]),
+        ("key",["cmd+s|"]),("openFile",["../test"]),("openFile",["/tmp/../test"]),
         ("openURL",["https://0x7f.1"]),("openURL",["https://a.localhost"]),
         ("openURL",["http://example.org"]),("openURL",["https://user@example.org"]),
         ("openURL",["https://127.0.0.1"]),("openURL",["file:///tmp/test"]),

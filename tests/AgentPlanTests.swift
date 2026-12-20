@@ -220,7 +220,7 @@ func checkAgentPlan() {
         check(AgentPlan.packRisky(stepFor("key",[keys]),pack:calm),"refused shortcut is risky \(keys)")
         check(AgentPlan.reviewTier(.reversible,grounded:true,step:stepFor("key",[keys]),pack:calm) == .consequential,"shortcut raised \(keys)")
     }
-    for keys in ["cmd+n","command+shift+n","cmd+minus","opt+f12"] {
+    for keys in ["cmd+n","command+shift+n","cmd+=","cmd+minus","opt+f12"] {
         check(!AgentPlan.packRisky(stepFor("key",[keys]),pack:calm),"ordinary shortcut not raised \(keys)")
     }
     var filed = calm!
