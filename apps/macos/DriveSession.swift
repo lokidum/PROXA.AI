@@ -238,7 +238,8 @@ import Cocoa
                 bubble.showRetryCue("Focus a window and ask again")
                 return
             }
-            pointLesson.orient(self,origin:origin,window:window,label:label ?? "",binding:binding,onset:onset,goal:goal)
+            pointLesson.orient(self,origin:origin,window:window,label:label ?? "",binding:binding,onset:onset,goal:goal,
+                               overview:ScreenSnapshot.requestsOverview(command))
             return
         }
         if model.mode == .selfDrive && handleContextSearch(raw) { return }

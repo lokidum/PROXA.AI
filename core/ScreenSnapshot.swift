@@ -154,3 +154,36 @@ struct ScreenSnapshot: Sendable {
         return String(decoding:try encoder.encode(Context(generation:generation,partial:partial,controls:controls)),as:UTF8.self)
     }
 }
+
+extension ScreenSnapshot {
+    static func requestsOverview(_ phrase:String) -> Bool {
+        ["describe this window","describe my screen","describe the screen","describe this screen",
+         "describe the current window","what controls are available"].contains(Command.normal(phrase))
+    }
+
+    /// Only speak our own vocabulary. Labels stay separate from instructions.
+    var overview:(speech:String,detail:String) {
+        let controls = elements.filter { $0.enabled && $0.source != .menu }
+        let nouns:[(Role,String,String)] = [
+            (.button,"button","buttons"),(.field,"text field","text fields"),(.link,"link","links"),
+            (.checkbox,"checkbox","checkboxes"),(.slider,"slider","sliders"),(.tab,"tab","tabs"),
+            (.popup,"pop-up","pop-ups"),(.menuButton,"menu button","menu buttons"),
+            (.radio,"option","options"),(.scrollArea,"scroll area","scroll areas"),(.row,"row","rows")
+        ]
+        let descriptions = nouns.compactMap { role,one,many -> String? in
+            let count = controls.filter { $0.role == role }.count
+            return count == 0 ? nil : String(count) + " " + (count == 1 ? one : many)
+        }
+        let focus = controls.contains { $0.focused && $0.role == .field } ? "A text field has focus. " : ""
+        let prefix = partial ? "I can see part of this window. " : ""
+        let summary = descriptions.isEmpty ? "I couldn’t identify any enabled controls." :
+            "I found " + descriptions.prefix(4).joined(separator:", ") + "."
+        let speech = prefix + focus + summary
+        let labels = controls.filter { !$0.label.isEmpty }.prefix(4).map { "“" + $0.label + "”" }
+        let menus = elements.filter { $0.source == .menu && !$0.label.isEmpty }.prefix(6).map(\.label)
+        var lines = [speech]
+        if !labels.isEmpty { lines.append("Control labels  " + labels.joined(separator:", ")) }
+        if !menus.isEmpty { lines.append("Menus  " + menus.joined(separator:", ")) }
+        return (speech,lines.joined(separator:"\n\n"))
+    }
+}

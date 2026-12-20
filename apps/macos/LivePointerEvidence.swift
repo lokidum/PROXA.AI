@@ -31,6 +31,21 @@ extension BrowserManual.PointerEvidence where Node == AXUIElement {
 struct GuideOnset: @unchecked Sendable, Equatable {
     let pid:pid_t
     let focus:BrowserManual.GuideFocus<AXUIElement>
+    // Process-local change detector only. Do not retain addresses or send them to a model.
+    let pageStamp:Int?
+
+    static func stamp(_ tree:BrowserManual.LiveTree,focus:BrowserManual.GuideFocus<AXUIElement>) throws -> Int? {
+        guard let area = focus.area else { return nil }
+        var ordinary = false
+        for key in ["AXPrivateBrowsing","AXIncognito"] {
+            if let value = try tree.attribute(focus.window,key) {
+                guard let flag = value as? Bool, !flag else { return nil }
+                ordinary = true
+            }
+        }
+        guard ordinary, let url = try tree.text(area,"AXURL"), BrowserManual.host(url) != nil else { return nil }
+        return url.hashValue
+    }
 
     var chrome:BrowserManual.ChromeOnset? {
         guard let area = focus.area else { return nil }
@@ -56,7 +71,9 @@ struct GuideOnset: @unchecked Sendable, Equatable {
         let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:deadline,timeout:0.003)
         guard let evidence = try? BrowserManual.guideFocus(tree,chrome:origin.bundle == "com.google.Chrome"),
               ContinuousClock.now < deadline, !IsSecureEventInputEnabled(), AXIsProcessTrusted() else { return nil }
-        return Self(pid:origin.pid,focus:evidence)
+        let stamp = try? Self.stamp(tree,focus:evidence)
+        guard ContinuousClock.now < deadline else { return nil }
+        return Self(pid:origin.pid,focus:evidence,pageStamp:stamp)
     }
 
     func matches(_ tree:BrowserManual.LiveTree) throws -> Bool {

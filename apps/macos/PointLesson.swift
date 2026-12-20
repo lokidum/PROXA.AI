@@ -25,6 +25,7 @@ import SwiftUI
     private var dispatchID:UUID?
     private var orienting = false
     private var resolvingControl = false
+    private let changes = SnapshotWatch()
     #if DEBUG
     var panelVisible:Bool { overlay.panelVisible }
     var showingControl:Bool { orienting && overlay.visible }
@@ -90,6 +91,7 @@ import SwiftUI
     }
 
     func cancel() {
+        changes.stop()
         resolvingControl = false
         orienting = false
         dispatchID = nil
@@ -239,6 +241,7 @@ import SwiftUI
                   Drive.addressed(source) == nil || Drive.validWake(source) else { return nil }
             return PromptField.label
         }
+        if ScreenSnapshot.requestsOverview(command) { return "" }
         if ["what can i do here","what is on my screen","what controls can you see"].contains(phrase) { return "" }
         for prefix in ["where is ","point to ","circle ","move the cursor to ","move the pointer to ","move to ","show me where "] where phrase.hasPrefix(prefix) {
             let label = String(phrase.dropFirst(prefix.count))
@@ -251,7 +254,7 @@ import SwiftUI
     }
 
     /// Explain only controls confirmed under a fresh hit test in the same window.
-    func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String,binding:ScreenBinding,onset:GuideOnset?,goal:String? = nil) {
+    func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String,binding:ScreenBinding,onset:GuideOnset?,goal:String? = nil,overview:Bool = false) {
         cancel()
         guard app.model.continuous, !app.model.practice, !app.model.guided,
               !app.island.exclusive, app.island.request == nil else { return }
@@ -273,6 +276,58 @@ import SwiftUI
             }
             defer { if active == id { cancel() } }
             guard valid() else { return }
+            if overview {
+                guard let onset, onset.current(origin) else {
+                    app.bubble.showRetryCue("Focus the window and ask again")
+                    return
+                }
+                let observing = changes.start(onset,invalidate:{ [weak self, weak app] in
+                    guard let self, let app, self.active == id else { return }
+                    app.model.pointHint = ""
+                    app.model.pointTitle = ""
+                    if self.narrated {
+                        self.narrated = false
+                        app.tutor.silence(resuming:app)
+                    }
+                    app.position()
+                },onSettled:{ [weak self,weak app] in
+                    guard let self, self.active == id else { return }
+                    self.cancel()
+                    app?.bubble.showRetryCue("The window changed. Ask again.")
+                })
+                guard observing else {
+                    app.bubble.showRetryCue("I can’t track changes in this window")
+                    return
+                }
+                let inventory = await SnapshotReader.read(origin,binding:binding,onset:onset)
+                guard valid() else { return }
+                if changes.dirty || !onset.current(origin) {
+                    app.bubble.showRetryCue("The window changed. Ask again.")
+                    return
+                }
+                guard let inventory else {
+                    app.bubble.showRetryCue("I couldn’t verify this window")
+                    return
+                }
+                resolvingControl = false
+                let result = inventory.overview
+                app.model.pointTitle = inventory.partial ? "Partial view" : "Window overview"
+                app.model.pointHint = result.detail
+                narrated = true
+                app.tutor.announce(app,wordsOverride:result.speech,pointing:true)
+                // Apps can omit optional AX events. Bound the life of the card
+                // and verify identity without walking the tree again.
+                for _ in 0..<16 {
+                    do { try await Task.sleep(for:.milliseconds(500)) } catch { return }
+                    guard valid() else { return }
+                    if changes.dirty { continue }
+                    guard onset.current(origin) else {
+                        app.bubble.showRetryCue("The window changed. Ask again.")
+                        return
+                    }
+                }
+                return
+            }
             var buttonNode:AXUIElement?
             var searchLocation:NativeSearch.Location?
             var names = [String]()

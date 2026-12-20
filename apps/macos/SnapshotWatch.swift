@@ -1,0 +1,90 @@
+import AppKit
+import Carbon
+
+/// An event invalidates evidence immediately. Only the request for a new
+/// observation waits for a quiet interval. Notification payloads are ignored.
+@MainActor final class SnapshotWatch {
+    private static var listeners = [ObjectIdentifier:@MainActor () -> Void]()
+    private var observer:AXObserver?
+    private var pending:Task<Void,Never>?
+    private var invalidated:(@MainActor () -> Void)?
+    private var settled:(@MainActor () -> Void)?
+    private(set) var dirty = false
+
+    func start(_ onset:GuideOnset, invalidate:@escaping @MainActor () -> Void,
+               onSettled:@escaping @MainActor () -> Void) -> Bool {
+        stop()
+        guard onset.pid > 0, AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return false }
+        let deadline = ContinuousClock.now.advanced(by:.milliseconds(50))
+        var created:AXObserver?
+        guard AXObserverCreate(onset.pid,{ observer,_,_,_ in
+            MainActor.assumeIsolated { SnapshotWatch.listeners[ObjectIdentifier(observer)]?() }
+        },&created) == .success, let created else { return false }
+        let app = AXUIElementCreateApplication(onset.pid)
+        guard AXUIElementSetMessagingTimeout(app,0.006) == .success else { return false }
+        for name in [kAXFocusedWindowChangedNotification,kAXFocusedUIElementChangedNotification] {
+            guard ContinuousClock.now < deadline,
+                  AXObserverAddNotification(created,app,name as CFString,nil) == .success else { return false }
+        }
+        // Support varies by host. Never use a quiet observer as a target proof.
+        for event in [kAXLayoutChangedNotification,kAXTitleChangedNotification,kAXValueChangedNotification,kAXSelectedTextChangedNotification,
+                      kAXMenuOpenedNotification,kAXMenuClosedNotification,kAXWindowMovedNotification,
+                      kAXWindowResizedNotification,kAXUIElementDestroyedNotification,kAXSelectedChildrenChangedNotification] {
+            guard ContinuousClock.now < deadline else { break }
+            AXObserverAddNotification(created,app,event as CFString,nil)
+        }
+        dirty = false
+        invalidated = invalidate
+        settled = onSettled
+        observer = created
+        Self.listeners[ObjectIdentifier(created)] = { [weak self] in self?.changed() }
+        CFRunLoopAddSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(created),.commonModes)
+        return true
+    }
+
+    private func changed() {
+        pending?.cancel()
+        pending = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
+            self?.settled?()
+        }
+        if !dirty {
+            dirty = true
+            invalidated?()
+        }
+    }
+
+    private static func detach(_ observer:AXObserver) {
+        listeners[ObjectIdentifier(observer)] = nil
+        CFRunLoopRemoveSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(observer),.commonModes)
+    }
+
+    func stop() {
+        pending?.cancel()
+        pending = nil
+        invalidated = nil
+        settled = nil
+        if let observer { Self.detach(observer) }
+        observer = nil
+    }
+
+    deinit {
+        pending?.cancel()
+        if let observer { Task { @MainActor in SnapshotWatch.detach(observer) } }
+    }
+
+    static func check() async {
+        let watch = SnapshotWatch()
+        var invalidations = 0, settled = 0
+        watch.invalidated = { invalidations += 1 }
+        watch.settled = { settled += 1 }
+        for _ in 0..<100 { watch.changed() }
+        precondition(watch.dirty && invalidations == 1 && settled == 0)
+        try? await Task.sleep(for:.milliseconds(180))
+        precondition(settled == 1)
+        watch.changed()
+        watch.stop()
+        try? await Task.sleep(for:.milliseconds(160))
+        precondition(settled == 1)
+    }
+}

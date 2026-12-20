@@ -176,6 +176,9 @@ enum SnapshotReader {
     }
 
     @MainActor static func read(_ origin:AppIdentity, binding:ScreenBinding, onset:GuideOnset) async -> ScreenSnapshot? {
+        if origin.bundle == "com.google.Chrome" {
+            return await SnapshotWeb.read(origin,binding:binding,onset:onset)
+        }
         let end = ContinuousClock.now.advanced(by:.milliseconds(650))
         func current() -> Bool {
             !Task.isCancelled && origin.pid != getpid() && onset.pid == origin.pid && onset.focus.area == nil &&

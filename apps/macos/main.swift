@@ -440,6 +440,7 @@ final class Strip: NSPanel {
                 model.continuous = true
                 model.pointerVisible = true
                 pointerPoint = CGPoint(x:window.bounds.midX,y:top-window.bounds.maxY+74)
+                await SnapshotWatch.check()
                 prepareDriveAccess()
                 await guidePreparation?.value
                 guard MacWorkspace().active == origin else { exit(2) }
@@ -451,6 +452,10 @@ final class Strip: NSPanel {
                     print("No shared pointer and selection evidence"); exit(5)
                 }
                 print("Speech onset captured pointer and selection",start.duration(to:.now))
+                let changes = SnapshotWatch()
+                var revoked = false
+                guard changes.start(onset,invalidate:{ revoked = true },onSettled:{}) else { exit(9) }
+                defer { changes.stop() }
                 guard let snapshot = await SnapshotReader.read(origin,binding:binding,onset:onset),
                       snapshot.elements.contains(where:{ $0.role == .field && $0.focused && $0.label.isEmpty }),
                       snapshot.elements.filter({ $0.role == .button && $0.label == "Volume" }).count == 1
@@ -470,6 +475,7 @@ final class Strip: NSPanel {
                     guard let changed = GuideOnset.capture(origin,deadline:.now.advanced(by:.milliseconds(16))),
                           changed.focus.focus == onset.focus.focus, changed.focus.window == onset.focus.window,
                           changed.focus.selection != nil, changed.focus.selection != onset.focus.selection else { continue }
+                    guard revoked, changes.dirty else { continue }
                     guard await SnapshotReader.read(origin,binding:binding,onset:onset) == nil,
                           await SnapshotReader.read(origin,binding:binding,onset:changed) != nil,
                           await PromptField.locate(origin,binding:binding,onset:onset,named:"volume") == nil,
@@ -827,6 +833,7 @@ final class Strip: NSPanel {
             pointLesson.check(self)
             SnapshotReader.check()
             SnapshotMenu.check()
+            SnapshotWeb.check()
             checkHistory()
             checkWordFlow()
             checkNumbers()

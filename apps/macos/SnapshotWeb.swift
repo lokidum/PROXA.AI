@@ -1,0 +1,244 @@
+import AppKit
+import Carbon
+
+/// A signed, focused Chrome page is evidence for discovery only. Keep the full
+/// address local to the two identity checks, never in a snapshot or model input.
+enum SnapshotWeb {
+    private static let controls: [String:ScreenSnapshot.Role] = [
+        "AXButton":.button, "AXMenuButton":.menuButton, "AXRadioButton":.radio,
+        "AXCheckBox":.checkbox, "AXPopUpButton":.popup, "AXSlider":.slider,
+        "AXTextField":.field, "AXTextArea":.field, "AXComboBox":.field,
+        "AXSearchField":.field, "AXLink":.link, "AXTab":.tab
+    ]
+    private static let groups: Set<String> = [
+        "AXGroup","AXRadioGroup","AXScrollArea","AXList","AXListItem","AXSection",
+        "AXLandmark","AXArticle","AXForm","AXToolbar","AXTabGroup","AXTable","AXRow",
+        "AXCell","AXGrid","AXParagraph","AXHeading"
+    ]
+
+    private static func inspect<T:SnapshotTree>(_ tree:T,_ node:T.Node) throws -> String? {
+        guard try tree.owned(node), let role = try tree.text(node,"AXRole"), !role.isEmpty,
+              !role.contains("Secure"), !role.contains("Dialog"), !role.contains("Frame"),
+              role != "AXSheet", try !tree.flag(node,"AXModal") else { return nil }
+        let sub = try tree.text(node,"AXSubrole") ?? ""
+        let tag = try tree.text(node,"AXDOMTag")?.lowercased() ?? ""
+        guard !sub.contains("Secure"), !sub.contains("Frame"), !sub.contains("Dialog"),
+              !["iframe","frame","dialog","object","embed"].contains(tag) else { return nil }
+        return role
+    }
+
+    private static func scope<T:SnapshotTree>(_ tree:T, expected:BrowserManual.GuideFocus<T.Node>,
+                                               bounds:CGRect) throws -> BrowserManual.Snapshot<T.Node>? {
+        try Task.checkCancellation()
+        let (window,focus) = try tree.focused()
+        guard window == expected.window, focus == expected.focus, let area = expected.area,
+              try inspect(tree,window) == "AXWindow", try tree.text(window,"AXSubrole") == "AXStandardWindow",
+              try tree.containerEnabled(window), try !tree.flag(window,"AXBusy"),
+              try tree.frame(window)?.integral == bounds.integral, try !tree.flag(window,"AXHidden"),
+              try !tree.flag(window,"AXMinimized"), try !tree.flag(window,"AXPrivateBrowsing"),
+              try !tree.flag(window,"AXIncognito"), let title = try tree.text(window,"AXTitle"),
+              (1...4096).contains(title.utf8.count), !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              !["incognito","private browsing","private window","private mode","inprivate"].contains(where:title.lowercased().contains)
+        else { return nil }
+
+        var node = focus
+        var seen = Set<T.Node>()
+        var reached = false
+        while node != window {
+            guard seen.count < 32, seen.insert(node).inserted, let role = try inspect(tree,node),
+                  node != focus || role == expected.role, try !tree.flag(node,"AXHidden"),
+                  try !tree.flag(node,"AXBusy"), try tree.containerEnabled(node),
+                  let parent = try tree.parent(node) else { return nil }
+            if node == area {
+                guard role == "AXWebArea", try BrowserManual.safe(tree,node) else { return nil }
+                reached = true
+            } else if reached {
+                guard ["AXGroup","AXSplitGroup","AXScrollArea","AXTabGroup","AXLayoutArea"].contains(role),
+                      try tree.text(node,"AXDOMTag") == nil else { return nil }
+            } else {
+                guard groups.contains(role) || controls[role] != nil || role == "AXStaticText" else { return nil }
+            }
+            node = parent
+        }
+        guard reached, let address = try tree.text(area,"AXURL"), BrowserManual.host(address) != nil,
+              let frame = try tree.frame(area), !frame.isInfinite, frame.intersects(bounds) else { return nil }
+        return .init(window:window,area:area,address:address,viewport:frame.intersection(bounds))
+    }
+
+    private static func collect<T:SnapshotMenuTree>(_ tree:T, pid:pid_t, window:ScreenBinding.Window,
+        expected:BrowserManual.GuideFocus<T.Node>, pageStamp:Int, deadline:ContinuousClock.Instant, limit:Int = 1024) throws -> ScreenSnapshot? {
+        let start = ContinuousClock.now
+        let cutoff = deadline.advanced(by:.milliseconds(-110))
+        guard start < cutoff, let page = try scope(tree,expected:expected,bounds:window.bounds),
+              page.address.hashValue == pageStamp, let host = BrowserManual.host(page.address) else { return nil }
+        var entries = [ScreenSnapshot.Element]()
+        var pending = [(page.area,[Int](),page.viewport,true)]
+        var seen:Set<T.Node> = [page.window,page.area]
+        var partial = false
+        var cursor = 0
+        var remaining = min(1024,max(0,limit))
+        do {
+            if let menus = try SnapshotMenu.top(tree) { entries = menus } else { partial = true }
+            walk: while cursor < pending.count {
+                try Task.checkCancellation()
+                guard ContinuousClock.now < cutoff else { partial = true; break }
+                let (parent,path,clip,enabled) = pending[cursor]
+                cursor += 1
+                let count = try tree.childCount(parent)
+                guard count >= 0 else { return nil }
+                if count == 0 { continue }
+                guard path.count < 32 else { partial = true; continue }
+                var offset = 0
+                while offset < count {
+                    guard remaining > 0, ContinuousClock.now < cutoff else { partial = true; break walk }
+                    let size = min(count-offset,32,remaining)
+                    let children = try tree.page(parent,offset:offset,count:size)
+                    guard children.count == size else { partial = true; break walk }
+                    remaining -= size
+                    for (index,node) in children.enumerated() {
+                        try Task.checkCancellation()
+                        guard ContinuousClock.now < cutoff else { partial = true; break walk }
+                        guard seen.insert(node).inserted, let role = try inspect(tree,node),
+                              role != "AXWebArea", role != "AXWindow", try tree.parent(node) == parent else { return nil }
+                        if try tree.flag(node,"AXHidden") { continue }
+                        guard controls[role] != nil || groups.contains(role) else {
+                            if try tree.childCount(node) > 0 { partial = true }
+                            continue
+                        }
+                        guard let frame = try tree.frame(node), !frame.isInfinite, frame.intersects(clip),
+                              frame.width > 0, frame.height > 0 else { partial = true; continue }
+                        let location = path + [offset+index]
+                        let ready = try enabled && !tree.flag(node,"AXBusy")
+                        if let kind = controls[role] {
+                            if try tree.childCount(node) > 0 { partial = true }
+                            var label = ""
+                            if [.button,.menuButton,.checkbox,.radio].contains(kind),
+                               try !tree.flag(node,"AXEditable"), try !tree.writable(node) {
+                                let title = try tree.text(node,"AXTitle") ?? ""
+                                label = try ScreenSnapshot.mask(title.isEmpty ? tree.text(node,"AXDescription") ?? "" : title)
+                            }
+                            entries.append(.init(role:kind,label:label,enabled:try ready && tree.flag(node,"AXEnabled"),
+                                focused:node == expected.focus,frame:frame,source:.web,path:location))
+                        } else {
+                            pending.append((node,location,clip.intersection(frame),try ready && tree.containerEnabled(node)))
+                        }
+                    }
+                    offset += size
+                }
+                if try tree.childCount(parent) != count { partial = true }
+            }
+        } catch is BrowserManual.ReadTimeout { partial = true }
+        try Task.checkCancellation()
+        guard ContinuousClock.now < deadline, try scope(tree,expected:expected,bounds:window.bounds) == page,
+              ContinuousClock.now < deadline else { return nil }
+        return ScreenSnapshot(app:"Chrome",bundle:"com.google.Chrome",pid:pid,window:window,host:host,
+                              candidates:entries,partial:partial,takenAt:start)
+    }
+
+    @MainActor static func read(_ origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset) async -> ScreenSnapshot? {
+        let end = ContinuousClock.now.advanced(by:.milliseconds(650))
+        func current() -> Bool {
+            !Task.isCancelled && origin.bundle == "com.google.Chrome" && onset.pid == origin.pid &&
+            onset.focus.area != nil && LearningScreen.allowed(origin) && AXIsProcessTrusted() &&
+            !IsSecureEventInputEnabled() && MacWorkspace().active == origin &&
+            LearningScreen.resourceApp(origin.pid) != nil && binding.isCurrent(for:origin.pid) &&
+            ContinuousClock.now < end
+        }
+        guard current(), let stamp = onset.pageStamp else { return nil }
+        let result = await BrowserManual.readPage(pid:origin.pid,chromeOnly:true) { signed -> ScreenSnapshot? in
+            var tree = signed
+            tree.deadline = end
+            tree.timeout = 0.009
+            tree.classifyTimeouts = true
+            guard try GuideOnset.stamp(tree,focus:onset.focus) == stamp, try onset.matches(tree), try tree.sheetFree(onset.focus.window),
+                  let snapshot = try collect(tree,pid:origin.pid,window:binding.window,expected:onset.focus,pageStamp:stamp,deadline:end),
+                  try tree.sheetFree(onset.focus.window), try onset.matches(tree),
+                  try GuideOnset.stamp(tree,focus:onset.focus) == stamp else { return nil }
+            return snapshot
+        }
+        return current() ? result : nil
+    }
+}
+
+extension SnapshotWeb {
+    private final class Fixture: SnapshotMenuTree {
+        var edges = [0:[1],1:[2,3,4,5],6:[7],7:[8]]
+        var roles = [0:"AXWindow",1:"AXWebArea",2:"AXButton",3:"AXTextField",4:"AXStaticText",
+                     5:"AXLink",6:"AXApplication",7:"AXMenuBar",8:"AXMenuBarItem"]
+        var title:String? = "Example"
+        var address = "https://example.org/private?q=secret"
+        var foreign:Int?
+        var secure = false
+        var iframe = false
+        var incognito = false
+        var changedURL = false
+        var busy = false
+        var disabled = false
+        var focusedNode = 1
+        var changedTab = false
+        var reads = 0
+        let bounds = CGRect(x:0,y:0,width:800,height:600)
+        func focused() -> (window:Int,focus:Int) {
+            reads += 1
+            return (0,changedTab && reads > 1 ? 9 : focusedNode)
+        }
+        func menuRoot() -> (app:Int,bar:Int)? { (6,7) }
+        func owned(_ node:Int) -> Bool { node != foreign }
+        func containerEnabled(_ node:Int) -> Bool { node != 0 || !disabled }
+        func parent(_ node:Int) -> Int? { edges.first(where:{ $0.value.contains(node) })?.key }
+        func children(_ node:Int,limit:Int) -> [Int] { preconditionFailure("Use paging") }
+        func childCount(_ node:Int) -> Int { edges[node]?.count ?? 0 }
+        func page(_ node:Int,offset:Int,count:Int) -> [Int] {
+            precondition((1...32).contains(count))
+            return Array((edges[node] ?? []).dropFirst(offset).prefix(count))
+        }
+        func frame(_ node:Int) -> CGRect? { node < 2 ? bounds : CGRect(x:30,y:40,width:50,height:22) }
+        func writable(_ node:Int) -> Bool { false }
+        func flag(_ node:Int,_ key:String) -> Bool { key == "AXEnabled" || key == "AXBusy" && busy || key == "AXIncognito" && incognito }
+        func text(_ node:Int,_ key:String) -> String? {
+            switch key {
+            case "AXRole": return roles[node] ?? "AXStaticText"
+            case "AXDOMTag": return iframe && node == 4 ? "iframe" : nil
+            case "AXSubrole": return node == 0 ? "AXStandardWindow" : secure && node == 3 ? "AXSecureTextField" : nil
+            case "AXURL" where node == 1: return changedURL && reads > 1 ? "https://example.org/changed" : address
+            case "AXTitle" where node == 0: return title
+            case "AXTitle" where node == 2: return "Save"
+            case "AXTitle" where node == 8: return "File"
+            default: preconditionFailure("Unexpected content access")
+            }
+        }
+    }
+
+    static func check() {
+        func read(_ tree:Fixture,limit:Int = 1024) -> ScreenSnapshot? {
+            try? collect(tree,pid:42,window:.init(id:8,bounds:tree.bounds),
+                expected:.init(window:0,focus:tree.focusedNode,role:tree.roles[tree.focusedNode]!,area:1,selection:nil),
+                pageStamp:Fixture().address.hashValue,
+                deadline:.now.advanced(by:.milliseconds(650)),limit:limit)
+        }
+        let base = read(Fixture())
+        precondition(base?.host == "example.org" && base?.partial == false && base?.elements.count == 4)
+        precondition(base?.elements.filter({ !$0.label.isEmpty }).map(\.label).sorted() == ["File","Save"])
+        let json = try? base?.modelJSON()
+        precondition(json?.contains("secret") == false && json?.contains("example.org") == false)
+        let field = Fixture()
+        field.focusedNode = 3
+        precondition(read(field)?.elements.first?.role == .field)
+        let paged = Fixture()
+        paged.edges[1] = Array(10...50) + [2]
+        precondition(read(paged)?.elements.contains(where: { $0.path == [41] && $0.label == "Save" }) == true)
+        precondition(read(paged,limit:32)?.partial == true)
+        for change: (Fixture) -> Void in [
+            { $0.busy = true }, { $0.disabled = true }, { $0.address = "https://example.org/other" },
+            { $0.iframe = true }, { $0.secure = true }, { $0.incognito = true },
+            { $0.changedTab = true }, { $0.changedURL = true }, { $0.title = nil },
+            { $0.title = "Incognito" }, { $0.title = " " }, { $0.roles[4] = "AXWebArea" },
+            { $0.foreign = 2 }, { $0.foreign = 1 }, { $0.edges[1] = [1] },
+            { $0.address = "http://example.org" }, { $0.address = "https://user@example.org" }
+        ] {
+            let tree = Fixture()
+            change(tree)
+            precondition(read(tree) == nil)
+        }
+    }
+}
