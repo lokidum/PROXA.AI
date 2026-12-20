@@ -4,6 +4,9 @@ func checkChromeVoice() {
     let matches = [["Open"],[" crime.", " Chrome.", " chrome.", " Crime."]]
     check(Proof.needsReading(parts,alternatives:matches),"segmented Chrome alternative permits a second reading")
     check(Proof.needsReading(["Open crime."],alternatives:[["Open Chrome.", "Open crime."]]),"single segment candidate")
+    check(Proof.needsReading(parts,alternatives:[["Open"],[" crime.", " Chrome.", " chrome.", " Crime.", " Chrime."]]),
+          "a fifth spelling can coexist with an explicit Chrome candidate")
+    check(!Proof.needsReading(parts,alternatives:[["Open"],["crime","Chrime"]]),"Chrime cannot request another reading")
     for list in [[],[["open"]],[["open"],[]],[["open"],["crime."]],[["open"],["chrome","home"]],
                  [["open"],["chrome","stop"]],[["open"],["chrome","chrome","chrome","chrome","chrome","chrome"]],
                  [["open."],["chrome"]],[["open"],["chrome?"]],[["open"],["chrome\n"]],[["open"],["chrome then send"]]] {
@@ -22,7 +25,7 @@ func checkChromeVoice() {
     check(!Proof.needsReading(parts,alternatives:[["Open"],[" crime.", " Prime."]]),"Prime alone never qualifies")
     check(Proof.consistentFinal(["Open Chrome"],alternatives:[["Open Chrome","Open chrome","Chrome"]]),"same destination")
     check(Proof.consistentFinal(["Open","Chrome"],alternatives:[["Open "],["Chrome","chrome"]]),"split final")
-    for other in ["Open prime","Open crime","Open Chrome then send","Open chrome?","Stop","Open Notes",""] {
+    for other in ["Open Chrime","Open prime","Open crime","Open Chrome then send","Open chrome?","Stop","Open Notes",""] {
         check(!Proof.consistentFinal(["Open Chrome"],alternatives:[["Open Chrome",other]]),"competing second candidate")
         check(!Proof.consistentFinal(["Open","Chrome"],alternatives:[["Open"],["Chrome",other]]),"segment conflict")
     }

@@ -25,9 +25,9 @@ enum ChromeVoiceEvidence {
                 } else {
                     let prefix = parts.count == 1 ? "open " : ""
                     if value == prefix + "chrome" { sawChrome = true }
-                    // Prime can compete for a second reading. It cannot
+                    // Prime and Chrime can compete for a second reading. Neither can
                     // independently request one or pass the final check.
-                    else if value != prefix + "crime" && value != prefix + "prime" { return false }
+                    else if value != prefix + "crime" && value != prefix + "prime" && value != prefix + "chrime" { return false }
                 }
             }
         }
