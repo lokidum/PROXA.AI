@@ -67,10 +67,18 @@ import AVFoundation
         app.model.mode = .selfDrive
         app.model.practice = false
         app.model.requireWake = true
+        if !editing { app.appWorkspace = SampleWorkspace() }
+        // The simulator has no live front window. Bind its synthetic result
+        // on the first audible buffer, never by inspecting the real desktop.
+        app.voice.audioSample = { rms,_ in
+            guard rms >= 0.0015, app.editorSession.resultSource == nil,
+                  let pending = app.pendingDriveLaunch, let page = pending.page,
+                  let chrome = pending.chrome else { return }
+            app.editorSession.resultSource = App.sampleCanvaSource(page,chrome:chrome)
+        }
         app.present(.idle,page:.drive)
         if results {
             guard !editing else { fail("conflicting scenarios") }
-            app.appWorkspace = SampleWorkspace()
             app.voice.level = { value in
                 if value >= 0.18 { app.bindSampleResult() }
             }
@@ -170,7 +178,25 @@ import AVFoundation
             }
             guard let action = ActionPolicy.navigation(raw), action == ActionPolicy.navigation(fixed)
             else { self.fail("unexpected command") }
+            let source = app.editorSession.resultSource
             app.routeVoiceFinal(fixed)
+            if case .browser(.searchCanva(let page,follow:false)) = action {
+                guard let fake = app.appWorkspace as? SampleWorkspace, self.actions == self.index else {
+                    self.fail("search dispatch")
+                }
+                let chrome = App.sampleResults().chrome
+                fake.active = chrome
+                app.pendingDriveLaunch = DriveLaunch(id:UUID(),browser:.searchCanva(page,follow:false),
+                                                     deadline:self.now+12)
+                app.driveLaunchActivation(chrome)
+            } else if action == .followCanva {
+                guard let source, self.actions == self.index-1 else { self.fail("unbound follow-up") }
+                app.consumeSampleLink(source) { page in
+                    guard page == .home else { self.fail("wrong Canva destination") }
+                    self.dispatched(action)
+                }
+                guard app.pendingDriveLaunch == nil, app.earlyCanvaSource == nil else { self.fail("stale search") }
+            }
             guard self.actions == self.index, app.driveTask != nil else { self.fail("dispatch count") }
             self.index += 1
         }

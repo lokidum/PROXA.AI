@@ -550,6 +550,29 @@ struct CanvaSearchHit: Equatable {
 
     // Exercise the real command router and final dispatch guard with a
     // fictional front app. The closure only records enum values, never URLs.
+    static func sampleCanvaSource(_ page:CanvaPage,chrome:AppIdentity) -> ResultSource {
+        let node = AXUIElementCreateApplication(chrome.pid)
+        let bounds = CGRect(x:0,y:0,width:800,height:600)
+        let display = ScreenBinding.Display(id:1,frame:bounds,visible:bounds,scale:2,rotation:0)
+        let screen = ScreenBinding(window:.init(id:20,bounds:bounds),displays:[display],pointer:.zero,visible:false)!
+        let query = BrowserCommand.searchCanva(page,follow:false).destination.absoluteString
+        return ResultSource(chrome:chrome,screen:screen,binding:.init(
+                focus:.init(window:node,focus:node,area:node),
+                page:.init(window:node,area:node,address:query,viewport:bounds)))
+    }
+
+    #if DEBUG
+    // Only the generated speech runner uses this synthetic page. It cannot
+    // open Chrome or dispatch a URL. The signed app has no such handoff.
+    func consumeSampleLink(_ source:ResultSource,send:(CanvaPage)->Void) {
+        guard driveSequence != nil, appWorkspace is SampleWorkspace,
+              let id = pendingDriveLaunch?.id, earlyCanvaSource == source,
+              pendingDriveLaunch?.beginValidation(id:id,chrome:source.chrome,
+                  now:ProcessInfo.processInfo.systemUptime) == true else { return }
+        finishDriveLink(id:id,valid:true,send:send)
+    }
+    #endif
+
     private func checkDriveFollowTiming() {
         let prior = appWorkspace
         let mode = model.mode
@@ -578,16 +601,7 @@ struct CanvaSearchHit: Equatable {
         func deliver(_ id:UUID,valid:Bool = true) {
             finishDriveLink(id:id,valid:valid) { sent.append($0) }
         }
-        let node = AXUIElementCreateApplication(chrome.pid)
-        let bounds = CGRect(x:0,y:0,width:800,height:600)
-        let display = ScreenBinding.Display(id:1,frame:bounds,visible:bounds,scale:2,rotation:0)
-        let screen = ScreenBinding(window:.init(id:20,bounds:bounds),displays:[display],pointer:.zero,visible:false)!
-        func sample(_ page:CanvaPage) -> ResultSource {
-            let query = BrowserCommand.searchCanva(page,follow:false).destination.absoluteString
-            return ResultSource(chrome:chrome,screen:screen,binding:.init(
-                focus:.init(window:node,focus:node,area:node),
-                page:.init(window:node,area:node,address:query,viewport:bounds)))
-        }
+        func sample(_ page:CanvaPage) -> ResultSource { Self.sampleCanvaSource(page,chrome:chrome) }
         let source = sample(.posters)
         func receipt(_ drive:Bool = true) -> CanvaArrival.Receipt {
             CanvaArrival.Receipt(source:source,page:.posters,
