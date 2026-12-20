@@ -71,3 +71,13 @@ Needs a person at the Mac. Use a copy built to its own path, never the installed
 - Stop latency: with the presence states wired (see follow-up below), start an action and say or press Stop in each of thinking, acting and waiting for you. Pass: stopped within the existing Stop budget and the state shows Stopped.
 
 Follow-up not yet built: the presence state machine (core/PresenceState.swift) is not connected to the menu bar item, the bubble, the wake phrase listener, the screen lock, secure input or microphone watchers. The routine store is not connected to the executor, so saved routines are never replayed and no save offer is shown yet.
+
+## Planner
+
+Needs the trial copy from Setup, the plan loop on, Self Drive running and a person at the Mac. Record the result, build and date beside each item.
+
+1. App pack in the prompt. With Finder in front say “Proxa, make a new folder”. Pass: the step shown is a File, New Folder menu step with a review card, and nothing runs until you approve. Repeat in Safari with “Proxa, zoom in”.
+2. Pack risk. In TextEdit say “Proxa, close this window”. Pass: a review card appears before anything happens, and Stop or decline leaves the window open.
+3. Zoom shortcut. In Safari say “Proxa, press command equals”. Pass: the loop refuses or asks, because shortcuts have no native path yet. Nothing is typed.
+4. Answering a question. In Finder with two folders of the same name, say “Proxa, open Projects”. Pass: Proxa asks which one. Within 30 seconds say “Proxa, the first one” and the first folder is chosen. Wait 40 seconds on a second try and say it again. Pass: it is treated as a fresh goal, not an answer. Say “Proxa stop” after a question and then an answer. Pass: the answer is a fresh goal.
+5. Continuity (not wired natively yet, so this should still end quietly). Say “Proxa, open Notes and make a new note”. Pass for now: Notes opens, the loop ends without a message and nothing else happens. When the native rebind lands, the expected result becomes: the loop carries on in Notes.
