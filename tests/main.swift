@@ -185,6 +185,7 @@ for phrase in ["Colour balance","Circle Export and click it","Point to my passwo
 checkActionEvidence()
 checkHighlightRequest()
 checkScreenBinding()
+checkChromeVoice()
 checkCaptureRegion()
 checkSpeechOnset()
 print("\(checks) checks passed")
