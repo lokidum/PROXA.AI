@@ -41,6 +41,8 @@ struct AgentLoopResult: Equatable, Sendable {
     /// The model's done summary or ask question, shown once and never logged.
     let message: String
     let steps: Int
+    /// Set when the loop ended by asking the person. Model text, shown once.
+    var question: String? = nil
 }
 
 enum AgentPlanLoop {
@@ -50,10 +52,10 @@ enum AgentPlanLoop {
         var budget = AgentBudget(now: e.now())
         var history = AgentHistory()
         var loops = AgentLoopGuard()
-        func end(_ reason: AgentStopReason, _ message: String? = nil) -> AgentLoopResult {
+        func end(_ reason: AgentStopReason, _ message: String? = nil, question: String? = nil) -> AgentLoopResult {
             let text = message ?? reason.message
             if reason != .cancelled, e.live() { e.tell(text) }
-            return AgentLoopResult(reason: reason, message: text, steps: budget.steps)
+            return AgentLoopResult(reason: reason, message: text, steps: budget.steps, question: question)
         }
         while true {
             if case .stop(let reason) = budget.verdict(now: e.now(), cancelled: !e.live()) { return end(reason) }
@@ -82,16 +84,18 @@ enum AgentPlanLoop {
             switch step.op {
             case .done: return end(.done, AgentPlan.shown(step.text ?? "", as: .done))
             case .ask:
-                // No existing path carries a free-form answer back, so a
-                // question ends the loop and the next utterance is a new goal.
+                // A question ends the loop. The caller may remember it so the
+                // next utterance can answer it (AgentFollowUp). The result
+                // carries the question only for that and for display.
                 let choices = step.arguments.compactMap { if case .list(let l) = $0 { return l }; return nil }.first
                 let question = (step.text ?? "") + (choices.map { " " + $0.joined(separator: " or ") + "?" } ?? "")
-                return end(.done, AgentPlan.shown(question, as: .ask))
+                return end(.done, AgentPlan.shown(question, as: .ask), question: AgentPlan.clean(question))
             default: break
             }
             if let twin = AgentPlan.twin(step, goal: goal, snapshot: screen) {
                 let name = AgentPlan.clean(twin.label, limit: 60) ?? "that name"
-                return end(.done, "I can see \(twin.count) controls called “\(name)”. Say which one, for example the first or the last.")
+                return end(.done, "I can see \(twin.count) controls called “\(name)”. Say which one, for example the first or the last.",
+                           question: "Which \(name)?")
             }
             // Decided before acting: a fourth change of app or window is never performed.
             if step.changesFront && !budget.canRebind { return end(.appLimit) }

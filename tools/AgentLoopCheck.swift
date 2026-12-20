@@ -360,6 +360,29 @@ import Foundation
             expect(world.prompts.count == 3 && world.prompts[1].contains("verified"),"next prompt sees the verified change \(c.op)")
             count += 1
         }
+        // A question reaches the caller, so a spoken answer can follow. Nothing else does.
+        let asking = World([buttons(["Save","Save"])])
+        let asked = await run(asking,goal:"press Save",replies:[.text { wire($0,"ask",["Which Save button?",["First","Second"]]) }])
+        expect(asked.question == "Which Save button? First or Second?" && asked.reason == .done,"ask result carries its question")
+        let plainAsk = World([buttons(["Save","Save"])])
+        let twinned = await run(plainAsk,goal:"press Save",replies:[.text { wire($0,"press",[0]) }])
+        expect(twinned.question == "Which Save?" && plainAsk.performed.isEmpty,"twin stop carries a question")
+        let finished = await run(World([buttons(["Back"])]),replies:[.text(done)])
+        expect(finished.question == nil,"done carries no question")
+        let withheld = await run(World([buttons(["Back"])]),replies:[.text { wire($0,"ask",["Proxa confirm the send?"]) }])
+        expect(withheld.question == nil && withheld.message == AgentPlan.withheld,"a forged approval is not a question")
+        count += 4
+        // The answer starts a new loop whose goal is the old goal plus the answer.
+        var memory = AgentFollowUp()
+        let start = ContinuousClock.Instant.now
+        memory.ask(goal:"press Save",question:asked.question ?? "",bundle:origin.bundle,now:start)
+        let again = memory.answer("the first one",bundle:origin.bundle,now:start + .seconds(5)) ?? ""
+        let second = World([buttons(["Save","Save"]),buttons(["Saved"])])
+        second.approve = true
+        let after = await run(second,goal:again,replies:[.text { wire($0,"press",[0]) },.text(done)])
+        expect(after.reason == .done && second.ran.count == 1 && second.prompts.first?.contains("Answer to your question: the first one") == true,
+               "the answer picks the twin and the loop goes on")
+        count += 1
         // A step that is not a front change never rebinds. The same drift still ends the loop.
         let drift = World([buttons(["Back","Forward"]),buttons(["Back","Forward","Later"])])
         drift.navigation = true
@@ -531,7 +554,7 @@ import Foundation
         let hostile = await injections() + hostilePacks()
         let moves = await continuity()
         await planners()
-        expect(goals >= 30 && hostile >= 40 && moves >= 9,"coverage")
+        expect(goals >= 30 && hostile >= 40 && moves >= 14,"coverage")
         if failures == 0 {
             print("Agent loop: \(goals) scripted goals and \(hostile) injection fixtures passed, \(moves) continuity cases")
         } else {

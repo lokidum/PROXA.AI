@@ -8,6 +8,8 @@ import Carbon
     static var enabled: Bool { UserDefaults.standard.bool(forKey: flag) }
 
     var router = PlannerRouter()
+    /// The last question asked, for 30 seconds, so a spoken answer can follow.
+    var followUp = AgentFollowUp()
 
     /// One step per turn: perceive, plan, then the existing executor gates,
     /// reviews, acts and verifies. Nothing here can authorise a step.
@@ -40,7 +42,11 @@ import Carbon
             },
             tell: { line in app.bubble.showRetryCue(line, duration: .seconds(4)) },
             pack: { AppPacks.builtIn.pack(bundle: $0.bundle, host: $0.host) })
-        _ = await AgentPlanLoop.run(goal: goal, effects: effects)
+        let result = await AgentPlanLoop.run(goal: goal, effects: effects)
+        // Only a question that was shown, in a loop still wanted, is remembered.
+        if result.reason == .done, let question = result.question, valid() {
+            followUp.ask(goal: goal, question: question, bundle: origin.bundle)
+        }
     }
 }
 
@@ -57,6 +63,8 @@ import Carbon
         guard AgentLoop.enabled, AgentPlan.startsGoal(raw), agentLoopAllowed, let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
               speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed,
               !DirectControl.isProtected(origin.bundle), !IsSecureEventInputEnabled() else { return false }
+        // A spoken answer to the last question joins that goal. Anything else is a fresh goal.
+        let goal = agentLoop.followUp.answer(goal, bundle: origin.bundle) ?? goal
         pointLesson.cancel()
         clearSearchOffer()
         pendingDriveLaunch = nil
