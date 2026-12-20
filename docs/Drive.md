@@ -30,7 +30,9 @@ This uses Accessibility and a single visible native toolbar search field in Note
 
 Proxa can report a count when the app exposes a dedicated English result label that changes after your search and agrees across two checks. It does not count rows or open results. If a label is missing, ambiguous or unchanged, check the app.
 
-If a fresh, explicit empty result persists, Proxa asks “Did you mean another app?” Say “Proxa, try Finder” within 20 seconds to transfer the same words once. Wait for the offer before speaking. Proxa checks the original field, focus, query and empty status again before opening the other app. If the search changed, repeat your full request. A different command, Stop, a changed app or window, or expiry drops the offer. A slow or unreadable response does not establish an empty result. Proxa does not send a failed local search to Google.
+If an explicit empty result persists, Proxa offers another app. Wait for the offer, then say “Proxa, try Finder” or “Proxa, look in Notes instead”. Saying only an app name does not reuse your search. The original 20 seconds includes the time to open the next app and enter the query.
+
+Proxa drops the offer on Stop, another command, expiry, a changed app or window, or a reported change to the search field or focus. It checks the original field, focus, query and empty status again before switching. If the app cannot report the required changes, say the full request, such as “Search Finder for shopping”. A slow or unreadable response does not establish an empty result. Proxa never sends a failed local search to Google.
 
 Use “Proxa, search Google for coastal walks” to explicitly choose the web. When Chrome is already in front the established Canva search shortcut is still available. Other unsupported contexts need a named destination.
 

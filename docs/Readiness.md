@@ -209,3 +209,5 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 108 | 0.103.0
 
 44% of the weighted MVP. Synthetic window and Search readiness checks passed. Live Notes and cross-app transfer still need Accessibility access.
+
+Build 109 keeps the MVP estimate at 44%. Verify a spoken Notes to Finder transfer, an edit followed by a revert, a focus change and return, and a slow destination after expiry with real Accessibility notifications. No live credit for synthetic tests.

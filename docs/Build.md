@@ -1,6 +1,14 @@
-# Proxa 0.103.0 | Build record
+# Proxa 0.104.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 109 | Reusing a local search
+
+An explicit spoken choice can carry a query to another local app once. An Accessibility observer revokes the offer on delivered value, focus and focused-window changes. Field destruction and window movement or resizing are observed where supported. Registration has a time budget between calls. Unsupported required notifications lead to a full request instead. No event text is read. Result status is checked again before launch, not continuously observed. The original expiry applies to destination actions. No new third-party code.
+
+On this Mac ./test.sh passed 9,451 core checks and the integration suites. ./build.sh produced a development-signed app. Strict signature, bundled notice comparison, --smoke and --stop-benchmark passed. For 100 idle and 100 working simulated Escape events, working revocation median, p95 and maximum were 0.013, 0.019 and 0.029 ms. Full working events measured 2.906, 7.098 and 8.357 ms.
+
+tools/check-speech.sh exited 10. General cancelled safely on a variant of “Proxa stop” at both speeds. Drive, bare Stop, practice and rolling checks passed. No live microphone, physical Stop or real app handoff tested. Next verify edit and revert, focus away and back, slow launch, Stop and a successful choice in Notes and Finder. Notification support and latency remain unverified.
 
 ## Build 108 | Search after app activation
 
