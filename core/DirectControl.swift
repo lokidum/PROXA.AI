@@ -25,7 +25,7 @@ enum DirectControl: Equatable, Sendable {
              "desktop right", "next space": return .desktop(right:true)
         case "previous desktop", "go to the previous desktop", "switch to the previous desktop",
              "desktop left", "previous space": return .desktop(right:false)
-        case "click", "click here", "click there", "click that": return .press(.here)
+        case "click", "click here": return .press(.here)
         default: break
         }
         if case .drag(let dx, let dy) = PointerCommand.parse(raw) { return .drag(dx,dy) }

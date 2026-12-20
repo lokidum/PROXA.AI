@@ -182,4 +182,5 @@ for phrase in ["Colour balance","Circle Export and click it","Point to my passwo
     check(SpokenLabel.request(phrase) == nil,"reject ambiguous or private labels")
 }
 checkActionEvidence()
+checkHighlightRequest()
 print("\(checks) checks passed")
