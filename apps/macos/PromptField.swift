@@ -182,11 +182,39 @@ enum PromptField {
         let frame:CGRect
     }
 
+    // A hit test is part of the same read as the attribute checks. A transport
+    // timeout may restart that read, but a different hit must end it immediately.
+    private static func hitSucceeded(_ code:AXError,classify:Bool) throws -> Bool {
+        if classify && code == .cannotComplete { throw BrowserManual.ReadTimeout() }
+        return code == .success
+    }
+
+    private static func nativeRead<T>(retry:Bool,until deadline:ContinuousClock.Instant,
+                                      lookup:() throws -> T?) throws -> T? {
+        do { return try lookup() }
+        catch is BrowserManual.ReadTimeout {
+            guard retry, !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
+            #if DEBUG
+            if CommandLine.arguments.contains("--guide-fixture") { print("Retrying timed out native control read") }
+            #endif
+            return try lookup()
+        }
+    }
+
+    private static func rejected(_ reason:StaticString) -> Proof? {
+        #if DEBUG
+        if !Task.isCancelled, CommandLine.arguments.contains("--guide-fixture") {
+            print("Control proof unavailable",reason)
+        }
+        #endif
+        return nil
+    }
+
     private static func inspect(_ tree:BrowserManual.LiveTree,chrome:Bool,top:CGFloat,bounds:CGRect,named:String?,nativeOnly:Bool,expected:Options?) throws -> Proof? {
         let result:Match<AXUIElement>
         if let expected {
             guard let named, let fresh = try scan(tree,chrome:chrome,discover:true),
-                  fresh == expected.matches else { return nil }
+                  fresh == expected.matches else { return rejected("candidates") }
             let matching = fresh.filter { $0.labels.first.flatMap(SpokenLabel.key) == named }
             guard matching.count == 1, let only = matching.first else { return nil }
             result = only
@@ -201,10 +229,11 @@ enum PromptField {
         let rect = result.frame
         try tree.prepare(app)
         var hit:AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app,Float(rect.midX),Float(rect.midY),&hit) == .success,
-              let hit, try tree.owned(hit) else { return nil }
+        let status = AXUIElementCopyElementAtPosition(app,Float(rect.midX),Float(rect.midY),&hit)
+        guard try hitSucceeded(status,classify:tree.classifyTimeouts),
+              let hit, try tree.owned(hit) else { return rejected("hit") }
         if hit != field {
-            guard try tree.parent(hit) == field, try tree.text(hit,"AXRole") == "AXStaticText" else { return nil }
+            guard try tree.parent(hit) == field, try tree.text(hit,"AXRole") == "AXStaticText" else { return rejected("hit identity") }
         }
         let end = try tree.focused()
         guard end.window == result.window, end.focus == result.focus,
@@ -227,35 +256,28 @@ enum PromptField {
         let lookup:@Sendable () throws -> Proof? = {
             let tree = BrowserManual.LiveTree(pid:pid,deadline:chrome ? .now.advanced(by:.milliseconds(650)) : budget,timeout:0.018,
                                               classifyTimeouts:!chrome && expected != nil)
-            guard try onset.matches(tree),
-                  let proof = try inspect(tree,chrome:chrome,top:top,bounds:binding.window.bounds,named:named,
+            guard try onset.matches(tree) else { return rejected("initial focus") }
+            guard let proof = try inspect(tree,chrome:chrome,top:top,bounds:binding.window.bounds,named:named,
                                           nativeOnly:nativeOnly,expected:expected),
                   proof.match.window == onset.focus.window, proof.match.focus == onset.focus.focus,
                   // Native toolbar controls are siblings of the page. The page
                   // itself must still agree with both focus samples.
                   nativeOnly || (onset.focus.area.map({ proof.match.path.contains($0) }) ?? true),
-                  try onset.matches(tree), ContinuousClock.now < tree.deadline else { return nil }
+                  try onset.matches(tree), ContinuousClock.now < tree.deadline else { return rejected("inspection or final focus") }
             return proof
         }
         if chrome {
             proof = await BrowserManual.readPage(pid:pid,chromeOnly:true) { _ in try lookup() }
         } else {
             let worker = Task.detached(priority:.userInitiated) {
-                do { return try lookup() }
-                catch is BrowserManual.ReadTimeout {
-                    // Only a transient read failure can retry. Never reuse a partial proof.
-                    guard expected != nil, !Task.isCancelled, ContinuousClock.now < budget else { return nil }
-                    #if DEBUG
-                    if CommandLine.arguments.contains("--guide-fixture") { print("Retrying timed out native control read") }
-                    #endif
-                    return try lookup()
-                }
+                try nativeRead(retry:expected != nil,until:budget,lookup:lookup)
             }
             proof = await withTaskCancellationHandler { try? await worker.value } onCancel: { worker.cancel() }
         }
-        guard let proof, current(),
-              LearningScreen.guideFrame(origin:origin,id:binding.window.id,bounds:proof.match.bounds,
-                                        rect:proof.match.frame) == proof.frame else { return nil }
+        guard let proof else { return rejected("lookup") }
+        guard current() else { return rejected("window or access") }
+        guard LearningScreen.guideFrame(origin:origin,id:binding.window.id,bounds:proof.match.bounds,
+                                        rect:proof.match.frame) == proof.frame else { return rejected("visibility or bounds") }
         return proof
     }
 }
@@ -296,6 +318,22 @@ extension PromptField {
     }
 
     static func check() {
+        func hitSequence(_ errors:[AXError],retry:Bool = true,expired:Bool = false) -> (Bool,Int) {
+            var reads = 0
+            let deadline = ContinuousClock.now.advanced(by:.seconds(expired ? -1 : 1))
+            let found:Bool? = try? nativeRead(retry:retry,until:deadline) {
+                defer { reads += 1 }
+                return try hitSucceeded(errors[reads],classify:retry)
+            }
+            return (found == true,reads)
+        }
+        precondition(hitSequence([.cannotComplete,.success]) == (true,2))
+        precondition(hitSequence([.cannotComplete,.cannotComplete]) == (false,2))
+        precondition(hitSequence([.cannotComplete],expired:true) == (false,1))
+        precondition(hitSequence([.cannotComplete],retry:false) == (false,1))
+        precondition(hitSequence([.invalidUIElement]) == (false,1))
+        precondition(hitSequence([.apiDisabled]) == (false,1))
+        precondition(hitSequence([.cannotComplete,.noValue]) == (false,2))
         func accepts(_ tree:Fixture) -> Bool { (try? match(tree,chrome:tree.chrome)) != nil }
         func candidates(_ tree:Fixture) -> Int {
             (try? scan(tree,chrome:tree.chrome,discover:true))?.count ?? 0
