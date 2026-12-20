@@ -172,8 +172,8 @@ import AppKit
         if rail.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
     }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
-        if let run = browserGuide { endBrowserGuide(run.id) }
-        interruptArrival()
+        invalidateBrowserScreen()
+        tutor.withdrawHint()
         cancelObservation()
         speechOrigin = nil
         clearSearchOffer()
@@ -182,7 +182,7 @@ import AppKit
         clearResults()
         pointer.hideLessonRing()
         pointLesson.cancel()
-        // A screen change invalidates coordinates, not a voice session or an app launch.
+        // Plain app launches and passive listening can continue.
         if island.windowNumbers != nil || pointerDriver.active { stop() }
         if case .pointer = island.request?.action { stop() }
         pointer.hideGrid()
@@ -283,8 +283,9 @@ import AppKit
         if model.continuous { rearmDrive() }
         if guideAfterLaunch {
             guideAfterLaunch = false
+            let screen = browserScreen
             DispatchQueue.main.asyncAfter(deadline:.now()+0.9) { [weak self] in
-                guard let self, self.island.timer == timer, self.island.phase == .completed,
+                guard let self, self.browserScreen == screen, self.island.timer == timer, self.island.phase == .completed,
                       self.island.page == .compact, !self.model.continuous else { return }
                 self.openDrive()
             }

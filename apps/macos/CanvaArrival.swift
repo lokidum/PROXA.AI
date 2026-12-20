@@ -135,8 +135,8 @@ import AppKit
         if visible { note(.opened) }
         if receipt.drive {
             // Do not finish or rearm the new listening session from an old callback.
-            bubble.showRetryCue(message)
-            if visible { bubble.confirm(.verified) }
+            if visible { bubble.showObservedChange(message) }
+            else { bubble.showRetryCue(message) }
         } else {
             island.launchPlan = nil
             report(message)

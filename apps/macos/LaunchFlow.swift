@@ -6,6 +6,7 @@ struct LaunchPlan: Equatable {
     let browser: BrowserCommand?
     let deadline: TimeInterval
     let previousChrome: AppIdentity?
+    var lessonRevision: UUID? = nil
     var hit: CanvaSearchHit? = nil
     var previousArea: AXUIElement? = nil
     var progressLabel: String {
@@ -39,6 +40,39 @@ struct CanvaSearchHit: Equatable {
 }
 
 @MainActor extension App {
+    private func dependsOnBrowserScreen(_ browser:BrowserCommand?) -> Bool {
+        if case .searchCanva = browser { return true }
+        return (guideAfterLaunch || model.continuous) && BrowserGuideRun.matches(browser,model:model)
+    }
+
+    // A return to the same Space or display geometry must not revive an old
+    // request. Cancel the independent background read without restarting Drive.
+    func invalidateBrowserScreen() {
+        browserScreen = UUID()
+        let plan = island.launchPlan
+        let revoke = screenLookupTicket == ticket || plan?.lessonRevision != nil || plan?.previousChrome != nil ||
+            dependsOnBrowserScreen(plan?.browser)
+        let waiting = pendingDriveLaunch?.page != nil || canvaFollowUp != nil
+        if revoke || browserGuide != nil || canvaArrival.pending != nil { guideAfterLaunch = false }
+        spokenCanvaPlan = nil
+        canvaFollowUp = nil
+        earlyCanvaSource = nil
+        if pendingDriveLaunch?.page != nil { pendingDriveLaunch = nil }
+        if let run = browserGuide { endBrowserGuide(run.id) }
+        interruptArrival()
+        if revoke {
+            // Revoke the session before clearing approval, pause and queued work.
+            // A request may already have reached Chrome. Never resend it.
+            ticket = UUID()
+            resetIsland()
+            let message = "Screen changed. Check Chrome before continuing."
+            report(message)
+            finish(message,outcome:.notice)
+        } else if waiting && model.continuous && island.request == nil && !island.exclusive {
+            bubble.showRetryCue("Screen changed. Check Chrome.")
+        }
+    }
+
     // Only poll for the read. Never resubmit the search or navigate on a timeout.
     private func searchHit(_ page:CanvaPage,chrome:AppIdentity,limit:TimeInterval,previousArea:AXUIElement?) async -> CanvaSearchHit? {
         let pid = chrome.pid
@@ -112,7 +146,7 @@ struct CanvaSearchHit: Equatable {
         #endif
         switch action {
         case .launch(let name): resolveLaunch(name,review:false)
-        case .browser(let browser): resolveLaunch("Chrome",review:false,browser:browser)
+        case .browser(let browser): resolveLaunch("Chrome",review:false,browser:browser,spoken:true)
         case .followCanva:
             guard let plan = previous, let origin = plan.previousChrome, origin == appWorkspace.active,
                   ProcessInfo.processInfo.systemUptime < plan.deadline else {
@@ -141,18 +175,28 @@ struct CanvaSearchHit: Equatable {
         returnToDrive("App check timed out. Try again.")
     }
 
-    func resolveLaunch(_ name:String, review:Bool, browser:BrowserCommand? = nil,
+    func resolveLaunch(_ name:String, review:Bool, browser:BrowserCommand? = nil, spoken:Bool = false,
                        deadline:TimeInterval = ProcessInfo.processInfo.systemUptime + 90) {
         desktop.cancel()
         let session = ticket
         model.plan = browser?.title ?? "Open " + name
         guard browser == nil || review || model.continuous else { stop(); return }
+        let bound = dependsOnBrowserScreen(browser)
+        if spoken && bound && speechBrowserScreen != browserScreen {
+            guideAfterLaunch = false
+            finish("Screen changed. Ask again.",outcome:.notice)
+            return
+        }
+        let revision = bound && BrowserGuideRun.matches(browser,model:model) ? model.guideRevision : nil
+        screenLookupTicket = bound ? session : nil
         if review { present(.thinking) }
         let lookup = !review && model.continuous ? armDriveLookup(session:session) : nil
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let target = LaunchTarget.resolve(name)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.ticket == session, self.island.phase == (review ? .thinking : .working),
+                guard let self, self.ticket == session else { return }
+                self.screenLookupTicket = nil
+                guard self.island.phase == (review ? .thinking : .working),
                       !self.model.practice, !self.model.guided else { return }
                 if let lookup, ProcessInfo.processInfo.systemUptime >= lookup {
                     self.expireDriveLookup(session:session,planID:nil)
@@ -167,7 +211,7 @@ struct CanvaSearchHit: Equatable {
                     self.unresolvedLaunch(name)
                     return
                 }
-                let plan = LaunchPlan(target:target,browser:browser,deadline:deadline,previousChrome:nil)
+                let plan = LaunchPlan(target:target,browser:browser,deadline:deadline,previousChrome:nil,lessonRevision:revision)
                 // These editors have no pinned publisher team yet. Review the exact path.
                 let needsReview = [EditorApp.resolve, .finalCut, .iMovie].contains { $0.matches(bundle:target.bundle) }
                 if review || needsReview { self.reviewLaunch(plan) }
@@ -271,6 +315,11 @@ struct CanvaSearchHit: Equatable {
     private func dispatchLaunch(_ plan:LaunchPlan,session:UUID) {
         guard launchCurrent(plan,session:session) else { return }
         guard plan.browser == nil || plan.target.isChrome else { stop(); return }
+        if let revision = plan.lessonRevision,
+           revision != model.guideRevision || !dependsOnBrowserScreen(plan.browser) {
+            launchError("Lesson changed. Ask again.")
+            return
+        }
         if let previous = plan.previousChrome {
             guard let hit = plan.hit, hit.source.chrome == previous, plan.browser == .canva(hit.page),
                   hit.current(appWorkspace.active), launchCurrent(plan,session:session) else {
@@ -282,7 +331,7 @@ struct CanvaSearchHit: Equatable {
         }
         var request = plan
         let guidedSearch = (guideAfterLaunch || model.continuous) &&
-            BrowserGuideRun.matches(plan,model:model)
+            BrowserGuideRun.matches(plan.browser,model:model)
         let canvaSearch = if case .searchCanva = plan.browser { true } else { false }
         if (guidedSearch || canvaSearch), let active = appWorkspace.active,
            active.bundle == plan.target.bundle {
@@ -623,6 +672,7 @@ struct CanvaSearchHit: Equatable {
         checkDriveFollowTiming()
         guard let target = LaunchTarget.resolve("TextEdit") else { preconditionFailure("Missing TextEdit") }
         let now = ProcessInfo.processInfo.systemUptime
+        checkBrowserBoundary(target)
         let first = LaunchPlan(target:target,browser:nil,deadline:now+30,previousChrome:nil)
         reviewLaunch(first)
         let previous = island.request!.id

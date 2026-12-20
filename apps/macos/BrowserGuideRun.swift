@@ -14,16 +14,16 @@ import AppKit
     var timeout: Task<Void,Never>?
     var observation: Task<Void,Never>?
 
-    static func matches(_ plan:LaunchPlan,model:ConsoleState) -> Bool {
+    static func matches(_ browser:BrowserCommand?,model:ConsoleState) -> Bool {
         guard model.driveStep == 0 else { return false }
-        switch (model.driveTopic,plan.browser) {
+        switch (model.driveTopic,browser) {
         case ("chrome",.search), ("youtube",.youtube), ("news",.news): return true
         default: return false
         }
     }
 
     init?(plan:LaunchPlan, model:ConsoleState, now:TimeInterval) {
-        guard let command = plan.browser, Self.matches(plan,model:model), now < plan.deadline else { return nil }
+        guard let command = plan.browser, Self.matches(plan.browser,model:model), now < plan.deadline else { return nil }
         self.plan = plan
         self.command = command
         revision = model.guideRevision
@@ -172,8 +172,8 @@ import AppKit
             message = AXIsProcessTrusted() ? "Check Chrome. Say Next when you’re ready." : "Allow Accessibility to check Chrome."
         }
         if run.drive {
-            bubble.showRetryCue(message)
-            if verified { bubble.confirm(.verified) }
+            if verified { bubble.showObservedChange(message) }
+            else { bubble.showRetryCue(message) }
         } else {
             report(message)
             finish(message,outcome:verified ? .verified : .notice)

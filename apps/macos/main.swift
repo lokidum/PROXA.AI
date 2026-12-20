@@ -83,6 +83,9 @@ final class Strip: NSPanel {
         didSet { if oldValue !== browserGuide { oldValue?.cancel() } }
     }
     let canvaArrival = CanvaArrival()
+    var browserScreen = UUID()
+    var speechBrowserScreen: UUID?
+    var screenLookupTicket: UUID?
     var spokenCanvaPlan: UUID?
     var earlyCanvaSource: ResultSource?
     var driveHitTask: Task<Void,Never>?
@@ -188,6 +191,7 @@ final class Strip: NSPanel {
     var ticket = UUID() {
         didSet {
             if oldValue != ticket {
+                screenLookupTicket = nil
                 if !rearmingArrival { canvaArrival.cancel(); browserGuide = nil }
                 launchHitTask?.cancel()
                 launchHitTask = nil
@@ -248,6 +252,7 @@ final class Strip: NSPanel {
     }
 
     private func captureSpeechScreen() {
+        speechBrowserScreen = browserScreen
         let window = LearningScreen.frontWindowSnapshot(voiceTarget)
         speechWindowID = window?.id
         speechScreen = window.flatMap {
@@ -857,9 +862,9 @@ final class Strip: NSPanel {
             quit()
         }
     }
-    @objc private func pointSpaceChanged(_ notification:Notification) {
-        if let run = browserGuide { endBrowserGuide(run.id) }
-        interruptArrival()
+    @objc func pointSpaceChanged(_ notification:Notification) {
+        invalidateBrowserScreen()
+        pointer.hideGrid()
         tutor.withdrawHint()
         speechOrigin = nil
         if pointerDriver.active { stop(); return }
@@ -1252,7 +1257,7 @@ final class Strip: NSPanel {
         if fromVoice, let suggestion = ChromeSuggestion.recognise(text) {
             desktop.cancel()
             guard !model.practice else { report("Practice is on. No app opened."); return }
-            resolveLaunch("Chrome",review:true,browser:suggestion == .searchCanva ? .searchCanva(.home,follow:true) : nil)
+            resolveLaunch("Chrome",review:true,browser:suggestion == .searchCanva ? .searchCanva(.home,follow:true) : nil, spoken:true)
             return
         }
         if ["open link","open the link","open first link","open the first link"].contains(Command.normal(text)) {
@@ -1300,7 +1305,7 @@ final class Strip: NSPanel {
             return
         }
         switch command {
-        case .browser(let browser): resolveLaunch("Chrome",review:true,browser:browser)
+        case .browser(let browser): resolveLaunch("Chrome",review:true,browser:browser,spoken:fromVoice)
         case .draftPlan(let plan): reviewPlan(plan)
         case .appRoute(let names): startRoute(names,pid:pid)
         case .runningApps, .scanApps: showRunningApps(pid:pid,scanning:command == .scanApps)
