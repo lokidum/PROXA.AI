@@ -110,6 +110,7 @@ import Cocoa
     }
 
     func retryDriveSpeech(_ raw:String, incomplete:Bool) {
+        pointLesson.invalidateFollowUp()
         clearSearchOffer()
         editorSession.cancel()
         if incomplete { model.wordings = nil; wordingCapture = nil }
@@ -139,6 +140,7 @@ import Cocoa
     }
 
     func recoverDrive() -> Bool {
+        pointLesson.invalidateFollowUp()
         cancelObservation()
         clearSearchOffer()
         cancelPair()

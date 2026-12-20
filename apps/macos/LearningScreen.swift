@@ -536,6 +536,11 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return (snapshot,name,frame)
     }
 
+    static func accessibleButton(_ snapshot:LearningSnapshot) -> AXUIElement? {
+        guard !snapshot.usedVision, snapshot.originalHit?.name != nil else { return nil }
+        return snapshot.originalHit?.identity
+    }
+
     static func samePointTarget(_ a:LearningSnapshot,_ b:LearningSnapshot) -> Bool {
         a.window == b.window && a.pointedAt == b.pointedAt && a.originalHit != nil &&
             a.originalHit == b.originalHit && a.usedVision == b.usedVision

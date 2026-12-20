@@ -169,6 +169,7 @@ final class Strip: NSPanel {
         // A tap can stage a result after the first level but before a caption.
         if resultSession.opening { clearResults() }
         guard !hasSpeechTarget else { return }
+        pointLesson.bindSpeech(self)
         editorSession.cancel(keepingEdit:true)
         hasSpeechTarget = true
         speechOrigin = appWorkspace.active
@@ -862,6 +863,7 @@ final class Strip: NSPanel {
         if Drive.addressed(text) == nil || ContextSearch.followUp(text) == nil { clearSearchOffer() }
         if Command.parse(text) == .stop { stop(); return }
         if wordingOnly || (WordingCommand.parse(text) != nil && !model.practice && !model.guided) {
+            pointLesson.invalidateFollowUp()
             let command = WordingCommand.parse(text) ?? .invalid
             editorSession.cancel()
             handleWording(command)
@@ -869,6 +871,12 @@ final class Strip: NSPanel {
         }
         model.wordings = nil
         wordingCapture = nil
+        if model.continuous, let reference = HighlightRequest.parse(text) {
+            editorSession.cancel()
+            pointLesson.follow(reference,app:self)
+            return
+        }
+        pointLesson.invalidateFollowUp()
         if model.continuous, let download = CanvaExport.parse(text) {
             guard !VoiceSession.interrupts(text,driveInput:true) else { stop(); return }
             guard model.mode == .selfDrive else {

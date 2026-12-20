@@ -220,7 +220,18 @@ private enum ControlLookup {
         observeAction(observation)
     }
 
-    private func directPointer(_ action:DirectControl,at point:CGPoint,origin:AppIdentity,expected:ControlLookup.Match?) {
+    func clickHighlight(_ button:HighlightedButton) {
+        guard speechWindowID == button.window, canDirect(button.origin) else {
+            finish("Target changed")
+            return
+        }
+        desktop.cancel()
+        let centre = CGPoint(x:button.frame.midX,y:button.frame.midY)
+        directPointer(.press(.named(button.binding.name)),at:centre,origin:button.origin,expected:nil,highlight:button)
+    }
+
+    private func directPointer(_ action:DirectControl,at point:CGPoint,origin:AppIdentity,
+                               expected:ControlLookup.Match?,highlight:HighlightedButton? = nil) {
         let app = AXUIElementCreateApplication(origin.pid)
         guard let top = NSScreen.screens.first?.frame.maxY, let window = ControlLookup.window(app),
               !rail.frame.contains(point), !panel.frame.contains(point), canDirect(origin) else {
@@ -252,12 +263,13 @@ private enum ControlLookup {
             }
             return
         }
+        guard highlight?.current(current) != false else { finish("Target changed"); return }
         let info = ControlLookup.describe(current)
         if let expected {
             guard let info, CFEqual(expected.element,current), expected.frame == info.frame, expected.labels == info.labels,
                   expected.role == info.role else { finish("Target changed"); return }
         }
-        guard let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid),
+        guard let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid,highlight:highlight),
               plan.matches(origin,windowID:speechWindowID,hit:current), canDirect(origin),
               let fresh = ControlLookup.hit(location,app:app,window:window), CFEqual(fresh,current) else {
             pointerDriver.cancel()
@@ -276,7 +288,9 @@ private enum ControlLookup {
             return
         }
         guard ordinary, let info else {
-            ask(.init(action:.pointer(plan),title:"Click in "+plan.name+"?",detail:"At the blue pointer",
+            let title = highlight.map { "Click “" + $0.binding.name + "”?" } ?? "Click in "+plan.name+"?"
+            let detail = highlight == nil ? "At the blue pointer" : "In "+plan.name
+            ask(.init(action:.pointer(plan),title:title,detail:detail,
                       symbol:"cursorarrow",confirm:"Click"))
             return
         }
@@ -288,7 +302,8 @@ private enum ControlLookup {
         guard let latest = ControlLookup.describe(fresh), latest.labels == info.labels, latest.role == info.role,
               latest.frame == info.frame, canDirect(origin),
               let lastHit = ControlLookup.hit(location,app:app,window:window), CFEqual(lastHit,fresh),
-              ControlLookup.nativeContainer(lastHit,window:window), canDirect(origin),
+              ControlLookup.nativeContainer(lastHit,window:window), highlight?.current(lastHit) != false,
+              canDirect(origin),
               pointerDriver.isCurrent(plan) else { finish("Target changed"); return }
         let result = AXUIElementPerformAction(fresh,"AXPress" as CFString)
         finish(result == .success ? "Press sent" : "Check the control")

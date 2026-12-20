@@ -10,7 +10,78 @@ import SwiftUI
     private var narrated = false
     private weak var owner:App?
 
+    private enum FollowTarget {
+        case button(HighlightedButton)
+        case search(NativeSearch.Location)
+    }
+    private struct Cue {
+        let lease:HighlightLease
+        let target:FollowTarget
+        let refresh:@MainActor () async -> Bool
+    }
+    private var cue:Cue?
+    private var spokenCue:UUID?
+    private var dispatchID:UUID?
+    private var orienting = false
+
+    func bindSpeech(_ app:App) {
+        spokenCue = nil
+        guard let cue, active == cue.lease.id, overlay.visible, !app.tutor.speaking,
+              !app.voice.hasLessonAudio, app.pairAllowed else { return }
+        spokenCue = cue.lease.id
+    }
+
+    func invalidateFollowUp() {
+        if orienting || dispatchID != nil { cancel() }
+    }
+
+    func follow(_ request:HighlightRequest,app:App) {
+        let saved = cue, captured = spokenCue
+        let visible = overlay.visible && !app.tutor.speaking && !app.voice.hasLessonAudio
+        cancel()
+        app.clearResults()
+        app.pendingDriveLaunch = nil
+        app.canvaFollowUp = nil
+        guard request == .click, visible, let saved, app.pairAllowed, !app.voice.active,
+              captured == saved.lease.id else {
+            app.waitForDrive()
+            app.bubble.showRetryCue("Ask where a button is first")
+            return
+        }
+        let ticket = app.ticket, lease = saved.lease
+        dispatchID = lease.id
+        Task { @MainActor [weak self,weak app] in
+            guard let self else { return }
+            let fresh = dispatchID == lease.id ? await saved.refresh() : false
+            guard let app, app.ticket == ticket, app.model.continuous, !app.voice.active,
+                  app.island.request == nil else { return }
+            guard dispatchID == lease.id else {
+                if active == nil && dispatchID == nil && app.pairAllowed { app.waitForDrive() }
+                return
+            }
+            dispatchID = nil
+            guard fresh, app.pairAllowed, app.voiceTarget == lease.origin.pid,
+                  lease.permits(captured:captured,speech:app.speechOrigin,active:app.appWorkspace.active,
+                                spokenWindow:app.speechWindowID,currentWindow:LearningScreen.frontWindowID(lease.origin.pid))
+            else {
+                app.waitForDrive()
+                app.bubble.showRetryCue("The control changed. Ask again")
+                return
+            }
+            switch saved.target {
+            case .button(let button): app.clickHighlight(button)
+            case .search(let location):
+                let sent = NativeSearch.activate(location,in:lease.origin,window:lease.window)
+                app.finish(sent ? "Search requested" : "Search changed")
+            }
+        }
+    }
+
     func cancel() {
+        orienting = false
+        dispatchID = nil
+        cue = nil
+        spokenCue = nil
         guard active != nil else { return }
         active = nil
         request.cancel()
@@ -158,6 +229,7 @@ import SwiftUI
         guard app.model.continuous, !app.model.practice, !app.model.guided,
               !app.island.exclusive, app.island.request == nil else { return }
         let id = UUID(), mode = app.model.mode
+        orienting = true
         active = id
         owner = app
         app.model.pointTitle = "On this screen"
@@ -172,6 +244,8 @@ import SwiftUI
             }
             defer { if active == id { cancel() } }
             guard valid() else { return }
+            var buttonNode:AXUIElement?
+            var searchLocation:NativeSearch.Location?
             var names = [String]()
             var frame:CGRect?
             var refresh:(@MainActor () async -> Bool)?
@@ -179,12 +253,14 @@ import SwiftUI
             if custom {
                 if let proof = await LearningScreen.spokenToolbar(label,origin:origin,id:window) {
                     names = ["Here"]
+                    buttonNode = proof.match.node
                     frame = proof.frame
                     refresh = { await LearningScreen.spokenToolbar(label,origin:origin,id:window) == proof }
                 }
             } else if let name = origin.name, ContextSearch.followUp(name) == name, label.isEmpty || label == "Search" {
                 if let location = await NativeSearch.location(in:origin,window:window) {
                     names = ["Search"]
+                    searchLocation = location
                     frame = location.frame
                     refresh = { await NativeSearch.location(in:origin,window:window) == location }
                 }
@@ -199,6 +275,7 @@ import SwiftUI
                           hit.label == name, LearningScreen.isCurrent(hit.snapshot) else { continue }
                     names.append(name)
                     snapshots.append(hit.snapshot)
+                    buttonNode = LearningScreen.accessibleButton(hit.snapshot)
                     if frame == nil { frame = hit.frame }
                     if names.count == 3 { break }
                 }
@@ -219,7 +296,21 @@ import SwiftUI
             let message:String
             if let first = names.first, let frame {
                 if UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool != false {
-                    _ = overlay.show(target:frame,label:first,avoiding:exclusions(app))
+                    var target:FollowTarget?
+                    if mode == .selfDrive, !label.isEmpty, names.count == 1 {
+                        if let searchLocation { target = .search(searchLocation) }
+                        else if let buttonNode, let button = HighlightedButton.capture(
+                            buttonNode,name:label,origin:origin,window:window,frame:frame) {
+                            target = .button(button)
+                        }
+                    }
+                    let duration:Duration = target == nil ? .seconds(3) : .seconds(16)
+                    let deadline = ContinuousClock.now.advanced(by:duration)
+                    if overlay.show(target:frame,label:first,avoiding:exclusions(app),duration:duration),
+                       let target, let refresh, valid() {
+                        cue = Cue(lease:HighlightLease(id:id,origin:origin,window:window,deadline:deadline),
+                                  target:target,refresh:refresh)
+                    }
                 }
                 if custom {
                     message = "I found that control in the toolbar."
@@ -233,14 +324,14 @@ import SwiftUI
             } else {
                 message = "I couldn’t verify that control here. Check the toolbar and Accessibility access."
             }
-            app.model.pointHint = message
+            app.model.pointHint = cue == nil ? message : "When listening resumes, say “Proxa, click it”."
             narrated = true
             app.tutor.announce(app,wordsOverride:message,pointing:true)
-            for tick in 0..<60 {
+            for tick in 0..<(cue == nil ? 60 : 80) {
                 try? await Task.sleep(for:.milliseconds(200))
                 guard valid() else { return }
-                if tick == 12 { overlay.hide() }
-                if !names.isEmpty, let refresh, tick.isMultiple(of:2), tick < 12 || app.tutor.speaking {
+                if tick == 12 && cue == nil { overlay.hide() }
+                if !names.isEmpty, let refresh, tick.isMultiple(of:2), tick < 12 || app.tutor.speaking || cue != nil {
                     guard await refresh(), valid() else { return }
                 }
             }
@@ -262,6 +353,14 @@ import SwiftUI
         active = UUID()
         app.stop()
         precondition(active == nil && app.model.pointHint.isEmpty && watch == nil)
+        active = UUID()
+        orienting = true
+        invalidateFollowUp()
+        precondition(!orienting && active == nil)
+        app.model.continuous = true
+        app.routeVoiceFinal("Proxa click it")
+        precondition(app.driveTask != nil && !app.pointerDriver.active && app.island.request == nil)
+        app.stop()
         print("Pointer explanation cancellation and overlay lifecycle passed")
     }
 }

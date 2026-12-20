@@ -33,6 +33,7 @@ enum NativeSearch {
     private static func live(_ field:Field, tree:BrowserManual.LiveTree, focus:AXUIElement) throws -> Bool {
         let pair = try tree.focused()
         guard pair.window == field.window, pair.focus == focus,
+              try !["AXSecureTextField","AXSecureTextArea"].contains(tree.text(focus,"AXSubrole")),
               try tree.frame(field.node) == field.frame, try tree.frame(field.window) == field.windowFrame,
               try tree.flag(field.node,"AXEnabled"), try !tree.flag(field.node,"AXHidden"),
               try !tree.flag(field.window,"AXModal"), try !tree.flag(field.window,"AXMinimized"),
@@ -44,6 +45,8 @@ enum NativeSearch {
         for _ in 0..<10 {
             guard AXUIElementGetPid(node,&owner) == .success, owner == tree.pid else { return false }
             if node == field.window { break }
+            guard try !tree.flag(node,"AXHidden"), try !tree.flag(node,"AXBusy"),
+                  try !tree.flag(node,"AXModal"), try tree.containerEnabled(node) else { return false }
             let role = try tree.text(node,"AXRole")
             if node == field.node {
                 if field.kind == .field {
@@ -51,7 +54,7 @@ enum NativeSearch {
                           try tree.writable(node) else { return false }
                 } else {
                     guard role == "AXButton", try !tree.flag(node,"AXHasPopup"),
-                          (try tree.text(node,"AXTitle") ?? tree.text(node,"AXDescription"))?.lowercased() == "search" else { return false }
+                          try BrowserManual.searchLabel(tree,node,expected:"search") else { return false }
                 }
             } else if role == "AXToolbar" { toolbar = true }
             else if !["AXGroup","AXSplitGroup","AXRadioGroup"].contains(role) { return false }
@@ -70,6 +73,7 @@ enum NativeSearch {
     }
 
     struct Location: @unchecked Sendable, Equatable {
+        let focus:AXUIElement
         let target:BrowserManual.SearchTarget<AXUIElement>
         let frame:CGRect
     }
@@ -85,7 +89,23 @@ enum NativeSearch {
         guard (try? live(field,tree:tree,focus:state.focus)) == true, MacWorkspace().active == origin,
               let frame = LearningScreen.guideFrame(origin:origin,id:window,bounds:field.windowFrame,rect:rect)
         else { return nil }
-        return Location(target:field,frame:frame)
+        return Location(focus:state.focus,target:field,frame:frame)
+    }
+
+    /// The user separately requested the named Search control. Never read or replace its query.
+    @MainActor static func activate(_ location:Location,in origin:AppIdentity,window:CGWindowID) -> Bool {
+        let field = location.target
+        let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(35)),timeout:0.005)
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              (try? live(field,tree:tree,focus:location.focus)) == true,
+              MacWorkspace().active == origin, NSEvent.pressedMouseButtons == 0,
+              NSEvent.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty,
+              LearningScreen.guideFrame(origin:origin,id:window,bounds:field.windowFrame,rect:field.frame) == location.frame,
+              ContinuousClock.now < tree.deadline, !Task.isCancelled else { return false }
+        switch field.kind {
+        case .field: return setAttribute(field.node,"AXFocused",kCFBooleanTrue)
+        case .reveal: return AXUIElementPerformAction(field.node,"AXPress" as CFString) == .success
+        }
     }
 
     @MainActor static func enter(_ query:String,in origin:AppIdentity,window:CGWindowID,

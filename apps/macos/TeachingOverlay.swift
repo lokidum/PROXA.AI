@@ -26,7 +26,9 @@ import QuartzCore
         panel.setAccessibilityElement(false)
     }
 
-    @discardableResult func show(target: CGRect, label: String, avoiding: [CGRect]) -> Bool {
+    var visible:Bool { panel.isVisible && expiry != nil }
+
+    @discardableResult func show(target: CGRect, label: String, avoiding: [CGRect], duration:Duration = .seconds(3)) -> Bool {
         hide()
         guard label.utf8.count <= 100,
               let screen = NSScreen.screens.first(where: { $0.visibleFrame.contains(target) }) else { return false }
@@ -34,11 +36,11 @@ import QuartzCore
         let width = (label as NSString).size(withAttributes: [.font: font]).width
         guard let scene = TeachingScene(target: target, label: label, textWidth: width,
                                         visible: screen.visibleFrame, avoiding: avoiding) else { return false }
-        mount(scene, present: true)
+        mount(scene, present: true, duration:duration)
         return true
     }
 
-    private func mount(_ scene: TeachingScene, present: Bool) {
+    private func mount(_ scene: TeachingScene, present: Bool, duration:Duration = .seconds(3)) {
         let quiet = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
             UserDefaults.standard.bool(forKey: "proxa.coach.reduce")
         let host = NSHostingView(rootView: TeachingArtwork(scene: scene))
@@ -56,7 +58,7 @@ import QuartzCore
         }
         if present { panel.orderFrontRegardless() }
         expiry = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            do { try await Task.sleep(for: duration) } catch { return }
             guard !Task.isCancelled else { return }
             self?.hide()
         }

@@ -16,6 +16,7 @@ import Carbon
         fileprivate let top: CGFloat
         fileprivate let source: AXUIElement
         fileprivate let destination: AXUIElement?
+        fileprivate let highlight: HighlightedButton?
 
         func matches(_ origin:AppIdentity, windowID:CGWindowID?, hit:AXUIElement) -> Bool {
             matchesSpeechWindow(origin,windowID:windowID,expectedSource:hit)
@@ -101,7 +102,7 @@ import Carbon
         return hit
     }
 
-    func prepare(start:CGPoint,end:CGPoint?,pid:pid_t) -> Plan? {
+    func prepare(start:CGPoint,end:CGPoint?,pid:pid_t,highlight:HighlightedButton? = nil) -> Plan? {
         pending = nil
         guard !active, NSEvent.pressedMouseButtons == 0, let app = Self.standardProcess(pid),
               let identity = MacWorkspace.identity(app), let name = app.localizedName,
@@ -113,10 +114,14 @@ import Carbon
         guard let window = Self.target(a,in:windows,pid:pid),
               Self.target(b,in:windows,pid:pid) == window,
               let hit = Self.element(a,pid:pid) else { return nil }
+        if let highlight {
+            guard end == nil, highlight.origin == identity, highlight.window == window.id,
+                  CFEqual(highlight.binding.node,hit) else { return nil }
+        }
         let destination = end == nil ? nil : Self.element(b,pid:pid)
         guard end == nil || (destination != nil && hypot(a.x-b.x,a.y-b.y) >= 4) else { return nil }
         let plan = Plan(start:start,end:end,name:name,pid:pid,deadline:now+15,app:identity,
-                        window:window,top:top,source:hit,destination:destination)
+                        window:window,top:top,source:hit,destination:destination,highlight:highlight)
         pending = plan.id
         return plan
     }
@@ -155,7 +160,9 @@ import Carbon
             guard let current = Self.element(b,pid:plan.pid), CFEqual(current,destination)
             else { completion(false); return }
         }
-        guard valid(plan,point:a), NSEvent.pressedMouseButtons == 0 else { completion(false); return }
+        // Approval can outlive a toolbar update, even when its AX handle is reused.
+        guard plan.highlight?.current(hit) != false,
+              valid(plan,point:a), NSEvent.pressedMouseButtons == 0 else { completion(false); return }
         operation = plan.id
         if plan.end != nil {
             monitor = NSEvent.addGlobalMonitorForEvents(matching:[.mouseMoved,.leftMouseDown,.leftMouseDragged,
@@ -218,7 +225,7 @@ import Carbon
         let origin = AppIdentity(pid:100,path:"/Fixture",bundle:"test.fixture",launched:.distantPast)
         let source = AXUIElementCreateApplication(getpid())
         let plan = Plan(start:point,end:nil,name:"Fixture",pid:100,deadline:now+1,app:origin,
-                        window:window,top:800,source:source,destination:nil)
+                        window:window,top:800,source:source,destination:nil,highlight:nil)
         precondition(!driver.isCurrent(plan))
         precondition(plan.matches(origin,windowID:22,hit:source))
         precondition(!plan.matches(origin,windowID:23,hit:source))
