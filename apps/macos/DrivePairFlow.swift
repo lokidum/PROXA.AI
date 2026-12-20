@@ -39,7 +39,7 @@ import Carbon
         #if DEBUG
         guard driveSequence == nil else { waitForDrive(); return }
         #endif
-        guard let origin = appWorkspace.active, origin.pid == voiceTarget else {
+        guard let origin = appWorkspace.active, origin == speechOrigin, origin.pid == voiceTarget else {
             waitForDrive()
             bubble.showRetryCue("App changed. Please repeat")
             return
@@ -154,8 +154,20 @@ import Carbon
             model.continuous = true
             model.mode = .selfDrive
             voiceTarget = fake.origin.pid
+            speechOrigin = fake.origin
             routeVoiceFinal("Proxa open Notes then search Google for coastal walks")
             precondition(pairRun?.name == "Notes" && pairTask != nil && driveTask != nil)
+        }
+        // An activation invalidates the speech target even if the same PID is back.
+        for stale in [nil, AppIdentity(pid:fake.origin.pid,path:fake.origin.path,bundle:fake.origin.bundle,
+                                       launched:fake.origin.launched.addingTimeInterval(1))] {
+            stop()
+            model.continuous = true
+            model.mode = .selfDrive
+            voiceTarget = fake.origin.pid
+            speechOrigin = stale
+            routeVoiceFinal("Proxa open Preview then open Canva poster templates")
+            precondition(pairRun == nil && pairTask == nil && bubble.retryCue == "App changed. Please repeat")
         }
         // All tasks are cancelled synchronously before yielding to the workspace.
         stage()

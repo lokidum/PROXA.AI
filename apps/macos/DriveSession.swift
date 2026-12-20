@@ -215,7 +215,7 @@ import Cocoa
             return
         }
         if model.mode == .selfDrive, ActionPolicy.premiereRetry(raw),
-           let active = appWorkspace.active, active.pid == voiceTarget,
+           let active = appWorkspace.active, active == speechOrigin, active.pid == voiceTarget,
            EditorTransport.editor(bundle:active.bundle) == .premiere,
            let speechWindowID, LearningScreen.frontWindowID(active.pid) == speechWindowID {
             clearResults()
@@ -224,7 +224,7 @@ import Cocoa
             pointLesson.cancel()
             model.editorPrompt = ""
             waitForDrive()
-            bubble.showRetryCue("Say “Proxa go to In point” or “Proxa go to Out point”")
+            bubble.showRetryCue("Say “Proxa go to mark in” or “Proxa go to mark out”")
             return
         }
         if handleResults(command, raw:raw, addressed:addressed != nil) { return }
