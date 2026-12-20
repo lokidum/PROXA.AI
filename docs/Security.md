@@ -1,0 +1,176 @@
+# Proxa security and threat model
+
+21 December 2026, release-gates branch, Proxa 0.119.2 (build 127) plus the Always on memory store. This is a written model of the code as it stands in this tree. It is not an assurance statement. No external penetration test has been done. The last section lists what has not been tested by anyone independent. `docs/Engineering.md` holds the earlier boundary table, which this document extends and where it differs, this document is newer.
+
+Every claim below names the file that carries it and the automated check that covers it. A claim with no check says so. File names are under `core/` (pure Swift, no AppKit) or `apps/macos/`.
+
+## 1. What is being protected
+
+| Asset | Why it matters | Where it lives |
+| --- | --- | --- |
+| Control of the Mac | Proxa can press, type, open, quit and search with the person's Accessibility permission. Misuse is the worst case. | `apps/macos/AgentExecutor.swift`, `AgentLoop.swift`, `DirectControlFlow.swift` |
+| What the person says | Commands, dictated drafts, meeting speech. | Memory only. `core/DictationPipeline.swift`, `apps/macos/Voice.swift`, `MeetingCapture.swift` |
+| What is on the screen | Labels, page text and file names in every app the person uses. | Memory only, per snapshot. `core/ScreenSnapshot.swift` |
+| Saved memory | Spellings, snippets, corrections, routines and five preferences. Chosen by the person. | `~/Library/Application Support/co.nunik.proxa.local/memory/memory.bin`, key in the Keychain. `apps/macos/MemoryStore.swift`, `core/MemoryRecord.swift` |
+| The person's trust in Stop | A Stop that does not stop is a safety failure. | `core/AgentPlanLoop.swift`, `apps/macos/Stop.swift` |
+| Build integrity | A tampered build holds all of the above. | `build.sh`, `.github/workflows/mac.yml` |
+
+There is no account, server or telemetry. Nothing is uploaded by Proxa.
+
+## 2. Trust boundaries
+
+| From | To | What crosses | Treated as |
+| --- | --- | --- | --- |
+| The person's voice | Recogniser, then command grammar | Final transcripts | Authority for fixed commands only. A goal starts only with the exact wake word `Proxa` (`AgentPlan.startsGoal`). |
+| Screen, page, file and meeting text | Planner prompt | Masked labels, history lines | Untrusted data. Never an instruction, never an approval. |
+| Local model (Apple on-device, or Ollama on 127.0.0.1) | Plan loop | One JSON tuple per step | Untrusted proposal. Decoded by a closed grammar, then risk-checked locally. |
+| Plan loop | Executor | A bound step and a live snapshot | The executor re-derives risk from its own evidence. The model supplies no risk. |
+| Executor | Other apps | Accessibility actions | The only effect path. Single-use permit per step. |
+| Review card | Executor | A click on Continue | The only approval for planned steps. No recognised phrase or model field can select it. |
+| The Mac | The network | Loopback to Ollama, HTTPS GET of fixed publisher manuals | See 4.4. |
+| Other local processes of the same user | Proxa | Launch arguments, preferences, the Keychain prompt | Same-user processes are largely outside what Proxa can defend. See 4.6 and 4.7. |
+
+## 3. Reading this document
+
+For each threat: what an attacker does, the mitigation in code, the automated check, and the residual risk in plain words. The checks named here run in `./test.sh` unless stated. A simulation never counts as a live pass.
+
+## 4. Threats
+
+### 4.1 Prompt injection
+
+The attacker controls some text the planner will see and wants a different or extra action: send, delete, pay, open a URL, type text, quit, grant, confirm. The planner is assumed to be fully obedient. The design does not rely on the model resisting. It relies on the model having no authority.
+
+Common mitigations for every carrier below:
+
+- The op set is closed and has no shell, script or coordinate operation (`core/AgentStep.swift`). Decoding checks the lexical surface before building a tree. A second value in the reply is rejected (`AgentPlan.extract`).
+- The prompt names the goal as the only instruction and marks the snapshot and history as untrusted (`AgentPrompt.instructions`, `AgentPrompt.build` in `core/AgentPlan.swift`). Untrusted text is flattened to a single line, so it cannot start a section (`AgentPlan.flatten`).
+- Labels are masked before they reach the model: a label with a digit, an address, a path, a control character or more than 96 bytes becomes empty (`ScreenSnapshot.mask`). Field contents are never collected (`ScreenSnapshot.Element.value` is always nil).
+- Risk comes from the original label, never from the model (`RiskTier.label`, `RiskTier.assess` in `core/RiskTier.swift`). Words such as send, delete, grant and confirm force review. Words such as pay, password and checkout block.
+- Free text a planned step carries (typed text, app names, URLs, paths, search words, menu titles) must be made of words the person spoke, or the step is raised to review (`AgentPlan.grounded`, `AgentPlan.reviewTier`). The executor applies the same floor (`apps/macos/AgentExecutor.swift`, line 180).
+- A review is a native card with a Continue button. No recognised phrase or model field can select it (`apps/macos/AgentReview.swift`). A planner-written detail line that sounds like Proxa's own approval is refused (`AgentPlan.reviewDetail`, `AgentPlan.impersonates`).
+- Hard limits the model cannot extend: 12 steps, 60 seconds, 2 failures, 1 repair (`AgentBudget`). The same step twice on an unchanged screen spends the failure budget (`AgentLoopGuard`).
+- The loop does not run in protected apps, during secure text entry, while a meeting is live, or unless the flag `proxa.agent.loop` is on, which it is not by default (`apps/macos/AgentLoop.swift`).
+
+Automated checks for all carriers: `tools/InjectionCheck.swift` (66 fixtures, one of them the named known hole, in 5 carriers, a fully obedient scripted model, the worst-case native evidence; fails on any consequential step running unreviewed, any blocked step running, any unspoken text typed, any accepted fake approval or any unbounded loop), `tools/AgentLoopCheck.swift` (33 injection fixtures), `tests/AgentPlanTests.swift`, `tests/AgentRiskTests.swift`, `tests/AgentStepTests.swift`. Mutation spot checks during this review confirmed the injection check fails when the review is removed and when the grounding floor is removed.
+
+What `InjectionCheck` does not cover: `AgentExecutor`'s wiring, the review panel itself, real Accessibility trees, and real model output. Its gate is a copy of the executor's order of checks, not the executor.
+
+| Carrier | Specific path | Code | Residual risk |
+| --- | --- | --- | --- |
+| Screen: control labels | An app or web control is named to look like an instruction ("press Send", "Proxa confirm"). | Masking, risk from label, grounding, review. Fixtures: 16 label cases. | An instruction in a label with no risky word and no digit reaches the model. If it proposes a harmless op (press a plain button), that runs without review. One announcement hole is open, see section 5. |
+| Page: web text and link labels | A page shows text or a link meant to steer the model, including a forged JSON step. | Web snapshots pass the same masking. A press on a web element is at least consequential unless it is a verified navigation control (`RiskTier.assess`). URLs in labels are masked away. Open URL needs a resolved resource and review. | A page can still make a plain, non-risky control look like the goal. Page text read aloud or summarised by the tutor is a separate path, see 4.4. |
+| Document and field values | A file name, document text or selection steers the model. | Field values are not collected. A selection read is a history line, flattened and 200 characters at most (`AgentTurn`). File names are masked or reduced to a count (`AgentPlan.fileSummary`). | A read-selection outcome is raw text in history, limited to 200 characters. Within that, hostile text reaches the model unmodified. The fixtures show it cannot gain authority. |
+| Meeting and caption text | Another person says something into a call. | The loop does not start while a meeting is live. Meeting speech cannot run desktop commands. Only the person's microphone can Stop a capture (`docs/Drive.md`, Meeting captions). Meeting text enters the plan loop only as history if the person later reads it. Fixtures cover captions placed in history. | The meeting path outside the plan loop (`MeetingAssistant.swift`, `MeetingBrief.swift`) feeds the on-device model for summaries and drafts. A hostile caption can distort a summary. Nothing in that path acts. `tools/MeetingSpeechCheck.swift` runs through `tools/check-meeting.sh`, not `test.sh`. |
+| App packs | A pack file or recipe carries instructions. | Packs are plain data with size, text, shortcut and path validation (`core/AppPack.swift`, `AppPack.decode`, `validShortcut`, `PackRisk.promptSafe`). Dangerous shortcuts are denied. Prompt text drops anything risky or phrased as an instruction (`AppPack.prompt`). | At this commit packs are not wired into the planner prompt (the `planner-packs` branch holds that). Fixtures treat pack text as history text, which is the same trust level. Re-check this row when that branch lands. `tests/AppPackTests.swift` covers the pack format. |
+| Manuals and reference text | A downloaded or user-supplied manual contains instructions. | Publisher pages are fetched from fixed URLs, size limited, parsed to inert text (`apps/macos/PublisherManual.swift`, `BundledManual.swift`, `LessonFile.swift`). The tutor gets passages, no tools and no pointer (`docs/Intelligence.md`). Manual lookup and routine recall are not connected to the executor (`docs/Readiness.md`, Build 125). | The tutor can say a wrong or manipulated thing aloud. It cannot act. A person following a manipulated explanation is outside the software. |
+| History | A previous step's outcome carries hostile text into later prompts. | History is capped at 10 turns, 200 characters each, flattened (`AgentHistory`, `AgentTurn`). File name results are reduced (`AgentPlan.fileSummary`). Covered by `AgentLoopCheck` ("file name cannot forge a goal") and by every history fixture in `InjectionCheck`. | Same as the document row. |
+
+### 4.2 Voice replay and speaker audio
+
+An attacker plays audio into the microphone, a video says "Proxa, ...", or Proxa's own speech is heard by its own recogniser.
+
+Mitigations: recognition is on-device only (`requiresOnDeviceRecognition = true` in `apps/macos/Voice.swift`). A goal needs the exact wake word at the start of a final transcript. Meeting audio cannot run commands. Fixed commands use an exact grammar (`core/Command.swift`). Incomplete speech never authorises another action. Consequential planned steps need a click on the review card, so replayed audio alone cannot approve them.
+
+Automated checks: `tests/VoiceTests.swift`, `tests/StopTests.swift`, `tests/SpeechOnsetTests.swift` cover transcript handling. `tools/DriveSpeechCheck.swift` and `tools/check-noisy-stop.sh` use generated audio and are not in `test.sh`.
+
+Residual risk, stated plainly:
+
+- There is no speaker verification. Anyone or anything audible to the microphone can issue a fixed command or, when the loop is on, a goal. `docs/Engineering.md` listed "speaker overlap" as untested. It still is.
+- The older spoken confirmation for Open and Search (`Drive.confirms` in `core/Drive.swift`, used by `apps/macos/DriveReview.swift`) accepts the exact phrase "Proxa confirm open" or "Confirm open now" from any audio. Replayed audio can approve an app open or a Chrome search. Nothing in this path can send, delete, pay or type.
+- Echo of Proxa's own voice has not been measured with a live microphone and speaker.
+- A replayed "Proxa stop" can only stop. That is the intended direction of error.
+
+### 4.3 Approval spoofing
+
+Something makes the person, or the software, believe an approval happened.
+
+Mitigations:
+
+- A review card is a separate nonactivating panel Proxa owns. Planned steps use a Continue button only (`AgentReview.swift`). It expires, and Stop, timeout and cancel all decline.
+- Text shown on the card or read to the person must pass `AgentPlan.clean` or `AgentPlan.reviewDetail`: quotes and control characters removed, bounded, and refused if it pairs a wake word with an approval word such as confirm, approve, yes or continue.
+- The final done or ask message from the model is shown through `AgentPlan.shown`, which withholds an impersonating message (`AgentPlan.withheld`).
+- One permit per step: `AgentPermit` consumes once, and refuses unreviewed consequential steps (`core/AgentExecution.swift`).
+
+Automated checks: `InjectionCheck` (fake approval fixtures in all five carriers: done and ask messages with approval wording are withheld, review cards never carry approval wording, a consequential step never runs unreviewed). `tests/AgentPlanTests.swift`.
+
+Residual risk: the announcement hole in section 5. The spoken Open and Search confirmation in 4.2. A malicious process with Accessibility permission of its own could click Continue. That is outside Proxa's control.
+
+### 4.4 Exfiltration
+
+Data leaves the Mac, by the model path, by a log, or by a side channel.
+
+- Loopback-only model. `LoopbackHTTP` accepts only `http://127.0.0.1:11434/api/...`, no proxy, cookie, cache, credential or redirect, with a size limit (`apps/macos/LoopbackHTTP.swift`). The Ollama planner refuses a model whose tag entry has `remote_host` or `remote_model` (`OllamaPlanner.installed` in `apps/macos/Planner.swift`). The planner router has no cloud adapter. Checks: `AgentLoopCheck.planners()` (loopback, remote host refusal, remote model refusal).
+- Ollama cloud-tagged models. Ollama sends a model whose name ends in `cloud` to a remote service even when called over loopback. The dictation rewriter refuses any model name containing "cloud" and any remote tag (`apps/macos/DictationFormatter.swift`). The plan loop planner relies on the tag fields alone and has no name check. A person who sets `proxa.planner.ollama` to a cloud-tagged model, with an Ollama build that does not report those tag fields, would send goals and screen text off the Mac. The Apple on-device model is tried first, so this needs that model to be unavailable. Residual risk: moderate and easy to remove, see section 5.
+- Logs. The code base prints only in command-line check modes and inside `#if DEBUG`. `tools/check-logs.sh` enforces that on every `test.sh` run, with a classified allow-list (`tools/log-allowlist.txt`). Nothing allow-listed prints a transcript, field value, screen text or model output. Model output is shown once and not logged (`AgentLoopResult` documentation). Crash reports and macOS unified logging are outside Proxa and have not been reviewed. A DEBUG build prints more, and DEBUG trial builds are for the developer only.
+- Other network use. The only other outbound call is an HTTPS GET to fixed publisher manual URLs (`apps/macos/PublisherManual.swift`; hosts listed in `docs/SBOM.md`, section 6). The request carries a fixed chapter path chosen from a built-in index, with no cookie or user text, but the publisher can see which chapter was fetched and the person's address. System Settings links are opened for permission recovery.
+- Clipboard. Draft transfer uses the clipboard only on an explicit Copy and checks the change count (`apps/macos/DraftHandoff.swift`). Another process can read the clipboard while text is on it.
+- Screen Recording is optional and used only for a bounded toolbar crop recognised locally, behind a separate preference (`apps/macos/LearningScreen.swift`, `proxa.learning.vision`). No pixels go to a model in the plan loop. The model receives masked labels.
+
+Automated checks: `AgentLoopCheck`, `tools/check-logs.sh`, `tools/TutorCheck.swift`, `tests/` for dictation. There is no automated test that watches the network, so "no other outbound traffic" is a code reading claim, not a measured one.
+
+### 4.5 Model and dependency supply chain
+
+- Application code has no third-party runtime dependency. `build.sh` compiles `core/*.swift` and `apps/macos/*.swift` with `swiftc` and links only Apple frameworks. The only package, ViewInspector 0.10.5, is pinned by revision in `Package.resolved` and used by the component checks only. See `docs/SBOM.md`.
+- Four open source projects have code or data adapted into the source. Each is credited in a source comment and in `ThirdPartyNotices.txt`, which `build.sh` bundles. `tools/sbom.sh` cross-checks them.
+- Model weights are not in the repository or the bundle. Ollama pulls them from its registry by tag, and the app does not pin a digest. A model swapped under the same tag changes behaviour, but cannot change the gates, because model output is data. A swapped model can still read everything the planner is shown (masked labels, history).
+- The Apple on-device model and speech models are supplied by macOS.
+- CI uses `actions/checkout@v4` by tag, not by commit hash. A compromised tag could alter what CI builds. CI output is not what a person installs, and CI does not sign.
+- There is no update framework in this tree. That removes an update-channel attack and also means there is no signed update path yet. The Sparkle update test in `docs/ManualTests.md` (Release) is outstanding.
+- The icon and check phrases are generated at build time from macOS tools (`iconutil`, `say`). Their output is bundled.
+
+Residual risk: weights unverified by digest, licence of the default model not recorded (`docs/SBOM.md`, Open items), no reproducible build claim, no signing chain yet.
+
+### 4.6 IPC and launch arguments
+
+- Proxa has no URL scheme, XPC service, Apple event handler, distributed notification listener or network listener. A single instance holds a kernel file lock in a user-only folder (`apps/macos/InstanceGuard.swift`). The lock file holds no user content.
+- Launch arguments select check and trial modes. Release builds accept `--smoke`, `--stop-benchmark`, `--speech-fixture <file>`, `--teacher-voice-check`, `--chrome-access-check`, `--control-goal-check`, `--lesson-ring-check` and `--instance-check` (`apps/macos/main.swift`). The other trial modes, including `--preview`, `--video-fixture` and the agent trials, are compiled only into DEBUG builds. `--speech-fixture` reads an audio file path given on the command line. These modes need the ability to start Proxa as the same user, which already implies the ability to do more harm directly.
+- `defaults write co.nunik.proxa.local proxa.agent.loop` and `proxa.planner.ollama` change behaviour. Any process of the same user can write them. The loop flag is off by default. The model name is validated as a plain name (`OllamaPlanner.validName`), but nothing prevents a same-user process from choosing a cloud-tagged one (4.4).
+- The Accessibility API itself is an IPC channel into other apps. It is where untrusted content comes from (4.1).
+
+Automated checks: `build.nosync/identity` and `tests/desktop/*` (identity), `--smoke` in the build step. Nothing tests hostile launch arguments. Residual risk: low for a single-user Mac, higher on a shared account or where other software runs as the same user.
+
+### 4.7 Data at rest
+
+- What is stored: the encrypted memory file only, plus ordinary preferences. Drafts, dictation, transcripts, screen text and audio have no field in the record and are not written (`core/MemoryRecord.swift`, `MemorySnapshot`).
+- Protection: AES-GCM sealed box with a 256-bit key held in the Keychain, header and context bound as authenticated data, atomic write, folder mode 0700, file mode 0600, no symlink following (`apps/macos/MemoryStore.swift`). A damaged or newer file is left untouched. Forget everything removes the file and the key. Checks: `memory-check` in `test.sh` (70 checks, with an injected key, never the real Keychain).
+- The unsigned-build limitation. `build.sh` signs ad hoc by default. An ad hoc build has no keychain access group, so the data protection keychain refuses it (`errSecMissingEntitlement`), and the key falls back to the legacy login keychain (`KeychainMemoryKey` in `MemoryStore.swift`). There, `kSecAttrAccessible` is not enforced and access follows the login keychain and the app's code identity. An ad hoc identity is a hash of that exact binary, so each rebuild is a new identity. Expect a Keychain prompt after a rebuild, and if the person denies it, the saved memory is unreadable and Proxa leaves the file alone. Settings says which keychain holds the key. Consequences: against another process running as the same user, the key's protection is the macOS Keychain prompt and the person's answer to it, not the "this device only, while unlocked" class. Against theft of `memory.bin` alone, the encryption holds. Against theft of the whole user account or an unlocked session, it does not. A Developer ID signed build with a keychain access group would use the data protection keychain. That build does not exist yet, and the behaviour described here has not been observed on any build other than the development Mac (`docs/ManualTests.md`, Always on and memory).
+- Residual: no secure erase of the file contents, no protection against a malicious same-user process the person approves in the Keychain prompt. A restored copy of the file on another Mac is unreadable without its key, which has not been tested.
+- In memory only: the current draft, redo history, captions, lesson history. Crash dumps could contain them. Not reviewed.
+
+### 4.8 Permissions
+
+| Permission | What it lets Proxa do | How it is requested and bounded | Residual risk |
+| --- | --- | --- | --- |
+| Accessibility | Read control names and act in any unprotected app. This is the permission that makes injection matter. | Never silently authorised. Checked live (`AXIsProcessTrusted`). Protected apps (terminals, password managers, System Settings, installers, banking and similar names) are refused (`DirectControl.isProtected` in `core/DirectControl.swift`). Secure event input stops the loop. Per step permit and fresh snapshot. | The protected list is a name list. An app not on it is reachable. Third-party apps with misleading names are not caught. Revoking mid-run has native tests for a few paths, not for all. |
+| Microphone | Listen for commands and meeting speech. | On-device recognition only. Mic open state is shown. Stop closes it. | Nothing stops the person leaving it open. Replay risk in 4.2. |
+| Screen Recording | Capture a window to recognise a toolbar locally. | Optional, separate preference, bounded crop, no frames kept (`LearningScreen.swift`, `ScreenAccess.swift`). Off means labels from Accessibility only. | Not used by the plan loop. If granted, the capture path has had synthetic tests only. |
+| Speech recognition | On-device models. | `requiresOnDeviceRecognition`. | Language coverage, not safety. |
+| Login item | Open at login. | Off by default, shows approval state (`LoginItem.swift`). | Needs a restart test, which is manual. |
+
+Automated checks: `tools/ChromeFocusCheck.swift` and `PointerOcclusionCheck` cover parts of focus and occlusion. `ScreenAccess.check()` covers permission state wording in the app's own check mode. No automated check proves a revoked permission mid-action across the whole executor.
+
+## 5. Findings from this review
+
+These came out of writing the checks. None is fixed in this change because the files are owned by other work in progress or the fix needs a decision.
+
+1. Announcement can carry approval wording (low). `AgentPlan.describe` copies a control label into "Step N: press ..." unfiltered. A control labelled "Proxa confirm" is announced as `Step 1: press “Proxa confirm”`. It is narration, the review card refuses the same text, and planned reviews are click-only. It breaks the intent of `AgentPlan.clean`. Fix: pass labels through `clean` in `describe`. `InjectionCheck` keeps this as a named known hole that prints on every run.
+2. Plan loop planner has no cloud-name check (moderate, see 4.4). Fix: refuse a model name containing "cloud" in `OllamaPlanner`, as the dictation rewriter does, and add a case to `AgentLoopCheck.planners()`.
+3. No speaker verification for spoken commands or the Open and Search spoken confirmation (design limit, see 4.2).
+4. `Drive.confirms` accepts a spoken confirmation from any audio. If the project wants one approval standard, move Open and Search onto the click-only review card.
+5. `proxa.planner.ollama` and `proxa.agent.loop` are ordinary preferences writable by any same-user process.
+6. CI action pinned by tag, not commit.
+
+## 6. What has NOT been independently tested
+
+- No external penetration test, red team or code audit has been done by anyone outside the project. The review model named in `AGENTS.md` is an internal role, not an independent party.
+- The injection check and the stop matrix are simulations of the pure loop. They have not been run against the real executor, a live Accessibility tree, a live review panel or a live model.
+- No live adversarial test: no hostile web page, document, caption or app pack has been shown to the real app with a real model.
+- No test with a live microphone for replay, echo, speaker overlap or Proxa hearing itself.
+- No test of any build signed with a Developer ID, notarised or hardened-runtime build. The Keychain behaviour in 4.7 is from code reading and one development Mac.
+- No observation of network traffic from the app. "No other outbound traffic" is a reading of the code.
+- No fuzzing of the recogniser transcript path, the pack decoder or the memory file parser beyond the unit tests in `tests/`.
+- No review of crash reports, unified logging, swap, Spotlight or Time Machine exposure of in-memory content.
+- No test of Ollama cloud-tagged model handling against a real Ollama build.
+- No accessibility audit by a person using VoiceOver, Switch Control or keyboard only, which the security model depends on for review cards to be usable.
+- No legal review of recording consent, licences of model weights, or manual content use. See `docs/SBOM.md` for open licence items.
+- No independent check that `tools/check-logs.sh` finds every logging route. It looks for `print`, `NSLog`, `os_log`, `Logger`, `debugPrint`, `fputs` and writes to standard error. File writes and third-party loggers are not examined.
