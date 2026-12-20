@@ -1,5 +1,14 @@
 import Foundation
 
+extension AgentStep.Op {
+    var usesWindowFrame:Bool {
+        switch self {
+        case .nextWindow,.chooseWindow,.moveWindow,.resizeWindow,.zoomWindow,.moveToDisplay,.undo: return true
+        default: return false
+        }
+    }
+}
+
 extension AgentStep {
     static func local(_ op:Op, _ args:[Any] = [], in snapshot:ScreenSnapshot) throws -> AgentStep {
         let data = try JSONSerialization.data(withJSONObject:[snapshot.generation.uuidString,op.rawValue] + args)
@@ -21,7 +30,7 @@ struct AgentPermit {
         origin.bundle == snapshot.bundle && step.generation == snapshot.generation &&
         snapshot.takenAt <= fresh.takenAt && fresh.takenAt <= now && now - snapshot.takenAt <= .seconds(8) &&
         fresh.window == snapshot.window && fresh.pid == snapshot.pid && fresh.bundle == snapshot.bundle &&
-        fresh.host == snapshot.host && fresh.partial == snapshot.partial && fresh.elements == snapshot.elements
+        fresh.windowOnly == snapshot.windowOnly && fresh.host == snapshot.host && fresh.partial == snapshot.partial && fresh.elements == snapshot.elements
     }
 
     mutating func consume(_ fresh:ScreenSnapshot, active:AppIdentity?, evidence:AgentEvidence,
@@ -48,9 +57,23 @@ struct AgentPermit {
 }
 
 enum AgentCommand {
+    static func spokenName(_ raw:String, among names:[String]) -> String? {
+        func matches(_ name:String) -> [String] {
+            names.filter { $0.caseInsensitiveCompare(name) == .orderedSame }
+        }
+        let exact = matches(raw)
+        if !exact.isEmpty { return exact.count == 1 ? exact.first : nil }
+        guard let last = raw.last, ".!?".contains(last) else { return nil }
+        let alternatives = matches(String(raw.dropLast()))
+        return alternatives.count == 1 ? alternatives.first : nil
+    }
+
     static func window(_ text:String) -> (AgentStep.Op,[Any])? {
         let key = Command.normal(text)
         if key == "undo window change" || key == "restore window position" { return (.undo,[]) }
+        if key == "next window" { return (.nextWindow,[]) }
+        if key.hasPrefix("choose window "), let ordinal = Int(key.dropFirst("choose window ".count)),
+           (2...12).contains(ordinal) { return (.chooseWindow,[ordinal]) }
         if key == "zoom window" { return (.zoomWindow,[]) }
         for prefix in ["move window ","move this window ","move the window "] where key.hasPrefix(prefix) {
             let value = String(key.dropFirst(prefix.count))

@@ -13,13 +13,14 @@ import AppKit
         if lower.hasPrefix("find file ") {
             request = (.findFile,[String(command.dropFirst(10))])
         } else if lower.hasPrefix("open found file ") {
-            guard let path = agentExecutor.files.path(for:String(command.dropFirst(16))) else {
+            guard let name = AgentCommand.spokenName(String(command.dropFirst(16)),among:agentExecutor.files.names),
+                  let path = agentExecutor.files.path(for:name) else {
                 waitForDrive()
                 bubble.showRetryCue("Find the file again and use its full name")
                 return true
             }
             request = (.openFile,[path])
-        } else if lower == "reveal found file" { request = (.revealInFinder,[]) }
+        } else if Command.normal(command) == "reveal found file" { request = (.revealInFinder,[]) }
         #if DEBUG
         if lower.hasPrefix("run step ") {
             let suffix = String(command.dropFirst(9))
@@ -61,7 +62,7 @@ import AppKit
                 if valid() { break }
                 do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
             }
-            guard valid(), let snapshot = await SnapshotReader.read(origin,binding:binding,onset:onset),
+            guard valid(), let snapshot = await SnapshotReader.forAction(request.0,origin:origin,binding:binding,onset:onset),
                   valid(), let step = try? AgentStep.local(request.0,request.1,in:snapshot) else {
                 if !Task.isCancelled { self.bubble.showRetryCue("I couldn’t verify this window") }
                 return
@@ -81,11 +82,15 @@ import AppKit
         precondition(developerStep("search web coastal walks")?.0 == .searchWeb)
         precondition(developerStep("open result 2")?.1.first as? Int == 2)
         precondition(developerStep("open result Coastal Walks")?.1.first as? String == "Coastal Walks")
+        precondition(developerStep("switch to Google Chrome")?.1.first as? String == "Google Chrome")
+        precondition(developerStep("menu View then Show Sidebar")?.1.first as? [String] == ["View","Show Sidebar"])
+        precondition(developerStep("choose window 2")?.1.first as? Int == 2)
         precondition(developerStep("shell whoami") == nil)
     }
 
     private func developerStep(_ text:String) -> (AgentStep.Op,[Any])? {
         let aliases:[String:AgentStep.Op] = [
+            "next window":.nextWindow,"choose window":.chooseWindow,"switch to":.switchTo,"list apps":.listApps,
             "find file":.findFile,"open file":.openFile,"reveal in finder":.revealInFinder,
             "search web":.searchWeb,"find in app":.findInApp,"open result":.openResult,
             "describe screen":.describeScreen,"full screen":.fullScreen,"move to display":.moveToDisplay,
@@ -104,7 +109,8 @@ import AppKit
         let tail = String(parts[1])
         switch op {
         case .openResult where Int(tail) == nil: return (op,[tail])
-        case .findFile,.openFile,.findInApp,.searchWeb: return (op,[tail])
+        case .menu: return (op,[tail.lowercased().components(separatedBy:" then ").map { $0.trimmingCharacters(in:.whitespaces).capitalized }])
+        case .open,.quit,.hide,.switchTo,.findFile,.openFile,.findInApp,.searchWeb: return (op,[tail])
         default:
             return (op,tail.split(separator:" ").map { word -> Any in
                 if let number = Int(word) { return number }

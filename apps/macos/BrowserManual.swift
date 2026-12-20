@@ -59,6 +59,7 @@ enum BrowserManual {
         return name
     }
 
+    struct UnavailableAttribute: Error {}
     enum Failure: Error { case rejected }
     protocol Tree {
         associatedtype Node: Equatable
@@ -202,6 +203,7 @@ enum BrowserManual {
             switch AXUIElementCopyAttributeValue(node, key as CFString, &value) {
             case .success: return value
             case .attributeUnsupported, .noValue: return nil
+            case .failure where classifyTimeouts: throw UnavailableAttribute()
             case .cannotComplete where classifyTimeouts: throw ReadTimeout()
             default: throw Failure.rejected
             }

@@ -18,6 +18,7 @@ extension SnapshotReader {
         func standardZoom(_ node:Int,window:Int) -> Bool { proven && node == 2 && window == 0 }
         var cycle = false
         var short = false
+        var unavailable = false
         var timedOut = false
         var privateWindow = false
         let bounds = CGRect(x:-600,y:30,width:600,height:400)
@@ -35,6 +36,7 @@ extension SnapshotReader {
         func page(_ n:Int,offset:Int,count:Int) throws -> [Int] {
             precondition(n == 0 && (1...32).contains(count))
             pages += 1
+            if unavailable && offset > 0 { throw BrowserManual.UnavailableAttribute() }
             if timedOut && offset > 0 { throw BrowserManual.ReadTimeout() }
             if short { return [] }
             return (1...count).map { i in
@@ -89,6 +91,10 @@ extension SnapshotReader {
         precondition(tree.pages == 13 && wide?.partial == true && wide?.elements.count == 150)
         let limited = sample(tree,limit:33)
         precondition(limited?.elements.count == 33 && limited?.partial == true)
+        tree.unavailable = true
+        let incomplete = sample(tree)
+        precondition(incomplete?.partial == true && incomplete?.elements.count == 32)
+        tree.unavailable = false
         tree.timedOut = true
         let interrupted = sample(tree)
         precondition(interrupted?.elements.count == 32 && interrupted?.partial == true)

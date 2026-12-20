@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// A nonactivating, single-use review. No model field or recognised phrase
-/// can select Continue. Closing, timeout and Stop all decline.
+/// can select Continue. Cancellation, timeout and Stop all decline.
 @MainActor final class AgentReview {
     private var panel:NSPanel?
     private var pending:CheckedContinuation<Bool,Never>?
@@ -26,6 +26,8 @@ import SwiftUI
               detail.count <= 240, !detail.isEmpty else { return false }
         let title:String
         switch op {
+        case .quit: title = "Quit this app?"
+        case .menu: title = "Change this view?"
         case .searchWeb: title = "Search Google in Chrome?"
         case .openResult: title = "Open this link in Chrome?"
         case .openFile: title = "Open this file?"
@@ -35,24 +37,30 @@ import SwiftUI
         }
         let request = UUID()
         id = request
-        return await withCheckedContinuation { continuation in
-            pending = continuation
-            let window = NSPanel(contentRect:.init(x:0,y:0,width:420,height:224),
-                                 styleMask:[.nonactivatingPanel,.titled,.fullSizeContentView],
-                                 backing:.buffered,defer:false)
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.level = .floating
-            window.hidesOnDeactivate = false
-            window.contentView = NSHostingView(rootView:AgentReviewCard(title:title,detail:detail) { [weak self] accepted in
-                guard self?.id == request else { return }
-                self?.finish(accepted && ContinuousClock.now < deadline)
-            })
-            panel = window
-            window.center()
-            window.orderFrontRegardless()
-            expiry = Task { [weak self] in
-                do { try await Task.sleep(until:deadline,clock:.continuous) } catch { return }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                pending = continuation
+                let window = NSPanel(contentRect:.init(x:0,y:0,width:420,height:224),
+                                     styleMask:[.nonactivatingPanel,.titled,.fullSizeContentView],
+                                     backing:.buffered,defer:false)
+                window.titlebarAppearsTransparent = true
+                window.titleVisibility = .hidden
+                window.level = .floating
+                window.hidesOnDeactivate = false
+                window.contentView = NSHostingView(rootView:AgentReviewCard(title:title,detail:detail) { [weak self] accepted in
+                    guard self?.id == request else { return }
+                    self?.finish(accepted && ContinuousClock.now < deadline)
+                })
+                panel = window
+                window.center()
+                window.orderFrontRegardless()
+                expiry = Task { [weak self] in
+                    do { try await Task.sleep(until:deadline,clock:.continuous) } catch { return }
+                    if self?.id == request { self?.dismiss() }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
                 if self?.id == request { self?.dismiss() }
             }
         }

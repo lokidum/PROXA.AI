@@ -63,7 +63,8 @@ extension RiskTier {
     /// where applicable, a separate, expiring human decision.
     static func assess(_ step:AgentStep, in snapshot:ScreenSnapshot, evidence e:AgentEvidence,
                        now:ContinuousClock.Instant = .now) -> Self {
-        guard e.proposal == step, step.generation == snapshot.generation,
+        guard !snapshot.windowOnly || step.op.usesWindowFrame,
+              e.proposal == step, step.generation == snapshot.generation,
               e.pid == snapshot.pid, e.bundle == snapshot.bundle, e.window == snapshot.window,
               !e.secureInput, e.context != .blocked, e.gate.accepts(e.token),
               now >= snapshot.takenAt, now - snapshot.takenAt <= .seconds(8) else { return .blocked }

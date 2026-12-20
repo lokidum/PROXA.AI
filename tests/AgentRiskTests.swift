@@ -34,6 +34,23 @@ func checkAgentRisk() {
     for name in ["sender","design","shareholder","postage","border","allowance","granting","paymentless","reorder"] {
         check(RiskTier.label(name) == .read,"word boundary \(name)")
     }
+    let frame = S(app:"Editor",bundle:base.bundle,pid:base.pid,window:window,candidates:[],
+                  partial:false,takenAt:now,windowOnly:true)!
+    check(assess("moveWindow",["left"],frame) == .reversible,"verified frame can move")
+    check(assess("nextWindow",[],frame) == .reversible,"window order is independently pinned")
+    check(assess("chooseWindow",[2],frame) == .reversible,"window choice needs no document scan")
+    check(assess("switchTo",["Finder"],frame) { $0.resolvedBundle = "com.apple.finder" } == .blocked,"frame cannot launch")
+    check(assess("menu",[["View","Show Sidebar"]],frame) { $0.resolvedResource = true } == .blocked,"frame cannot select a menu")
+    check(assess("menu",[["View","Show Sidebar"]],base) { $0.resolvedResource = true } == .consequential,"review view toggles")
+    check(assess("quit",["Preview"],base) { $0.resolvedBundle = "com.apple.Preview" } == .consequential,"quit requires review")
+    check(assess("describeScreen",[],frame) == .blocked,"frame is not a whole screen")
+    check(assess("press",[0],frame) == .blocked,"frame cannot press")
+    check(assess("findFile",["report"],frame) == .blocked,"frame cannot search")
+    check(assess("closeWindow",[],frame) == .blocked,"frame cannot close")
+    check(assess("moveWindow",["left"],screen(partial:true)) == .blocked,"partial is not verified geometry")
+    check(frame.difference(from:base) == nil,"different observation scopes")
+    check(S(app:"Editor",bundle:base.bundle,pid:base.pid,window:window,candidates:base.elements,
+            partial:false,windowOnly:true) == nil,"frame cannot smuggle controls")
     let masked = screen("Pay $42")
     let json = try! masked.modelJSON()
     check(!json.contains("$42") && !json.contains("Pay") && !json.contains("labelRisk"),"private classification")

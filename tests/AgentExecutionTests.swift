@@ -1,6 +1,13 @@
 import Foundation
 
 func checkAgentExecution() {
+    check(AgentCommand.spokenName("Report.pdf.",among:["report.pdf"]) == "report.pdf","sentence punctuation")
+    check(AgentCommand.spokenName("Q1.pdf.",among:["Q1.pdf","Q1.pdf."]) == "Q1.pdf.","literal first")
+    check(AgentCommand.spokenName("Report.pdf!",among:["REPORT.pdf","report.pdf"]) == nil,"ambiguous name")
+    check(AgentCommand.spokenName("Report.pdf..",among:["Report.pdf"]) == nil,"only one sentence mark")
+    check(AgentCommand.window("Next window")?.0 == .nextWindow,"next window")
+    check(AgentCommand.window("choose window 2")?.1.first as? Int == 2,"window ordinal")
+    check(AgentCommand.window("choose window 1") == nil && AgentCommand.window("choose window 13") == nil,"window range")
     let origin = AppIdentity(pid:21,path:"/Fixture.app",bundle:"test.fixture",launched:Date())
     let window = ScreenBinding.Window(id:11,bounds:CGRect(x:20,y:80,width:500,height:300))
     func scene(_ label:String = "Back", _ id:UInt32 = 11, _ partial:Bool = false) -> ScreenSnapshot {

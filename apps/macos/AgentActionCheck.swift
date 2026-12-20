@@ -39,7 +39,7 @@ import AppKit
                 guard let window = ScreenBinding.frontWindow(pid),window.id == original.id,
                       let binding = ScreenBinding(window:window,displays:ScreenBinding.currentDisplays(),pointer:.zero,visible:false),
                       let onset = GuideOnset.capture(origin,deadline:.now.advanced(by:.milliseconds(50))),
-                      let screen = await SnapshotReader.read(origin,binding:binding,onset:onset) else { continue }
+                      let screen = await SnapshotReader.forAction(op,origin:origin,binding:binding,onset:onset) else { continue }
                 guard !screen.partial else { continue }
                 var args = values
                 if op == .press || op == .point {

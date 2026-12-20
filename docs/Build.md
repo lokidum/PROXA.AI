@@ -1,6 +1,16 @@
-# Proxa 0.117.0 | Build record
+# Proxa 0.118.0 | Build record
 
-20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+21 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 124 | Live application checks
+
+Use a signed DEBUG copy and run `tools/check-agent-live.sh /path/to/Proxa.app finder`, then repeat with `notes` and `chrome` separately. The trials do not record microphone input. Finder creates a disposable folder and a fictional file. Notes requires an empty toolbar field. Chrome uses a dedicated temporary profile and sends only the query “dogs” to Google. None of these tests proves spoken end-to-end execution.
+
+* Finder omitted AXDocument and another window had no title. The trial now checks the fresh folder, its inode, unique random name, focused AX window and Window Server identity. One development run moved and restored the exact frame. Repeats failed during preflight or undo preparation. An unavailable child attribute now leaves a partial overview with 15 controls on this machine. A partial inventory cannot authorise a write. Independent frame evidence can support window operations.
+* Notes entered and read back the exact test string and verified an empty field after cleanup twice. Initial cleanup was withheld and the matching sample was cleared separately. No reliable empty-results status was available.
+* Chrome changed web area within the same window and verified the exact search destination three times per trial. Ordinary browsing could not be established from AX privacy metadata, so the general reader stayed disabled. This tests a profile-specific transport, not the full executor.
+* Added application identity and visible-window checks, one-based window choice and reviewed View menu toggles. App and menu dispatch remain developer steps. Their policy fixtures are not live proof.
+* The signed build passed 10,290 core checks, integration fixtures, smoke, signature and notice checks. An independent native fixture rejected all 100 stale targets and verified move, resize, zoom, three restores and one press. Generated Drive speech recognised both stop phrases. General recognition cancelled on a variant, so the exact speech suite returned 10.
 
 ## Build 123 | Verified native actions
 

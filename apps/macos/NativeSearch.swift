@@ -354,6 +354,12 @@ enum NativeSearch {
         var verified = false
         do {
             guard var state = try await readyField(pid,notesSearch:name == "Notes",current:{ current() }), current(state.field) else { return .unavailable }
+            #if DEBUG
+            if let trial = notesTrial {
+                guard name == "Notes", trial.target.kind == .field, state.field == trial.target,
+                      state.focus == trial.focus else { return .unavailable }
+            }
+            #endif
             if state.field.kind == .reveal {
                 stage = "reveal"
                 let tree = reader()
@@ -456,3 +462,54 @@ enum NativeSearch {
         }
     }
 }
+
+#if DEBUG
+extension NativeSearch {
+    // This extra constraint never changes production searches. In the trial
+    // even a second, initially empty field is not an acceptable substitute.
+    @TaskLocal static var notesTrial:Location?
+
+    @MainActor static func trialField(_ location:Location,origin:AppIdentity,
+                                     window:ScreenBinding.Window,initial:Bool) -> BrowserManual.LiveTree? {
+        func reject(_ stage:String) -> BrowserManual.LiveTree? {
+            print("Notes trial check",stage)
+            return nil
+        }
+        let field = location.target
+        guard origin.name == "Notes", field.kind == .field, field.windowFrame.integral == window.bounds.integral,
+              MacWorkspace().active == origin, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              !Task.isCancelled, let front = LearningScreen.frontWindowSnapshot(origin.pid),
+              front == window || (!initial && suggestions(front,above:window,anchor:field,pid:origin.pid))
+        else { return reject("foreground window") }
+        let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(420)),
+                                          timeout:0.040,notesSearch:true)
+        var current = field
+        if initial {
+            guard (try? live(field,tree:tree,focus:location.focus)) == true else { return reject("initial focus") }
+        } else {
+            // Results can move focus away from Search and change its width.
+            // Cleanup addresses the original AX node directly, never the
+            // current responder. Require another complete, unique toolbar walk.
+            guard let fresh = try? BrowserManual.searchTarget(tree), fresh.kind == .field,
+                  fresh.node == field.node, fresh.window == field.window,
+                  fresh.windowFrame == field.windowFrame else { return reject("unique toolbar identity") }
+            current = fresh
+            guard let pair = try? tree.focused(), pair.window == field.window,
+                  (try? tree.owned(pair.focus)) == true, (try? tree.sheetFree(field.window)) == true,
+                  (try? tree.flag(field.node,"AXEnabled")) == true,
+                  (try? tree.flag(field.node,"AXBusy")) == false,
+                  (try? tree.writable(field.node)) == true,
+                  (try? tree.frame(field.node)) == fresh.frame else { return reject("toolbar state") }
+            if pair.focus != field.node { print("Notes original toolbar verified after focus moved") }
+        }
+        guard LearningScreen.frontWindowSnapshot(origin.pid) == front,
+              front == window
+                ? EditorControls.windowFrame(pid:origin.pid,id:window.id,
+                    point:CGPoint(x:current.frame.midX,y:current.frame.midY)) == field.windowFrame.integral
+                : panelStack(front,above:window,anchor:current,pid:origin.pid),
+              MacWorkspace().active == origin, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              !Task.isCancelled, ContinuousClock.now < tree.deadline else { return reject("window stack or deadline") }
+        return tree
+    }
+}
+#endif

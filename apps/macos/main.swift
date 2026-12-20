@@ -419,6 +419,21 @@ final class Strip: NSPanel {
         }
         let arguments = CommandLine.arguments
         #if DEBUG
+        if arguments.count == 3, arguments[1] == "--agent-finder-trial" {
+            item.isVisible = false
+            Task { await agentFinderTrial(arguments[2]) }
+            return
+        }
+        if arguments.count == 2, ["--agent-notes-trial","--notes-toolbar-check"].contains(arguments[1]) {
+            item.isVisible = false
+            Task { await agentNotesTrial() }
+            return
+        }
+        if arguments.count == 2, arguments[1] == "--agent-chrome-trial" {
+            item.isVisible = false
+            Task { await agentChromeTrial() }
+            return
+        }
         if arguments.contains("--agent-action-check") {
             item.isVisible = false
             Task { await checkAgentActions(arguments) }
@@ -506,21 +521,6 @@ final class Strip: NSPanel {
                 guard let screen = NSScreen.main else { exit(2) }
                 await pointer.checkTrackedRing(in:screen.visibleFrame)
                 exit(0)
-            }
-            return
-        }
-        if arguments.contains("--notes-toolbar-check") {
-            item.isVisible = false
-            Task {
-                guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) else { print("Proxa needs Accessibility access"); exit(2) }
-                guard let notes = MacWorkspace().active, notes.name == "Notes",
-                      let window = LearningScreen.frontWindowID(notes.pid) else { print("Focus Notes first"); exit(3) }
-                let outcome = await NativeSearch.enter("ProxaSampleCobalt462",in:notes,window:window,diagnostic:true) {
-                    !Task.isCancelled
-                }
-                print(outcome.message)
-                if case .empty = outcome { exit(0) }
-                exit(4)
             }
             return
         }
@@ -841,6 +841,9 @@ final class Strip: NSPanel {
             stop()
             precondition(!highlightTurn)
             pointLesson.check(self)
+            AgentApps.check()
+            AgentWindowChoice.check()
+            AgentMenu.check()
             AgentFiles.check()
             AgentScroll.check()
             AgentSearch.check()

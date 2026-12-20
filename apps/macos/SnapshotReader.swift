@@ -184,6 +184,11 @@ enum SnapshotReader {
                     offset += size
                 }
             }
+        } catch is BrowserManual.UnavailableAttribute {
+            // Finder may return kAXErrorFailure for a child attribute. Stop the
+            // walk and retain only completed entries. Root and focus must still
+            // be proven below. An incomplete inventory cannot authorise writes.
+            partial = true
         } catch is BrowserManual.ReadTimeout {
             partial = true
         }
@@ -194,6 +199,33 @@ enum SnapshotReader {
                                     window:window,candidates:entries,partial:partial,takenAt:started)
         try Task.checkCancellation()
         return ContinuousClock.now < end ? result : nil
+    }
+
+    /// Moving a native window does not require inspecting its document,
+    /// overflowing lists or child controls. Never use this for a target ID.
+    @MainActor static func forAction(_ op:AgentStep.Op,origin:AppIdentity,binding:ScreenBinding,
+                                     onset:GuideOnset) async -> ScreenSnapshot? {
+        guard op.usesWindowFrame, onset.focus.area == nil,
+              !privateBundles.contains(origin.bundle.lowercased()) else {
+            return await read(origin,binding:binding,onset:onset)
+        }
+        let start = ContinuousClock.now
+        guard origin.pid != getpid(), onset.pid == origin.pid, !Task.isCancelled,
+              LearningScreen.allowed(origin), LearningScreen.resourceApp(origin.pid) != nil,
+              binding.isCurrent(for:origin.pid), onset.current(origin) else { return nil }
+        let worker = Task.detached(priority:.userInitiated) {
+            let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:start.advanced(by:.milliseconds(220)),timeout:0.012)
+            guard try onset.matches(tree),let pair = try scope(tree,bounds:binding.window.bounds),
+                  pair.window == onset.focus.window, pair.focus == onset.focus.focus,
+                  try tree.sheetFree(pair.window),try tree.containerEnabled(pair.window),
+                  try !tree.flag(pair.window,"AXBusy"),try onset.matches(tree) else { return false }
+            return true
+        }
+        let verified = await withTaskCancellationHandler { try? await worker.value } onCancel: { worker.cancel() }
+        guard verified == true, !Task.isCancelled, binding.isCurrent(for:origin.pid),onset.current(origin),
+              ContinuousClock.now < start.advanced(by:.milliseconds(250)) else { return nil }
+        return ScreenSnapshot(app:origin.name ?? "Application",bundle:origin.bundle,pid:origin.pid,
+                              window:binding.window,candidates:[],partial:false,takenAt:start,windowOnly:true)
     }
 
     @MainActor static func read(_ origin:AppIdentity, binding:ScreenBinding, onset:GuideOnset) async -> ScreenSnapshot? {
@@ -210,8 +242,13 @@ enum SnapshotReader {
         guard current(), !privateBundles.contains(origin.bundle.lowercased()) else { return nil }
         let worker = Task.detached(priority:.userInitiated) { () throws -> ScreenSnapshot? in
             let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:end,timeout:0.009,classifyTimeouts:true)
-            guard try onset.matches(tree), try tree.sheetFree(onset.focus.window),
-                  let snapshot = try read(tree,origin:origin,window:binding.window,menus:try SnapshotMenu.top(tree),deadline:end,expected:onset.focus),
+            guard try onset.matches(tree), try tree.sheetFree(onset.focus.window) else { return nil }
+            let menus:[ScreenSnapshot.Element]?
+            do { menus = try SnapshotMenu.top(tree) }
+            catch is BrowserManual.UnavailableAttribute { menus = nil }
+            catch is BrowserManual.ReadTimeout { menus = nil }
+            guard
+                  let snapshot = try read(tree,origin:origin,window:binding.window,menus:menus,deadline:end,expected:onset.focus),
                   try tree.sheetFree(onset.focus.window), try onset.matches(tree),
                   ContinuousClock.now < end else { return nil }
             return snapshot

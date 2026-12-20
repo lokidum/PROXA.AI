@@ -242,9 +242,11 @@ Build 120 remains at 45/100. Native rechecks handle an additional hit test timeo
 
 Build 123 adds one point for moving, resizing and zooming a real disposable Mac window, restoring its exact original frame three times and rejecting 100 changes of focus without a stale press. The fixture recorded one intended press. The point reflects native action and undo evidence. A live voice trial across consumer apps is still outstanding.
 
-## Agent release plan | Build 123
+Build 124 remains at 46/100. The Notes toolbar and isolated Chrome destination passed. Finder restoration was intermittent. Neither general Chrome privacy evidence nor reliable Notes result counts were available. See Build.md for scope.
 
-20 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP is 46/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures.
+## Agent release plan | Build 124
+
+21 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP is 46/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures.
 
 | Gate | Evidence and outstanding work |
 | --- | --- |

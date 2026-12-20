@@ -42,9 +42,14 @@ struct ScreenSnapshot: Sendable {
     let takenAt:ContinuousClock.Instant
     let elements:[Element]
     let partial:Bool
+    // A verified frame is complete evidence for geometry alone. It says
+    // nothing about controls, so it cannot be reused as an inventory.
+    let windowOnly:Bool
 
     init?(app:String,bundle:String,pid:Int32,window:ScreenBinding.Window,host:String? = nil,
-          candidates:[Element],partial:Bool,takenAt:ContinuousClock.Instant = .now) {
+          candidates:[Element],partial:Bool,takenAt:ContinuousClock.Instant = .now,windowOnly:Bool = false) {
+        guard !windowOnly || (candidates.isEmpty && host == nil && !partial) else { return nil }
+        self.windowOnly = windowOnly
         guard !DirectControl.isProtected(bundle), pid > 0, window.id != 0,
               Self.usable(window.bounds), candidates.count <= 4096,
               bundle.utf8.count <= 255, bundle.utf8.allSatisfy({ (33...126).contains($0) }),
@@ -125,7 +130,7 @@ struct ScreenSnapshot: Sendable {
     /// A partial inventory cannot prove absence or uniqueness. Changed entries
     /// use the new IDs. Removed entries use the previous generation.
     func difference(from old:Self) -> Difference? {
-        guard !partial, !old.partial, old.pid == pid, old.bundle == bundle,
+        guard !windowOnly, !old.windowOnly, !partial, !old.partial, old.pid == pid, old.bundle == bundle,
               old.window.id == window.id, old.host == host, takenAt >= old.takenAt else { return nil }
         func index(_ items:[Element]) -> [Key:Int] {
             Dictionary(uniqueKeysWithValues:items.enumerated().map { (Key(source:$1.source,path:$1.path),$0) })

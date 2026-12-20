@@ -8,6 +8,7 @@ struct LaunchTarget: Equatable, Sendable {
     let url: URL
     let bundle: String
     private let signingHash: Data
+    var expectedCodeHash: Data { signingHash }
 
     private static let chromePath = "/Applications/Google Chrome.app"
     private static let chromeBundle = "com.google.Chrome"

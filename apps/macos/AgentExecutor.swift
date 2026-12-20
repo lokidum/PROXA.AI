@@ -95,12 +95,13 @@ import Carbon
         let watch = SnapshotWatch()
         defer { watch.stop(); if running == token { running = nil; checking = false } }
         let deadline = screen.takenAt.advanced(by:.seconds(8))
-        let current:@MainActor () -> Bool = { [gate] in
+        let live:@MainActor () -> Bool = { [gate] in
             gate.accepts(token) && !Task.isCancelled && authorised() && ContinuousClock.now < deadline &&
             AXIsProcessTrusted() && !IsSecureEventInputEnabled() && NSEvent.pressedMouseButtons == 0 &&
             NSEvent.modifierFlags.intersection([.control,.command,.option,.shift]).isEmpty &&
-            MacWorkspace().active == origin && ScreenBinding.currentDisplays() == binding.displays
+            ScreenBinding.currentDisplays() == binding.displays
         }
+        let current:@MainActor () -> Bool = { live() && MacWorkspace().active == origin }
         guard current(), binding.isCurrent(for:origin.pid), onset.current(origin),
               watch.start(onset,invalidate:{ [weak self] in self?.review.dismiss() },onSettled:{}) else { return .refused }
         var permit = AgentPermit(step:step,snapshot:screen,origin:origin,gate:gate,token:token)
@@ -110,8 +111,25 @@ import Carbon
         let pinned = item.flatMap { target($0,origin:origin,onset:onset,binding:binding) }
         let fileProof = files.reviewResult(step)
         let resultProof = AgentSearch.reviewResult(step,app:app,origin:origin,binding:binding)
+        var appProof:AgentApps.Proof?
+        var choice:AgentWindowChoice.Proof?
+        var menu:AgentMenu.Proof?
         var detail:String?
         switch step.op {
+        case .open,.switchTo,.hide,.quit,.listApps:
+            guard let proof = await AgentApps.prepare(step,origin:origin), current() else { return .refused }
+            appProof = proof
+            evidence.resolvedBundle = proof.bundle
+            detail = proof.detail
+        case .nextWindow,.chooseWindow:
+            choice = AgentWindowChoice.prepare(step,origin:origin,binding:binding,onset:onset)
+            guard choice != nil else { return .refused }
+        case .menu:
+            guard let proof = await AgentMenu.prepare(step,origin:origin,binding:binding,onset:onset),
+                  current() else { return .refused }
+            menu = proof
+            evidence.resolvedResource = true
+            detail = proof.detail
         case .point,.press,.scroll:
             guard let pinned, let item else { return .refused }
             if step.op == .press {
@@ -144,7 +162,7 @@ import Carbon
             guard reviewed else { return .cancelled }
         }
         await beforeRecheck?()
-        guard current(), !watch.dirty, let fresh = await SnapshotReader.read(origin,binding:binding,onset:onset),
+        guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset),
               current(), !watch.dirty, binding.isCurrent(for:origin.pid), onset.current(origin),
               item.map({ target($0,origin:origin,onset:onset,binding:binding) == pinned && pinned != nil }) ?? true,
               current(), permit.consume(fresh,active:MacWorkspace().active,evidence:evidence,reviewed:reviewed)
@@ -153,6 +171,18 @@ import Carbon
         if ![.findFile,.openFile,.revealInFinder].contains(step.op) { watch.stop() }
         let result:Bool?
         switch step.op {
+        case .open,.switchTo,.hide,.quit,.listApps:
+            guard let appProof else { return .refused }
+            let outcome = await AgentApps.perform(appProof,origin:origin,reviewed:reviewed,current:{
+                current() && binding.isCurrent(for:origin.pid) && onset.current(origin) && current()
+            },live:live)
+            return gate.accepts(token) && !Task.isCancelled && authorised() ? outcome : .cancelled
+        case .nextWindow,.chooseWindow:
+            guard let choice else { return .refused }
+            result = await AgentWindowChoice.perform(choice,current:current)
+        case .menu:
+            guard let menu else { return .refused }
+            result = await AgentMenu.perform(menu,reviewed:reviewed,current:current)
         case .describeScreen: return .verified(screen.overview.speech)
         case .read:
             guard let item, !item.label.isEmpty else { return .refused }
