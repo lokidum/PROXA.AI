@@ -1,5 +1,34 @@
 # Proxa Drive
 
+## Search in the app you are using
+
+In Self Drive, say “Proxa, find shopping list” or “Proxa, search for coastal walks”. Proxa checks which app and window were active when you started speaking. To name a different destination, say “Proxa, open Notes and search for coastal walks” or “Proxa, find rent in Notes”.
+
+This uses Accessibility and a single visible native toolbar search field in Notes, Finder, Preview, Calendar, Contacts, Reminders or Photos. Individual app versions and layouts can hide the field. Proxa can reveal a labelled Search button. It does not overwrite existing searches, write to a document, press Return or choose a result. If you see “Search entered”, check whether the app has filtered the list or needs Return. Your app can retain searches or sync data according to its own settings.
+
+If a fresh, explicit empty result persists, Proxa asks “Did you mean another app?” Say “Proxa, try Finder” within 20 seconds to transfer the same words once. A different command, Stop, a changed app or window, or expiry drops the offer. A slow or unreadable response does not establish an empty result. Proxa does not send a failed local search to Google.
+
+Use “Proxa, search Google for coastal walks” to explicitly choose the web. When Chrome is already in front the established Canva search shortcut is still available. Other unsupported contexts need a named destination.
+
+## Ask about visible controls
+
+Try “Proxa, what can I do here?”, “Proxa, where is Search?” or “Proxa, point to Import”. Proxa can describe up to three recognised controls and briefly highlight one after a fresh location check. It never presses a control on the strength of that explanation. The search check in Notes uses toolbar metadata only. Other private apps can withhold screen details. Existing optional toolbar vision remains limited to supported teaching contexts.
+
+## Open an app and continue in Chrome
+
+In Self Drive, say both steps together. Start with “Proxa” even when the wake word is optional.
+
+* “Proxa, open Notes then search Google for coastal walks”
+* “Proxa, open Calculator then browse news”
+* “Proxa, open Music then search YouTube for jazz”
+* “Proxa, open TextEdit then open a new tab”
+
+The first app can be Calculator, Calendar, Contacts, Finder, Maps, Music, Notes, Photos, Preview, Reminders, Safari or TextEdit. Both applications must pass local signing checks. Opening an app may show its previous windows. Proxa does not read the contents of that app for the second step.
+
+Say “search Google for” or “search the web for” to send a query to Google. “Search for” without a provider stays in the named app when supported. You can also name YouTube, Google News or a supported Canva collection. Chrome receives the second request and normally comes to the front. The browser and search provider can keep a history. Do not include private information.
+
+Drive starts listening again before the first launch. New speech or a loud sound, Stop, a Space change, an unexpected foreground app or a microphone failure cancels outstanding steps. Both steps share a 12 second limit. Already dispatched requests cannot be recalled. Check Chrome before repeating. Proxa does not retry or verify the resulting page.
+
 ## Download a Canva design
 
 In Self Drive, keep the Canva editor in the foreground in Chrome with Accessibility enabled. Leave text editing first. Choose a disposable design for the first trial. Both commands request **all pages** immediately.
@@ -210,7 +239,7 @@ By default, ordinary commands need no wake word. The optional wake setting requi
 | --- | --- |
 | Open Chrome | Launches the verified Chrome installation. |
 | New tab | Requests a blank Chrome tab. |
-| Search for coastal walks | Sends the query to Google in Chrome. |
+| Search for coastal walks | Checks the active app in Self Drive. Say “Search Google for coastal walks” to use the web. |
 | Show grid | Shows nine regions on the current display. |
 | Grid five | Moves the tip to the middle region. |
 | Move right 50 | Moves the tip 50 points. |

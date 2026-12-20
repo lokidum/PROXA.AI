@@ -1,6 +1,10 @@
-# Proxa 0.82.0 | Voice control for Mac
+# Proxa 0.83.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+In Self Drive, say **Proxa, open Notes and search for coastal walks** to use the Notes toolbar. With Notes already active, try **Proxa, find shopping list**. Ask **Where is Search?** for a visual cue. [App search and follow-ups](docs/Drive.md#search-in-the-app-you-are-using).
+
+To choose the web, say **Proxa, open Notes then search Google for coastal walks**. Drive checks both apps before it opens Notes, then sends the search to Chrome. [Supported app pairs and privacy](docs/Drive.md#open-an-app-and-continue-in-chrome).
 
 For Canva’s gallery, try **Show templates**. For Premiere marks, say **Proxa, go to In point** or **Proxa, go to Out point**. If the target sounds unclear, Proxa can prompt you to repeat it without moving the playhead.
 

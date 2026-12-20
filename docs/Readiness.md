@@ -141,3 +141,5 @@ Version 0.80.0 holds at 44%. Trial a replacement and a spoken undo in a disposab
 Version 0.81.0 holds at 44%. Trial both download commands on a disposable design. Check the actual Chrome Accessibility roles, popup markers, format choices, all pages, PDF notes and file contents. Interrupt at each panel, switch tabs and confirm no later press. Verify payment warnings with fixtures only. End to end acceptance remains open.
 
 Version 0.82.0 holds at 44%. Generated Drive speech improved from 50 to 51 of 52, including the Canva gallery. Verify Stop with a physical microphone, gallery recovery after silence and the same-window Premiere retry in live use. The longer In point phrase remains unreliable.
+
+Version 0.83.0 holds at 44%. Screen guidance, verified native search targets, app follow-ups and two-step browser plans need live trials. Test results after a busy window, an existing query, a changed window, multiple apps, no matches and another spoken destination. Verify Stop while the first app opens. Only local app identity and installation checks have been verified on this Mac for these flows.

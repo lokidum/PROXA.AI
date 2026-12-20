@@ -1,6 +1,14 @@
-# Proxa 0.82.0 | Build record
+# Proxa 0.83.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Window context and cross-app search
+
+Build 87 adds Self Drive searches in the active window and named system apps, explicit browser pairs and read-only visual guidance. A query cannot cross from an app search to a web fallback. Proxa requires a unique native Search control and an empty field. Readback establishes entry only. Two matching empty-status observations after a clear baseline can offer a one-use follow-up. Current evidence does not establish a completed Notes search, a universally readable results view or support for custom app canvases.
+
+The signed build, smoke checks, 8,193 core checks, 46 component tests, four simulated continuous Drive sequences and 700 software Escape trials passed. The read-only tools/check-pair-apps.sh verified 12 system apps and Chrome on the development Mac. Native toolbar fixtures covered wrong fields, duplicate controls, sheets, read isolation and false empty states. The installed Notes diagnostic was blocked by Accessibility before entering a term.
+
+A vocabulary experiment improved Preview recognition but missed a noisy wake Stop. The hints were removed. The rerun cancelled all 26 generated interruptions with 24 exact matches. The separate accelerated general wake fixture cancelled on a variant with code 10. Generated Australian Drive speech matched 55 of 57 including Notes search and follow-up. Preview followed by Canva posters and the longer Premiere In point command missed. Both delayed-speech checks passed.
 
 ## Drive recognition and interruption evidence
 
