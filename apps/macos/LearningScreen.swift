@@ -81,10 +81,9 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         AXUIElementSetMessagingTimeout(window,0.025)
         guard attribute(window,"AXSubrole") as String? == "AXStandardWindow",
               attribute(window,"AXModal") as Bool? != true else { return nil }
-        if let focus:AXUIElement = attribute(app,"AXFocusedUIElement") {
-            AXUIElementSetMessagingTimeout(focus,0.025)
-            if attribute(focus,"AXSubrole") as String? == "AXSecureTextField" { return nil }
-        }
+        guard let focus:AXUIElement = attribute(app,"AXFocusedUIElement") else { return nil }
+        let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(45)),timeout:0.012)
+        guard (try? safeFocus(tree,focus)) == true else { return nil }
         var sheets: CFTypeRef?
         switch AXUIElementCopyAttributeValue(window,"AXSheets" as CFString,&sheets) {
         case .success: guard (sheets as? [AXUIElement])?.isEmpty == true else { return nil }
@@ -92,6 +91,15 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         default: return nil
         }
         return window
+    }
+
+    nonisolated private static func safeFocus(_ tree:BrowserManual.LiveTree, _ focus:AXUIElement) throws -> Bool {
+        guard try tree.owned(focus), let role = try tree.text(focus,"AXRole") else { return false }
+        return try !secure(role) && !secure(tree.text(focus,"AXSubrole"))
+    }
+
+    nonisolated private static func secure(_ name:String?) -> Bool {
+        name == "AXSecureTextField" || name == "AXSecureTextArea"
     }
 
     private static func currentWindow(_ owner:AppIdentity) -> LearningWindow? {
@@ -149,9 +157,9 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             index += 1
             AXUIElementSetMessagingTimeout(node,0.018)
             guard let role:String = attribute(node,"AXRole") else { result.allowPixels = false; continue }
-            if ["AXSheet","AXDialog","AXSystemDialog","AXSecureTextField"].contains(role) { return nil }
+            if ["AXSheet","AXDialog","AXSystemDialog"].contains(role) || secure(role) { return nil }
             if ["AXTextArea","AXTextField","AXComboBox","AXWebArea","AXDocument","AXSearchField"].contains(role) {
-                if attribute(node,"AXSubrole") as String? == "AXSecureTextField" { return nil }
+                if secure(attribute(node,"AXSubrole")) { return nil }
                 if bounds(node)?.intersects(strip) != false { result.allowPixels = false }
                 continue
             }
@@ -208,26 +216,111 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return result
     }
 
+    // AX handles are kept only for identity checks. No text or field values are retained.
+    private struct CaptureProof: Equatable, @unchecked Sendable {
+        let root:AXUIElement
+        let focus:AXUIElement
+        let node:AXUIElement
+        let frame:CGRect
+    }
+
+    nonisolated private static func toolbarProof(_ window:LearningWindow, checking crop:CGRect? = nil) async throws -> CaptureProof? {
+        let tree = BrowserManual.LiveTree(pid:window.owner.pid,deadline:.now.advanced(by:.milliseconds(400)),timeout:0.012)
+        let pair = try tree.focused()
+        let root = pair.window
+        guard try tree.owned(root), try tree.frame(root) == window.frame, try safeFocus(tree,pair.focus),
+              try tree.text(root,"AXSubrole") == "AXStandardWindow", try tree.sheetFree(root),
+              try !tree.flag(root,"AXModal"), try !tree.flag(root,"AXMinimized") else { return nil }
+        let bars = try tree.children(root,limit:96).filter { try tree.text($0,"AXRole") == "AXToolbar" }
+        guard bars.count == 1, let bar = bars.first, try tree.owned(bar), try tree.parent(bar) == root,
+              try tree.related(bar,"AXWindow") == root, try tree.containerEnabled(bar),
+              try !tree.flag(bar,"AXHidden"), try !tree.flag(bar,"AXBusy"), try !tree.flag(bar,"AXModal"),
+              let frame = try tree.frame(bar), window.frame.contains(frame) else { return nil }
+        if let crop {
+            guard frame.contains(crop), try safeToolbar(bar,crop:crop,tree:tree,
+                  deadline:ProcessInfo.processInfo.systemUptime + 0.3) else { return nil }
+        }
+        let end = try tree.focused()
+        guard end.window == root, end.focus == pair.focus, try safeFocus(tree,end.focus),
+              try tree.frame(bar) == frame, try tree.frame(root) == window.frame else { return nil }
+        return CaptureProof(root:root,focus:pair.focus,node:bar,frame:frame)
+    }
+
+    private static func uniqueDisplay(_ frames:[CGRect], for region:CGRect) -> Int? {
+        let matches = frames.indices.filter { !frames[$0].intersection(region).isEmpty }
+        guard matches.count == 1, let index = matches.first, frames[index].contains(region) else { return nil }
+        return index
+    }
+
+    // A desktop-independent window can ignore sourceRect. Always use an explicit
+    // display filter containing just the authorised window and no child windows.
     @available(macOS 14.2, *)
-    private static func readToolbar(_ window:LearningWindow, strip:CGRect) async throws -> Controls? {
+    private static func capture(_ window:LearningWindow, strip:CGRect, pointer:(CGPoint,Hit)? = nil) async throws -> (CGImage,CGRect)? {
+        func permitted() -> Bool {
+            !Task.isCancelled && UserDefaults.standard.bool(forKey:visionKey) &&
+            supportsVision(window.owner.bundle) && CGPreflightScreenCaptureAccess() && currentWindow(window.owner) == window
+        }
+        guard permitted(), let proof = try await toolbarProof(window), permitted() else { return nil }
+        let region = proof.frame.intersection(strip)
+        guard !region.isNull, !region.isEmpty else { return nil }
         let content = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
-        guard let match = content.windows.first(where: {
+        guard permitted(), let match = content.windows.first(where:{
             $0.windowID == window.id && $0.owningApplication?.processID == window.owner.pid &&
-            $0.frame.integral == window.frame.integral && $0.windowLayer == 0
-        }), !Task.isCancelled, currentWindow(window.owner) == window,
-              UserDefaults.standard.bool(forKey:visionKey), CGPreflightScreenCaptureAccess() else { return nil }
-        let filter = SCContentFilter(desktopIndependentWindow:match)
+            $0.frame == window.frame && $0.windowLayer == 0 && $0.isOnScreen
+        }) else { return nil }
+        let candidates = content.displays
+        let index:Int
+        if let (point,original) = pointer {
+            guard original.toolbar == proof.frame, region.contains(point) else { return nil }
+            let indices = candidates.indices.filter { candidates[$0].frame.contains(point) }
+            guard indices.count == 1, let only = indices.first else { return nil }
+            index = only
+        } else {
+            guard let only = uniqueDisplay(candidates.map(\.frame),for:region) else { return nil }
+            index = only
+        }
+        let display = candidates[index]
+        let filter = SCContentFilter(display:display,including:[match])
+        filter.includeMenuBar = false
+        let scale = CGFloat(filter.pointPixelScale)
+        let requested:CGRect
+        if let (point,_) = pointer {
+            guard let clipped = cursorCrop(point,toolbar:region,window:window.frame,display:display.frame,scale:scale) else { return nil }
+            requested = clipped
+        } else { requested = region }
+        guard let crop = CaptureRegion.make(region:requested,window:window.frame,display:display.frame,scale:scale),
+              uniqueDisplay(candidates.map(\.frame),for:crop.global) == index else { return nil }
+        func valid() async throws -> Bool {
+            guard permitted() else { return false }
+            if let (point,original) = pointer {
+                guard crop.global.contains(point), unobscured(window,at:point),
+                      await hit(point,in:window) == original else { return false }
+            }
+            guard try await toolbarProof(window,checking:crop.global) == proof, permitted(),
+                  CGDisplayIsActive(display.displayID) != 0, CGDisplayBounds(display.displayID) == display.frame,
+                  let screen = NSScreen.screens.first(where:{
+                      ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display.displayID
+                  }), screen.backingScaleFactor == scale else { return false }
+            let appKitCrop = CGRect(x:crop.global.minX,y:window.top-crop.global.maxY,
+                                    width:crop.global.width,height:crop.global.height)
+            return screen.visibleFrame.contains(appKitCrop) && !Task.isCancelled
+        }
         let config = SCStreamConfiguration()
         config.showsCursor = false
         config.includeChildWindows = false
-        config.ignoreShadowsSingleWindow = true
-        config.sourceRect = strip.offsetBy(dx:-window.frame.minX,dy:-window.frame.minY)
-        config.width = Int(strip.width * 2)
-        config.height = Int(strip.height * 2)
+        config.sourceRect = crop.source
+        config.width = crop.width
+        config.height = crop.height
+        guard try await valid() else { return nil }
         let image = try await SCScreenshotManager.captureImage(contentFilter:filter,configuration:config)
-        guard !Task.isCancelled, currentWindow(window.owner) == window,
-              UserDefaults.standard.bool(forKey:visionKey), CGPreflightScreenCaptureAccess() else { return nil }
-        return await recognise(image,strip:strip,top:window.top)
+        guard image.width == crop.width, image.height == crop.height, try await valid() else { return nil }
+        return (image,crop.global)
+    }
+
+    @available(macOS 14.2, *)
+    private static func readToolbar(_ window:LearningWindow, strip:CGRect) async throws -> Controls? {
+        guard let (image,region) = try await capture(window,strip:strip) else { return nil }
+        return await recognise(image,strip:region,top:window.top)
     }
 
     static func read() async -> LearningSnapshot {
@@ -246,7 +339,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             return empty("Choose a standard window for screen guidance.")
         }
         let strip = CGRect(x:window.frame.minX,y:window.frame.minY,
-                           width:min(window.frame.width,2400),height:min(window.frame.height*0.20,96)).integral
+                           width:min(window.frame.width,2400),height:min(window.frame.height*0.20,96))
         guard var controls = await inspect(window,strip:strip),
               !Task.isCancelled, currentWindow(owner) == window else { return empty("Screen changed or private.") }
         var usedVision = false
@@ -324,9 +417,10 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         var toolbar: CGRect?
     }
 
-    nonisolated private static func hit(_ point: CGPoint, in window: LearningWindow, checking crop: CGRect? = nil) async -> Hit? {
+    nonisolated private static func hit(_ point: CGPoint, in window: LearningWindow) async -> Hit? {
         let deadline = ProcessInfo.processInfo.systemUptime + 0.40
         let pid = window.owner.pid
+        let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(400)),timeout:0.018)
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app,0.018)
         var found: AXUIElement?
@@ -353,10 +447,10 @@ fileprivate struct LearningWindow: Equatable, Sendable {
                 return result
             }
             guard let role:String = attribute(node,"AXRole"),
-                  attribute(node,"AXHidden") as Bool? != true,
-                  attribute(node,"AXEnabled") as Bool? != false,
-                  attribute(node,"AXSubrole") as String? != "AXSecureTextField",
-                  attribute(node,"AXEditable") as Bool? != true else { return nil }
+                  (try? tree.containerEnabled(node)) == true,
+                  (try? safeFocus(tree,node)) == true,
+                  (try? tree.flag(node,"AXHidden")) == false,
+                  (try? tree.flag(node,"AXEditable")) == false else { return nil }
             switch role {
             case "AXButton","AXRadioButton","AXCheckBox","AXPopUpButton","AXMenuButton","AXSlider","AXDisclosureTriangle","AXTab":
                 guard control == nil, let frame = bounds(node), frame.contains(point), window.frame.contains(frame),
@@ -366,9 +460,6 @@ fileprivate struct LearningWindow: Equatable, Sendable {
                 control = node
             case "AXToolbar":
                 guard let frame = bounds(node), frame.contains(point), window.frame.contains(frame) else { return nil }
-                if let crop {
-                    guard frame.contains(crop), safeToolbar(node,crop:crop,pid:pid,deadline:deadline) else { return nil }
-                }
                 result.toolbar = frame
             case "AXStaticText","AXImage","AXGroup","AXSplitGroup","AXTabGroup","AXRadioGroup","AXScrollArea","AXLayoutArea":
                 break
@@ -382,7 +473,7 @@ fileprivate struct LearningWindow: Equatable, Sendable {
 
     // Inspect only the toolbar subtree. A failed read, unknown overlapping
     // element, editable field or partial child list rules out a pixel sample.
-    nonisolated private static func safeToolbar(_ toolbar:AXUIElement, crop:CGRect, pid:pid_t, deadline:TimeInterval) -> Bool {
+    nonisolated private static func safeToolbar(_ toolbar:AXUIElement, crop:CGRect, tree:BrowserManual.LiveTree, deadline:TimeInterval) throws -> Bool {
         var nodes = [toolbar], index = 0
         while index < nodes.count {
             guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else { return false }
@@ -390,14 +481,14 @@ fileprivate struct LearningWindow: Equatable, Sendable {
             index += 1
             AXUIElementSetMessagingTimeout(node,0.015)
             var owner:pid_t = 0
-            guard AXUIElementGetPid(node,&owner) == .success, owner == pid, let frame = bounds(node) else { return false }
+            guard AXUIElementGetPid(node,&owner) == .success, owner == tree.pid, let frame = bounds(node) else { return false }
             guard frame.intersects(crop) else { continue }
             guard let role:String = attribute(node,"AXRole"),
                   ["AXToolbar","AXGroup","AXRadioGroup","AXTabGroup","AXButton","AXRadioButton","AXCheckBox",
                    "AXPopUpButton","AXMenuButton","AXSlider","AXDisclosureTriangle","AXTab","AXImage",
                    "AXStaticText","AXSeparator"].contains(role),
-                  attribute(node,"AXSubrole") as String? != "AXSecureTextField",
-                  attribute(node,"AXEditable") as Bool? != true else { return false }
+                  try !secure(tree.text(node,"AXSubrole")),
+                  try !tree.flag(node,"AXHidden"), try !tree.flag(node,"AXEditable") else { return false }
             var count = 0
             switch AXUIElementGetAttributeValueCount(node,"AXChildren" as CFString,&count) {
             case .success: break
@@ -466,32 +557,9 @@ fileprivate struct LearningWindow: Equatable, Sendable {
 
     @available(macOS 14.2, *)
     private static func readPoint(_ point:CGPoint, window:LearningWindow, hit original:Hit) async throws -> Hit? {
-        func permitted() -> Bool {
-            !Task.isCancelled && UserDefaults.standard.bool(forKey:visionKey) &&
-            CGPreflightScreenCaptureAccess() && topmost(window,at:point)
-        }
-        guard let toolbar = original.toolbar, supportsVision(window.owner.bundle), permitted() else { return nil }
-        let content = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
-        guard let match = content.windows.first(where:{
-            $0.windowID == window.id && $0.owningApplication?.processID == window.owner.pid &&
-            $0.frame.integral == window.frame.integral && $0.windowLayer == 0
-        }), let display = content.displays.first(where:{ $0.frame.contains(point) }) else { return nil }
-        // Include only this window. A display-wide or unfiltered screenshot is never requested.
-        let filter = SCContentFilter(display:display,including:[match])
-        filter.includeMenuBar = false
-        let scale = CGFloat(filter.pointPixelScale)
+        guard let toolbar = original.toolbar else { return nil }
         let region = original.control.map { toolbar.intersection($0) } ?? toolbar
-        guard let crop = cursorCrop(point,toolbar:region,window:window.frame,display:display.frame,scale:scale),
-              await hit(point,in:window,checking:crop) == original, permitted() else { return nil }
-        let config = SCStreamConfiguration()
-        config.showsCursor = false
-        config.includeChildWindows = false
-        config.sourceRect = crop.offsetBy(dx:-display.frame.minX,dy:-display.frame.minY)
-        config.width = Int(crop.width*scale)
-        config.height = Int(crop.height*scale)
-        let image = try await SCScreenshotManager.captureImage(contentFilter:filter,configuration:config)
-        guard image.width == config.width, image.height == config.height, permitted(),
-              await hit(point,in:window,checking:crop) == original else { return nil }
+        guard let (image,crop) = try await capture(window,strip:region,pointer:(point,original)) else { return nil }
         return await opticalHit(image,crop:crop,point:point)
     }
 
@@ -621,6 +689,14 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         let window = CGRect(x:-1500,y:-80,width:1440,height:740)
         let bar = CGRect(x:-1500,y:-55,width:1440,height:48)
         let point = CGPoint(x:-840,y:-40)
+        precondition(secure("AXSecureTextField") && secure("AXSecureTextArea") && !secure("AXButton"))
+        let neighbour = CGRect(x:0,y:0,width:1920,height:1080)
+        precondition(uniqueDisplay([display,neighbour],for:bar) == nil)
+        precondition(uniqueDisplay([display,neighbour],for:bar.intersection(display)) == 0)
+        precondition(uniqueDisplay([display,display],for:bar.intersection(display)) == nil)
+        precondition(uniqueDisplay([display,neighbour],for:CGRect(x:-16,y:32,width:16,height:24)) == 0)
+        precondition(uniqueDisplay([display,neighbour],for:CGRect(x:-16,y:32,width:32,height:24)) == nil)
+        precondition(uniqueDisplay([],for:bar) == nil)
         let crop = cursorCrop(point,toolbar:bar,window:window,display:display,scale:2)
         precondition(crop == CGRect(x:-968,y:-55,width:256,height:48))
         precondition(cursorCrop(point,toolbar:bar,window:window,display:display,scale:1)?.width == 512)

@@ -183,4 +183,5 @@ for phrase in ["Colour balance","Circle Export and click it","Point to my passwo
 }
 checkActionEvidence()
 checkHighlightRequest()
+checkCaptureRegion()
 print("\(checks) checks passed")
