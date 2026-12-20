@@ -169,3 +169,7 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 98 | 0.93.0
 
 44% of the weighted MVP. Real Window Server coverage and mixed-scale checks passed with disposable panels. No physical clicks, drags or live voice commands were tested. Verify the receiving app, correct drop location, mid-gesture Stop and false refusals on busy desktops before awarding further points.
+
+## Build 99 | 0.94.0
+
+44% of the weighted MVP. Duplicate and conflicting label checks passed. Three Mac overlay trials used simulated validation replies. Live editing app controls, narration timing, focus changes, physical Stop and accessibility field trials remain open.

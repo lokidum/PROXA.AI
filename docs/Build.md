@@ -1,6 +1,16 @@
-# Proxa 0.93.0 | Build record
+# Proxa 0.94.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Guide control identity
+
+Build 99 keeps an in-memory Accessibility reference, role, original bounds, focused element and display arrangement for unique native lesson controls. Recheck the hit and window coverage before marking the control and after each 160 ms wait. The next wait starts after validation finishes. The 1.5 second expiry is independent. Stop, a new pointer question or a Space change can withdraw the ring. A pending result cannot dismiss a replacement ring. The lesson ring leaves the blue Drive pointer alone.
+
+Next, Back and Repeat can refresh native controls in a supported guided lesson. These refreshes and ring checks request no new pixels. A duplicate label, an incomplete control walk or conflicting toolbar text can suppress a cue. OCR alone can inform the explanation but cannot establish an ongoing native lesson target. The separate under-pointer explanation retains its own opt-in crop path.
+
+The signed executable ran --lesson-ring-check three times on macOS. A simulated stale result removed the real nonactivating ring. A delayed result did not remove a newer ring. The pointer stayed in place. This diagnostic uses no microphone, screen capture, Accessibility traversal or synthetic input. It checks dismissal, not a physical Stop. Test a real editor with an empty project, switch toolbar layouts and focus during the highlight, introduce a duplicate button and check the ring disappears without moving the Drive pointer. Verify follow-up questions and Stop during narration. No new external code.
+
+Local ./test.sh passed 9,208 core checks and integration checks. Development build, signature, notice comparison and smoke passed. Synthetic Escape recorded no failures in 100 trials. A further 100 working-state stops recorded 6.938 ms full event p95 and 24.627 ms maximum. tools/check-speech.sh returned 10. General recognition cancelled safely on a variant of Proxa stop. Bare Stop, practice and rolling checks matched. No live microphone trial.
 
 ## Window coverage during pointer actions
 
