@@ -6,6 +6,8 @@ With Drive listening and the relevant window in front, ask “Where do I make th
 
 This needs Accessibility access and Apple Intelligence ready on the Mac. The local model receives your short goal and up to 20 eligible control labels. It receives no screenshots, text field values, addresses or window titles. Labels can still contain personal information. Protected apps, private Chrome windows, unlabelled custom controls, complex layouts and changing windows may return no match.
 
+While Proxa is still checking a control, starting a new request cancels the unfinished lookup. A short burst of noise can also interrupt it. If the cue disappears, keep the same control focused and ask again.
+
 ## When a target changes
 
 Keep the same window and control focused while you ask. If you switch tabs, select different text or move to another app, ask again in the new context. For a page in Chrome, focus the page first. With the address bar focused Proxa may have no way to tell which page you mean. A named click or a request about an on-screen control can then be declined. In a protected app, named clicks can be unavailable even when a dedicated command such as Notes search works.

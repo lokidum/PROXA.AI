@@ -235,3 +235,5 @@ The user confirmed that the Proxa pointer moved left and right and a spoken sear
 ### Build 118 | Same-window context
 
 45% weighted MVP. Three signed native trials rejected changed selection and accepted fresh evidence. A separate disposable Chrome trial detected different web areas in the same window. These tests establish two parts of the screen loop. They do not verify a spoken command across a live tab change, an approved click, a navigation that reuses an area, or an accessibility field trial. General exact wake recognition remains open. No new end-to-end task credited.
+
+Build 119 keeps the weighted MVP at 45/100. Generated speech reached a real native control through the Drive callbacks, including rejection after a selection change. A cue disappeared early in one repeat. This is partial evidence only. Live speech, background noise, sustained cue reliability, real app actions and external acceptance remain open.

@@ -1,6 +1,18 @@
-# Proxa 0.112.0 | Build record
+# Proxa 0.113.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 119 | Interruptible screen guidance
+
+Drive cancels outstanding prompt, named control, semantic control and under-pointer lookups at the next speech onset. The previous cue can withdraw only its own pointer movement. This favours avoiding late guidance. Brief noise may also cancel an unfinished lookup. No new dependencies, permissions or third-party source. The ReferenceStudy.md comparison and notices still apply.
+
+Running tools/check-control-goal.sh with --speech builds a DEBUG harness. Generated Australian speech uses the normal audio, partial and final handlers with a disposable native window and on-device model. The selection changes during the first question. The repeat must point to Volume while listening. Silence continues until the pointer arrives, then exact “Proxa stop” must clear the visible cue and close the stream. Narration is disabled. No live mic, click, physical key, external request or regular browser session.
+
+Early runs exposed a failed final-callback focus read, a fixed Stop delay that could interrupt inference and an intermittent selection signal. The test now observes the change during speech and uses a per-process empty signal file inside its temporary fixture directory. A repeat also lost the cue before Stop and another lost foreground focus. Native semantic checks now retry a timed out Accessibility read once within the original 650 ms, starting again from focus. The final five generated trials rejected stale evidence and reached Volume in 1.46 to 1.62 seconds after transcription. Four passed through exact Stop. One lost the cue before the Stop callback without logging a timeout. The cue loss remains unexplained. The harness exits at that assertion before running the Stop handler. Keep live acceptance open.
+
+Local ./test.sh passed 9,744 core checks and the integration suites. Signed smoke, strict signature and bundled notice comparison passed. The signed native check captured selection and pointer in 7.11 ms, found Volume and rejected the old selection. The lesson ring interruption and keyboard focus check passed. All four generated check-drive-sequence.sh scenarios passed with simulated actions and up to 8.32 ms to restart listening. This excludes transcription and inference.
+
+Final signed --stop-benchmark passed 100 idle and 100 working simulated Escape events. Revocation median, p95 and maximum were 0.004, 0.013 and 0.043 ms idle and 0.008, 0.013 and 0.020 ms working. Full working events measured 2.639, 3.992 and 4.825 ms. The generated check-speech.sh suite returned 10. Drive matched both Stop phrases at both speeds. General mode cancelled on an earlier variant, leaving exact wake recognition unconfirmed. No physical Stop timings or noisy room trials.
 
 ## Build 118 | Keep guidance on the intended control
 
