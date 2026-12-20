@@ -16,6 +16,15 @@ import Carbon
         fileprivate let top: CGFloat
         fileprivate let source: AXUIElement
         fileprivate let destination: AXUIElement?
+
+        func matches(_ origin:AppIdentity, windowID:CGWindowID?, hit:AXUIElement) -> Bool {
+            matchesSpeechWindow(origin,windowID:windowID,expectedSource:hit)
+        }
+
+        func matchesSpeechWindow(_ origin:AppIdentity, windowID:CGWindowID?, expectedSource:AXUIElement?) -> Bool {
+            app == origin && windowID == window.id && window.id != 0 &&
+                (expectedSource.map { CFEqual(source,$0) } ?? true)
+        }
     }
 
     fileprivate struct Window: Equatable {
@@ -120,6 +129,12 @@ import Carbon
             Self.target(Self.quartz(plan.end ?? plan.start,plan.top),in:windows,pid:plan.pid) == plan.window
     }
 
+    /// Repeat the occlusion check after the final, potentially slow AX calls.
+    func isCurrent(_ plan:Plan) -> Bool {
+        pending == plan.id && !active && NSEvent.pressedMouseButtons == 0 &&
+            valid(plan,point:Self.quartz(plan.start,plan.top))
+    }
+
     private func event(_ type:CGEventType, at point:CGPoint) -> CGEvent? {
         guard let event = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:point,mouseButton:.left) else { return nil }
         event.setIntegerValueField(.eventSourceUserData,value:marker)
@@ -200,6 +215,17 @@ import Carbon
         precondition(Self.target(point,in:[overlay,window],pid:100) == nil)
         precondition(Self.target(point,in:[window],pid:101) == nil)
         precondition(Self.target(CGPoint(x:310,y:10),in:[window],pid:100) == nil)
+        let origin = AppIdentity(pid:100,path:"/Fixture",bundle:"test.fixture",launched:.distantPast)
+        let source = AXUIElementCreateApplication(getpid())
+        let plan = Plan(start:point,end:nil,name:"Fixture",pid:100,deadline:now+1,app:origin,
+                        window:window,top:800,source:source,destination:nil)
+        precondition(!driver.isCurrent(plan))
+        precondition(plan.matches(origin,windowID:22,hit:source))
+        precondition(!plan.matches(origin,windowID:23,hit:source))
+        precondition(!plan.matches(origin,windowID:nil,hit:source))
+        precondition(!plan.matches(origin,windowID:22,hit:AXUIElementCreateSystemWide()))
+        let relaunched = AppIdentity(pid:100,path:"/Fixture",bundle:"test.fixture",launched:.distantFuture)
+        precondition(!plan.matches(relaunched,windowID:22,hit:source))
         var releases = 0
         let token = UUID()
         driver.pending = token

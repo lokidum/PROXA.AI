@@ -1,10 +1,11 @@
 import Cocoa
 import Carbon
 
-/// Discovery is read-only and off the main thread. Only geometry and a label
-/// cross back. A fresh hit test is mandatory before any effect.
+/// The worker hands off an immutable AX handle for identity comparison only.
+/// A fresh hit test is mandatory before any effect.
 private enum ControlLookup {
-    struct Match: Sendable {
+    struct Match: @unchecked Sendable {
+        let element: AXUIElement
         let frame: CGRect
         let role: String
         let labels: [String]
@@ -33,11 +34,12 @@ private enum ControlLookup {
         }
         return window
     }
-    static func hit(_ point:CGPoint, app:AXUIElement, window:AXUIElement) -> AXUIElement? {
+    static func hit(_ point:CGPoint, app:AXUIElement, window:AXUIElement, allowWindow:Bool = false) -> AXUIElement? {
         var target:AXUIElement?
         guard AXUIElementCopyElementAtPosition(app,Float(point.x),Float(point.y),&target) == .success,
               let target else { return nil }
         AXUIElementSetMessagingTimeout(target,0.025)
+        if allowWindow, CFEqual(target,window) { return target }
         guard let owner:AXUIElement = attribute(target,"AXWindow"), CFEqual(owner,window),
               attribute(target,"AXSubrole") as String? != "AXSecureTextField" else { return nil }
         return target
@@ -46,10 +48,11 @@ private enum ControlLookup {
         guard let role:String = attribute(element,"AXRole"),
               ["AXButton","AXRadioButton","AXTab","AXCheckBox"].contains(role),
               attribute(element,"AXEnabled") as Bool? == true,
+              attribute(element,"AXHidden") as Bool? != true,
               let frame = frame(element) else { return nil }
         let labels = ["AXTitle","AXDescription","AXHelp"].compactMap { attribute(element,$0) as String? }
             .filter { !$0.isEmpty }
-        return Match(frame:frame,role:role,labels:labels)
+        return Match(element:element,frame:frame,role:role,labels:labels)
     }
     // A page can describe an arbitrary button as "Back". Only native chrome
     // can qualify for a direct AX press based on its navigation label alone.
@@ -105,7 +108,11 @@ private enum ControlLookup {
 }
 
 @MainActor extension App {
-    private func canDirect(_ origin: AppIdentity) -> Bool {
+    private func canDirect(_ origin: AppIdentity, desktopOnly:Bool = false) -> Bool {
+        guard speechOrigin == origin else { return false }
+        if !desktopOnly {
+            guard let id = speechWindowID, id != 0, LearningScreen.frontWindowID(origin.pid) == id else { return false }
+        }
         guard model.continuous, !model.guided, !model.practice, !model.recovered, !model.checking,
               island.request == nil, !island.paused, !island.exclusive,
               !pointerDriver.active, voiceTarget == origin.pid, origin.pid == front, origin.pid != getpid(),
@@ -122,7 +129,9 @@ private enum ControlLookup {
         guard model.continuous, !model.practice, !model.guided, !model.recovered, island.request == nil,
               !island.exclusive else { return true }
         desktop.cancel()
-        guard let origin = appWorkspace.active, canDirect(origin) else {
+        let switchingSpace:Bool
+        if case .desktop = action { switchingSpace = true } else { switchingSpace = false }
+        guard let origin = appWorkspace.active, canDirect(origin,desktopOnly:switchingSpace) else {
             finish(AXIsProcessTrusted() ? "Check the front app" : "Allow Accessibility in Settings")
             return true
         }
@@ -167,7 +176,7 @@ private enum ControlLookup {
             }
         }
         guard let down = CGEvent(keyboardEventSource:nil,virtualKey:key,keyDown:true),
-              let up = CGEvent(keyboardEventSource:nil,virtualKey:key,keyDown:false), canDirect(origin) else {
+              let up = CGEvent(keyboardEventSource:nil,virtualKey:key,keyDown:false), canDirect(origin,desktopOnly:true) else {
             finish("Desktop unchanged")
             return
         }
@@ -190,8 +199,12 @@ private enum ControlLookup {
         guard !rail.frame.contains(point), !panel.frame.contains(point),
               let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
                                   wheel1:down ? -360 : 360,wheel2:0,wheel3:0),
-              pointerDriver.prepare(start:point,end:nil,pid:origin.pid) != nil,
-              let current = ControlLookup.window(app), CFEqual(window,current), canDirect(origin) else {
+              let hit = ControlLookup.hit(location,app:app,window:window,allowWindow:true),
+              let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid),
+              plan.matches(origin,windowID:speechWindowID,hit:hit),
+              let fresh = ControlLookup.hit(location,app:app,window:window,allowWindow:true), CFEqual(fresh,hit),
+              let current = ControlLookup.window(app), CFEqual(window,current), canDirect(origin),
+              pointerDriver.isCurrent(plan) else {
             finish("Choose a visible scroll area")
             return
         }
@@ -221,19 +234,25 @@ private enum ControlLookup {
                let bar:AXUIElement = attribute(current,"AXParent"), attribute(bar,"AXRole") as String? == "AXScrollBar",
                let bounds = ControlLookup.frame(bar), bounds.contains(CGPoint(x:end.x,y:top-end.y)),
                (bounds.width > bounds.height ? dy == 0 : dx == 0),
-               let plan = pointerDriver.prepare(start:point,end:end,pid:origin.pid), canDirect(origin) {
+               let plan = pointerDriver.prepare(start:point,end:end,pid:origin.pid) {
+                guard plan.matches(origin,windowID:speechWindowID,hit:current), canDirect(origin) else {
+                    pointerDriver.cancel()
+                    finish("Target changed")
+                    return
+                }
                 performPointer(plan)
             } else {
-                pointerCommand(.drag(dx,dy),pid:origin.pid)
+                pointerCommand(.drag(dx,dy),pid:origin.pid,expectedSource:current)
             }
             return
         }
         let info = ControlLookup.describe(current)
         if let expected {
-            guard let info, expected.frame == info.frame, expected.labels == info.labels,
+            guard let info, CFEqual(expected.element,current), expected.frame == info.frame, expected.labels == info.labels,
                   expected.role == info.role else { finish("Target changed"); return }
         }
-        guard let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid), canDirect(origin),
+        guard let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid),
+              plan.matches(origin,windowID:speechWindowID,hit:current), canDirect(origin),
               let fresh = ControlLookup.hit(location,app:app,window:window), CFEqual(fresh,current) else {
             pointerDriver.cancel()
             finish("Target changed")
@@ -255,9 +274,12 @@ private enum ControlLookup {
                       symbol:"cursorarrow",confirm:"Click"))
             return
         }
-        pointerDriver.cancel()
+        defer { pointerDriver.cancel() }
         guard let latest = ControlLookup.describe(fresh), latest.labels == info.labels, latest.role == info.role,
-              latest.frame == info.frame, canDirect(origin) else { finish("Target changed"); return }
+              latest.frame == info.frame, canDirect(origin),
+              let lastHit = ControlLookup.hit(location,app:app,window:window), CFEqual(lastHit,fresh),
+              ControlLookup.nativeContainer(lastHit,window:window), canDirect(origin),
+              pointerDriver.isCurrent(plan) else { finish("Target changed"); return }
         let result = AXUIElementPerformAction(fresh,"AXPress" as CFString)
         finish(result == .success ? "Press sent" : "Check the control")
     }

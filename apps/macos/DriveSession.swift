@@ -354,7 +354,7 @@ import Cocoa
         model.pointerVisible = true
     }
 
-    func pointerCommand(_ action:PointerCommand,pid:pid_t) {
+    func pointerCommand(_ action:PointerCommand,pid:pid_t,expectedSource:AXUIElement? = nil) {
         desktop.cancel()
         let screens = NSScreen.screens
         guard let screen = screens.first(where:{ $0.frame.contains(pointerPoint) }) ?? NSScreen.main else { return }
@@ -398,6 +398,15 @@ import Cocoa
             guard pid == front, let plan = pointerDriver.prepare(start:point,end:end,pid:pid) else {
                 finish("Choose a front window")
                 return
+            }
+            if model.continuous {
+                guard let origin = speechOrigin, appWorkspace.active == origin,
+                      let id = speechWindowID, LearningScreen.frontWindowID(pid) == id,
+                      plan.matchesSpeechWindow(origin,windowID:id,expectedSource:expectedSource) else {
+                    pointerDriver.cancel()
+                    finish("Target changed")
+                    return
+                }
             }
             let verb = end == nil ? "Click" : "Drag"
             ask(.init(action:.pointer(plan),title:verb+" in "+plan.name+"?",detail:detail,symbol:"cursorarrow",confirm:verb))
