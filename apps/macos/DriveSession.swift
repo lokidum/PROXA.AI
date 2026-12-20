@@ -27,6 +27,7 @@ import Cocoa
         pointLesson.cancel()
         voice.directSpeech = false
         voice.renewSilence = nil
+        voice.inputLost = nil
         voice.recoverEmptyDrive = nil
         driveRecovery = DriveRecovery()
         closeApprovalVoice(reportClosure:reportClosure)
@@ -72,6 +73,7 @@ import Cocoa
             self?.driveRecovery = DriveRecovery()
             self?.waitForDrive()
         }
+        voice.inputLost = { [weak self] in self?.discardDriveTargets() }
         voice.recoverEmptyDrive = { [weak self] in self?.recoverDrive() ?? false }
         listenAgain()
     }
@@ -115,7 +117,7 @@ import Cocoa
         pointLesson.invalidateFollowUp()
         clearSearchOffer()
         editorSession.cancel()
-        if incomplete { model.wordings = nil; wordingCapture = nil }
+        if incomplete { discardDriveTargets() }
         guard model.continuous, !voice.active, !model.practice, !model.guided,
               !island.exclusive, island.request == nil else { return }
         // A possible missed wake word can prompt a retry, never authorise an action.
@@ -141,7 +143,14 @@ import Cocoa
         rearmDrive()
     }
 
-    func recoverDrive() -> Bool {
+    private func discardDriveTargets() {
+        browserGuide = nil
+        canvaArrival.cancel()
+        pendingDriveLaunch = nil
+        canvaFollowUp = nil
+        spokenCanvaPlan = nil
+        speechOrigin = nil
+        clearResults()
         pointLesson.invalidateFollowUp()
         cancelObservation()
         clearSearchOffer()
@@ -149,6 +158,10 @@ import Cocoa
         editorSession.cancel()
         model.wordings = nil
         wordingCapture = nil
+    }
+
+    func recoverDrive() -> Bool {
+        discardDriveTargets()
         guard model.continuous, !voice.active, !model.practice, !model.guided,
               !model.recovered, model.input.isEmpty, !model.checking,
               island.phase == .idle || island.phase == .listening || island.phase == .thinking || island.phase == .completed,
@@ -492,6 +505,7 @@ import Cocoa
 
 @MainActor extension App {
     func checkDrive() {
+        VoiceInputBoundary.check()
         checkApprovalRenewal()
         checkDriveDraft()
         stop()
@@ -509,6 +523,11 @@ import Cocoa
         stop()
         precondition(replacement?.isCancelled == true && driveTask == nil && !island.expanded)
         model.continuous = true
+        pendingDriveLaunch = DriveLaunch(id:UUID(),browser:.searchCanva(.home,follow:true),
+                                         deadline:ProcessInfo.processInfo.systemUptime + 30)
+        resultSession.token = UUID()
+        retryDriveSpeech("Proxa open",incomplete:true)
+        precondition(pendingDriveLaunch == nil && resultSession.token == nil && model.continuous)
         precondition(recoverDrive() && driveTask != nil)
         precondition(island.phase == .completed && recoverDrive() && driveTask != nil)
         stop()

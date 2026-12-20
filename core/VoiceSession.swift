@@ -117,10 +117,10 @@ struct VoiceSession {
         }
     }
 
-    mutating func receive(_ text: String, final: Bool, failed: Bool, id: UUID, now: TimeInterval) -> Effect {
+    mutating func receive(_ text: String, final: Bool, failed: Bool, id: UUID, now: TimeInterval, inputBroken:Bool = false) -> Effect {
         guard id == self.id, phase != .idle else { return .none }
         if Self.interrupts(text,driveInput:driveInput,literalNote:literalNote) { return complete(.stop) }
-        if inputStalled(now) { requiresReview = true }
+        if inputBroken || inputStalled(now) { requiresReview = true }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // A recogniser can queue another callback before the tap closes.
         // A duplicate must not extend the release window. A correction or
@@ -186,9 +186,19 @@ struct VoiceSession {
         return .none
     }
 
-    private func inputStalled(_ now: TimeInterval) -> Bool {
-        guard phase == .capturing, handsFree, heardSound, let lastBuffer else { return false }
-        return now - lastBuffer >= 1.2
+    // Quiet speech can yield a transcript below the sound meter threshold.
+    // A discontinuity can split a held command as easily as a Drive command.
+    static let gapLimit:TimeInterval = 1.2
+
+    mutating func inputInterrupted(id:UUID, now:TimeInterval) -> Effect {
+        guard id == self.id, phase == .capturing else { return .none }
+        requiresReview = true
+        return release(now:now)
+    }
+
+    func inputStalled(_ now: TimeInterval) -> Bool {
+        guard phase == .capturing, let lastBuffer else { return false }
+        return now - lastBuffer >= Self.gapLimit
     }
 
     mutating func release(now: TimeInterval) -> Effect {

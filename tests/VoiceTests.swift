@@ -28,7 +28,70 @@ private func checkLiteralNotes() {
     check(VoiceSession.interrupts("bus stop",driveInput:true,literalNote:true), "literal note flag cannot weaken Drive")
 }
 
+private func checkInputContinuity() {
+    var session = VoiceSession()
+    let command = "Proxa confirm search"
+    for (handsFree,drive) in [(false,false),(true,false),(true,true)] {
+        func start() -> UUID { session.start(handsFree:handsFree,now:0,drive:drive) }
+        for level in [0.0,0.002,0.025] {
+            let late = start()
+            _ = session.audio(level,duration:0.1,id:late,now:1)
+            check(session.receive(command,final:true,failed:false,id:late,now:2.25) == .review(command),
+                  "a delayed first final cannot run or arm key release after a gap")
+            check(session.release(now:2.3) == .none,"key release cannot replay reviewed text")
+            for stop in [false,true] {
+                let id = start()
+                _ = session.audio(level,duration:0.1,id:id,now:1)
+                _ = session.receive("Proxa confirm",final:false,failed:false,id:id,now:1.1)
+                check(session.audio(0.03,duration:0.1,id:id,now:2.25) == .finishInput,
+                      "a fresh buffer cannot bridge disconnected inputs")
+                let phrase = stop ? "Stop" : command
+                check(session.receive(phrase,final:!stop,failed:false,id:id,now:2.3) == (stop ? .stop : .review(command)),
+                      "a dropout allows immediate Stop and prevents command dispatch")
+            }
+            let timed = start()
+            _ = session.audio(level,duration:0.1,id:timed,now:1)
+            check(session.tick(id:timed,now:2.25) == .finishInput,"watchdog detects lost audio at any level")
+            check(session.receive("Proxa stop",final:false,failed:false,id:timed,now:2.3) == .stop,
+                  "wake Stop remains available while draining lost input")
+        }
+
+        for beforeFirstBuffer in [true,false] {
+            let id = start()
+            if !beforeFirstBuffer {
+                _ = session.audio(0.002,duration:0.1,id:id,now:0.1)
+                _ = session.receive("Open",final:false,failed:false,id:id,now:0.15)
+            }
+            check(session.inputInterrupted(id:id,now:0.2) == .finishInput,"a device change drains even during startup")
+            check(session.inputInterrupted(id:id,now:0.21) == .none,"duplicate notifications cannot drain twice")
+            check(session.receive("Open Chrome",final:true,failed:false,id:id,now:0.3) == .review("Open Chrome"),
+                  "a changed input cannot complete an ordinary command")
+            let next = start()
+            check(session.inputInterrupted(id:id,now:0.4) == .none,"a previous engine cannot interrupt a new turn")
+            check(session.receive("Stop",final:true,failed:false,id:id,now:0.5) == .none,"ignore old engine callbacks")
+            _ = session.audio(0.02,duration:0.1,id:next,now:0.6)
+            check(session.receive("Open Notes",final:true,failed:false,id:next,now:0.7) == (handsFree ? .run("Open Notes") : .hold),
+                  "a clean turn uses only its own final")
+            if !handsFree { check(session.release(now:0.8) == .run("Open Notes"),"new held command releases once") }
+            check(session.release(now:0.9) == .none,"no repeated dispatch on release")
+        }
+        for stop in ["Stop","Proxa stop"] {
+            let expiring = start()
+            check(session.receive(stop,final:true,failed:false,id:expiring,now:VoiceSession.captureLimit,inputBroken:true) == .stop,
+                  "a queued Stop wins over device loss at the exact deadline")
+        }
+        let changed = start()
+        check(session.receive(command,final:true,failed:false,id:changed,now:0.1,inputBroken:true) == .review(command),
+              "an engine notification blocks a final ahead of the main actor callback")
+        let interrupted = start()
+        _ = session.inputInterrupted(id:interrupted,now:0.1)
+        check(session.receive("Proxa stop",final:false,failed:false,id:interrupted,now:0.2) == .stop,
+              "a queued Stop still interrupts after an engine change")
+    }
+}
+
 func runVoiceTests() {
+    checkInputContinuity()
     var canva = VoiceSession()
     for value in ["bus stop","open Chrome","publish now"] {
         let phrase = "Proxa add a heading saying " + value
@@ -215,7 +278,8 @@ func runVoiceTests() {
     id = start()
     _ = session.audio(0.02,duration:0.2,id:id,now:1)
     _ = session.receive("draft hello",final:false,failed:false,id:id,now:2)
-    check(session.tick(id:id,now:6.1) == .review("draft hello"),"unplugged mic keeps partial")
+    check(session.tick(id:id,now:6.1) == .finishInput,"unplugged held mic drains for Stop")
+    check(session.tick(id:id,now:14.2) == .review("draft hello"),"unplugged mic keeps partial after drain timeout")
     check(Command.parse("draft Proxa stop") == .draft("Proxa stop"),"typed stop suffix stays literal")
     id = start(true)
     _ = session.receive("draft quiet", final: false, failed: false, id: id, now: 1)
@@ -306,10 +370,10 @@ func runVoiceTests() {
     id = start()
     check(session.tick(id: id, now: 6) == .failed("No audio. Check the input device."), "diagnose missing audio")
     id = start()
-    _ = session.audio(0, duration: 0.1, id: id, now: 1)
-    _ = session.audio(0,duration:0.1,id:id,now:5)
-    check(session.tick(id: id, now: 6) == .none, "silence differs from missing audio")
-    _ = session.audio(0,duration:0.1,id:id,now:11)
+    for n in 1...119 {
+        _ = session.audio(0,duration:0.1,id:id,now:Double(n)/10)
+        if n == 60 { check(session.tick(id: id, now: 6) == .none, "silence differs from missing audio") }
+    }
     check(session.tick(id: id, now: 12) == .failed("No speech heard. Check the mic level."), "diagnose silence")
 
     for tap in [true, false] {

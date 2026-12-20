@@ -51,6 +51,32 @@ final class AudioSink: @unchecked Sendable {
 @MainActor
 final class Voice {
     private var engine: AVAudioEngine?
+    private var boundary:VoiceInputBoundary?
+    private var liveCapture = false
+    var inputLost: (() -> Void)?
+
+    private var lostInput:Bool {
+        recording && (boundary?.broken == true || session.inputStalled(now))
+    }
+
+    private func interruptInput(_ id:UUID) {
+        guard session.id == id, recording else { return }
+        inputLost?()
+        apply(session.inputInterrupted(id:id,now:now))
+    }
+
+    // Only real microphone sessions depend on system grants. Generated test
+    // audio uses the same session state machine without requesting permission.
+    private func accessLost() -> Bool {
+        guard liveCapture else { return false }
+        return AVCaptureDevice.authorizationStatus(for:.audio) != .authorized ||
+            (recogniser != nil && SFSpeechRecognizer.authorizationStatus() != .authorized)
+    }
+
+    private func revokeCapture() {
+        cancel()
+        report("Voice access changed. Check Settings.")
+    }
     var installed: Locale?
     var localFailure: () -> Void = {}
 
@@ -176,6 +202,9 @@ final class Voice {
         do {
             try sink.install(on: input)
             self.engine = engine
+            liveCapture = true
+            let id = session.id
+            boundary?.observe(engine) { [weak self] in self?.interruptInput(id) }
             engine.prepare()
             try engine.start()
         } catch {
@@ -190,6 +219,8 @@ final class Voice {
         noteHandler = note
         overlapsLesson = teacherSpeaking()
         delivery = SpeechDelivery()
+        let boundary = VoiceInputBoundary()
+        self.boundary = boundary
         let id = session.start(handsFree: handsFree, now: now, limit: limit, pause:pause, guidedTime:guidedTime, drive:directSpeech, literalNote:dictatingNote)
         #if DEBUG
         var source = GuidedCheck.StopSource.primary
@@ -203,7 +234,18 @@ final class Voice {
                 self.apply(.stop)
                 return
             }
-            let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now)
+            // Let the session evaluate Stop first, even on the deadline.
+            // A concurrent device change can veto a final, never a Stop.
+            let lost = self.lostInput
+            let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now, inputBroken:lost)
+            if lost && effect != .stop {
+                if effect == .none { self.interruptInput(id); return }
+                self.inputLost?()
+            }
+            if effect != .stop && (final || failed) && self.accessLost() {
+                self.revokeCapture()
+                return
+            }
             if !text.isEmpty && effect != .stop { self.caption(text) }
 
             #if DEBUG
@@ -244,9 +286,13 @@ final class Voice {
         guard let feed = legacy(receive) else { return nil }
         consume = feed
         #endif
-        let sink = AudioSink(consume:consume) { [weak self] rms, duration in
+        let sink = AudioSink(consume:{ buffer in
+            boundary.buffer(at:ProcessInfo.processInfo.systemUptime)
+            consume(buffer)
+        }) { [weak self] rms, duration in
             DispatchQueue.main.async {
                 guard let self, self.session.id == id, self.recording else { return }
+                if self.lostInput { self.interruptInput(id); return }
                 self.bufferReceived()
                 self.audioSample(rms,duration)
                 self.level(min(1, sqrt(max(0, rms) * 8)))
@@ -259,6 +305,8 @@ final class Voice {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
                 guard let self, self.session.id == id else { return }
+                if self.accessLost() { self.revokeCapture(); return }
+                if self.lostInput { self.interruptInput(id); continue }
                 if let renew = self.renewSilence, self.session.canRenewSilence(now:self.now) {
                     self.cancel()
                     renew()
@@ -310,6 +358,8 @@ final class Voice {
     }
 
     func release() {
+        if accessLost() { revokeCapture(); return }
+        if lostInput { interruptInput(session.id); return }
         let effect = session.release(now: now)
         apply(effect)
     }
@@ -390,6 +440,8 @@ final class Voice {
     }
 
     func cancel() {
+        liveCapture = false
+        boundary = nil
         noteHandler = nil
         pendingDraft = nil
         session.cancel()
