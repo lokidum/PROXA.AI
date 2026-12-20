@@ -10,19 +10,21 @@ import Foundation
         guard #available(macOS 26,*), let locale = await LocalTranscriber.installedLocale(),
               LocalTranscriber.supportsDictation(locale) else { throw Failure.unavailable }
         for (file,inject,expected) in [("VoiceCheck",true,Outcome.veto),("VoiceCheck",false,.time),
-                                       ("ShortStopCheck",true,.stop),("VoiceCheck",false,.time)] {
+                                       ("ShortStopCheck",true,.stop),("VoiceCheck",false,.time),
+                                       ("Chrome",true,.veto),("VoiceCheck",false,.time)] {
             let result = try await check(locale,file,inject:inject)
             guard result == expected else {
                 print("Expected",expected,"received",result)
                 throw Failure.wrongResult
             }
-            print(inject ? "Injected monitor failure" : "Fresh monitored capture",result)
+            print(file,inject ? "Injected monitor failure" : "Fresh monitored capture",result)
         }
     }
 
     @available(macOS 26,*)
     static func check(_ locale:Locale,_ name:String,inject:Bool) async throws -> Outcome {
-        let url = URL(fileURLWithPath:CommandLine.arguments[1]).appendingPathComponent(name+".aiff")
+        let url = name == "Chrome" ? URL(fileURLWithPath:CommandLine.arguments[2]) :
+            URL(fileURLWithPath:CommandLine.arguments[1]).appendingPathComponent(name+".aiff")
         let file = try AVAudioFile(forReading:url)
         guard file.length > 0, Double(file.length) < file.processingFormat.sampleRate * 5,
               let pcm = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:4096)
@@ -37,11 +39,17 @@ import Foundation
             switch session.receive(text,final:final,failed:failed,id:id,now:now()) {
             case .none: break
             case .stop: terminal.append(.stop)
-            case .review(let words): terminal.append(failed && Command.parse(words) == .time ? .veto : .unexpected)
+            case .review(let words):
+                let target = name == "Chrome"
+                    ? (Command.parse(words) == .launch("Chrome") || ChromeSuggestion.recognise(words) == .openChrome)
+                    : Command.parse(words) == .time
+                terminal.append(failed && target ? .veto : .unexpected)
             case .run(let words): terminal.append(final && Command.parse(words) == .time ? .time : .unexpected)
             default: terminal.append(.unexpected)
             }
         }
+        var secondRead = false
+        pipeline.chromeCheck = { _ in secondRead = true }
         defer { pipeline.cancel() }
         guard pipeline.hasWakeMonitor else { throw Failure.noMonitor }
         if inject {
@@ -64,7 +72,7 @@ import Foundation
         guard let first = terminal.first else { throw Failure.timeout }
         pipeline.cancel()
         try await Task.sleep(for:.milliseconds(80))
-        guard !primaryFailed, pipeline.monitorErrors == (inject ? 1 : 0) else { throw Failure.wrongResult }
+        guard !primaryFailed, !secondRead, pipeline.monitorErrors == (inject ? 1 : 0) else { throw Failure.wrongResult }
         return terminal.count == 1 ? first : .unexpected
     }
 }

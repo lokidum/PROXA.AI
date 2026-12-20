@@ -5,8 +5,8 @@ import AVFoundation
     /// Generated PCM only. There is no microphone, command executor or transcript output.
     func checkNoisyStop(in directory: URL, general:Bool = false) async throws {
         guard let locale = await Voice.preferredLocale() else { throw TestFailure.unavailable }
-        enum Expected { case stop, literal, time, chrome, confirmSearch, confirmOpen }
-        let cases: [(String, Expected)] = [
+        enum Expected { case stop, literal, time, chrome, nearChrome, draftChrome, confirmSearch, confirmOpen }
+        var cases: [(String, Expected)] = [
             ("lost-long", .stop), ("lost-short", .stop),
             ("release-long", .stop), ("release-short", .stop),
             ("silence-long", .stop), ("silence-short", .stop),
@@ -20,6 +20,10 @@ import AVFoundation
             ("control-time", .time), ("control-chrome", .chrome),
             ("control-confirmSearch", .confirmSearch), ("control-confirmOpen", .confirmOpen)
         ]
+        if general {
+            cases += [("control-crime", .nearChrome), ("control-cream", .nearChrome),
+                      ("control-prime", .nearChrome), ("control-draftChrome", .draftChrome)]
+        }
         let recovery = Voice()
         if general {
             // Complete a silent utterance, then exercise the same recognition
@@ -81,6 +85,8 @@ import AVFoundation
             defer { capture.cancel() }
             var interruptions = 0, broad = 0, reviews = 0, results = 0
             var matched = false
+            var chromeChecks = [Bool]()
+            capture.chromeCheck = { chromeChecks.append($0) }
             var evidence: GuidedCheck.StopEvidence?
             var evidenceCount = 0
             capture.stopEvidence = { sample in
@@ -102,12 +108,14 @@ import AVFoundation
                 case .literal: matched = Command.normal(phrase) == "search for bus stop"
                 case .time: matched = Command.parse(phrase) == .time
                 case .chrome:
-                    if general && ChromeSuggestion.recognise(phrase) == .openChrome {
-                        print("General Chrome reached review only, exact name missed")
-                        matched = true
-                    } else {
-                        matched = general ? Command.parse(phrase) == .launch("Chrome") : ActionPolicy.navigation(phrase) == .launch("Chrome")
-                    }
+                    matched = general ? Command.parse(phrase) == .launch("Chrome") :
+                                        ActionPolicy.navigation(phrase) == .launch("Chrome")
+                case .nearChrome:
+                    // A suggestion can only open review. Never promote it to a launch.
+                    guard !Command.normal(phrase).isEmpty else { return }
+                    matched = Command.parse(phrase) == nil && !chromeChecks.contains(true)
+                case .draftChrome:
+                    if case .draft = Command.parse(phrase) { matched = true }
                 case .confirmSearch: matched = Drive.confirms(phrase,action:"Search") && !Drive.confirms(phrase,action:"Open")
                 case .confirmOpen: matched = Drive.confirms(phrase,action:"Open") && !Drive.confirms(phrase,action:"Search")
                 case .stop: break
@@ -129,6 +137,10 @@ import AVFoundation
             // A sentence containing a wake phrase is not a standalone exact match.
             let interrupted = label.contains("interrupt-")
             let exact = evidence == (label.hasSuffix("-long") || interrupted ? .wake : .bare)
+            if general && expected == .chrome {
+                print("Chrome check",chromeChecks.isEmpty ? "primary only" : chromeChecks == [true] ? "corroborated correction" : "uncorroborated")
+                matched = matched && (chromeChecks.isEmpty || chromeChecks == [true])
+            }
             let success = expected == .stop
                 ? interruptions + broad == 1 && evidenceCount == 1 && results == 0 &&
                   (exact || (!label.hasPrefix("clean-") && label != "control-separate"))

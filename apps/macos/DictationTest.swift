@@ -62,7 +62,7 @@ import AVFoundation
                 else if index == 22 { matched = Command.parse(phrase) == .runningApps }
                 else if index == 23 { matched = Command.parse(phrase) == .scanApps }
                 else if index == 24 { matched = Command.parse(phrase) == .appRoute(["Preview","Finder"]) }
-                else if index == 25 { matched = Command.parse(phrase) == .launch("Chrome") || ChromeSuggestion.recognise(phrase) == .openChrome }
+                else if index == 25 { matched = Command.parse(phrase) == .launch("Chrome") }
                 else if index == 26 { matched = Command.parse(phrase) == .browser(.searchCanva(.home,follow:true)) || ChromeSuggestion.recognise(phrase) == .searchCanva }
                 else if index == 28 { matched = Command.parse(phrase) == .browser(.canva(.home)) }
                 else if index == 29 { matched = Command.parse(phrase) == .browser(.canva(.posters)) }

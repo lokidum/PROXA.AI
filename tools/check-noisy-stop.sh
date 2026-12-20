@@ -19,6 +19,10 @@ sample time 'What time is it'
 sample chrome 'Open Chrome'
 sample confirmSearch 'Confirm search now'
 sample confirmOpen 'Confirm open now'
+sample crime 'Open crime'
+sample cream 'Open cream'
+sample prime 'Open prime'
+sample draftChrome 'Draft open Chrome'
 python3 - "$work" <<'PY'
 import array
 import pathlib
@@ -31,7 +35,9 @@ with wave.open(str(root / "empty.wav"), "wb") as silent:
     silent.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
     silent.writeframes(bytes(48000))
 random.seed(32)
-for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen", "separate", "literal", "launch", "note", "tabs"):
+# Append new samples so existing seeded noise stays identical.
+for name in ("time", "long", "short", "chrome", "confirmSearch", "confirmOpen", "separate", "literal", "launch", "note", "tabs",
+             "crime", "cream", "prime", "draftChrome"):
     with wave.open(str(root / (name + ".wav")), "rb") as source:
         assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (48000, 1, 2)
         frames = array.array("h", source.readframes(source.getnframes()))
