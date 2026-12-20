@@ -17,7 +17,7 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core
 build.nosync/lesson-file-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift tools/BundledManualCheck.swift -o build.nosync/bundled-manual-check
 build.nosync/bundled-manual-check
-swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/BrowserManual.swift apps/macos/CanvaInsertion.swift apps/macos/CanvaReplacement.swift apps/macos/CanvaDownload.swift tools/BrowserManualCheck.swift -o build.nosync/browser-manual-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/BrowserManual.swift apps/macos/CanvaInsertion.swift apps/macos/CanvaReplacement.swift apps/macos/CanvaDownload.swift apps/macos/LocalSearchTree.swift tools/BrowserManualCheck.swift -o build.nosync/browser-manual-check
 build.nosync/browser-manual-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/LessonReference.swift core/PublisherGuide.swift core/PublisherChapter.swift core/ChapterIndex.swift apps/macos/LessonFile.swift apps/macos/BundledManual.swift apps/macos/PublisherManual.swift tools/PublisherManualCheck.swift -o build.nosync/publisher-check
 build.nosync/publisher-check

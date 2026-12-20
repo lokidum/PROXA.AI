@@ -22,6 +22,12 @@ import Foundation
         var enabled = Set<Int>()
         var popup = Set<Int>()
         var selectors = [Int:String]()
+        var subroles = [Int:String]()
+        var descriptions = [Int:String]()
+        var identifiers = [Int:String]()
+        var writableFields = Set<Int>()
+        var hidden = Set<Int>()
+        var enumerated = [Int]()
         var tags = [Int:String]()
         var busy = false
         var dialog = false
@@ -34,7 +40,9 @@ import Foundation
             switch key {
             case "AXRole": roles[node]
             case "AXTitle": node == 0 ? title : titles[node]
-            case "AXSubrole": node == main ? "AXLandmarkMain" : node == 0 ? "AXStandardWindow" : node == 11 ? "AXSecureTextField" : nil
+            case "AXDescription": descriptions[node]
+            case "AXIdentifier": identifiers[node]
+            case "AXSubrole": subroles[node] ?? (node == main ? "AXLandmarkMain" : node == 0 ? "AXStandardWindow" : node == 11 ? "AXSecureTextField" : nil)
             case "AXDOMTag": tags[node] ?? (node == 14 ? "form" : node == 3 && dialog ? "DIALOG" : nil)
             case "AXURL": node == 2 ? (reads > 1 ? secondURL ?? url : url) : addresses[node]
             case "AXValue": selectors[node] ?? value(node)
@@ -46,17 +54,89 @@ import Foundation
             return node == 4 ? "Open the piano roll." : node == 9 ? "Adjust the notes." : "private"
         }
         func flag(_ node: Int, _ key: String) -> Bool {
-            (key == "AXHasPopup" && popup.contains(node)) || (key == "AXFocused" && active == node) || (key == "AXEnabled" && enabled.contains(node)) || (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && node == 12) ||
+            (key == "AXHasPopup" && popup.contains(node)) || (key == "AXFocused" && active == node) || (key == "AXEnabled" && enabled.contains(node)) || (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && (node == 12 || hidden.contains(node))) ||
                 (key == "AXPrivateBrowsing" && privateMode)
         }
         func parent(_ node: Int) -> Int? { parents[node] ?? (node == 4 ? 3 : 2) }
         func children(_ node: Int, limit: Int) throws -> [Int] {
+            enumerated.append(node)
             let result = links[node] ?? []
             guard result.count <= limit else { throw BrowserManual.Failure.rejected }
             return result
         }
         func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
-        func writable(_ node: Int) -> Bool { node == 13 }
+        func writable(_ node: Int) -> Bool { node == 13 || writableFields.contains(node) }
+    }
+
+    private static func checkLocalSearch() throws {
+        func example() -> Fixture {
+            let tree = Fixture()
+            tree.active = 30
+            tree.links = [0:[1,20,30],1:[3],3:[5,8],20:[21],30:[31]]
+            tree.parents = [1:0,3:1,5:3,8:3,20:0,21:20,30:0,31:30]
+            tree.roles[8] = "AXButton"
+            tree.roles[20] = "AXGroup"
+            tree.roles[21] = "AXStaticText"
+            tree.roles[30] = "AXTextArea"
+            tree.roles[31] = "AXStaticText"
+            tree.subroles[5] = "AXSearchField"
+            tree.descriptions[8] = "Search"
+            tree.descriptions[20] = "Search Results"
+            tree.selectors[21] = "No Results"
+            tree.selectors[31] = "No Results"
+            tree.writableFields = [5,30]
+            tree.enabled = [5,8]
+            return tree
+        }
+        let tree = example()
+        let field = try BrowserManual.searchTarget(tree)
+        precondition(field?.node == 5 && field?.kind == .field && field?.window == 0)
+        precondition(tree.values.isEmpty && !tree.enumerated.contains(20) && !tree.enumerated.contains(30))
+        tree.links[3] = [8]
+        let reveal = try BrowserManual.searchTarget(tree)
+        precondition(reveal?.kind == .reveal && reveal?.node == 8)
+        for mutate:(Fixture)->Void in [
+            { $0.subroles[5] = "AXSecureTextField"; $0.links[3] = [5] },
+            { $0.writableFields.remove(5) }, { $0.enabled.remove(5) },
+            { $0.links[3] = [5,5] }, { $0.links[3] = [8,8] },
+            { $0.links[3] = [8]; $0.titles[8] = "Share" },
+            { $0.links[3] = [8]; $0.popup = [8] },
+            { $0.links[3] = [8]; $0.enabled.remove(8) },
+            { $0.roles[1] = "AXGroup" }, { $0.parents[5] = 20 }, { $0.parents[1] = 3 },
+            { $0.roles[20] = "AXSheet" }, { $0.subroles[0] = "AXDialog" },
+            { $0.hidden.insert(1) }, { $0.hidden.insert(3) }, { $0.active = 11 },
+            { $0.changedWindow = true }, { $0.busy = true },
+            { $0.frames[5] = CGRect(x:500,y:10,width:100,height:20) },
+            { $0.links[3] = Array(repeating:5,count:129) }
+        ] {
+            let invalid = example()
+            mutate(invalid)
+            let rejected = try? BrowserManual.searchTarget(invalid)
+            precondition(rejected == nil && invalid.values.isEmpty)
+        }
+        let status = example()
+        let empty = try BrowserManual.noSearchResults(status,window:0)
+        precondition(empty && !status.enumerated.contains(30) && status.values.isEmpty)
+        status.descriptions[20] = nil
+        status.identifiers[21] = "NoSearchResultsLabel"
+        let dedicated = try BrowserManual.noSearchResults(status,window:0)
+        precondition(dedicated)
+        for mutate:(Fixture)->Void in [
+            { $0.descriptions[20] = nil }, { $0.roles[20] = "AXList" },
+            { $0.roles[20] = "AXTable" }, { $0.roles[20] = "AXRow" },
+            { $0.roles[20] = "AXDocument" }, { $0.roles[20] = "AXScrollArea" },
+            { $0.hidden.insert(21) }, { $0.hidden.insert(20) }, { $0.changedWindow = true },
+            { $0.roles[21] = "AXTextArea" }, { $0.selectors[21] = "No results for today" },
+            { $0.frames[21] = CGRect(x:500,y:10,width:20,height:20) },
+            { $0.writableFields.insert(21) }, { $0.titles[21] = "Private note" },
+            { $0.links[20] = [] }, { $0.links[20] = [21,21] }
+        ] {
+            let invalid = example()
+            mutate(invalid)
+            let empty = (try? BrowserManual.noSearchResults(invalid,window:0)) == true
+            precondition(!empty && !invalid.enumerated.contains(30) && invalid.values.isEmpty)
+        }
+        print("Local toolbar search, reveal, content isolation and explicit empty status checks passed")
     }
 
     private static func checkCanvaDownload() throws {
@@ -499,6 +579,7 @@ import Foundation
         try checkControls()
         try checkCanvaInsertion()
         try checkCanvaDownload()
+        try checkLocalSearch()
         let example = Fixture()
         example.active = 4
         let result = try BrowserManual.collect(example)
@@ -533,6 +614,10 @@ import Foundation
         reject { $0.links[3] = [3] }
         let cancelled = Task.detached {
             withUnsafeCurrentTask { $0?.cancel() }
+            do { _ = try BrowserManual.searchTarget(Fixture()); fatalError("Search cancellation ignored") }
+            catch is CancellationError {}
+            do { _ = try BrowserManual.noSearchResults(Fixture(),window:0); fatalError("Status cancellation ignored") }
+            catch is CancellationError {}
             do { _ = try BrowserManual.collect(Fixture()); fatalError("Cancellation ignored") }
             catch is CancellationError {}
             do { _ = try BrowserManual.collectResults(Fixture()); fatalError("Result cancellation ignored") }
