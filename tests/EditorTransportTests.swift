@@ -8,6 +8,7 @@ func checkEditorTransport() {
         ("go to the next cut",.nextEdit), ("go to the previous cut",.previousEdit),
         ("go to next edit point",.nextEdit), ("go to previous edit point",.previousEdit),
         ("go to the next edit point",.nextEdit), ("go to the previous edit point",.previousEdit),
+        ("go to mark in",.goToIn), ("go to mark out",.goToOut),
         ("go to in point",.goToIn), ("go to out point",.goToOut),
         ("go to the in point",.goToIn), ("go to the out point",.goToOut),
         ("play preview",.play), ("pause preview",.pause), ("toggle playback",.toggle),

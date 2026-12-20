@@ -32,8 +32,8 @@ enum EditorTransport: String, CaseIterable, Sendable {
              "go to next edit", "go to the next edit", "go to next edit point", "go to the next edit point": return .nextEdit
         case "previous cut", "previous edit", "previous edit point", "go to previous cut", "go to the previous cut",
              "go to previous edit", "go to the previous edit", "go to previous edit point", "go to the previous edit point": return .previousEdit
-        case "go to in point", "go to the in point": return .goToIn
-        case "go to out point", "go to the out point": return .goToOut
+        case "go to in point", "go to the in point", "go to mark in": return .goToIn
+        case "go to out point", "go to the out point", "go to mark out": return .goToOut
         default: return nil
         }
     }
