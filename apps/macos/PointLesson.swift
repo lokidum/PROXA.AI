@@ -324,7 +324,7 @@ import SwiftUI
             } else {
                 message = "I couldn’t verify that control here. Check the toolbar and Accessibility access."
             }
-            app.model.pointHint = cue == nil ? message : "When listening resumes, say “Proxa, click it”."
+            app.model.pointHint = cue == nil ? message : "When listening resumes, say “Proxa, click that”."
             narrated = true
             app.tutor.announce(app,wordsOverride:message,pointing:true)
             for tick in 0..<(cue == nil ? 60 : 80) {

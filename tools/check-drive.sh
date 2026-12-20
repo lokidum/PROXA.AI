@@ -7,7 +7,7 @@ swiftc -j 4 -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules"
     core/*.swift apps/macos/LocalTranscriber.swift tools/DriveSpeechCheck.swift -o "$work/drive"
 cd "$work"
 # File output only. No speaker playback, microphone, desktop events or external requests.
-for phrase in "Proxa where is colour balance" "Proxa customise this template" "Proxa show Canva text" "Proxa add a heading" "Proxa add a text box" \
+for phrase in "Proxa click that" "Proxa click it" "Proxa where is colour balance" "Proxa customise this template" "Proxa show Canva text" "Proxa add a heading" "Proxa add a text box" \
     "Proxa open Notes and search for coastal walks" "Proxa find shopping list" "Proxa try Notes" \
     "Proxa open Preview then open Canva post templates" "Proxa preview then open Canva post templates" \
     "Proxa open Notes then search Google for coastal walks" "Proxa open Preview then open Canva poster templates" \

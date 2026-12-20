@@ -5,6 +5,7 @@ import Accelerate
 // Exercise the real Drive endpoint and recogniser without constructing an action executor.
 @main @MainActor struct DriveSpeechCheck {
     enum Sample:String, CaseIterable {
+        case clickThat = "Proxa click that", clickIt = "Proxa click it"
         case toolbar = "Proxa where is colour balance"
         case insideNotes = "Proxa open Notes and search for coastal walks"
         case currentFind = "Proxa find shopping list"
@@ -58,6 +59,7 @@ import Accelerate
         func matches(_ text:String) -> Bool {
             let command = Drive.addressed(text) ?? text
             switch self {
+            case .clickThat, .clickIt: return HighlightRequest.parse(text) == .click
             case .toolbar: return Drive.addressed(text) != nil && SpokenLabel.request(command) == "colour balance"
             case .insideNotes: return ContextSearch.parse(text.lowercased()) == .named("Notes","coastal walks")
             case .currentFind: return ContextSearch.parse(text.lowercased()) == .current("shopping list")
