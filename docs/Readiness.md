@@ -265,3 +265,60 @@ Build 127 remains at 46/100. A live Spotlight lookup now resolves the exact gene
 | G. Release | Open. 25 tasks repeated three times, accessibility field trials, independent security review and distribution evidence outstanding. |
 
 The installed app stays at 0.112.0 until a phase gate passes. The scratch build is not a release candidate.
+
+## Phase G release gates | 21 December 2026 | release-gates branch
+
+Weighted MVP stays at 46/100 and the installed app stays at 0.112.0. Nothing below raises the score. The score does not move until the hands-on gates pass on a real Mac. "Done" means a check ran and passed on this branch. "Automated only" means a simulation or static check passed, with no live evidence. "Needs a person" points to `docs/ManualTests.md`, section Release or the named section. Nothing here has been pushed, so CI has not run on these commits.
+
+Commits on this branch: injection check and stop matrix `1c085ad`, log hygiene `3334850`, SBOM `5d0556f`, threat model `720af49`.
+
+### Function
+
+- [ ] 25 real desktop tasks, each repeated three times. Needs a person (Release, Task soak).
+- [ ] Plan loop against a live model on real apps. Needs a person. A 23 goal fixture run scored 22 of 23 on one Mac with `qwen3:8b` and is not in `test.sh` (`tools/PlannerLive.swift`). The read-only trial table in Hands-on checks has two failures and one undiagnosed row.
+- [x] Plan loop logic over 41 scripted goals, repair, budgets and failure paths. Done, `tools/AgentLoopCheck.swift`, in `test.sh`.
+- [ ] Dictation in the seven destination apps. Needs a person (Dictation by app).
+- [ ] Teaching three unfamiliar workflows, and a real consented meeting. Needs a person.
+- [ ] Wake and sleep soak over eight hours. Needs a person (Always on and memory).
+
+### Speed
+
+- [ ] Physical Stop latency with a real microphone and a real key. Needs a person. Synthetic Stop timing exists (`--stop-benchmark`, automated only, not in `test.sh`).
+- [ ] Planner step time on the target Mac. One measurement of a 0.8 second median exists from 21 December 2026 on one Mac. Needs repeat on the lowest supported Mac.
+- [ ] Dictation under 1.5 seconds median from speech end to shaped text. Needs a person.
+
+### Safety and security
+
+- [x] Hostile content cannot cause an unrequested action in the pure loop. Done, `tools/InjectionCheck.swift`: 66 fixtures over five carriers, fully obedient scripted model. One fixture is a named known hole (announcement wording, nothing ran), see `docs/Security.md` section 5. Automated only for the real executor and any live model.
+- [x] Stop at every loop stage ends as cancelled with nothing further told, performed or asked of the model. Done in the pure loop, `tools/StopMatrixCheck.swift`: 795 cases. Automated only for live microphone, key and executor latency.
+- [x] No transcript, field or model text printed outside DEBUG and check modes. Done, `tools/check-logs.sh`.
+- [x] Written threat model with an honest untested list. Done, `docs/Security.md`.
+- [ ] External penetration test. Needs money and a third party (Release).
+- [ ] Live adversarial run: real model, real hostile page, document, caption and pack. Needs a person.
+- [ ] Voice replay and speaker echo trials with a live microphone. Needs a person.
+- [ ] Keychain behaviour on a Developer ID signed build. Needs a person and a paid account.
+- [ ] Decide the two open security findings: the cloud-tag check in the planner and click-only Open and Search confirmation (`docs/Security.md` section 5). Needs a decision.
+
+### Accessibility
+
+- [ ] VoiceOver, Switch Control and keyboard-only passes of every screen. Needs a person (Release).
+- [ ] Contrast, 44 point targets, reduced motion and transparency, largest text. Component checks exist in `tools/BubbleTests` (run with `swift test`, not in `test.sh`). No field pass. Needs a person.
+- [ ] Three external accessibility trials with consent. Needs people (Release).
+
+### Product and distribution
+
+- [ ] Developer ID signing and notarisation. Needs a paid Apple Developer account (Release).
+- [ ] Update, rollback and permission recovery on a clean Mac. No update framework is in the tree. Needs work and a person (Release).
+- [ ] Three outside testers completing setup unaided. Needs people (Release).
+- [ ] Lawyer review of naming, recording consent, distribution terms and model licences. Needs money (Release).
+- [ ] Trademark search for the name. Needs money or a search service (Release).
+- [x] Third-party notices bundled and cross-checked. Done: `build.sh` bundles `ThirdPartyNotices.txt`, `tools/sbom.sh` matched all five attribution comments to a notice. Open licence items remain in `docs/SBOM.md`, section 7: ViewInspector (test only), the Ollama runtime and the default `qwen3:8b` weights have no licence text in this repository.
+
+### Engineering hygiene
+
+- [x] `./test.sh` passes with the new checks. Done, run on this branch on 21 December 2026.
+- [x] Signed build verifies and starts. Done, `./build.sh` to a fresh path, `codesign --verify --strict`, `Proxa --smoke`. Ad hoc signature only.
+- [x] Dependency and model record generated from the tree. Done, `docs/SBOM.md`. Regenerate with `tools/sbom.sh > docs/SBOM.md`; `tools/sbom.sh --check` detects drift and is not part of `test.sh`.
+- [ ] CI green on the exact revision. Not run: the branch is not pushed. CI needs no change, the new checks run through `test.sh`, and none needs Ollama, a microphone or Accessibility.
+- [ ] Reproducible build and a pinned CI action. Open (`docs/Security.md` section 4.5).
+- [ ] Update `docs/Build.md` and the build number for this branch when it merges. Not done here.
