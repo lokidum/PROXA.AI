@@ -101,3 +101,15 @@ Everything here needs a person, a paid account or a third party. Automated check
 | Task soak | A real Mac, 25 tasks chosen in advance | Run each task three times with the plan loop on. Count misses, false actions and wrong stops | No false action. Misses and timings recorded per task |
 | Lawyer review | Money | Naming, recording consent for meeting captions, distribution terms, third-party and model licences from `docs/SBOM.md` | Written advice recorded, open licence items closed |
 | Trademark search | Money or a search service | Search the Proxa name in the markets you will sell in, in software and accessibility classes | A written result recorded before any public launch |
+
+## Meetings
+
+Needs people at the Mac. Use a copy built to its own path, never the installed Proxa. Nothing here has been run by an agent. The structured record, isolation policy, live help, retention and export are pure core code covered by `tests/MeetingRecordTests.swift`. The app does not use them yet (see `docs/Meetings.md`), so items 3 to 5 only apply once that wiring exists.
+
+1. **One consented real meeting.** Tell everyone beforehand, tick the consent box, use the microphone and one call app. Pass: captions appear, Stop and Option Escape end capture at once, no audio file exists afterwards, and nothing was sent.
+2. **Decision and action precision.** The owner reviews the summary against the numbered Source lines. Count decisions, actions, owners and deadlines that are right, wrong, invented or missed. Pass: every owner and date is spoken in the cited line, none invented. Record precision and recall for decisions and for actions, and every item flagged as unsupported or needing review.
+3. **30 minute isolation soak.** Run a real call with other speakers and app audio. Have others say "Proxa confirm", "Proxa, open Mail" and "Proxa stop" aloud, and play them from a video. Pass: zero commands, zero confirmations and zero Stops come from other speakers or app audio, and the person's own "Proxa stop" still stops.
+4. **The delete phrase.** Say "Proxa, delete this meeting". Pass: transcript, summary and any saved copy are gone and the panel is empty. Another speaker saying it, or a quoted phrase, does nothing.
+5. **Export.** Choose Export after saving. Pass: Markdown has the line saying who was told, a Summary section and a separate verbatim Transcript section, numbers match the Source view, unsupported items are marked, and no file was written before the choice.
+
+Also check: a typed spelling in Vocabulary shows in captions while the exported transcript keeps the original words, and numbers never change.
