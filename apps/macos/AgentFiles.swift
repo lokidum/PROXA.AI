@@ -115,8 +115,10 @@ import Carbon
         guard session == id, current(), !Task.isCancelled, !search.isStopped else { return nil }
         search.disableUpdates()
         guard search.resultCount <= 64 else { return nil }
+        // The query-level accessor may return nil for paths outside the
+        // precomputed value list. Read each actual metadata item instead.
         let paths = (0..<search.resultCount).compactMap {
-            search.value(ofAttribute:NSMetadataItemPathKey,forResultAt:$0) as? String
+            (search.result(at:$0) as? NSMetadataItem)?.value(forAttribute:NSMetadataItemPathKey) as? String
         }
         guard paths.count == search.resultCount else { return nil }
         let worker = Task.detached(priority:.userInitiated) { () -> [Result]? in

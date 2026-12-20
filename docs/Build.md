@@ -1,6 +1,12 @@
-# Proxa 0.119.1 | Build record
+# Proxa 0.119.2 | Build record
 
 21 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 127 | Spotlight path recovery
+
+A live file lookup exposed a gap in the synthetic checks. Spotlight found the generated file and its same-named folder, but the query-level accessor returned no paths for either result. Proxa now asks each NSMetadataItem for its path. An incomplete path set still fails closed. File ownership, path, viewer, alias, executable and on-disk identity checks are unchanged.
+
+Run `tools/check-agent-files.sh` only on an indexed test Mac. It creates a random directory and one fictional text file under Downloads. It waits for Spotlight, verifies the exact path, excludes the directory, clears the result and checks that an open proposal no longer resolves. It does not open the file. An unavailable index, missing access or slow indexing can fail the check. The test calls the real adapter directly and cannot establish voice routing, reviewed handoff or viewer arrival.
 
 ## Build 126 | Clock compatibility and Chrome privacy findings
 
