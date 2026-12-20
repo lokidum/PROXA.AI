@@ -7,12 +7,12 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 | Local voice, dictation, Stop and Mac controls | 12 | 9 | Reliable live transcription, physical Stop latency, ten real desktop tasks |
 | Numbered navigation, vocabulary, history and undo | 10 | 8 | Wider controls, command accuracy and real editing coverage |
 | Screen understanding, switch and gaze access | 13 | 8 | Verify live lesson targets, test switches and gaze with hardware |
-| Multi-step planning, approvals and local routing | 15 | 9 | Mixed multi-app actions, trusted confirmation and broader model benchmarks |
+| Multi-step planning, approvals and local routing | 15 | 10 | Mixed multi-app actions, trusted confirmation and broader model benchmarks |
 | Canva workflow and connectors | 15 | 2 | End to end design and export trials |
 | Video editing workflow | 10 | 4 | Multiple captions, trimming, playback and music verified with generated clips. Real projects, hands-free file handling and editing app trials remain |
 | Meeting workflow and memory controls | 10 | 4 | Live decision and task accuracy, retention controls and field review |
 | Security, onboarding and field acceptance | 15 | 0 | Red team, independent setup and three external testers |
-| **Total** | **100** | **44** | **56 points remaining** |
+| **Total** | **100** | **45** | **55 points remaining** |
 
 Version 0.10.0 started at approximately 15 points. Version 0.11.0 adds one point for local recognition from explicitly selected images and a tested review path. A chosen image cannot identify a live button or authorise a click.
 
@@ -221,3 +221,5 @@ Build 113 stays at 44%. Two of three signed diagnostic searches verified the exa
 Build 114 stays at 44%. Two of three Notes trials entered the test query. One verified entry in Proxa. One readback timed out and one attempt stopped before typing. Empty results and spoken transfer remain unverified.
 
 Build 115 stays at 44%. Six generated paused interruptions that previously reached execution or review now cancel. The full noisy suite cancelled 62 of 62. General exact wake recognition and live microphone acceptance remain open.
+
+Build 116 moves the weighted MVP estimate to 45%. One routing point reflects a generated final reaching the real Chrome launcher, opening a new tab with the verified query and no confirmation. Unlike the earlier typed or guided browser checks this used ordinary Drive speech routing. It does not count as a user microphone task. No extra points for cursor geometry, synthetic button fixtures, voice selection or the number of builds. Same-tab changes, unlabelled controls and end-to-end user trials remain open.

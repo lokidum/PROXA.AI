@@ -1,6 +1,16 @@
-# Proxa 0.109.0 | Build record
+# Proxa 0.110.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 116 | Drive search, visible controls and teaching voice
+
+Self-drive accepts a named Chrome search or a current-app search in the same Chrome process, window and display layout. Recheck after launch lookup. The search uses one encoded URL. The active window check does not establish same-tab identity. Named native buttons require a fresh focus and window match, a centre hit and the existing pointer review rules. Web labels do not grant click permission. Prompt and control guidance uses bounded Accessibility metadata, with no input value read. Exact label matching can miss custom, unlabelled and complex layouts. See ReferenceStudy.md for the Clicky movement adaptation and the existing MIT notice.
+
+On this development Mac, the previous installed 0.105.0 had the hidden-pointer preference set. After the approved restart, 0.110.0 ran with the 56 pt pointer window visible near the top and both microphone and Accessibility grants present. A rollback copy of 0.105.0 was kept. The signed cursor check changed destination, arrived, stopped and kept keyboard focus. The signed app reported only standard quality for automatic Australian speech. Selected Daniel locally and verified the signed app reported that choice. The in-memory voice test rendered 77,584 frames with Karen. Subjective quality is unverified.
+
+tools/check-drive.sh --chrome-search-only passed three generated Australian requests. A one-off development harness fed generated audio through Voice, routeVoiceFinal and the Chrome launcher. It allowed only the validated dogs query, suppressed microphone restart and stopped on the workspace callback. Chrome tab controls rose from six to seven and an independent Accessibility check confirmed the foreground Google search URL had exactly one q parameter equal to dogs. This trial preceded final query guard and pointer changes. The final three audio cases passed again without network dispatch. No personal speech, broad free-form command handling, live prompt matching or real native button click claimed.
+
+The initial settings picker failed to compile. Extracting the picker resolved it. ./test.sh passed 9,744 core checks and the integration suites. ./build.sh, strict signature, bundled notices, --smoke, --lesson-ring-check and --stop-benchmark passed. For 100 idle and 100 working simulated stops, revocation median, p95 and maximum in ms were 0.005, 0.011, 0.033 and 0.008, 0.018, 0.030. Full events took 0.128, 0.232, 4.218 and 2.570, 5.121, 5.810 ms. tools/check-speech.sh exited 10 for General wake variants at both speeds. Drive matched the exact phrase. Physical Stop latency, live prompt verification and broader screen reasoning remain open.
 
 ## Build 115 | Pause before a spoken interruption
 

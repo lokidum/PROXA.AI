@@ -1,5 +1,13 @@
 # Proxa Drive
 
+## Try a search or find a control
+
+In Self-drive, say “Search for dogs with Chrome” from another app, or “Search for dogs” with Chrome in front. “Open a new tab and search for dogs” sends one Google search request to Chrome. If you enabled the wake word, start with “Proxa”. An implicit search requires the same Chrome process, window and display layout after lookup. “Find” remains local. Use “Search Notes for shopping” to choose Notes.
+
+Ask “Where do I write a prompt?” or “Move the pointer to the Colour Balance button”. Proxa checks visible Accessibility labels and the centre of the target. It can miss custom controls, unlabelled inputs, nested frames or a busy screen. Names must match. For a verified native button, “Click the Colour Balance button” can prepare a click for review. Web labels alone cannot trigger a press. The Proxa pointer is a separate overlay. A direct Chrome search does not drag your Mac cursor through the toolbar.
+
+In Settings, use Show Proxa pointer under Pointer and captions. Under Teaching, choose Teacher voice and Teacher pace. Automatic prefers the highest quality Australian voice made available to the app. The voice list can differ from macOS system voices.
+
 ## Screen reading and permissions
 
 Open Settings and scroll to Permissions. Allow Accessibility for control names and the microphone for speech. Visual toolbar reading is optional and off by default. To enable it, turn on “Read creative app controls visually” and request Screen Recording. After changing macOS settings, return to Proxa and choose “Check permissions again”. Reopen Proxa if macOS asks.
