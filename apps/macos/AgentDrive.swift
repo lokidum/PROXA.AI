@@ -85,17 +85,24 @@ import AppKit
         precondition(developerStep("switch to Google Chrome")?.1.first as? String == "Google Chrome")
         precondition(developerStep("menu View then Show Sidebar")?.1.first as? [String] == ["View","Show Sidebar"])
         precondition(developerStep("choose window 2")?.1.first as? Int == 2)
+        precondition(developerStep("type 3 My Draft.")?.1.last as? String == "My Draft.")
+        precondition(developerStep("wait Save As 4")?.1.first as? String == "Save As")
         precondition(developerStep("shell whoami") == nil)
     }
 
     private func developerStep(_ text:String) -> (AgentStep.Op,[Any])? {
         let aliases:[String:AgentStep.Op] = [
-            "next window":.nextWindow,"choose window":.chooseWindow,"switch to":.switchTo,"list apps":.listApps,
+            "close window":.closeWindow,"next window":.nextWindow,"choose window":.chooseWindow,"switch to":.switchTo,"list apps":.listApps,
             "find file":.findFile,"open file":.openFile,"reveal in finder":.revealInFinder,
             "search web":.searchWeb,"find in app":.findInApp,"open result":.openResult,
             "describe screen":.describeScreen,"full screen":.fullScreen,"move to display":.moveToDisplay,
             "resize window":.resizeWindow,"move window":.moveWindow,"zoom window":.zoomWindow
         ]
+        if text.lowercased().hasPrefix("type ") {
+            let parts = text.split(separator:" ",maxSplits:2)
+            guard parts.count == 3, let index = Int(parts[1]) else { return nil }
+            return (.type,[index,String(parts[2])])
+        }
         var input = text.trimmingCharacters(in:CharacterSet(charactersIn:".!?"))
         for (prefix,op) in aliases where input.lowercased() == prefix || input.lowercased().hasPrefix(prefix+" ") {
             input = op.rawValue + String(input.dropFirst(prefix.count))
@@ -109,6 +116,11 @@ import AppKit
         let tail = String(parts[1])
         switch op {
         case .openResult where Int(tail) == nil: return (op,[tail])
+        case .wait:
+            guard let separator = tail.lastIndex(of:" "),let seconds = Int(tail[tail.index(after:separator)...]) else { return nil }
+            let label = String(tail[..<separator])
+            if let index = Int(label) { return (op,[index,seconds]) }
+            return (op,[label,seconds])
         case .menu: return (op,[tail.lowercased().components(separatedBy:" then ").map { $0.trimmingCharacters(in:.whitespaces).capitalized }])
         case .open,.quit,.hide,.switchTo,.findFile,.openFile,.findInApp,.searchWeb: return (op,[tail])
         default:

@@ -46,7 +46,8 @@ func checkAgentRisk() {
     check(assess("describeScreen",[],frame) == .blocked,"frame is not a whole screen")
     check(assess("press",[0],frame) == .blocked,"frame cannot press")
     check(assess("findFile",["report"],frame) == .blocked,"frame cannot search")
-    check(assess("closeWindow",[],frame) == .blocked,"frame cannot close")
+    check(assess("closeWindow",[],frame) == .blocked,"frame alone cannot close")
+    check(assess("closeWindow",[],frame) { $0.resolvedResource = true } == .consequential,"verified close needs review")
     check(assess("moveWindow",["left"],screen(partial:true)) == .blocked,"partial is not verified geometry")
     check(frame.difference(from:base) == nil,"different observation scopes")
     check(S(app:"Editor",bundle:base.bundle,pid:base.pid,window:window,candidates:base.elements,
@@ -75,7 +76,7 @@ func checkAgentRisk() {
     check(assess("menu",[["File","Pay"]],base) { $0.resolvedResource = true } == .blocked,"payment menu")
     check(assess("open",["Editor"],base) { $0.resolvedBundle = "com.apple.Terminal" } == .blocked,"protected")
     check(assess("quit",["Editor"],base) { $0.resolvedBundle = base.bundle } == .consequential,"quit")
-    check(assess("closeWindow",[],base) == .consequential,"close")
+    check(assess("closeWindow",[],base) == .blocked,"missing close proof")
     let step = try! AgentStep.decode(Data("[\"\(base.generation)\",\"press\",0]".utf8))
     func bound(_ s:S, pid:Int32 = 37, secure:Bool = false) -> RiskTier {
         let evidence = AgentEvidence(proposal:step,pid:pid,bundle:s.bundle,window:s.window,

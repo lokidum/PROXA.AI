@@ -63,18 +63,26 @@ import Carbon
         // Finder can omit AXDocument. Never fall back on a read error, malformed
         // value or conflicting path. The alternative requires a fresh mktemp
         // directory and exactly one matching owned Finder window, on every check.
-        func folderMatches(_ tree:BrowserManual.LiveTree) -> Bool {
+        var requiresPath = false
+        func folderMatches(_ tree:BrowserManual.LiveTree,initial:Bool = false) -> Bool {
             do {
                 if let document = try tree.attribute(handle,"AXDocument") {
-                    if let url = document as? URL { return exactPath(url.absoluteString) }
-                    guard let raw = document as? String else { return false }
-                    if !raw.isEmpty { return exactPath(raw) }
+                    guard let raw = (document as? URL)?.absoluteString ?? document as? String else { return false }
+                    if !raw.isEmpty {
+                        guard exactPath(raw) else { return false }
+                        requiresPath = true
+                        return true
+                    }
                 }
-                guard let created, (0...120).contains(Date().timeIntervalSince(created)),
+                guard !requiresPath, let created, (0...120).contains(Date().timeIntervalSince(created)),
                       try tree.text(handle,"AXTitle") == basename,
                       try tree.flag(handle,"AXMain"), try tree.owned(handle),
                       try tree.text(handle,"AXSubrole") == "AXStandardWindow",
                       try !tree.flag(handle,"AXMinimized"), fixture() else { return false }
+                // The initial unique title binds the exact AX and CG identities.
+                // Never reselect by title after binding or scan unrelated windows
+                // during every preflight poll.
+                if !initial { return true }
                 let finder = AXUIElementCreateApplication(origin.pid)
                 let windows = try tree.elements(finder,key:"AXWindows",limit:32)
                 guard windows.contains(handle), Set(windows).count == windows.count else { return false }
@@ -98,11 +106,12 @@ import Carbon
         // Independent observations from Window Server and Accessibility. A
         // success message from the executor alone never proves restoration.
         func prove(_ window:ScreenBinding.Window) -> Bool {
+            guard pinned() else { return false }
             let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(60)),timeout:0.008)
-            return pinned() && ScreenBinding.frontWindow(origin.pid) == window &&
+            return ScreenBinding.frontWindow(origin.pid) == window &&
                 (try? tree.frame(handle)) == window.bounds && pinned()
         }
-        guard folderMatches(.init(pid:origin.pid)) else { fail(8,"fixture path or unique Finder title") }
+        guard folderMatches(.init(pid:origin.pid),initial:true) else { fail(8,"fixture path or unique Finder title") }
         guard prove(original) else { fail(9,"initial identity and frame") }
         print("Finder fixture identity, focus and frame verified")
 
@@ -150,7 +159,17 @@ import Carbon
         }
         guard prove(moved), moved != original else { fail(15,"independent move check") }
         print("Finder move independently verified")
-        guard let fresh = await SnapshotReader.forAction(.undo,origin:origin,binding:movedBinding,onset:onset),
+        func undoSnapshot() async -> ScreenSnapshot? {
+            for delay in [90,180] {
+                do { try await Task.sleep(for:.milliseconds(delay)) } catch { return nil }
+                guard prove(moved) else { return nil }
+                if let fresh = await SnapshotReader.forAction(.undo,origin:origin,binding:movedBinding,onset:onset) {
+                    return fresh
+                }
+            }
+            return nil
+        }
+        guard let fresh = await undoSnapshot(),
               !fresh.partial,
               let undo = try? AgentStep.local(.undo,in:fresh), prove(moved) else { fail(16,"undo preparation") }
         let restored = await agentExecutor.perform(undo,screen:fresh,origin:origin,binding:movedBinding,

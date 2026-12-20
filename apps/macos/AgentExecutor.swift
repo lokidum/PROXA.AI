@@ -66,6 +66,9 @@ import Carbon
                   PointerOcclusion.current().target(p,pid:origin.pid)?.id == binding.window.id,
                   let hit = ControlLookup.hit(p,app:AXUIElementCreateApplication(origin.pid),window:onset.focus.window)
             else { return nil }
+            if item.role == .field {
+                return item.focused && node == onset.focus.focus && hit == node ? node : nil
+            }
             if item.role == .scrollArea {
                 var ancestor = hit
                 for _ in 0..<24 {
@@ -114,6 +117,8 @@ import Carbon
         var appProof:AgentApps.Proof?
         var choice:AgentWindowChoice.Proof?
         var menu:AgentMenu.Proof?
+        var close:AgentClose.Proof?
+        var field:AgentField.Proof?
         var detail:String?
         switch step.op {
         case .open,.switchTo,.hide,.quit,.listApps:
@@ -129,6 +134,20 @@ import Carbon
                   current() else { return .refused }
             menu = proof
             evidence.resolvedResource = true
+            detail = proof.detail
+        case .wait:
+            guard !screen.partial, step.target == nil || pinned != nil else { return .refused }
+        case .closeWindow:
+            guard let proof = await AgentClose.prepare(step,origin:origin,binding:binding,onset:onset),
+                  current() else { return .refused }
+            close = proof
+            evidence.resolvedResource = true
+            detail = proof.detail
+        case .type,.select,.clear:
+            guard pinned != nil, let proof = await AgentField.prepare(step,screen:screen,origin:origin,binding:binding,onset:onset),
+                  current() else { return .refused }
+            field = proof
+            evidence.fieldRisk = proof.risk
             detail = proof.detail
         case .point,.press,.scroll:
             guard let pinned, let item else { return .refused }
@@ -183,6 +202,19 @@ import Carbon
         case .menu:
             guard let menu else { return .refused }
             result = await AgentMenu.perform(menu,reviewed:reviewed,current:current)
+        case .wait:
+            let observed = await AgentWait.perform(step,screen:screen,origin:origin,binding:binding,onset:onset,current:current) {
+                guard let item, let pinned else { return false }
+                return self.target(item,origin:origin,onset:onset,binding:binding) == pinned
+            }
+            guard gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
+            return observed == true ? .verified(step.target == nil ? "Control detected" : "Control visible") : .refused
+        case .closeWindow:
+            guard let close else { return .refused }
+            result = await AgentClose.perform(close,reviewed:reviewed,current:current,live:live)
+        case .type,.select,.clear:
+            guard let field else { return .refused }
+            result = await AgentField.perform(field,reviewed:reviewed,current:current)
         case .describeScreen: return .verified(screen.overview.speech)
         case .read:
             guard let item, !item.label.isEmpty else { return .refused }

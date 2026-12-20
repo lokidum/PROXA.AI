@@ -26,6 +26,10 @@ import SwiftUI
               detail.count <= 240, !detail.isEmpty else { return false }
         let title:String
         switch op {
+        case .closeWindow: title = "Close this window?"
+        case .type: title = "Insert this text?"
+        case .clear: title = "Clear this selection?"
+        case .select: title = "Select this text?"
         case .quit: title = "Quit this app?"
         case .menu: title = "Change this view?"
         case .searchWeb: title = "Search Google in Chrome?"

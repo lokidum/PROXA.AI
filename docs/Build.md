@@ -1,6 +1,18 @@
-# Proxa 0.118.0 | Build record
+# Proxa 0.119.0 | Build record
 
 21 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 125 | Stable window trials and bounded execution
+
+The Finder probe verifies the unique fixture name during binding and keeps the same process, window, AX handle, focus, folder and display evidence during movement. An exact document path cannot degrade to title evidence. Only readback can be retried. It passed three consecutive move and restore cycles in one disposable folder with 15 controls in a partial overview. All ten temporary Finder windows from these checks were closed after verifying their single tab and test file. No personal documents were opened.
+
+Notes refused one empty-field preflight and then passed exact entry and cleanup on a fresh trial. Result counts remain unconfirmed. Chrome verified the new web area and exact search URL in the isolated profile in 1.38 seconds. Chrome still did not expose ordinary browsing status. This is not proof of a general Chrome inventory or live voice control.
+
+The DEBUG fixture verified a wait by control ID, pointing, cancellation, identical replacement rejection, 100 focus changes with zero stale presses and zero setup retries, move, resize, zoom, three restores and exactly one intentional press. Named waits report detection only. The eight second authority limit applies even if a longer wait is requested. No observation grants a subsequent press.
+
+The executor also includes reviewed draft edits limited to a small, focused TextEdit document with a supported but empty AXDocument. The original selection and full content must match. Clear requires all text already selected. A reviewed Finder close requires a proven single tab and exact folder URL. This Mac did not supply the URL. These adapters have synthetic evidence only. Never treat a refusal as successful execution.
+
+10,291 core checks passed with integration fixtures. The release passed signing, notices and smoke. Synthetic Stop passed 100 idle and 100 working checks. The generated speech suite returned 10 for the unconfirmed General wake phrase. Both Drive speeds recognised Stop and Proxa stop. No physical microphone trial was run.
 
 ## Build 124 | Live application checks
 

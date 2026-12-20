@@ -121,7 +121,8 @@ extension RiskTier {
         case .openFile,.openURL,.openResult,.revealInFinder:
             guard e.resolvedResource else { return .blocked }
             return .consequential
-        case .closeWindow,.drag,.clear,.searchWeb,.lookupManual: return .consequential
+        case .closeWindow: return e.resolvedResource ? .consequential : .blocked
+        case .drag,.clear,.searchWeb,.lookupManual: return .consequential
         case .readSelection,.readPage,.findFile: return tier
         default: break
         }

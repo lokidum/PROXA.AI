@@ -244,7 +244,11 @@ Build 123 adds one point for moving, resizing and zooming a real disposable Mac 
 
 Build 124 remains at 46/100. The Notes toolbar and isolated Chrome destination passed. Finder restoration was intermittent. Neither general Chrome privacy evidence nor reliable Notes result counts were available. See Build.md for scope.
 
-## Agent release plan | Build 124
+Build 125 holds 46/100. Three verified Finder restores and one native control wait strengthen existing evidence. Chrome and Notes remain scoped adapter trials. The raw executor has 32 of 52 operation families routed, some limited to one application or DEBUG. This is not a completion score.
+
+Still unconnected in this executor are Mission Control, double press, secondary press, hover, drag, content zoom, page zoom, key, select object, move object, resize object, nudge, open URL, read page, find on page, read selection, manual lookup, routine recall, ask and done. A legacy route or a schema test alone cannot satisfy a live gate.
+
+## Agent release plan | Build 125
 
 21 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP is 46/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures.
 

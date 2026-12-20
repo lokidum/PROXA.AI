@@ -42,10 +42,10 @@ import AppKit
                       let screen = await SnapshotReader.forAction(op,origin:origin,binding:binding,onset:onset) else { continue }
                 guard !screen.partial else { continue }
                 var args = values
-                if op == .press || op == .point {
+                if op == .press || op == .point || op == .wait {
                     guard let index = screen.elements.firstIndex(where:{ $0.label == "Back" && $0.role == .button })
                     else { print("Missing Back"); exit(6) }
-                    args = [index]
+                    args = op == .wait ? [index,3] : [index]
                 }
                 let step = try! AgentStep.local(op,args,in:screen)
                 var reached = false
@@ -66,6 +66,7 @@ import AppKit
             guard case .verified = outcome else { print("Failed",op,outcome); exit(7) }
             print("Verified",op)
         }
+        await verify(.wait)
         await verify(.point)
         let cancelled = await trial(.press) { self.agentExecutor.cancel() }
         guard cancelled == .cancelled else { print("Stop did not cancel",cancelled); exit(8) }
