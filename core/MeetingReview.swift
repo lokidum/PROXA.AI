@@ -85,6 +85,11 @@ struct MeetingReview {
         active.reversed().filter { !$0.conflicted && $0.decision == decisions }.prefix(2).map(\.line)
     }
 
+    /// Every current, undisputed line in order, for structured review. The notes keep the two-line limit above.
+    var allActions: [Evidence] { active.filter { !$0.conflicted && !$0.decision }.map(\.line) }
+    var allDecisions: [Evidence] { active.filter { !$0.conflicted && $0.decision }.map(\.line) }
+    var disputed: [Evidence] { active.filter(\.conflicted).map(\.line) }
+
     var needsReview: Bool { revision != nil || active.contains(where: \.conflicted) }
 
     func reviewCues(email: Bool) -> [String] {

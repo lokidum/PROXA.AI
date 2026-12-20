@@ -406,6 +406,9 @@ import AppKit
         updateMeeting("Late caption",checkStop:false)
         precondition(model.meetingText.isEmpty && island.request == nil)
         precondition(meetingAssistant.context.isEmpty && meetingAssistant.evidence == nil && meetingAssistant.source == nil)
+        precondition(MeetingIsolation.route("Proxa confirm open",meetingLive:true,channel:.appAudio) == .captionsOnly)
+        precondition(MeetingIsolation.route("Proxa, open Mail",meetingLive:true,channel:.appAudio) == .captionsOnly)
+        precondition(MeetingIsolation.route("Proxa, open Mail",meetingLive:true,channel:.microphone) == .agentGoal)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")
     }
 }
