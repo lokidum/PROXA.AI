@@ -173,3 +173,7 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 99 | 0.94.0
 
 44% of the weighted MVP. Duplicate and conflicting label checks passed. Three Mac overlay trials used simulated validation replies. Live editing app controls, narration timing, focus changes, physical Stop and accessibility field trials remain open.
+
+## Build 100 | 0.95.0
+
+44% of the weighted MVP. Generated speech demonstrated a failed monitor withholding a command, primary Stop during failure and fresh monitored recognition afterwards. All 44 simulated interruptions cancelled, with 33 exact expected phrases. No live microphone or physical device trial. General Chrome still required review in the noise suite. Keep real speech, false actions, physical Stop latency and end-to-end Chrome open.

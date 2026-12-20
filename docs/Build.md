@@ -1,6 +1,20 @@
-# Proxa 0.94.0 | Build record
+# Proxa 0.95.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## General command Stop recovery
+
+Build 100 removes a process-wide blacklist for secondary Stop recognition. A monitor error vetoes that command before slow analyser teardown. The primary recogniser still checks for Stop. The next user-initiated general capture starts a fresh monitor if the matching model was found during setup, even if Drive previously switched recognisers. A persistently failing helper can keep commands in review. No audio is retried or sent elsewhere. Missing local dictation assets still use the primary recogniser alone. No new dependency or third-party code.
+
+On macOS 26 or later with both local models, run tools/check-wake-recovery.sh with a built app path. The DEBUG test injects an error into the secondary input stream, verifies its failure callback independently, then submits generated speech. The ordinary time request went to review. Bare Stop still interrupted. After each failure a fresh monitored time request ran through VoiceSession with no desktop executor. The primary model reported no failure.
+
+In a separate local experiment, adding Proxa and Proxa stop as recognition hints to the primary general recogniser yielded a variant on three of three accelerated Australian samples. The change was discarded. Never delay cancellation for later wording or classify a variant as an exact wake phrase.
+
+Run tools/check-noisy-stop.sh for generated Australian speech, background noise, silence, low volume, abrupt release and input loss. Each mode has 12 standalone samples, one search interrupted after a pause and nine interrupted commands. The stream boundary log distinguishes a request already stopped from one still active at the end of the file. A cancellation within a longer sentence is scored separately from a standalone exact phrase. No physical microphone, device removal or real desktop dispatch is involved.
+
+The final run cancelled all 44 interruption fixtures with no action or review. Drive matched 12 standalone phrases and the paused search. Nine interrupted Drive commands cancelled with other wording. General speech matched 10 standalone phrases, the paused search and all nine interrupted commands. Immediate release and lost input on the long general sample cancelled without exact wording. All 20 abrupt boundaries reached explicit release or input end. Both literal bus stop controls passed. General Chrome reached review only.
+
+Local ./test.sh, development build, strict signature, notice comparison and smoke passed. The 100 working-state stops recorded full event p95 6.057 ms and maximum 26.705 ms. The accelerated tools/check-speech.sh returned 10 on a safe variant. Bare Stop, practice and rolling checks matched. Physical controls, live microphones, latency in noise and permission changes remain unverified.
 
 ## Guide control identity
 

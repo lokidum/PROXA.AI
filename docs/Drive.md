@@ -237,7 +237,7 @@ Drive, the microphone check and Mac captions use the matching local dictation mo
 
 ## General voice commands
 
-On a Mac with the matching local dictation model, a second recogniser listens for the exact phrase “Proxa stop” during an ordinary command. It uses the same microphone input and cannot launch an app, approve an action or supply a draft. Both recognisers close together. The usual Stop rules still apply if the second model is unavailable.
+On a Mac with the matching local dictation model, a second recogniser listens for the exact phrase “Proxa stop” during an ordinary command. It uses the same microphone input and cannot launch an app, approve an action or supply a draft. Both recognisers close together. If the second recogniser starts but fails, Proxa withholds the command. Check any partial transcript before using it. The next general command starts a fresh check. If the second model is missing, the usual Stop rules still apply.
 
 If you pause after saying “Draft”, Proxa accepts a comma after the command and keeps the rest as local draft text. Check short phrases before using them.
 
