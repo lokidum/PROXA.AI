@@ -1,5 +1,11 @@
 # Proxa Drive
 
+## Screen reading and permissions
+
+Open Settings and scroll to Permissions. Allow Accessibility for control names and the microphone for speech. Visual toolbar reading is optional and off by default. To enable it, turn on “Read creative app controls visually” and request Screen Recording. After changing macOS settings, return to Proxa and choose “Check permissions again”. Reopen Proxa if macOS asks.
+
+Guide and Learn can use one verified toolbar in a supported creative app. If the toolbar spans displays, a field is private or the window changes, Proxa can skip the image and use available control names. A visual label alone never authorises a click.
+
 ## Search in the app you are using
 
 In Self Drive, say “Proxa, find shopping list” or “Proxa, search for coastal walks”. Proxa checks which app and window were active when you started speaking. To name a different destination, say “Proxa, open Notes and search for coastal walks” or “Proxa, find rent in Notes”.

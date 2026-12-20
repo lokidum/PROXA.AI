@@ -1,6 +1,16 @@
-# Proxa 0.87.0 | Build record
+# Proxa 0.88.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Screen capture boundaries, speech context and signing
+
+Build 92 replaces desktop-independent window capture with one display filter restricted to the original window. It rechecks the toolbar, focus, screen, scale, permissions and capture dimensions. Read-only optical cues cannot grant click authority. A missing or conflicting proof blocks visual reading.
+
+Drive takes the target from the first audio edge, independently of the animated meter. A short isolated noise does not cancel an ongoing sequence. Later audio in the same recognition stream cannot replace that target. Speech without a reliable start or a changed destination requires another attempt. This is a conservative audio threshold, not a trained voice activity detector.
+
+To build with a stable identity, set `PROXA_SIGN_IDENTITY=development` when calling `./build.sh`. This requires one available Apple Development certificate. To select a specific certificate use its 40-character SHA-1 fingerprint. An empty, absent from Keychain or ambiguous selection fails before replacing any bundle. Unset builds use ad hoc signing for CI. Changing from an ad hoc signature can require granting access again. The installer retained the earlier build. Development signing does not include notarisation.
+
+The signed macOS app passed strict validation, the bundled notice comparison, the native smoke suite and 9,118 core checks. All 46 component tests passed. The 16 permission combinations are simulations. The generated general speech check cancelled on a variant and returned code 10. The separate rolling and practice wake samples passed. The first installed Notes check stopped at the macOS Accessibility gate. No personal note contents, microphone input or live screen pixels were used.
 
 ## Single-use follow-ups for visible controls
 

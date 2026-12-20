@@ -1,6 +1,8 @@
-# Proxa 0.87.0 | Voice control for Mac
+# Proxa 0.88.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+**Settings > Permissions** shows microphone and Accessibility access. Visual reading is optional. Proxa checks for a single supported toolbar on one display before reading any pixels. [Permission recovery](docs/Drive.md#screen-reading-and-permissions)
 
 In Self Drive, ask **Proxa, where is Search?** in Notes. If the highlight offers a click, wait until listening resumes and say **Proxa, click that**. This focuses or reveals Search without changing your query. [How follow-ups work](docs/Drive.md#act-on-a-highlight).
 
