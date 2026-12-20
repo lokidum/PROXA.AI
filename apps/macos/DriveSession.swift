@@ -229,6 +229,7 @@ import Cocoa
         if parsed == .stop { stop(); return }
         if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
            model.mode == .selfDrive, handleAgentCommand(addressed) { return }
+        if model.mode == .selfDrive, guideLoop.handle(raw,app:self) { return }
         let label = PointLesson.orientation(command,raw:raw)
         let goal = label == nil && !tutor.library.attached ? ScreenGoal.parse(command,raw:raw) : nil
         if label != nil || goal != nil {
@@ -430,7 +431,7 @@ import Cocoa
         guard allowed else {
             // Off by default. Only speech that starts with exactly “Proxa” reaches here.
             if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
-               model.mode == .selfDrive, startAgentLoop(addressed,raw:raw,held:heldQuestion) { return }
+               model.mode == .selfDrive, startGuideLoop(addressed,raw:raw) || startAgentLoop(addressed,raw:raw,held:heldQuestion) { return }
             report("Try a Drive command")
             finish("Try “Proxa, show grid”")
             return
