@@ -41,6 +41,6 @@ Use a spoken request to prove one complete workflow at a time. Record the last s
 
 ### Evidence and delivery
 
-After every feature, phase and redesign, build, run relevant regressions and safety checks, review the diff, verify signatures and notices, commit a focused change, push it to PROXA.AI and check CI on that exact revision. Preserve rollback. Never publish personal transcripts, audio or screenshots. Record the build, environment, command, observed result, failed and skipped checks and next action. Distinguish simulations from live evidence.
+After every feature, phase and redesign, build, run relevant regressions and safety checks, review the diff, verify signatures and notices, commit a focused change, push it to PROXA.AI and check CI on that exact revision. Verify the tested revision is on the default branch and confirm its version on GitHub. Preserve rollback. Never publish personal transcripts, audio or screenshots. Record the build, environment, command, observed result, failed and skipped checks and next action. Distinguish simulations from live evidence.
 
 Keep the existing weighted MVP score separate from full release acceptance. Record additional requirements outside that score and their evidence. Only report 100% when all original and added requirements have passed, the release candidate is reproducible and usable, and no unresolved release blocker remains. Use Australian English.

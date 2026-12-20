@@ -1,6 +1,14 @@
-# Proxa 0.98.0 | Build record
+# Proxa 0.99.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 104 | Browser guide evidence
+
+Previously the guide advanced when Chrome became active. Matching Google, YouTube and News lessons now check the signed app, window and display, focus, web area and provider. Google and YouTube require a matching query and visible result. News requires two distinct, non-overlapping headlines. The check compares two samples at least 200 ms apart within an eight second deadline. It retains no result text in activity history. The search fields now pass literal terms directly to reviewed browser actions. No new dependency or borrowed code.
+
+On this Mac ./test.sh passed 9,276 core checks and the integration suites. Synthetic browser tests covered all three providers, literal plus signs, mismatched and duplicate queries, empty pages, conflicting child labels, ad markers, modal content and changed rows. The signed development app passed strict signature, notice comparison and --smoke including guide revision changes, passive rearming, timeout, stale activation and Stop. In --stop-benchmark 100 synthetic Escape trials had zero failures and software p95 of 0.010 ms. Another 100 working trials measured revocation p95 of 0.017 ms and maximum of 0.026 ms. Full event p95 was 5.683 ms and maximum was 25.132 ms.
+
+tools/check-speech.sh returned 10. The accelerated general wake phrase cancelled on a variant. Bare Stop, practice and rolling capture passed. Existing Accessibility access was unavailable. Real Google, YouTube and News page layouts, live microphone and physical Stop remain unverified. Test loading, same-window tab changes and an interrupted lesson before scoring live acceptance.
 
 ## Build 103 | Check arrival after a Canva search
 

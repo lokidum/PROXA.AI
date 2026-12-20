@@ -189,3 +189,7 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 103 | 0.98.0
 
 44% of the weighted MVP. Browser fixtures and handoff lifecycle checks passed. The installed app reported microphone access and no Accessibility grant. Keep live Chrome arrival, physical Stop and exact general wake phrase recognition open. A matching address and title do not prove editor readiness or an independently verified new tab.
+
+## Build 104 | 0.99.0
+
+44% of the weighted MVP. Simulated browser guide checks passed. Live browser acceptance remains open. Version numbers are independent of the readiness score.

@@ -247,6 +247,12 @@ If you pause after saying “Draft”, Proxa accepts a comma after the command a
 
 Say “Write bus stop” or “Proxa, search stop” to use the word as content. Say “Proxa stop” to interrupt, even partway through a draft. That phrase is reserved. Option Escape remains available if the microphone misses you.
 
+## Browser guide checks
+
+When Proxa sends the first search in an active Chrome or YouTube lesson, it checks the provider, query and a visible heading linked to a result. The News lesson checks for two different headlines on Google News before asking you to compare them. The check uses Chrome’s Accessibility information. It does not open a result.
+
+The heading, link and position must agree across two readings at least 200 ms apart. A changed lesson, Stop or a new spoken command cancels the check. Slow pages, sign-in screens, regional redirects or missing Accessibility access can leave the guide on the first step. Check the page and use Next when ready. The request is never automatically sent again.
+
 ## Follow a Canva search
 
 Say “Search for Canva poster templates”, wait for the search results and say “Open the link”. Keep Chrome in front with the page focused. Start each command with “Proxa” if required. To combine the steps, say “Search Canva poster templates then open link”. Say “Stop” to cancel pending work. An address already sent to Chrome cannot be recalled.

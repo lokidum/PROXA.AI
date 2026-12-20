@@ -1,4 +1,4 @@
-# Proxa 0.98.0 | Voice control for Mac
+# Proxa 0.99.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
 
@@ -95,6 +95,10 @@ Select **Self-drive** and **Start Drive** once. When the mic is listening, say *
 **Assisted drive** offers tasks and accepts goals such as “Help me edit a photo”. **Guide mode** walks through a task. **Learning mode** asks what you want to learn. Say “I wanna learn music”, then choose a beat or melody. Try “Next”, “Back”, “Repeat” or “Simpler”. Dismissing a lesson stops listening. Some later steps still need your input.
 
 **Meeting** starts only after consent. Select microphone only or add a call app, enter context and review captions, suggested answers and the summary on your Mac. [Read the controls and limits](docs/Drive.md).
+
+## Browser lessons
+
+Google and YouTube lessons check for a visible result matching the requested search before moving on. Google News checks for two distinct headlines. The search boxes treat your words as search terms, even when they sound like another command. See [browser guide checks](docs/Drive.md#browser-guide-checks).
 
 ## Chrome and Canva
 
