@@ -71,8 +71,29 @@ final class LocalTranscriber {
         var converter: AVAudioConverter?
         init(_ format: AVAudioFormat) { self.format = format }
 
-        func input(_ chunk: Chunk) throws -> AnalyzerInput {
+        // Retain only a short complete Drive utterance, in memory. Drop the
+        // entire prefix when a limit is crossed so a partial cannot be replayed.
+        private var samples = [Chunk]()
+        private var remainingBytes = 6 * 1_048_576
+        private var remainingSeconds = 16.0
+
+        func takeSamples() -> [Chunk] {
+            defer { samples.removeAll() }
+            return samples
+        }
+
+        func input(_ chunk: Chunk, retain:Bool = false) throws -> AnalyzerInput {
             try Task.checkCancellation()
+            if retain && remainingBytes > 0 {
+                remainingBytes -= chunk.planes.reduce(0) { $0 + $1.count }
+                remainingSeconds -= Double(chunk.frames) / chunk.format.sampleRate
+                if remainingBytes > 0 && remainingSeconds >= 0 && samples.count < 1024 {
+                    samples.append(chunk)
+                } else {
+                    remainingBytes = 0
+                    samples.removeAll()
+                }
+            }
             let source = try chunk.pcm()
             if source.format == format { return AnalyzerInput(buffer: source) }
             if converter == nil {
@@ -202,16 +223,40 @@ final class LocalTranscriber {
         }
     }
 
+    // Only a final result from the independent local model can corroborate
+    // the gallery. The live session deadline still owns cancellation.
+    private static func galleryReading(_ chunks:[Chunk], locale:Locale) async throws -> String {
+        guard !chunks.isEmpty else { return "" }
+        let module = SpeechTranscriber(locale:locale,transcriptionOptions:[],
+            reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[.audioTimeRange])
+        let (stream,writer) = AsyncStream<String>.makeStream(bufferingPolicy:.bufferingOldest(1))
+        let reader = LocalTranscriber(module:module,locale:locale,drive:true,rollingCaptions:false,
+                                      commandSegments:true,replayCapacity:chunks.count,interruptSegment:nil) { text,final,failed in
+            if failed { writer.yield("") }
+            else if VoiceSession.interrupts(text,driveInput:true) { writer.yield(text) }
+            else if final { writer.yield(text) }
+        }
+        defer { reader.cancel(); writer.finish() }
+        for chunk in chunks {
+            try Task.checkCancellation()
+            reader.enqueue(chunk)
+            await Task.yield()
+        }
+        reader.finish()
+        for await answer in stream { return answer }
+        throw CancellationError()
+    }
+
     private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor }
 
     private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,
         commandSegments:Bool = false, literalNote:Bool = false,
         draftOptions: (@MainActor (DraftAlternatives) -> Void)? = nil,
         speechModelFailed: @escaping @MainActor () -> Void = {},
-        role:RecognitionRole = .standard,
+        role:RecognitionRole = .standard, replayCapacity:Int = 96,
         interruptSegment: (@MainActor (String) -> Bool)?,
         receive: @escaping @MainActor (String, Bool, Bool) -> Void) where Module.Result: LocalSpeechResult {
-        let (buffers, writer) = AsyncThrowingStream<Chunk, Error>.makeStream(bufferingPolicy: .bufferingOldest(96))
+        let (buffers, writer) = AsyncThrowingStream<Chunk, Error>.makeStream(bufferingPolicy: .bufferingOldest(replayCapacity))
         continuation = writer
         // A separate, optional short-form recogniser can only interrupt. It
         // shares immutable PCM and never supplies text for a regular command.
@@ -333,13 +378,25 @@ final class LocalTranscriber {
                     try? await analyzer.setContext(context)
                 }
                 let converter = Resampler(format)
-                let inputs = buffers.map { try await converter.input($0) }
+                let retain = drive && module is DictationTranscriber
+                let inputs = buffers.map { try await converter.input($0,retain:retain) }
                 try Task.checkCancellation()
                 guard let end = try await analyzer.analyzeSequence(inputs), self?.released == true else {
                     throw Failure.incomplete
                 }
                 try await analyzer.finalizeAndFinish(through: end)
-                let transcript = try await reader.value
+                var transcript = try await reader.value
+                if retain && ActionPolicy.needsGalleryReading(transcript) {
+                    try Task.checkCancellation()
+                    let second = try await Self.galleryReading(converter.takeSamples(),locale:locale)
+                    try Task.checkCancellation()
+                    guard self?.cancelled == false else { return }
+                    if VoiceSession.interrupts(second,driveInput:true) {
+                        receive(second,false,false)
+                        return
+                    }
+                    transcript = ActionPolicy.galleryReading(transcript,second:second)
+                }
                 guard !Task.isCancelled, self?.cancelled == false else { return }
                 if let result = self?.monitorResult {
                     // The primary final can arrive before the last wake segment.

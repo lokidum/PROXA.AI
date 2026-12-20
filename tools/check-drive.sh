@@ -28,5 +28,9 @@ with wave.open("Proxa stop.wav", "rb") as source, wave.open("quiet-lead.wav", "w
     assert source.getparams()[:3] == (1, 2, 48000)
     target.setparams(source.getparams())
     target.writeframes(bytes(12 * 48000 * 2) + source.readframes(source.getnframes()))
+with wave.open("Show Canva templates.wav", "rb") as source, wave.open("gallery-lead.wav", "wb") as target:
+    assert source.getparams()[:3] == (1, 2, 48000)
+    target.setparams(source.getparams())
+    target.writeframes(bytes(6 * 48000 * 2) + source.readframes(source.getnframes()))
 AUDIO
 ./drive

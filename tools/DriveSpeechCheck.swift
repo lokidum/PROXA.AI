@@ -154,7 +154,9 @@ import Accelerate
             print(passed,"of",Sample.allCases.count,"passed")
             let afterSilence = try await check(.wakeStop,locale:locale,filename:"quiet-lead")
             print("Wake interruption after 12 seconds of silence", afterSilence)
-            if passed != Sample.allCases.count || afterSilence != "passed" { exit(1) }
+            let delayed = try await check(.gallery,locale:locale,filename:"gallery-lead")
+            print("Gallery after six seconds of silence",delayed)
+            if passed != Sample.allCases.count || delayed != "passed" || afterSilence != "passed" { exit(1) }
             return
         }
         #endif
