@@ -1,7 +1,26 @@
 import Foundation
 
 @main struct BrowserManualCheck {
-    private final class Fixture: BrowserManual.ToolbarTree {
+    private final class Fixture: BrowserManual.ObservationTree {
+        var bars = [Int:Int]()
+        var windows = [Int:Int]()
+        var positions = [Int:Double]()
+        var orientations = [Int:String]()
+        var help = [Int:String]()
+        var positionReads = [Int]()
+        var contentReads = [Int]()
+        func related(_ node:Int,_ key:String) -> Int? {
+            switch key {
+            case "AXWindow": windows[node]
+            case "AXVerticalScrollBar": bars[node]
+            default: nil
+            }
+        }
+        func position(_ bar:Int) -> Double? {
+            positionReads.append(bar)
+            return positions[bar]
+        }
+        func sheetFree(_ window:Int) -> Bool { !dialog }
         var foreign = Set<Int>()
         var disabled = Set<Int>()
         func owned(_ node: Int) -> Bool { !foreign.contains(node) }
@@ -41,7 +60,10 @@ import Foundation
             return (changedWindow && reads > 1 ? 99 : 0, active)
         }
         func text(_ node: Int, _ key: String) -> String? {
-            switch key {
+            if ["AXValue","AXTitle","AXDescription","AXHelp","AXURL"].contains(key) { contentReads.append(node) }
+            return switch key {
+            case "AXOrientation": orientations[node]
+            case "AXHelp": help[node]
             case "AXRole": roles[node]
             case "AXTitle": node == 0 ? title : titles[node]
             case "AXDescription": descriptions[node]
@@ -70,6 +92,87 @@ import Foundation
         }
         func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
         func writable(_ node: Int) -> Bool { node == 13 || writableFields.contains(node) }
+    }
+
+    private static func checkActionObservation() throws {
+        func example() -> Fixture {
+            let tree = Fixture()
+            tree.parents = [1:0,3:1,8:3,9:3,4:20,20:21,21:0,22:20,23:21,24:20]
+            tree.windows = [8:0,9:0,20:0,21:0,22:0,23:0,24:0]
+            tree.roles[20] = "AXScrollArea"
+            tree.roles[21] = "AXScrollArea"
+            tree.bars = [20:22,21:23]
+            for bar in [22,23,24] {
+                tree.roles[bar] = "AXScrollBar"
+                tree.orientations[bar] = "AXVerticalOrientation"
+            }
+            tree.positions = [22:0.1,23:0.9,24:0.4]
+            for button in [8,9] {
+                tree.roles[button] = "AXButton"
+                tree.titles[button] = "Show Sidebar"
+                tree.enabled.insert(button)
+            }
+            return tree
+        }
+        typealias Anchor = BrowserManual.Anchor<Int>
+        func read(_ tree:Fixture, _ hit:Int = 4, expected:Anchor? = nil) throws -> (Anchor,ActionEvidence.Sample)? {
+            let scrolling = hit == 4
+            defer {
+                precondition(tree.enumerated.isEmpty && tree.values.isEmpty)
+                precondition(tree.contentReads.allSatisfy { !scrolling && [8,9].contains($0) })
+                precondition(tree.positionReads.allSatisfy { scrolling && $0 == 22 })
+            }
+            return try BrowserManual.observation(tree,window:0,hit:hit,point:CGPoint(x:40,y:30),
+                                                scrolling:scrolling,expected:expected)
+        }
+        let scroll = example()
+        guard let (area,first) = try read(scroll) else { preconditionFailure("Missing inner scroll area") }
+        precondition(area.control == 20 && area.bar == 22 && first == .scroll(0.1))
+        scroll.positions[22] = 0.35
+        let moved = try read(scroll,expected:area)
+        precondition(moved?.1 == .scroll(0.35))
+        for mutate: (Fixture) -> Void in [
+            { $0.roles[22] = "AXTextField" }, { $0.orientations[22] = "AXHorizontalOrientation" },
+            { $0.bars[20] = nil }, { $0.parents[22] = 21 }, { $0.windows[22] = 99 },
+            { $0.windows[20] = 99 }, { $0.foreign.insert(22) }, { $0.foreign.insert(20) },
+            { $0.foreign.insert(4) }, { $0.active = 11 }, { $0.subroles[2] = "AXSecureTextArea" },
+            { $0.dialog = true }, { $0.hidden.insert(22) }, { $0.hidden.insert(20) },
+            { $0.busy = true }, { $0.parents[4] = 4 }, { $0.frames[20] = .zero }
+        ] {
+            let tree = example()
+            mutate(tree)
+            let result = try read(tree)
+            precondition(result == nil && tree.positionReads.isEmpty)
+        }
+        for mutate: (Fixture) -> Void in [
+            { $0.bars[20] = 24 }, { $0.parents[4] = 21 }, { $0.active = 3 },
+            { $0.frames[20] = CGRect(x:6,y:5,width:350,height:250) },
+            { $0.changedWindow = true }, { $0.positions[22] = .nan }, { $0.positions[22] = 1.1 }
+        ] {
+            let tree = example()
+            mutate(tree)
+            let result = try read(tree,expected:area)
+            precondition(result == nil)
+        }
+        let sidebar = example()
+        guard let (button,before) = try read(sidebar,8) else { preconditionFailure("Missing sidebar button") }
+        precondition(before == .sidebar(showing:false) && button.control == 8)
+        sidebar.titles[8] = "Hide Sidebar"
+        let after = try read(sidebar,8,expected:button)
+        precondition(after?.1 == .sidebar(showing:true))
+        let replacement = try read(sidebar,9,expected:button)
+        precondition(replacement == nil)
+        for mutate: (Fixture) -> Void in [
+            { $0.descriptions[8] = "Hide Sidebar" }, { $0.help[8] = "Show menu" },
+            { $0.roles[8] = "AXTextField" }, { $0.parents[8] = 2 }, { $0.foreign.insert(3) },
+            { $0.enabled.remove(8) }, { $0.hidden.insert(3) }, { $0.changedWindow = true }
+        ] {
+            let tree = example()
+            mutate(tree)
+            let result = try read(tree,8,expected:button)
+            precondition(result == nil)
+        }
+        print("Scroll and sidebar observation identity, secure focus and content isolation passed")
     }
 
     private static func checkSpokenToolbar() throws {
@@ -635,6 +738,7 @@ import Foundation
         try checkCanvaDownload()
         try checkLocalSearch()
         try checkSpokenToolbar()
+        try checkActionObservation()
         let example = Fixture()
         example.active = 4
         let result = try BrowserManual.collect(example)
