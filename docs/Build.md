@@ -1,6 +1,14 @@
-# Proxa 0.107.0 | Build record
+# Proxa 0.108.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 114 | Checking the Notes suggestions panel before entry
+
+The first post-focus panel inspection now runs in a cancellable worker. One further observation is allowed after an Accessibility transport timeout, including window count or copy. The same panel and document must remain in the expected order and the field must stay unobscured. Final synchronous checks remain mandatory. No input is retried. No new upstream code, licences or dependencies.
+
+On this development Mac, three signed --notes-toolbar-check runs returned 4. Two entered the fictional query, independently confirmed. One of those timed out on readback and one verified entry with no trusted status. One run rejected panel metadata before entry. A separate precondition check aborted before launching the diagnostic when the test query reappeared after clearing an unfocused field. Refocusing and clearing the exact fixture restored an empty field before continuing. No note text, row content or microphone input was inspected. AXRowCount remained positive with a fictional query on the previous build. It cannot establish emptiness. No spoken transfer, verified empty result or reliability improvement claimed. Next distinguish a metadata conflict from a timeout and check focus stability under load.
+
+./test.sh passed 9,519 core checks and integration suites including 81 panel sequences with 243 assertions. ./build.sh, strict development signature, bundled notices comparison, --smoke and --stop-benchmark passed. For 100 idle and 100 working synthetic stops, revocation median, p95 and maximum in ms were 0.004, 0.008, 0.030 and 0.008, 0.016, 0.026 respectively. Full events took 0.118, 0.272, 4.520 and 2.591, 5.559, 7.404 ms. No physical latency measurement. tools/check-speech.sh exited 10. General mode cancelled on a variant at both speeds. Drive matched the exact wake phrase at both speeds. Bare Stop, practice and rolling checks passed.
 
 ## Build 113 | Query verification and result evidence
 
