@@ -1,7 +1,17 @@
 import Foundation
 
 @main struct BrowserManualCheck {
-    private final class Fixture: BrowserManual.ObservationTree {
+    private final class Fixture: BrowserManual.PointerTree {
+        var selections = [Int:NSRange]()
+        var selectionReads = [Int]()
+        var changedAfterRange: Int?
+        func selectionRange(_ node:Int) -> NSRange? {
+            selectionReads.append(node)
+            if let changedAfterRange { active = changedAfterRange }
+            return selections[node]
+        }
+        var modalNodes = Set<Int>()
+        var frameless = Set<Int>()
         var bars = [Int:Int]()
         var windows = [Int:Int]()
         var positions = [Int:Double]()
@@ -11,7 +21,7 @@ import Foundation
         var contentReads = [Int]()
         func related(_ node:Int,_ key:String) -> Int? {
             switch key {
-            case "AXWindow": windows[node]
+            case "AXWindow","AXFocusedWindow": windows[node]
             case "AXVerticalScrollBar": bars[node]
             default: nil
             }
@@ -81,7 +91,7 @@ import Foundation
             return node == 4 ? "Open the piano roll." : node == 9 ? "Adjust the notes." : "private"
         }
         func flag(_ node: Int, _ key: String) -> Bool {
-            (key == "AXHasPopup" && popup.contains(node)) || (key == "AXFocused" && active == node) || (key == "AXEnabled" && enabled.contains(node)) || (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && (node == 12 || hidden.contains(node))) ||
+            (key == "AXModal" && modalNodes.contains(node)) || (key == "AXHasPopup" && popup.contains(node)) || (key == "AXFocused" && active == node) || (key == "AXEnabled" && enabled.contains(node)) || (key == "AXBusy" && busy) || (key == "AXEditable" && node == 6) || (key == "AXHidden" && (node == 12 || hidden.contains(node))) ||
                 (key == "AXPrivateBrowsing" && privateMode)
         }
         func parent(_ node: Int) -> Int? { parents[node] ?? (node == 4 ? 3 : 2) }
@@ -91,8 +101,102 @@ import Foundation
             guard result.count <= limit else { throw BrowserManual.Failure.rejected }
             return result
         }
-        func frame(_ node: Int) -> CGRect? { frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
+        func frame(_ node: Int) -> CGRect? { frameless.contains(node) ? nil : frames[node] ?? CGRect(x: node == 10 ? 500 : node == 15 ? 354 : 5, y: 5, width: 350, height: 250) }
         func writable(_ node: Int) -> Bool { node == 13 || writableFields.contains(node) }
+    }
+
+    private static func checkPointerEvidence() throws {
+        let point = CGPoint(x:60,y:80)
+        func example() -> Fixture {
+            let tree = Fixture()
+            tree.active = 5
+            tree.windows = [5:0,8:0,9:0,4:0]
+            tree.parents[5] = 0
+            tree.frames[0] = CGRect(x:-500,y:0,width:1000,height:800)
+            tree.frames[8] = CGRect(x:40,y:70,width:90,height:24)
+            tree.frames[9] = tree.frames[8]
+            tree.roles[8] = "AXButton"
+            tree.roles[9] = "AXButton"
+            tree.selections[5] = NSRange(location:10,length:2)
+            return tree
+        }
+        func proof(_ tree:Fixture, hit:Int = 8, at position:CGPoint? = nil) throws -> BrowserManual.PointerEvidence<Int>? {
+            defer { precondition(tree.contentReads.isEmpty && tree.enumerated.isEmpty && tree.values.isEmpty) }
+            return try BrowserManual.pointerEvidence(tree,hit:hit,point:position ?? point)
+        }
+        let tree = example()
+        let saved = try proof(tree)
+        precondition(saved?.focus == 5 && saved?.hit == 8 && saved?.selection == tree.selections[5] && tree.selectionReads == [5])
+        let repeated = try proof(example())
+        let replaced = try proof(example(),hit:9)
+        let moved = try proof(example(),at:CGPoint(x:61,y:80))
+        precondition(saved == repeated && replaced != nil && replaced != saved && moved != nil && moved != saved)
+        for mutate:(Fixture) -> Void in [
+            { $0.frames[0] = $0.frames[0]?.offsetBy(dx:1,dy:0) },
+            { $0.frames[8] = $0.frames[8]?.offsetBy(dx:1,dy:0) },
+            { $0.frames[5] = CGRect(x:6,y:5,width:350,height:250) },
+            { $0.roles[8] = "AXImage" }, { $0.roles[5] = "AXTextArea" },
+            { $0.subroles[8] = "AXCloseButton" }, { $0.active = 4 },
+            { $0.selections[5] = NSRange(location:11,length:0) }
+        ] {
+            let changed = example()
+            mutate(changed)
+            let comparison = try proof(changed)
+            precondition(comparison != nil && comparison != saved)
+        }
+        for mutate:(Fixture) -> Void in [
+            { $0.foreign.insert(0) }, { $0.foreign.insert(8) }, { $0.foreign.insert(5) },
+            { $0.parents[5] = 2 }, { $0.parents[5] = 5 },
+            { $0.windows[5] = 1 }, { $0.windows[8] = 1 }, { $0.windows[8] = nil },
+            { $0.hidden.insert(0) }, { $0.hidden.insert(5) }, { $0.hidden.insert(8) },
+            { $0.modalNodes.insert(0) }, { $0.modalNodes.insert(5) }, { $0.modalNodes.insert(8) },
+            { $0.subroles[5] = "AXSecureTextField" }, { $0.subroles[8] = "AXSecureTextArea" },
+            { $0.subroles[5] = "AXSecureTextArea" }, { $0.subroles[8] = "AXSecureTextField" },
+            { $0.frameless.insert(0) }, { $0.frameless.insert(8) }, { $0.frameless.insert(5) },
+            { $0.roles[8] = "AXSheet" }, { $0.roles[5] = "AXSecureTextField" }, { $0.roles[8] = "AXMenu" },
+            { $0.dialog = true }, { $0.privateMode = true }, { $0.busy = true }, { $0.disabled.insert(8) },
+            { $0.frames[0] = .null }, { $0.frames[8] = .infinite }, { $0.frames[5] = .zero },
+            { $0.frames[8] = CGRect(x:-100,y:0,width:20,height:20) },
+            { $0.frames[5] = CGRect(x:600,y:0,width:20,height:20) },
+            { $0.changedWindow = true }, { $0.secondFocus = 4 }
+        ] {
+            let unsafe = example()
+            mutate(unsafe)
+            let rejected = try proof(unsafe)
+            precondition(rejected == nil && unsafe.selectionReads.isEmpty)
+        }
+        for range in [nil,NSRange(location:NSNotFound,length:0),NSRange(location:-1,length:4),
+                      NSRange(location:1,length:-1),NSRange(location:2,length:Int.max)] {
+            let invalid = example()
+            invalid.selections[5] = range
+            let rejected = try proof(invalid)
+            precondition(rejected == nil && invalid.selectionReads == [5])
+        }
+        for role in ["AXApplication","AXGroup"] {
+            let frameless = example()
+            frameless.roles[5] = role
+            frameless.frameless.insert(5)
+            let result = try proof(frameless)
+            precondition(result != nil && result?.focusFrame == nil && frameless.selectionReads.isEmpty)
+        }
+        let changed = example()
+        changed.changedAfterRange = 4
+        let rejected = try proof(changed)
+        precondition(rejected == nil)
+        let web = example()
+        web.tags[5] = "input"
+        let webResult = try proof(web)
+        precondition(webResult == nil && web.selectionReads.isEmpty)
+        precondition(saved!.sameFocus(as:replaced!))
+        let edited = example()
+        edited.selections[5] = NSRange(location:14,length:0)
+        let shiftedSelection = try proof(edited)!
+        precondition(!saved!.sameFocus(as:shiftedSelection))
+        let quiet = example()
+        quiet.active = 4
+        let nonText = try proof(quiet,hit:5)
+        precondition(nonText != nil && quiet.selectionReads.isEmpty)
+        print("Pointer identity, focus, geometry, selection metadata and privacy checks passed")
     }
 
     private static func checkResultFocus() throws {
@@ -963,6 +1067,7 @@ import Foundation
         try checkLocalSearch()
         try checkSpokenToolbar()
         try checkButtonBinding()
+        try checkPointerEvidence()
         try checkResultFocus()
         try checkActionObservation()
         let example = Fixture()

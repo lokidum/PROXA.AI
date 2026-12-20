@@ -159,9 +159,11 @@ extension ScreenBinding {
         case .desktop(let right):
             sendDesktopShortcut(right:right,origin:origin)
         case .scroll(let down):
+            guard speechTargets?.scroll != nil else { finish("Check the scroll area and repeat"); return true }
             sendScroll(down:down,origin:origin)
         case .press(.here), .drag:
             guard model.pointerVisible else { finish("Show the pointer first"); return true }
+            guard speechTargets?.pointer != nil else { finish("Point to a control and repeat"); return true }
             directPointer(action,at:pointerPoint,origin:origin,expected:nil)
         case .press(let target):
             let session = ticket
@@ -211,16 +213,18 @@ extension ScreenBinding {
         let app = AXUIElementCreateApplication(origin.pid)
         guard let window = ControlLookup.window(app), let rect = ControlLookup.frame(window),
               let top = NSScreen.screens.first?.frame.maxY else { finish("Choose a window"); return }
-        let centre = CGPoint(x:rect.midX,y:top-rect.midY)
-        let tip = CGPoint(x:pointerPoint.x,y:top-pointerPoint.y)
-        let point = model.pointerVisible && rect.insetBy(dx:20,dy:60).contains(tip) ? pointerPoint : centre
-        let location = CGPoint(x:point.x,y:top-point.y)
+        guard let screen = speechScreen, rect.integral == screen.window.bounds.integral else {
+            finish("Window changed. Please repeat")
+            return
+        }
+        let location = screen.scrollLocation
+        let point = CGPoint(x:location.x,y:top-location.y)
         defer { pointerDriver.cancel() }
         guard !rail.frame.contains(point), !panel.frame.contains(point),
               let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
                                   wheel1:down ? -360 : 360,wheel2:0,wheel3:0),
               let hit = ControlLookup.hit(location,app:app,window:window,allowWindow:true),
-              let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid),
+              let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid,source:.spoken(speechTargets?.scroll)),
               plan.matches(origin,binding:speechScreen,hit:hit) else {
             finish("Choose a visible scroll area")
             return
@@ -271,7 +275,7 @@ extension ScreenBinding {
                let bar:AXUIElement = attribute(current,"AXParent"), attribute(bar,"AXRole") as String? == "AXScrollBar",
                let bounds = ControlLookup.frame(bar), bounds.contains(CGPoint(x:end.x,y:top-end.y)),
                (bounds.width > bounds.height ? dy == 0 : dx == 0),
-               let plan = pointerDriver.prepare(start:point,end:end,pid:origin.pid) {
+               let plan = pointerDriver.prepare(start:point,end:end,pid:origin.pid,source:.spoken(speechTargets?.pointer)) {
                 guard plan.matches(origin,binding:speechScreen,hit:current), canDirect(origin) else {
                     pointerDriver.cancel()
                     finish("Target changed")
@@ -279,7 +283,7 @@ extension ScreenBinding {
                 }
                 performPointer(plan)
             } else {
-                pointerCommand(.drag(dx,dy),pid:origin.pid,expectedSource:current)
+                pointerCommand(.drag(dx,dy),pid:origin.pid,fromVoice:true,expectedSource:current)
             }
             return
         }
@@ -289,7 +293,8 @@ extension ScreenBinding {
             guard let info, CFEqual(expected.element,current), expected.frame == info.frame, expected.labels == info.labels,
                   expected.role == info.role else { finish("Target changed"); return }
         }
-        guard let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid,highlight:highlight),
+        let source:PointerDriver.Source = action == .press(.here) ? .spoken(speechTargets?.pointer) : .resolved
+        guard let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid,source:source,highlight:highlight),
               plan.matches(origin,binding:speechScreen,hit:current), canDirect(origin),
               let fresh = ControlLookup.hit(location,app:app,window:window), CFEqual(fresh,current) else {
             pointerDriver.cancel()

@@ -374,7 +374,7 @@ import Cocoa
         model.pointerVisible = true
     }
 
-    func pointerCommand(_ action:PointerCommand,pid:pid_t,expectedSource:AXUIElement? = nil) {
+    func pointerCommand(_ action:PointerCommand,pid:pid_t,fromVoice:Bool,expectedSource:AXUIElement? = nil) {
         desktop.cancel()
         let screens = NSScreen.screens
         guard let screen = screens.first(where:{ $0.frame.contains(pointerPoint) }) ?? NSScreen.main else { return }
@@ -400,8 +400,8 @@ import Cocoa
         case .cell(let n): point = Drive.point(n,in:area)
         case .move(let dx,let dy): point = Drive.clamp(CGPoint(x:point.x+CGFloat(dx),y:point.y+CGFloat(dy)),in:area)
         case .click, .drag:
-            if model.continuous {
-                guard let origin = speechOrigin, speechScreenMatches(origin,checkPointer:true) else {
+            if fromVoice {
+                guard speechTargets?.pointer != nil, let origin = speechOrigin, speechScreenMatches(origin,checkPointer:true) else {
                     finish("Target changed. Please repeat")
                     return
                 }
@@ -421,11 +421,12 @@ import Cocoa
                 report("Allow desktop control in Settings, then try again.")
                 return
             }
-            guard pid == front, let plan = pointerDriver.prepare(start:point,end:end,pid:pid) else {
+            let source:PointerDriver.Source = fromVoice ? .spoken(speechTargets?.pointer) : .resolved
+            guard pid == front, let plan = pointerDriver.prepare(start:point,end:end,pid:pid,source:source) else {
                 finish("Choose a front window")
                 return
             }
-            if model.continuous {
+            if fromVoice {
                 guard let origin = speechOrigin, appWorkspace.active == origin,
                       speechScreenMatches(origin,checkPointer:true),
                       plan.matches(origin,binding:speechScreen,hit:expectedSource) else {

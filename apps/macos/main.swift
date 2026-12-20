@@ -70,9 +70,10 @@ final class Strip: NSPanel {
     private(set) var spokenSearchID:UUID?
     var offerTimeout: Task<Void,Never>?
     var speechOrigin: AppIdentity? {
-        didSet { if speechOrigin == nil { speechScreen = nil } }
+        didSet { if speechOrigin == nil { speechScreen = nil; speechTargets = nil } }
     }
     private(set) var speechScreen:ScreenBinding?
+    private(set) var speechTargets:PointerDriver.SpeechTargets?
     var observationID: UUID?
     var observationTask: Task<Void,Never>?
     var pairReceipt: UUID?
@@ -195,13 +196,25 @@ final class Strip: NSPanel {
         spokenSearchID = searchOffer?.id
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
+        captureSpeechScreen()
+    }
+
+    private func captureSpeechScreen() {
         let window = LearningScreen.frontWindowSnapshot(voiceTarget)
         speechWindowID = window?.id
         speechScreen = window.flatMap {
             ScreenBinding(window:$0,displays:ScreenBinding.currentDisplays(),
                           pointer:pointerPoint,visible:model.pointerVisible)
         }
-        bindEditorOrigin()
+        let deadline = ContinuousClock.now.advanced(by:.milliseconds(24))
+        if model.continuous { bindEditorOrigin() }
+        speechTargets = nil
+        if let screen = speechScreen, let origin = speechOrigin, origin.pid == voiceTarget,
+           (!model.continuous || !model.mode.teaching), !model.guided, !model.practice, !model.meetingLive,
+           !model.checking, !model.recovered, !island.exclusive, island.request == nil,
+           !island.paused, !island.reading, (!model.continuous || island.page == .compact) {
+            speechTargets = pointerDriver.capture(screen,origin:origin,deadline:deadline)
+        }
     }
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -1064,8 +1077,12 @@ final class Strip: NSPanel {
         spokenSearchID = nil
         spokenChapterID = nil
         voiceTarget = front
-        speechWindowID = handsFree || model.practice ? nil : LearningScreen.frontWindowID(voiceTarget)
-        if !model.practice && !model.continuous { desktop.capture(voiceTarget) } else { desktop.cancel() }
+        speechWindowID = nil
+        if !model.practice && !model.continuous {
+            speechOrigin = appWorkspace.active
+            captureSpeechScreen()
+            desktop.capture(voiceTarget)
+        } else { desktop.cancel() }
         model.heard = ""
         model.plan = handsFree ? (model.pause == .manual ? "Choose Finish" : "Pause or choose Finish") : "Release to run"
         model.samples = Array(repeating:0,count:53)
@@ -1155,7 +1172,7 @@ final class Strip: NSPanel {
         if let action = PointerCommand.parse(text) {
             guard !model.practice else { report("Practice is on. Pointer unchanged."); return }
             guideAfterLaunch = false
-            pointerCommand(action,pid:pid)
+            pointerCommand(action,pid:pid,fromVoice:fromVoice)
             return
         }
         if fromVoice, let suggestion = ChromeSuggestion.recognise(text) {

@@ -4,6 +4,16 @@ import Carbon
 /// Only an approved, short-lived plan can hold the shared Mac mouse button.
 /// All public points use AppKit screen coordinates. Quartz flips the Y axis.
 @MainActor final class PointerDriver {
+    struct SpeechTargets {
+        let pointer:PointerProof?
+        let scroll:PointerProof?
+    }
+
+    enum Source {
+        case spoken(PointerProof?)
+        case resolved
+    }
+
     struct Plan {
         let start: CGPoint
         let end: CGPoint?
@@ -18,6 +28,7 @@ import Carbon
         fileprivate let source: AXUIElement
         fileprivate let destination: AXUIElement?
         fileprivate let highlight: HighlightedButton?
+        fileprivate let proof:PointerProof?
 
         func matches(_ origin:AppIdentity, binding:ScreenBinding?, hit:AXUIElement?) -> Bool {
             app == origin && binding?.matches(window:.init(id:window.id,bounds:window.bounds),displays:displays) == true &&
@@ -99,8 +110,29 @@ import Carbon
         return hit
     }
 
-    func prepare(start:CGPoint,end:CGPoint?,pid:pid_t,highlight:HighlightedButton? = nil) -> Plan? {
+    /// A single deadline covers both possible points. No second chance
+    /// to acquire a replacement control after the words arrive.
+    func capture(_ screen:ScreenBinding, origin:AppIdentity, deadline:ContinuousClock.Instant) -> SpeechTargets? {
+        guard !active, !DirectControl.isProtected(origin.bundle),
+              ContinuousClock.now < deadline, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              NSEvent.pressedMouseButtons == 0 else { return nil }
+        let windows = Self.windows()
+        func read(_ point:CGPoint) -> PointerProof? {
+            guard let window = Self.target(point,in:windows,pid:origin.pid),
+                  window.id == screen.window.id, window.bounds == screen.window.bounds,
+                  let proof = PointerProof.read(pid:origin.pid,point:point,deadline:deadline),
+                  proof.bounds.integral == window.bounds.integral else { return nil }
+            return proof
+        }
+        let pointer = screen.clickLocation.flatMap(read)
+        let scroll = screen.clickLocation == screen.scrollLocation ? pointer : read(screen.scrollLocation)
+        if let pointer, let scroll, !pointer.sameFocus(as:scroll) { return nil }
+        return SpeechTargets(pointer:pointer,scroll:scroll)
+    }
+
+    func prepare(start:CGPoint,end:CGPoint?,pid:pid_t,source:Source,highlight:HighlightedButton? = nil) -> Plan? {
         pending = nil
+        if case .spoken(nil) = source { return nil }
         let displays = ScreenBinding.currentDisplays()
         guard ScreenBinding.valid(displays), !active, NSEvent.pressedMouseButtons == 0, let app = Self.standardProcess(pid),
               let identity = MacWorkspace.identity(app), let name = app.localizedName,
@@ -112,6 +144,14 @@ import Carbon
         guard let window = Self.target(a,in:windows,pid:pid),
               Self.target(b,in:windows,pid:pid) == window,
               let hit = Self.element(a,pid:pid) else { return nil }
+        let proof:PointerProof?
+        switch source {
+        case .spoken(let original):
+            guard let original, original.point == a, original.hit == hit,
+                  original.bounds.integral == window.bounds.integral, original.current(pid:pid) else { return nil }
+            proof = original
+        case .resolved: proof = nil
+        }
         if let highlight {
             guard end == nil, highlight.origin == identity, highlight.window == window.id,
                   CFEqual(highlight.binding.node,hit) else { return nil }
@@ -119,7 +159,7 @@ import Carbon
         let destination = end == nil ? nil : Self.element(b,pid:pid)
         guard end == nil || (destination != nil && hypot(a.x-b.x,a.y-b.y) >= 4) else { return nil }
         let plan = Plan(start:start,end:end,name:name,pid:pid,deadline:now+15,app:identity,
-                        window:window,top:top,displays:displays,source:hit,destination:destination,highlight:highlight)
+                        window:window,top:top,displays:displays,source:hit,destination:destination,highlight:highlight,proof:proof)
         pending = plan.id
         return plan
     }
@@ -135,7 +175,7 @@ import Carbon
     /// Repeat the occlusion check after the final, potentially slow AX calls.
     func isCurrent(_ plan:Plan) -> Bool {
         pending == plan.id && !active && NSEvent.pressedMouseButtons == 0 &&
-            valid(plan,point:Self.quartz(plan.start,plan.top))
+            plan.proof?.current(pid:plan.pid) != false && valid(plan,point:Self.quartz(plan.start,plan.top))
     }
 
     private func event(_ type:CGEventType, at point:CGPoint) -> CGEvent? {
@@ -159,7 +199,7 @@ import Carbon
             else { completion(false); return }
         }
         // Approval can outlive a toolbar update, even when its AX handle is reused.
-        guard plan.highlight?.current(hit) != false,
+        guard plan.highlight?.current(hit) != false, plan.proof?.current(pid:plan.pid) != false,
               valid(plan,point:a), NSEvent.pressedMouseButtons == 0 else { completion(false); return }
         operation = plan.id
         if plan.end != nil {
@@ -229,7 +269,7 @@ import Carbon
         }
         let original = binding(22,window.bounds,display)
         let plan = Plan(start:point,end:nil,name:"Fixture",pid:100,deadline:now+1,app:origin,
-                        window:window,top:800,displays:[display],source:source,destination:nil,highlight:nil)
+                        window:window,top:800,displays:[display],source:source,destination:nil,highlight:nil,proof:nil)
         precondition(!driver.isCurrent(plan))
         precondition(plan.matches(origin,binding:original,hit:source))
         let other = ScreenBinding.Display(id:1,frame:frame,visible:frame,scale:1,rotation:0)
