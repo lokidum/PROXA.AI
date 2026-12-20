@@ -1,6 +1,14 @@
-# Proxa 0.92.0 | Build record
+# Proxa 0.93.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Window coverage during pointer actions
+
+Build 98 queries the Window Server in front-to-back order. Only a visible Proxa window that AppKit confirms ignores mouse events can be skipped as a coaching overlay. A malformed row stops traversal. The first normal window in the target process must contain both endpoints. Before pressing and at each drag step, clip the remaining path against foreground rectangles. A new obstruction stops the gesture and releases the button. Transparent third-party windows can block a valid action. Metadata checks cannot make input posting atomic or prove what the app did with the event.
+
+On this Mac the first panel position had one covered endpoint and the check stopped. Repositioning the fixture away from the centre allowed both endpoints to be verified. The test blocked a 6 pt interactive strip in both directions, allowed the click-through strip, blocked it when restored, then cleared it on dismissal. Window moves and resizes passed across two displays with two backing scales. No real input was posted. The runner reported no Accessibility trust. Real app hit tests, physical dragging, approval changes and Stop remain open.
+
+Local ./test.sh passed 9,186 core checks and the integration suites, including the new geometry fixtures. Development build, strict signature, notices and smoke passed. The synthetic Escape benchmark reported 0 failures in 100 trials. Another 100 working-state stops recorded 6.954 ms full event p95 and 26.527 ms maximum. tools/check-speech.sh returned 10. A generated Proxa stop cancelled on a variant in general recognition. Bare Stop, practice and rolling checks matched. No third-party code was added.
 
 ## Spoken pointer targets
 
@@ -17,6 +25,8 @@ Build 96 checks the focused window, control and nearest web area at the start of
 Before enumerating results, compare focus ancestry, window, web area, address and viewport. Compare again before publishing or dispatching. A tap uses the displayed list’s source. A spoken selection must also match the new utterance. Missing evidence cancels the request. The final check has a 24 ms budget. Test these budgets against real Chrome before claiming acceptance. No new third-party code.
 
 On this Apple silicon Mac, ./test.sh passed 9,180 core checks and desktop fixtures including same-URL tab replacement, changed focus and changed viewport before reading result rows. The signed build passed strict signature and notice checks and --smoke. The --stop-benchmark run passed 100 simulated Escape trials and 100 working-state stops with full event p95 6.157 ms and maximum 16.496 ms. tools/check-speech.sh returned 10 for safe cancellation on a variant of “Proxa stop”. Practice and rolling recognised it exactly. tools/check-drive-sequence.sh passed four simulated scenarios. All 24 listener restarts were under 13 ms. The simulator bypasses live Chrome. Physical Stop, microphone input, actual tab switching and live Canva remain open.
+
+Local ./test.sh passed 9,186 core checks and the integration suites, including the new geometry fixtures. Development build, strict signature, notices and smoke passed. The synthetic Escape benchmark reported 0 failures in 100 trials. Another 100 working-state stops recorded 6.954 ms full event p95 and 26.527 ms maximum. tools/check-speech.sh returned 10. A generated Proxa stop cancelled on a variant in general recognition. Bare Stop, practice and rolling checks matched. No third-party code was added.
 
 ## Spoken pointer targets on mixed displays
 

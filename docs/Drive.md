@@ -10,6 +10,10 @@ Guide and Learn can use one verified toolbar in a supported creative app. If the
 
 Keep the same control in place while speaking. If focus, the target or a native text selection changes, Proxa can stop a spoken click, drag or scroll before it starts. A busy app or a web text field may prevent verification. Check the target and try again. The check uses selection positions without reading the words. A hidden pointer or one at the screen edge can use the window centre for scrolling.
 
+## When a window covers your drag
+
+Keep the path clear between the two points. A narrow floating window can block the drag even if both ends are visible. If a window appears during a drag, Proxa can release the item early. Check where it landed before trying again. Proxa’s click-through pointer and teaching rings can stay visible.
+
 ## Moving between screens
 
 In continuous Drive, keep the window still while asking “What is this?”, “Where is Search?” or giving a pointer command. Proxa uses your mouse for “What is this?” and the blue pointer for “Click here”. If a window moves or the screen layout changes, point again and repeat the command. With the pointer hidden, scrolling uses the centre of the active window.

@@ -165,3 +165,7 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 97 | 0.92.0
 
 44% of the weighted MVP. Pointer identity and selection fixtures passed. Live click, drag approval, scroll, selection changes, blocked valid commands, physical Stop and microphone trials remain open. See [the release goal](NextGoal.md). Full release is unverified.
+
+## Build 98 | 0.93.0
+
+44% of the weighted MVP. Real Window Server coverage and mixed-scale checks passed with disposable panels. No physical clicks, drags or live voice commands were tested. Verify the receiving app, correct drop location, mid-gesture Stop and false refusals on busy desktops before awarding further points.
