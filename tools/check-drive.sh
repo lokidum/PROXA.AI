@@ -8,6 +8,7 @@ swiftc -j 4 -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules"
 cd "$work"
 # File output only. No speaker playback, microphone, desktop events or external requests.
 for phrase in "Proxa customise this template" "Proxa show Canva text" "Proxa add a heading" "Proxa add a text box" \
+    "Proxa change Canva text from coastal walks to ocean views" "Proxa undo Canva edit" "Proxa undo Canva" \
     "Proxa add a heading saying coastal walks" "Proxa add a text box saying open on Sunday" \
     "Show templates" "Hide templates" "Show Canva templates" "Open template two" "Dismiss templates" "Open Canva Instagram post templates" "Proxa open template about coastal walks" \
     "Open Chrome" "New tab" "Show results" "Open result two" "Proxa open result about coastal walks" "Proxa open the result about piano lessons" "Dismiss results" "Search for Canva" "Open the link" \

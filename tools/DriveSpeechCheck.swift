@@ -13,6 +13,9 @@ import Accelerate
         case canvaText = "Proxa show Canva text"
         case heading = "Proxa add a heading"
         case textBox = "Proxa add a text box"
+        case reviseCanva = "Proxa change Canva text from coastal walks to ocean views"
+        case undoShort = "Proxa undo Canva"
+        case undoCanva = "Proxa undo Canva edit"
         case dictatedHeading = "Proxa add a heading saying coastal walks"
         case dictatedTextBox = "Proxa add a text box saying open on Sunday"
         case instagram = "Open Canva Instagram post templates"
@@ -56,6 +59,11 @@ import Accelerate
             case .canvaText: return CanvaControl.parse(text) == .text
             case .heading: return CanvaControl.parse(text) == .heading
             case .textBox: return CanvaControl.parse(text) == .textBox
+            case .reviseCanva:
+                guard case .change(let before, var after) = CanvaRevision.parse(text) else { return false }
+                if let last = after.last, ".!?".contains(last) { after.removeLast() }
+                return before.lowercased() == "coastal walks" && after.lowercased() == "ocean views"
+            case .undoCanva, .undoShort: return CanvaRevision.parse(text) == .undo
             case .dictatedHeading, .dictatedTextBox:
                 guard case .insert(let control, var wording) = CanvaDictation.parse(text) else { return false }
                 if let last = wording.last, ".!?".contains(last) { wording.removeLast() }
