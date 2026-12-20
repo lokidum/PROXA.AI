@@ -74,7 +74,7 @@ final class Strip: NSPanel {
     private(set) var spokenSearchID:UUID?
     var offerTimeout: Task<Void,Never>?
     var speechOrigin: AppIdentity? {
-        didSet { if speechOrigin == nil { speechScreen = nil; speechTargets = nil; guideOnset = nil } }
+        didSet { if speechOrigin == nil { speechScreen = nil; speechTargets = nil; guideOnset = nil; dictationCapture.clear() } }
     }
     private(set) var speechScreen:ScreenBinding?
     var guidePreparation:Task<Void,Never>?
@@ -1106,6 +1106,7 @@ final class Strip: NSPanel {
     }
     func revokeWork() {
         ticket = UUID()
+        dictationCapture.cancelAll()
         desktop.cancel(clearUndo:true)
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }

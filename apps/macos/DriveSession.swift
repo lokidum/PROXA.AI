@@ -18,6 +18,7 @@ import Cocoa
         canvaArrival.cancel()
         cancelObservation()
         speechOrigin = nil
+        dictationCapture.cancelAll()
         clearSearchOffer()
         cancelPair()
         editorSession.cancel()

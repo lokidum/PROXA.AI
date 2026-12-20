@@ -48,7 +48,7 @@ These need a person, a microphone and a build with Accessibility allowed. Start 
 | Terminal | Shell prompt | “um ls dash la” | Draft keeps the words exactly as heard. Terminal is a protected app, so nothing is read or shaped |
 | Any password field | Password | “um hunter2” | Draft keeps the words exactly as heard, no override and no model |
 
-Also try, in Mail: “as a message, um tell Sam it is fine” (message format) and “verbatim, um tell Sam” (literal, “um” kept).
+Also try, in Mail: “as a message, um tell Sam it is fine” (message format), “verbatim, um tell Sam” (literal, “um” kept) and “please send the invoice as an email” (words unchanged, then “show wordings” offers the same text). Try “please call Mr Um at noon” in Notes (name kept). Try a private Chrome window, which must insert exactly as heard.
 
 A pass is the right shape for each row, every number, name, link and quote unchanged, “Proxa, show wordings” offering the spoken words, “Proxa, undo draft” removing the phrase, and a median of under 1.5 seconds from speech end to text. If the field label is not read (some web fields expose no label) the result falls back to clean prose, which is acceptable. Record any app where the format was wrong.
 

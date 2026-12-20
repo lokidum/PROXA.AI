@@ -69,12 +69,12 @@ import Foundation
         draft = updated
         driveDraftHistory = (model.revision,edit == .undo)
         note(event,reversible:edit != .undo)
-        if case .add(let phrase) = edit, let options = voice.deliveredDraft,
+        if let dictated, draft.latest == dictated.shaped {
+            let others = voice.deliveredDraft?.choices ?? []
+            if !rewriteDictation(dictated,others:others) { offerSpokenWording(dictated,others:others) }
+        } else if case .add(let phrase) = edit, let options = voice.deliveredDraft,
            options.original == phrase, draft.latest == phrase {
             offerWordings(options)
-        } else if let dictated, draft.latest == dictated.shaped {
-            offerSpokenWording(dictated, others:voice.deliveredDraft?.choices ?? [])
-            rewriteDictation(dictated)
         }
         feedback(message,success:true)
         if model.wordings != nil { bubble.showRetryCue("Say “Proxa, show wordings”") }

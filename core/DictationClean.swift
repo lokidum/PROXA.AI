@@ -6,12 +6,17 @@ enum DictationClean {
     private static let fillers = try! NSRegularExpression(
         pattern:"(?<![\\p{L}\\p{N}'’\\-])([Uu]m+|[Uu]h+|[Ee]rm?|[Aa]h|[Hh]mm+)(?![\\p{L}\\p{N}'’\\-])(?![!?]) *(,?)")
     private static let stutters: Set<String> = ["the", "a", "an", "to", "of", "in", "on", "at", "and", "or", "but", "i",
-                                                "we", "you", "he", "she", "it", "they", "my", "so", "for", "with"]
+                                                "we", "you", "he", "she", "it", "they", "my", "for", "with"]
+    private static let titles: Set<String> = ["mr", "mrs", "ms", "mx", "miss", "dr", "prof", "sir", "madam", "mister", "doctor",
+                                               "professor", "saint", "st"]
     private static let spaces = try! NSRegularExpression(pattern:"[ \\t]+")
     private static let strayStop = try! NSRegularExpression(pattern:",\\s*([.?!])(?![\\p{L}\\p{N}])")
     private static let spaceBefore = try! NSRegularExpression(pattern:"(?<!\\d) +([,.;:!?])(?![\\p{L}\\p{N}])")
 
     static func tidy(_ raw:String, english:Bool = true) -> String { run(raw, capitalise:true, english:english) }
+
+    /// For a field the app could not classify: remove fillers and stray spacing, but leave capitals alone.
+    static func plain(_ raw:String, english:Bool = true) -> String { run(raw, capitalise:false, english:english) }
 
     private static func run(_ raw:String, capitalise:Bool, english:Bool) -> String {
         let (masked, spans) = ProtectedTokens.mask(raw)
@@ -30,6 +35,11 @@ enum DictationClean {
         var result = ns
         for match in fillers.matches(in:line, range:NSRange(location:0, length:ns.length)).reversed() {
             let word = ns.substring(with:match.range(at:1))
+            // A capitalised word in the middle of a sentence, or one after a title, is a name, not a filler.
+            let before = ns.substring(to:match.range.location).trimmingCharacters(in:.whitespaces)
+            if let previous = before.split(separator:" ").last?.lowercased().trimmingCharacters(in:.punctuationCharacters),
+               titles.contains(previous) { continue }
+            if word.first?.isUppercase == true, let last = before.last, !".!?:\n".contains(last) { continue }
             if (word == "Er" || word == "Ah") && match.range(at:2).length == 0 { continue }
             if word.lowercased().hasPrefix("um") {
                 let after = ns.substring(from:match.range.location + match.range.length)

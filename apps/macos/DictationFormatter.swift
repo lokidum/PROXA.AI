@@ -11,97 +11,129 @@ enum DictationFormatter {
     static var rewriteEnabled: Bool { UserDefaults.standard.bool(forKey: rewriteKey) }
     static let rewriteLimit: Duration = .seconds(2)
 
-    private static func text(_ element: AXUIElement, _ keys: [String], limit: Int = 120) -> String? {
-        for key in keys {
-            guard let value: String = attribute(element, key) else { continue }
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return String(trimmed.prefix(limit)) }
+    /// One bounded read. Every element gets the short messaging timeout and every read checks the time budget.
+    private struct Reader {
+        let started = ProcessInfo.processInfo.systemUptime
+        let limit: TimeInterval
+        var inTime: Bool { ProcessInfo.processInfo.systemUptime - started < limit }
+        func get<T>(_ element: AXUIElement, _ key: String) -> T? {
+            guard inTime else { return nil }
+            AXUIElementSetMessagingTimeout(element, 0.05)
+            return attribute(element, key)
         }
-        return nil
-    }
-
-    private static func host(_ element: AXUIElement, budget: () -> Bool) -> String? {
-        func hostName(_ node: AXUIElement) -> String? {
-            if let url: URL = attribute(node, "AXURL") { return url.host?.lowercased() }
-            if let raw: String = attribute(node, "AXURL") { return URL(string: raw)?.host?.lowercased() }
+        func text(_ element: AXUIElement, _ keys: [String], limit: Int = 120) -> String? {
+            for key in keys {
+                guard let value: String = get(element, key) else { continue }
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return String(trimmed.prefix(limit)) }
+            }
             return nil
         }
+    }
+
+    private static func host(_ element: AXUIElement, _ reader: Reader) -> String? {
         var node = element
-        for _ in 0..<40 where budget() {
-            if attribute(node, "AXRole") as String? == "AXWebArea" { return hostName(node) }
-            guard let parent: AXUIElement = attribute(node, "AXParent") else { break }
+        for _ in 0..<40 {
+            if reader.get(node, "AXRole") as String? == "AXWebArea" {
+                if let url: URL = reader.get(node, "AXURL") { return url.host?.lowercased() }
+                if let raw: String = reader.get(node, "AXURL") { return URL(string: raw)?.host?.lowercased() }
+                return nil
+            }
+            guard let parent: AXUIElement = reader.get(node, "AXParent") else { break }
             node = parent
         }
         return nil
     }
 
-    private static func buttons(near field: AXUIElement, budget: () -> Bool) -> [String] {
+    private static func buttons(near field: AXUIElement, _ reader: Reader) -> [String] {
         var names = [String]()
         var visited = 0
         func scan(_ container: AXUIElement, depth: Int) {
-            guard depth >= 0, budget(), let children: [AXUIElement] = attribute(container, "AXChildren") else { return }
-            for child in children.prefix(40) where visited < 80 && names.count < 12 && budget() {
+            guard depth >= 0, let children: [AXUIElement] = reader.get(container, "AXChildren") else { return }
+            for child in children.prefix(40) where visited < 80 && names.count < 12 && reader.inTime {
                 visited += 1
-                let role: String? = attribute(child, "AXRole")
-                if role == "AXButton", let name = text(child, ["AXTitle", "AXDescription", "AXHelp"], limit: 40) {
+                let role: String? = reader.get(child, "AXRole")
+                if role == "AXButton", let name = reader.text(child, ["AXTitle", "AXDescription", "AXHelp"], limit: 40) {
                     names.append(name)
                 } else if role == "AXGroup" {
                     scan(child, depth: depth - 1)
                 }
             }
         }
-        guard let parent: AXUIElement = attribute(field, "AXParent") else { return [] }
+        guard let parent: AXUIElement = reader.get(field, "AXParent") else { return [] }
         scan(parent, depth: 1)
-        if names.isEmpty, let grandparent: AXUIElement = attribute(parent, "AXParent") { scan(grandparent, depth: 1) }
+        if names.isEmpty, let grandparent: AXUIElement = reader.get(parent, "AXParent") { scan(grandparent, depth: 1) }
         return names
     }
 
-    /// One bounded read of the focused field, its label, its window title, a browser host and nearby button names.
-    /// Returns nil for a protected app, the Proxa process or while secure input is on. A secure field is reported
-    /// by role only and nothing else about it is read. Never reads a field's value.
+    private static let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+    private static let secureRoles: Set<String> = ["AXSecureTextField", "AXSecureTextArea"]
+    private static let privateTitles = ["incognito", "private browsing", "private window", "private mode", "inprivate"]
+
+    /// One bounded read of the focused text field: its role, placeholder or label, whether it is a single line, a
+    /// browser host and nearby button names. Returns nil, meaning unknown, for a protected app, the Proxa process,
+    /// secure input, no Accessibility permission, an unreadable or non-text focus, a private browser window or a
+    /// read that ran out of time. A secure field is reported by role only. Never reads a value or the window title
+    /// beyond a private-window check.
     static func read(pid: pid_t, bundle: String, limit: TimeInterval = 0.3) -> WritingContext? {
-        guard pid > 0, pid != getpid(), !DirectControl.isProtected(bundle), !IsSecureEventInputEnabled() else { return nil }
-        var context = WritingContext(bundle: bundle)
-        guard AXIsProcessTrusted() else { return context }
-        let started = ProcessInfo.processInfo.systemUptime
-        let inTime = { ProcessInfo.processInfo.systemUptime - started < limit }
+        guard pid > 0, pid != getpid(), !DirectControl.isProtected(bundle), !IsSecureEventInputEnabled(),
+              AXIsProcessTrusted() else { return nil }
+        let reader = Reader(limit: limit)
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.05)
-        guard let field: AXUIElement = attribute(app, "AXFocusedUIElement") else { return context }
-        let role: String? = attribute(field, "AXRole")
-        let subrole: String? = attribute(field, "AXSubrole")
-        let secure: Set<String> = ["AXSecureTextField", "AXSecureTextArea"]
-        if secure.contains(role ?? "") || secure.contains(subrole ?? "") {
+        guard let field: AXUIElement = reader.get(app, "AXFocusedUIElement"),
+              let role: String = reader.get(field, "AXRole") else { return nil }
+        let subrole: String? = reader.get(field, "AXSubrole")
+        var context = WritingContext(bundle: bundle)
+        if secureRoles.contains(role) || secureRoles.contains(subrole ?? "") {
             context.fieldRole = "AXSecureTextField"
             return context
         }
-        context.fieldRole = subrole == "AXSearchField" ? subrole : role
-        context.singleLine = ["AXTextField", "AXComboBox", "AXSearchField"].contains(context.fieldRole ?? "")
-        context.fieldLabel = text(field, ["AXPlaceholderValue", "AXTitle", "AXDescription", "AXHelp"])
-        if inTime(), let window: AXUIElement = attribute(app, "AXFocusedWindow") {
-            context.windowTitle = text(window, ["AXTitle"])
-            if let document: String = attribute(window, "AXDocument"), let name = URL(string: document)?.host,
+        guard textRoles.contains(role) else { return nil }
+        if let window: AXUIElement = reader.get(app, "AXFocusedWindow") {
+            let private1: Bool = reader.get(window, "AXPrivateBrowsing") ?? false
+            let private2: Bool = reader.get(window, "AXIncognito") ?? false
+            let title = (reader.text(window, ["AXTitle"], limit: 4096) ?? "").lowercased()
+            if private1 || private2 || privateTitles.contains(where: title.contains) { return nil }
+            if let document: String = reader.get(window, "AXDocument"), let name = URL(string: document)?.host,
                !name.isEmpty { context.host = name.lowercased() }
         }
-        if inTime(), let name = host(field, budget: inTime) { context.host = name }
-        if inTime() { context.nearbyButtons = buttons(near: field, budget: inTime) }
-        return context
+        context.fieldRole = subrole == "AXSearchField" ? subrole : role
+        context.singleLine = ["AXTextField", "AXComboBox", "AXSearchField"].contains(context.fieldRole ?? "")
+        context.fieldLabel = reader.text(field, ["AXPlaceholderValue", "AXTitle", "AXDescription", "AXHelp"])
+        if let name = host(field, reader) { context.host = name }
+        context.nearbyButtons = buttons(near: field, reader)
+        return reader.inTime ? context : nil
     }
 }
 
-/// The context read at speech onset, kept for one final transcript of the same app only.
+/// The context read at speech onset, kept for one final transcript of the same app and page only.
 @MainActor final class DictationCapture {
     private(set) var context: WritingContext?
     private var pid: pid_t = 0
+    private var bundle = ""
     private var generation = 0
+    /// Rotates on Stop and on every Drive restart. A rewrite requested in an earlier session can never land.
+    private(set) var session = UUID()
     var rewrite: Task<Void, Never>?
 
     func clear() { generation += 1; context = nil; pid = 0 }
 
+    /// Stop, end of Drive, revoked work: forget the context and cancel any rewrite in flight.
+    func cancelAll() {
+        clear()
+        rewrite?.cancel()
+        rewrite = nil
+        session = UUID()
+    }
+
     func begin(pid: pid_t, bundle: String?) {
         clear()
+        rewrite?.cancel()
+        rewrite = nil
         guard let bundle, pid > 0 else { return }
         self.pid = pid
+        self.bundle = bundle
         let mine = generation
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let read = DictationFormatter.read(pid: pid, bundle: bundle)
@@ -112,9 +144,13 @@ enum DictationFormatter {
         }
     }
 
+    /// The context for this utterance, but only if the same field and page are still focused.
     func take(for pid: pid_t) -> WritingContext? {
-        defer { clear() }
-        return self.pid == pid ? context : nil
+        let held = context, owner = self.pid, bundle = self.bundle
+        clear()
+        guard let held, owner == pid, let now = DictationFormatter.read(pid: pid, bundle: bundle, limit: 0.15),
+              now.fieldRole == held.fieldRole, now.fieldLabel == held.fieldLabel, now.host == held.host else { return nil }
+        return held
     }
 }
 
@@ -125,6 +161,10 @@ private let rewriteSystem = "You rewrite dictated text. You only rewrite. You ad
 
 extension OllamaPlanner: DictationRewriter {
     func rewrite(_ prompt: String, deadline: Duration) async throws -> String {
+        // Ollama routes names ending in cloud to a remote service even through loopback. Never for dictation.
+        guard !model.lowercased().contains("cloud") else { throw PlannerFailure.unavailable }
+        let tags = try await LoopbackHTTP.fetch(Self.tags, timeout: 1, limit: Self.limit)
+        guard Self.installed(tags, model: model) else { throw PlannerFailure.unavailable }
         let payload: [String: Any] = [
             "model": model, "stream": false, "think": false,
             "options": ["num_ctx": 4096, "temperature": 0, "num_predict": 200],
@@ -164,20 +204,21 @@ extension FoundationPlanner: DictationRewriter {
         dictationCapture.begin(pid: origin.pid, bundle: origin.bundle)
     }
 
-    /// The deterministic result for a phrase, or nil when no onset context applies, so the caller inserts it unchanged.
+    /// The deterministic result for a phrase, or nil when no onset context applies, so the caller inserts it
+    /// unchanged. Vocabulary is not applied here: Drive drafts never pass through the vocabulary router.
     func shapeDictation(_ phrase: String) -> DictationResult? {
         let pid = voiceTarget
         guard model.continuous, pid > 0, appWorkspace.active?.pid == pid, let context = dictationCapture.take(for: pid) else {
             dictationCapture.clear()
             return nil
         }
-        return DictationPipeline.run(phrase, context: context,
-                                     vocabulary: { [vocabulary = model.vocabulary] in vocabulary.applying(to: $0, limit: 1_000) })
+        let language = (voice.installed ?? Locale.current).language.languageCode?.identifier
+        return DictationPipeline.run(phrase, context: context, english: language == nil || language == "en")
     }
 
     /// Offers what was said as a wording, through the existing spoken wordings flow.
     func offerSpokenWording(_ result: DictationResult, others: [String] = []) {
-        guard result.changed, unchangedByDictionary(result.shaped) else { return }
+        guard unchangedByDictionary(result.shaped) else { return }
         let choices = DictationPipeline.wordings(for: result, others: others).filter { unchangedByDictionary($0) }
         guard !choices.isEmpty else { return }
         let list = DraftWordings(revision: model.revision, ticket: ticket,
@@ -188,14 +229,26 @@ extension FoundationPlanner: DictationRewriter {
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.expireWording(id) }
     }
 
-    /// Off by default. Asks a local model to rewrite within two seconds and keeps the answer only if every
-    /// protected token survives. The answer is data: it only replaces the latest draft phrase.
-    func rewriteDictation(_ result: DictationResult) {
-        guard DictationFormatter.rewriteEnabled, DictationPipeline.rewritable(result), !model.practice else { return }
+    /// The same guards as every other Drive draft edit, minus the microphone (Drive is already listening again) but
+    /// with no utterance begun, no wording choices open and no review waiting.
+    private var dictationEditAllowed: Bool {
+        model.continuous && model.mode == .selfDrive && !model.practice && !model.guided && !model.meetingLive &&
+        !model.meetingDraft && !model.checking && !model.recovered && model.input.isEmpty && island.request == nil &&
+        island.queued == nil && !island.exclusive && !island.paused && model.wordings == nil && wordingCapture == nil &&
+        !wordingOnly && speechOrigin == nil && (island.phase == .listening || island.phase == .thinking)
+    }
+
+    /// Off by default. Asks a local model to rewrite within two seconds and keeps the answer only if the gate in
+    /// `DictationPipeline.accept` passes. The answer is data: it only replaces the latest draft phrase. Wordings are
+    /// offered once the outcome is known, so a rewrite never clears an open wording offer.
+    /// Returns true when it took over offering wordings.
+    @discardableResult
+    func rewriteDictation(_ result: DictationResult, others: [String]) -> Bool {
+        guard DictationFormatter.rewriteEnabled, DictationPipeline.rewritable(result), !model.practice else { return false }
         dictationCapture.rewrite?.cancel()
+        let session = dictationCapture.session
         let revision = model.revision
-        let shaped = result.shaped
-        let prompt = DictationPipeline.rewritePrompt(spoken: result.spoken, format: result.format)
+        let prompt = DictationPipeline.rewritePrompt(spoken: result.body, format: result.format)
         dictationCapture.rewrite = Task { @MainActor [weak self] in
             let reply = try? await PlannerDeadline.run(DictationFormatter.rewriteLimit) {
                 for model in PlannerRouter().models {
@@ -204,14 +257,22 @@ extension FoundationPlanner: DictationRewriter {
                 }
                 throw PlannerFailure.unavailable
             }
-            guard let self, let reply, !Task.isCancelled, self.model.revision == revision, self.model.continuous,
-                  self.draft.latest == shaped else { return }
-            let accepted = DictationPipeline.accept(rewritten: reply, spoken: result.spoken, shaped: shaped)
-            var updated = self.draft
-            guard accepted != shaped, updated.replaceLatest(with: accepted) else { return }
-            self.draft = updated
-            self.driveDraftHistory = (self.model.revision, false)
-            self.note(.edited, reversible: true)
+            guard let self, !Task.isCancelled, self.dictationCapture.session == session, self.dictationEditAllowed,
+                  self.model.revision == revision, self.draft.latest == result.shaped else { return }
+            var final = result
+            if let reply {
+                let accepted = DictationPipeline.accept(rewritten: reply, spoken: result.body, shaped: result.shaped)
+                var updated = self.draft
+                if accepted != result.shaped, updated.replaceLatest(with: accepted) {
+                    self.draft = updated
+                    self.driveDraftHistory = (self.model.revision, false)
+                    self.note(.edited, reversible: true)
+                    final = DictationResult(format: result.format, transcript: result.transcript, spoken: result.spoken,
+                                            body: result.body, shaped: accepted, sensitive: false)
+                }
+            }
+            self.offerSpokenWording(final, others: others)
         }
+        return true
     }
 }
