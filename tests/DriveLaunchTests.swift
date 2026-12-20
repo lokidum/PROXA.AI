@@ -269,6 +269,17 @@ private func checkContextSearch() {
     for phrase in ["Notes", "in Notes", "try Note", "Proxa, try Apple Notes.", "search in Notes", "search Notes"] {
         check(ContextSearch.followUp(phrase) == "Notes","use a compatible local app")
     }
+    for phrase in ["Proxa try Finder", "Proxa, try that in Finder.", "Proxa search in Finder instead",
+                   "Proxa look in the Finder app", "Proxa, try Finder instead!"] {
+        check(ContextSearch.transferDestination(phrase) == "Finder","explicitly reuse a local search")
+    }
+    check(ContextSearch.transferDestination("Proxa look in my notes instead") == "Notes","local app alias")
+    for phrase in ["Finder", "Proxa Finder", "Proxa in Finder", "Proxa search Finder", "try Finder",
+                   "search in Finder", "Proxa try Finder or Notes", "Proxa try Finder then stop",
+                   "Proxa search in Chrome", "Proxa look in there", "Proxa! try Finder", "Proxa try Finder\n",
+                   "Proxa try Find\u{200B}er", "Proxa try Finder instead instead", "Proxa search in Notes for rent"] {
+        check(ContextSearch.transferDestination(phrase) == nil,"ambiguous or unsafe speech cannot reuse a query")
+    }
     check(ContextSearch.followUp("Preview") == "Preview","bare Preview follow-up")
     for phrase in ["open Notes","Notes then send","Proxa stop","Safari","Music","Maps","TextEdit","in Notes\n"] {
         check(ContextSearch.followUp(phrase) == nil,"reject unexpected follow-up")

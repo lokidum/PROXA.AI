@@ -208,7 +208,7 @@ enum NativeSearch {
             if state.field.kind == .reveal {
                 let tree = reader()
                 guard try live(state.field,tree:tree,focus:state.focus), current(state.field),
-                      ContinuousClock.now < tree.deadline,
+                      ContinuousClock.now < tree.deadline, authorised(),
                       AXUIElementPerformAction(state.field.node,kAXPressAction as CFString) == .success else { return .unavailable }
                 // The press is never retried, even if the animation is slow.
                 guard let revealed = try await readyField(pid,after:state,current:{ current() }),
@@ -220,14 +220,14 @@ enum NativeSearch {
             guard try live(field,tree:initial,focus:state.focus), current(field) else { return .unavailable }
             guard try initial.text(field.node,"AXValue") == "" else { return .occupied }
             if state.focus != field.node {
-                guard ContinuousClock.now < initial.deadline, setAttribute(field.node,"AXFocused",kCFBooleanTrue) else { return .unavailable }
+                guard current(field), ContinuousClock.now < initial.deadline, authorised(), setAttribute(field.node,"AXFocused",kCFBooleanTrue) else { return .unavailable }
                 try await Task.sleep(for:.milliseconds(100))
             }
             guard current(field), let before = await inspect(pid,status:true), before.field == field,
                   before.focus == field.node, current(field) else { return .unavailable }
             let final = reader()
             guard try live(field,tree:final,focus:field.node), try final.text(field.node,"AXValue") == "",
-                  current(field), ContinuousClock.now < final.deadline else { return .unavailable }
+                  current(field), ContinuousClock.now < final.deadline, authorised() else { return .unavailable }
             sent = true
             guard setAttribute(field.node,"AXValue",query as CFString) else { return .uncertain }
             try await Task.sleep(for:.milliseconds(120))

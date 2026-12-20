@@ -36,6 +36,18 @@ enum ContextSearch: Equatable, Sendable {
         return app(key)
     }
 
+    /// Reusing a previous query requires a deliberate, addressed destination.
+    /// A bare app name is still useful for identification, never for transfer.
+    static func transferDestination(_ raw:String) -> String? {
+        guard safe(raw), Drive.addressed(raw) != nil, Drive.validWake(raw),
+              !VoiceSession.interrupts(raw,driveInput:true) else { return nil }
+        var key = body(raw).lowercased()
+        guard let prefix = ["try that in ","try ","search in ","look in "].first(where:key.hasPrefix) else { return nil }
+        key.removeFirst(prefix.count)
+        if key.hasSuffix(" instead") { key.removeLast(" instead".count) }
+        return app(key)
+    }
+
     static func parse(_ raw:String) -> Self? {
         let text = body(raw)
         let lower = text.lowercased()

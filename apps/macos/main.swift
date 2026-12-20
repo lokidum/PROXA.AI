@@ -1040,7 +1040,7 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     @objc func stop() { interrupt("Stopped") }
     func routeVoiceFinal(_ text:String) {
-        if Drive.addressed(text) == nil || ContextSearch.followUp(text) == nil { clearSearchOffer() }
+        if ContextSearch.transferDestination(text) == nil { clearSearchOffer() }
         if Command.parse(text) == .stop { stop(); return }
         if wordingOnly || (WordingCommand.parse(text) != nil && !model.practice && !model.guided) {
             pointLesson.invalidateFollowUp()

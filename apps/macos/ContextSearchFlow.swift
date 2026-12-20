@@ -1,7 +1,17 @@
 import AppKit
 import Carbon
 
-struct SearchOffer {
+@MainActor struct SearchOffer {
+    let watch = SearchOfferWatch()
+    var cue:String {
+        let example = origin.name == "Finder" ? "Notes" : "Finder"
+        return "No results. Try another app? Say “Proxa, try " + example + "”"
+    }
+
+    func permitsTransfer(now:ContinuousClock.Instant = .now) -> Bool {
+        !watch.revoked && now < deadline
+    }
+
     let id = UUID()
     let origin:AppIdentity
     let window:CGWindowID
@@ -10,13 +20,13 @@ struct SearchOffer {
     let deadline:ContinuousClock.Instant
 
     func matches(_ active:AppIdentity?,window:CGWindowID?,now:ContinuousClock.Instant = .now) -> Bool {
-        now < deadline && active == origin && self.window == window
+        permitsTransfer(now:now) && active == origin && self.window == window
     }
 }
 
 @MainActor extension App {
     func clearSearchOffer() {
-        if searchOffer != nil && bubble.retryCue == "No results. Did you mean another app?" { bubble.clearRetryCue() }
+        if let searchOffer, bubble.retryCue == searchOffer.cue { bubble.clearRetryCue() }
         searchOffer = nil
         offerTimeout?.cancel()
         offerTimeout = nil
@@ -25,20 +35,24 @@ struct SearchOffer {
     private func offerAnotherApp(_ origin:AppIdentity, window:CGWindowID, field:NativeSearch.Field, query:String) {
         clearSearchOffer()
         let offer = SearchOffer(origin:origin,window:window,field:field,query:query,deadline:.now.advanced(by:.seconds(20)))
+        guard offer.watch.start(pid:origin.pid,field:field), offer.permitsTransfer() else {
+            bubble.showRetryCue("No results. Say the full search for another app")
+            return
+        }
         searchOffer = offer
         let id = offer.id
         offerTimeout = Task { [weak self] in
             for _ in 0..<40 {
                 do { try await Task.sleep(for:.milliseconds(500)) } catch { return }
                 guard let self, let current = self.searchOffer, current.id == id else { return }
-                if !self.pairAllowed || !current.matches(self.appWorkspace.active,window:LearningScreen.frontWindowID(origin.pid)) {
+                if !AXIsProcessTrusted() || !self.pairAllowed || !current.matches(self.appWorkspace.active,window:LearningScreen.frontWindowID(origin.pid)) {
                     self.clearSearchOffer()
                     return
                 }
             }
             if self?.searchOffer?.id == id { self?.clearSearchOffer() }
         }
-        bubble.showRetryCue("No results. Did you mean another app?",duration:.seconds(20))
+        bubble.showRetryCue(offer.cue,duration:.seconds(20))
     }
 
     func handleContextSearch(_ raw:String) -> Bool {
@@ -46,7 +60,7 @@ struct SearchOffer {
         var request = ContextSearch.parse(raw)
         if let offer = searchOffer {
             clearSearchOffer()
-            if Drive.addressed(raw) != nil, let next = ContextSearch.followUp(raw) {
+            if let next = ContextSearch.transferDestination(raw) {
                 guard spokenSearchID == offer.id, next != offer.origin.name, offer.matches(speechOrigin,window:speechWindowID),
                       offer.matches(appWorkspace.active,window:LearningScreen.frontWindowID(offer.origin.pid)) else {
                     waitForDrive()
@@ -100,7 +114,7 @@ struct SearchOffer {
         return true
     }
 
-    func searchInApp(_ run:DrivePairRun,identity:AppIdentity,pinned:ScreenBinding.Window) async {
+    func searchInApp(_ run:DrivePairRun,identity:AppIdentity,pinned:ScreenBinding.Window, transfer:SearchOffer? = nil) async {
         let window = pinned.id
         guard case .local(let query,_) = pairRun?.consume(id:run.id,active:appWorkspace.active,
                                                          now:ProcessInfo.processInfo.systemUptime),
@@ -108,7 +122,7 @@ struct SearchOffer {
         bubble.showRetryCue("Looking for Search in " + run.name)
         let outcome = await NativeSearch.enter(query,in:identity,window:window,expectedWindow:pinned) { [weak self] in
             guard let self else { return false }
-            return pairRun?.id == run.id && pairAllowed && voice.recording && voice.inputRunning &&
+            return transfer?.permitsTransfer() != false && pairRun?.id == run.id && pairAllowed && voice.recording && voice.inputRunning &&
                 ProcessInfo.processInfo.systemUptime < run.deadline
         }
         guard !Task.isCancelled, pairRun?.id == run.id else { return }

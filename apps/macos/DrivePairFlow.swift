@@ -122,6 +122,14 @@ import Carbon
         defer { limit.cancel() }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
+        if let transfer {
+            guard transfer.permitsTransfer() else {
+                cancelPair("Search changed. Please repeat the full search")
+                return
+            }
+            // Expected activation will move focus away from the source.
+            transfer.watch.detach()
+        }
         NSWorkspace.shared.openApplication(at:app.url,configuration:config) { result,error in
             DispatchQueue.main.async {
                 guard error == nil, let result, app.matches(result) else { callback.finish(); return }
@@ -147,7 +155,7 @@ import Carbon
                 guard await Task.detached(priority:.userInitiated,operation:{ app.valid() }).value,
                       pairReady(run), appWorkspace.active == identity,
                       LearningScreen.frontWindowSnapshot(identity.pid) == window else { return }
-                await searchInApp(run,identity:identity,pinned:window)
+                await searchInApp(run,identity:identity,pinned:window,transfer:transfer)
                 return
             }
             guard let chrome = targets.1 else { return }
@@ -230,6 +238,12 @@ import Carbon
         precondition(offer.matches(fake.origin,window:44))
         precondition(!offer.matches(fake.origin,window:45) && !offer.matches(fake.candidates.first,window:44))
         precondition(!offer.matches(fake.origin,window:44,now:offer.deadline))
+        let pending = SearchOffer(origin:fake.origin,window:44,field:field,query:"test",deadline:offer.deadline)
+        let consumed = pending
+        precondition(consumed.permitsTransfer())
+        pending.watch.revoke()
+        precondition(!consumed.permitsTransfer() && !consumed.matches(fake.origin,window:44))
+        precondition(offer.permitsTransfer() && !offer.permitsTransfer(now:offer.deadline))
         searchOffer = offer
         routeVoiceFinal("Proxa try Finder")
         precondition(searchOffer == nil && pairRun == nil && bubble.retryCue == "Please repeat the full search")
