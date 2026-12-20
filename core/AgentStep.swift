@@ -18,6 +18,16 @@ struct AgentStep: Codable, Equatable, Sendable {
         case ask, wait, undo, done
     }
 
+    /// Operations that move the front app, window or desktop on purpose. After
+    /// one of these is verified the screen the loop was bound to is gone, by
+    /// design, and the loop may bind to the new one. No other change qualifies.
+    var changesFront: Bool {
+        switch op {
+        case .open, .switchTo, .nextWindow, .chooseWindow, .desktop: return true
+        default: return false
+        }
+    }
+
     enum Argument: Equatable, Sendable {
         case element(Int), number(Int), word(String), text(String), list([String])
     }

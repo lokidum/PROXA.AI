@@ -20,7 +20,7 @@ struct AgentHistory: Sendable {
 }
 
 enum AgentStopReason: String, CaseIterable, Sendable {
-    case done, stepLimit, timeLimit, failures, invalid, cancelled, refused
+    case done, stepLimit, timeLimit, failures, invalid, cancelled, refused, appLimit
     var message: String {
         switch self {
         case .done: return "Finished"
@@ -30,6 +30,7 @@ enum AgentStopReason: String, CaseIterable, Sendable {
         case .invalid: return "I couldn’t work out a safe step, so I stopped"
         case .cancelled: return "Stopped"
         case .refused: return "I can’t do that here"
+        case .appLimit: return "I stopped after changing windows 3 times. Say what to do next"
         }
     }
 }
@@ -41,14 +42,19 @@ struct AgentBudget: Sendable {
     static let wallClock: Duration = .seconds(60)
     static let maxFailures = 2
     static let maxRepairs = 1
+    /// How often one loop may follow its own app or window change.
+    static let maxRebinds = 3
 
     let start: ContinuousClock.Instant
     private(set) var steps = 0
     private(set) var failures = 0
+    private(set) var rebinds = 0
     init(now: ContinuousClock.Instant = .now) { start = now }
 
     mutating func recordStep() { steps += 1 }
     mutating func recordFailure() { failures += 1 }
+    var canRebind: Bool { rebinds < Self.maxRebinds }
+    mutating func recordRebind() { rebinds += 1 }
     func remaining(_ now: ContinuousClock.Instant) -> Duration { Self.wallClock - (now - start) }
 
     func verdict(now: ContinuousClock.Instant, cancelled: Bool = false) -> Verdict {

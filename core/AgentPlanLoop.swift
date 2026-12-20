@@ -26,6 +26,14 @@ struct AgentLoopEffects {
     var tell: @MainActor (String) -> Void
     /// Reference notes for the app on screen. Data for the prompt only.
     var pack: @MainActor (ScreenSnapshot) -> AppPack? = { _ in nil }
+    /// Called only after the executor verified an open, switchTo, nextWindow,
+    /// chooseWindow or desktop step that this loop performed, so `live` may
+    /// now be false against the old binding. The caller must check the new
+    /// front app and window itself (allowed, not protected, stable, the one
+    /// the step aimed for), bind `live`, `read` and `perform` to it, and
+    /// return true. Returning false, or a `live` that is still false, ends the
+    /// loop. The default never rebinds, so the loop ends as it always did.
+    var rebind: @MainActor (AgentStep) async -> Bool = { _ in false }
 }
 
 struct AgentLoopResult: Equatable, Sendable {
@@ -85,6 +93,8 @@ enum AgentPlanLoop {
                 let name = AgentPlan.clean(twin.label, limit: 60) ?? "that name"
                 return end(.done, "I can see \(twin.count) controls called “\(name)”. Say which one, for example the first or the last.")
             }
+            // Decided before acting: a fourth change of app or window is never performed.
+            if step.changesFront && !budget.canRebind { return end(.appLimit) }
             let line = AgentPlan.describe(step, in: screen)
             if loops.repeated(step, in: screen) {
                 budget.recordFailure()
@@ -104,6 +114,17 @@ enum AgentPlanLoop {
             let source = AgentStepSource.planner(grounded: AgentPlan.grounded(bound, goal: goal, snapshot: fresh),
                                                  until: budget.start + AgentBudget.wallClock)
             let outcome = await e.perform(bound, fresh, source)
+            if case .verified(let detail) = outcome, step.changesFront, !e.live() {
+                // This step moved the front app or window on purpose, so the
+                // old binding going stale is expected. Any other change, or
+                // any outcome that is not verified, still ends the loop below.
+                // A step that left the old binding intact needs no rebind.
+                guard await e.rebind(step), e.live() else { return end(.cancelled) }
+                budget.recordRebind()
+                history.record(AgentTurn(step: line, outcome: "verified: " + detail))
+                loops = AgentLoopGuard()
+                continue
+            }
             guard e.live() else { return end(.cancelled) }
             switch outcome {
             case .cancelled:

@@ -35,6 +35,29 @@ func checkAgentPlan() {
         check(!m.isEmpty && m.count <= 80 && !m.contains("\u{2014}") && !m.contains("\u{2013}"),"plain message \(reason)")
     }
 
+    // Front changes: exactly five operations, three rebinds at most.
+    let moving:Set<AgentStep.Op> = [.open,.switchTo,.nextWindow,.chooseWindow,.desktop]
+    for op in AgentStep.Op.allCases {
+        let args:[Any]
+        switch op {
+        case .open,.switchTo: args = ["Safari"]
+        case .chooseWindow: args = [2]
+        case .desktop: args = ["next"]
+        case .nextWindow: args = []
+        default: continue
+        }
+        let probe = screen(["Back"])
+        check(try! AgentStep.decode(Data(wire(probe,op.rawValue,args).utf8)).changesFront == moving.contains(op),"changesFront \(op.rawValue)")
+    }
+    for (op,args):(String,[Any]) in [("press",[0]),("menu",[["File","New"]]),("quit",["Safari"]),("hide",["Safari"]),("closeWindow",[]),("moveToDisplay",[2]),("done",["ok"])] {
+        check(!(try! AgentStep.decode(Data(wire(screen(["Back"]),op,args).utf8))).changesFront,"\(op) is not a front change")
+    }
+    var hops = AgentBudget(now:start)
+    check(hops.canRebind && hops.rebinds == 0,"fresh budget can rebind")
+    for _ in 0..<AgentBudget.maxRebinds { hops.recordRebind() }
+    check(!hops.canRebind && hops.rebinds == 3,"three rebinds then none")
+    check(hops.verdict(now:start) == .proceed,"rebinds alone do not spend steps")
+
     // History bound.
     var history = AgentHistory()
     for i in 0..<15 { history.record(AgentTurn(step:"step \(i)",outcome:"ok")) }

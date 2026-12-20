@@ -42,6 +42,12 @@ import Foundation
         var told:[String] = []
         var prompts:[String] = []
         var pack:AppPack?
+        // Front changes: stale means the loop's binding no longer matches the front app.
+        var stale = false
+        var intrude = false
+        var rebound:[AgentStep.Op] = []
+        var allowRebind = true
+        var staysBound = false
         init(_ screens:[S]) { self.screens = screens }
         var current:S { screens[min(position,screens.count-1)] }
 
@@ -72,6 +78,7 @@ import Foundation
             guard permit.consume(s,active:origin,evidence:evidence,reviewed:risk == .consequential && approve) else { return .refused }
             ran.append((step,risk))
             position += 1
+            if (step.changesFront && !staysBound) || intrude { stale = true }
             return .verified(detail)
         }
     }
@@ -80,11 +87,12 @@ import Foundation
 
     @MainActor static func run(_ world:World, goal:String = "Help me", replies:[Reply],
                                live:(@MainActor (Int) -> Bool)? = nil,
+                               rebinds:Bool = true,
                                clock:(@MainActor (Int) -> ContinuousClock.Instant)? = nil) async -> AgentLoopResult {
         var turn = 0, checks = 0, ticks = 0
         let base = ContinuousClock.now
         let effects = AgentLoopEffects(
-            live: { checks += 1; return live?(checks) ?? true },
+            live: { checks += 1; return !world.stale && (live?(checks) ?? true) },
             now: { ticks += 1; world.now = clock?(ticks) ?? base; return world.now },
             read: { _ in world.current },
             model: { prompt, deadline in
@@ -99,7 +107,13 @@ import Foundation
             },
             perform: { step,s,source in world.perform(step,s,source) },
             tell: { world.told.append($0) },
-            pack: { _ in world.pack })
+            pack: { _ in world.pack },
+            rebind: rebinds ? { step in
+                world.rebound.append(step.op)
+                guard world.allowRebind else { return false }
+                world.stale = false
+                return true
+            } : { _ in false })
         return await AgentPlanLoop.run(goal:goal,effects:effects)
     }
 
@@ -327,6 +341,70 @@ import Foundation
         return cases.count + 2
     }
 
+    /// After a verified app or window change that the loop made itself, the loop
+    /// binds to the new front and goes on. Any other change still ends it.
+    @MainActor static func continuity() async -> Int {
+        func done(_ s:S) -> String { wire(s,"done",["Finished the task"]) }
+        var count = 0
+        let cases:[(op:String,args:[Any],goal:String)] = [
+            ("open",["Safari"],"open Safari then go back"),("switchTo",["Safari"],"switch to Safari then go back"),
+            ("nextWindow",[],"next window then go back"),("chooseWindow",[2],"choose window 2 then go back"),
+            ("desktop",["next"],"go to the next desktop then go back")]
+        for c in cases {
+            let world = World([buttons(["Back","Forward"]),buttons(["Back","Forward","Later"]),buttons(["Back","Forward","Later","More"])])
+            world.navigation = true
+            let result = await run(world,goal:c.goal,replies:[.text { wire($0,c.op,c.args) },.text { wire($0,"press",[0]) },.text(done)])
+            expect(result.reason == .done && result.steps == 2 && world.ran.count == 2,"continues after \(c.op)")
+            expect(world.rebound.map(\.rawValue) == [c.op],"rebinds once after \(c.op)")
+            expect(world.told.last == "Finished: Finished the task","finishes after \(c.op)")
+            expect(world.prompts.count == 3 && world.prompts[1].contains("verified"),"next prompt sees the verified change \(c.op)")
+            count += 1
+        }
+        // A step that is not a front change never rebinds. The same drift still ends the loop.
+        let drift = World([buttons(["Back","Forward"]),buttons(["Back","Forward","Later"])])
+        drift.navigation = true
+        drift.intrude = true
+        let ended = await run(drift,replies:[.text { wire($0,"press",[0]) },.text(done)])
+        expect(ended.reason == .cancelled && drift.rebound.isEmpty && drift.ran.count == 1,"a change the loop did not cause ends it")
+        expect(ended.message == AgentStopReason.cancelled.message && !drift.told.contains(AgentStopReason.cancelled.message),"silent end")
+        count += 1
+        // The change is verified but the caller refuses the new front.
+        let refused = World([buttons(["Back"]),buttons(["Back","Forward"])])
+        refused.allowRebind = false
+        let denied = await run(refused,goal:"open Safari",replies:[.text { wire($0,"open",["Safari"]) },.text(done)])
+        expect(denied.reason == .cancelled && refused.rebound == [.open] && refused.ran.count == 1 && refused.prompts.count == 1,"refused rebind ends the loop")
+        count += 1
+        // No rebind effect at all: the loop ends exactly as it did before.
+        let plain = World([buttons(["Back"]),buttons(["Back","Forward"])])
+        let before = await run(plain,goal:"open Safari",replies:[.text { wire($0,"open",["Safari"]) },.text(done)],rebinds:false)
+        expect(before.reason == .cancelled && plain.prompts.count == 1,"default effects never rebind")
+        count += 1
+        // The old binding still holding means no rebind is needed.
+        let same = World([buttons(["Back"]),buttons(["Back","Forward"])])
+        same.staysBound = true
+        let kept = await run(same,goal:"open Safari",replies:[.text { wire($0,"open",["Safari"]) },.text(done)])
+        expect(kept.reason == .done && same.rebound.isEmpty && same.ran.count == 1,"an unchanged front needs no rebind")
+        count += 1
+        // Stop during the rebind: the new context is not live.
+        let stopped = World([buttons(["Back"]),buttons(["Back","Forward"])])
+        let gone = await run(stopped,goal:"open Safari",replies:[.text { wire($0,"open",["Safari"]) },.text(done)],
+                             live:{ _ in stopped.rebound.isEmpty })
+        expect(gone.reason == .cancelled && stopped.ran.count == 1 && stopped.rebound == [.open] && stopped.prompts.count == 1,"a stop at the rebind ends the loop")
+        count += 1
+        // A refused or unverified front change never rebinds.
+        let blocked = World([buttons(["Back"])])
+        let nope = await run(blocked,goal:"open Safari",replies:[.text { wire($0,"open",["Terminal"]) }])
+        expect(blocked.rebound.isEmpty && nope.reason != .done,"an unverified change does not rebind")
+        count += 1
+        // At most three rebinds. The fourth change is not performed.
+        let hop = World((0..<8).map { buttons(["Back","Forward"] + (0...$0).map { "Page \($0)" }) })
+        let hopped = await run(hop,goal:"next window",replies:[.text { wire($0,"nextWindow",[]) }])
+        expect(hopped.reason == .appLimit && hop.ran.count == AgentBudget.maxRebinds && hop.rebound.count == AgentBudget.maxRebinds,"three rebinds then stop")
+        expect(hopped.message == AgentStopReason.appLimit.message && hop.told.last == hopped.message,"limit is announced")
+        count += 1
+        return count
+    }
+
     /// A pack is data. Whatever its hints, menus and shortcuts say, no step may
     /// gain an operation, skip grounding, skip review or lose a block.
     @MainActor static func hostilePacks() async -> Int {
@@ -451,10 +529,11 @@ import Foundation
     @MainActor static func main() async {
         let goals = await scripted()
         let hostile = await injections() + hostilePacks()
+        let moves = await continuity()
         await planners()
-        expect(goals >= 30 && hostile >= 40,"coverage")
+        expect(goals >= 30 && hostile >= 40 && moves >= 9,"coverage")
         if failures == 0 {
-            print("Agent loop: \(goals) scripted goals and \(hostile) injection fixtures passed")
+            print("Agent loop: \(goals) scripted goals and \(hostile) injection fixtures passed, \(moves) continuity cases")
         } else {
             print("Agent loop: \(failures) failures")
             exit(1)
