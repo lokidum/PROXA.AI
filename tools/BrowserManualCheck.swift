@@ -919,6 +919,48 @@ import Foundation
             let result = try? BrowserManual.collectResults(tree)
             precondition(result == nil, "Invalid result was accepted")
         }
+        func canva(_ page:CanvaPage = .home) -> Fixture {
+            let tree = example()
+            tree.parents[2] = 0
+            tree.url = BrowserCommand.searchCanva(page,follow:true).destination.absoluteString
+            tree.addresses[21] = BrowserCommand.canva(page).destination.absoluteString
+            tree.titles[21] = page.rawValue
+            return tree
+        }
+        for requested in CanvaPage.allCases {
+            let tree = canva(requested)
+            let focus = try BrowserManual.resultFocus(tree)!
+            let snapshot = try BrowserManual.snapshot(tree)
+            let hit = try BrowserManual.boundCanvaHit(tree,focus:focus,snapshot:snapshot,page:requested)
+            precondition(hit?.url == BrowserCommand.canva(requested).destination)
+        }
+        precondition(BrowserManual.canvaQuery("https://www.google.com.au/search?q=Canva+templates&hl=en",page:.templates))
+        for bad in ["Canva%2Btemplates","Canva+templates+free","Canva+templates&q=Canva+templates","canva+templates"] {
+            precondition(!BrowserManual.canvaQuery("https://www.google.com/search?q=" + bad,page:.templates))
+        }
+        let sample = canva()
+        let anchor = try BrowserManual.resultFocus(sample)!
+        let origin = try BrowserManual.snapshot(sample)
+        for change:(Fixture)->Void in [
+            { $0.active = 3 }, { $0.privateMode = true }, { $0.frames[2] = CGRect(x:5,y:5,width:300,height:250) },
+            { $0.secondURL = google }, { $0.url = youtube }, { $0.addresses[21] = "https://www.canva.com.evil.org/" },
+            { $0.addresses[21] = "https://www.canva.com/?ad=yes" }, { $0.titles[21] = "Canvas" },
+            { $0.titles[21] = "Sponsored Canva" }, { $0.descriptions[21] = "Different label" },
+            { $0.titles[20] = "Unrelated" }, { $0.links[2] = [20,20] },
+            { $0.links[2] = [20,4]; $0.selectors[4] = "Sponsored" },
+            { $0.links[2] = [20,3]; $0.tags[3] = "dialog" },
+            { $0.links[2] = [20,3]; $0.modalNodes.insert(3) },
+            { $0.links[2] = [20,3]; $0.subroles[3] = "AXApplicationDialog" },
+            { $0.links[21] = [4]; $0.selectors[4] = "Other destination"; $0.frames[4] = $0.frames[21] },
+            { $0.links[21] = [4]; $0.titles[21] = nil; $0.selectors[4] = "Canva"
+              $0.frames[4] = CGRect(x:10,y:65,width:70,height:20) }
+        ] {
+            let tree = canva()
+            change(tree)
+            let hit = try? BrowserManual.boundCanvaHit(tree,focus:anchor,snapshot:origin,page:.home)
+            precondition(hit == nil,"Unexpected Canva match")
+        }
+        print("Official Canva search identity, unique visible result, labels, ads and dialogs passed")
         let original = example()
         original.parents[2] = 0
         let focus = try BrowserManual.resultFocus(original)!

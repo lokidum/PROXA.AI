@@ -461,51 +461,150 @@ extension BrowserManual {
         return title.isEmpty || title.count > 240 ? nil : title
     }
 
+    static func canvaQuery(_ address:String, page:CanvaPage) -> Bool {
+        // Decode form spaces before percent escapes, so a literal %2B stays a plus.
+        guard engine(address) == .google,
+              let query = URLComponents(string:address.replacingOccurrences(of:"+",with:"%20"))?.queryItems,
+              let value = query.first(where: { $0.name == "q" })?.value else { return false }
+        return value == page.rawValue
+    }
+
+    private static func sponsored(_ raw:String) -> Bool {
+        let words = raw.prefix(1024).lowercased().split { !$0.isLetter }
+        return words.contains { ["sponsored","promoted","advertisement","ad","ads"].contains($0) }
+    }
+
+    private static func appropriateCanvaTitle(_ title:String, page:CanvaPage) -> Bool {
+        let words = Set(title.lowercased().split { !$0.isLetter })
+        guard words.contains("canva"), !sponsored(title) else { return false }
+        switch page {
+        case .home: return true
+        case .templates: return words.contains("templates")
+        case .instagram: return words.contains("instagram") && words.contains("templates")
+        case .posters: return !words.isDisjoint(with:["poster","posters"]) && words.contains("templates")
+        case .presentations: return !words.isDisjoint(with:["presentation","presentations"]) && words.contains("templates")
+        }
+    }
+
+    static func boundCanvaHit<T:ObservationTree>(_ tree:T, focus:ResultFocus<T.Node>,
+                                                snapshot:Snapshot<T.Node>, page:CanvaPage) throws -> ResultRow? {
+        guard canvaQuery(snapshot.address,page:page), focus.window == snapshot.window, focus.area == snapshot.area,
+              try resultFocus(tree) == focus,
+              let row = try collectResults(tree,expected:snapshot,official:page)?.rows.first,
+              try resultFocus(tree) == focus else { return nil }
+        try Task.checkCancellation()
+        return row
+    }
+
+    @MainActor static func canvaHit(pid:pid_t, binding:ResultBinding, page:CanvaPage) async -> ResultRow? {
+        await readPage(pid:pid,chromeOnly:true) { tree in
+            try boundCanvaHit(tree,focus:binding.focus,snapshot:binding.page,page:page)
+        }
+    }
+
     /// Only a visible heading paired with a visible link is a choice. Chrome
     /// can nest either role inside the other, with groups between them.
     static func collectResults<T: Tree>(
-        _ tree: T, expected:Snapshot<T.Node>? = nil
+        _ tree: T, expected:Snapshot<T.Node>? = nil, official:CanvaPage? = nil
     ) throws -> ResultPage? {
         try Task.checkCancellation()
         let page = try snapshot(tree)
         guard expected == nil || expected == page else { return nil }
         guard let engine = engine(page.address) else { return nil }
+        if let official, !canvaQuery(page.address,page:official) { return nil }
+        let canonical = official.map { BrowserCommand.canva($0).destination.absoluteString }
+        var officialLinks = 0
         typealias Link = (url: URL, frame: CGRect, title: String?)
         typealias Heading = (frame: CGRect, title: String?)
         let budget = 1_280
-        var stack: [(T.Node, Link?, Heading?)] = try tree.children(page.area, limit: budget).reversed().map { ($0, nil, nil) }
+        var stack: [(T.Node, Link?, Heading?, ResultRow?)] = try tree.children(page.area, limit: budget).reversed().map { ($0, nil, nil, nil) }
         var count = stack.count
         var rows = [ResultRow]()
-        while let (node, inheritedLink, inheritedHeading) = stack.popLast() {
+        while let (node, inheritedLink, inheritedHeading, labelledRow) = stack.popLast() {
             try Task.checkCancellation()
-            guard let role = try tree.text(node, "AXRole"), contentRoles.contains(role),
-                  try safe(tree, node) else { continue }
+            guard try !tree.flag(node,"AXHidden"), let role = try tree.text(node,"AXRole") else { continue }
+            let subrole = try tree.text(node,"AXSubrole") ?? ""
+            guard !["AXDialog","AXSheet","AXSystemDialog"].contains(role), !subrole.contains("Dialog"),
+                  try !tree.flag(node,"AXModal"), try tree.text(node,"AXDOMTag")?.lowercased() != "dialog" else { return nil }
+            guard contentRoles.contains(role), try safe(tree, node) else { continue }
+            if official != nil {
+                // Inspect exposed ad markers on visible, non-editable content only.
+                // No page text is retained beyond this request.
+                let bounds = try tree.frame(node)
+                if let bounds, !bounds.intersects(page.viewport) { continue }
+                if role == "AXStaticText" {
+                    guard let bounds, !bounds.isEmpty, page.viewport.contains(bounds) else { continue }
+                    if let raw = try tree.text(node,"AXValue") {
+                        guard !sponsored(raw) else { return nil }
+                        if let labelledRow {
+                            guard bounds.intersects(labelledRow.frame), let text = resultTitle(raw),
+                                  labelledRow.title.lowercased().contains(text.lowercased()) else { return nil }
+                        }
+                    }
+                }
+                for key in ["AXTitle","AXDescription"] {
+                    if let raw = try tree.text(node,key), sponsored(raw) { return nil }
+                }
+            }
             var link = inheritedLink
             var heading = inheritedHeading
             if role == "AXLink" || role == "AXHeading" {
                 guard let frame = try tree.frame(node), !frame.isEmpty, page.viewport.contains(frame) else { continue }
-                let title = try resultTitle(tree.text(node, "AXTitle")) ?? resultTitle(tree.text(node, "AXDescription"))
+                let name = try tree.text(node,"AXTitle")
+                let description = try tree.text(node,"AXDescription")
+                let title = resultTitle(name) ?? resultTitle(description)
+                if official != nil {
+                    for raw in [name,description].compactMap({ $0 }) where !raw.isEmpty {
+                        guard let label = resultTitle(raw), label.lowercased() == title?.lowercased() else { return nil }
+                    }
+                }
                 if role == "AXLink" {
                     guard link == nil, let raw = try tree.text(node, "AXURL"),
                           let url = destination(raw, engine: engine) else { continue }
+                    if raw == canonical {
+                        officialLinks += 1
+                        guard officialLinks == 1 else { return nil }
+                    }
                     link = (url, frame, title)
                 } else {
                     heading = (frame, title)
                 }
             } else if role == "AXStaticText" {
-                guard link != nil, heading != nil, let frame = try tree.frame(node), page.viewport.contains(frame) else { continue }
+                guard let link, let headingFrame = heading?.frame, let frame = try tree.frame(node),
+                      !frame.isEmpty, page.viewport.contains(frame),
+                      frame.intersects(headingFrame.intersection(link.frame)) else { continue }
                 heading?.title = try resultTitle(tree.text(node, "AXValue"))
             } else if let frame = try tree.frame(node), !frame.isEmpty, !frame.intersects(page.viewport) {
                 continue
             }
-            if let link, let heading, let title = heading.title ?? link.title, link.frame.intersects(heading.frame) {
-                rows.append(ResultRow(title: title, url: link.url, frame: heading.frame))
-                continue
+            var label = labelledRow
+            if let pair = link, let header = heading, let title = header.title ?? pair.title,
+               pair.frame.intersects(header.frame) {
+                let row = ResultRow(title:title,url:pair.url,frame:header.frame)
+                rows.append(row)
+                if official == nil { continue }
+                if pair.url.absoluteString == canonical {
+                    if let one = header.title, let two = pair.title, one.lowercased() != two.lowercased() { return nil }
+                    label = row
+                }
+                // Still inspect descendants for a conflicting, modal or sponsored label.
+                link = nil
+                heading = nil
             }
             if role == "AXStaticText" { continue }
             let children = try tree.children(node, limit: budget - count)
             count += children.count
-            stack.append(contentsOf: children.reversed().map { ($0, link, heading) })
+            stack.append(contentsOf: children.reversed().map { ($0, link, heading, label) })
+        }
+        if let official {
+            // Never infer uniqueness from the numbered list. It removes duplicates
+            // and displays only the first three rows.
+            let hits = rows.filter { $0.url.absoluteString == canonical }
+            guard officialLinks == 1, hits.count == 1, let hit = hits.first,
+                  appropriateCanvaTitle(hit.title,page:official),
+                  !rows.contains(where: { $0 != hit && $0.frame.intersects(hit.frame) }),
+                  try snapshot(tree) == page else { return nil }
+            return ResultPage(address:page.address,viewport:page.viewport,rows:[hit])
         }
         return try choices(rows, tree: tree, page: page)
     }
