@@ -372,6 +372,8 @@ The sliders menu in Drive adjusts hint size, fixed positioning, motion and visib
 
 ## Voice recovery in 0.24
 
+If microphone audio drops out for 1.2 seconds after recording starts, or the audio engine reports a configuration change, Proxa treats the phrase as incomplete. Stop still takes priority. Wait for Listening and repeat the full request, including the search if you were about to open a result. A quiet room with continuous audio is fine.
+
 Drive retries an empty failed session after half a second and then after 1.5 seconds. A further failure ends Drive. Healthy silence can renew the session. A partial command that needs review is never retried automatically. Stop cancels pending restarts. Small listening gaps remain between sessions.
 
 When you dictate a message, the first preview can use your vocabulary. Switching format starts again from the original speech. Repetitive vocabulary is held for review. The Australian synthetic split “Pro is stop” can interrupt speech but cannot address Drive or confirm an action.

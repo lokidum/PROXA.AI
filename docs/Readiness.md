@@ -201,3 +201,7 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 106 | 0.101.0
 
 44% of the weighted MVP. All 44 generated speech interruptions cancelled. General recognition still missed exact wording on abrupt input loss and release. Physical Stop and live Chrome trials remain open.
+
+## Build 107 | 0.102.0
+
+44% of the weighted MVP. Quiet input loss, held commands and separate engine notifications passed synthetic checks. Physical device changes, permission withdrawal, exact General recognition and live Chrome remain open.

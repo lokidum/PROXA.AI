@@ -1,6 +1,16 @@
-# Proxa 0.101.0 | Build record
+# Proxa 0.102.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 107 | Interrupted command audio
+
+After the first buffer, a gap of at least 1.2 seconds invalidates a command regardless of loudness or whether a key is held. A per-capture latch also detects gaps at the audio tap and observes configuration changes on the matching AVAudioEngine. The callback defers teardown to the main actor. A queued Stop can still interrupt. Other interrupted text cannot execute. Drive discards pending link and result choices and uses the existing retry path. The real microphone adapter checks grants during capture, at release and on final delivery. No new dependency or borrowed code.
+
+On this Mac ./test.sh passed 9,417 core checks and the integration suites. The fresh development build passed strict signature verification, notice comparison and --smoke including synthetic engine notifications, stale selections and recovery. tools/check-drive-sequence.sh initially failed at the link step because the simulation had no result binding. It now supplies a fictional search at speech onset and consumes the pending destination once using the dispatch guard. Search result validation is simulated. All four scenarios passed on rerun. The 24 internal command restarts and four silence renewals took at most 7.346 ms. These exclude real microphone startup and desktop effects.
+
+tools/check-noisy-stop.sh passed all 44 generated interruptions. Standalone exact counts were 12/12 in Drive and 10/12 in General. tools/check-speech.sh returned 10 because General cancelled on a variant at both speeds. The signed --stop-benchmark passed 100 idle and 100 working Escape trials. Working revocation median, p95 and maximum were 0.011, 0.020 and 0.025 ms. Full working event times were 2.697, 7.102 and 8.483 ms. These exclude physical input, recognition and Accessibility work.
+
+Next test real microphone disconnection during a quiet phrase and a Chrome follow-up. Verify permission withdrawal, reconnection, Stop and a fresh command without replay. Same-format hardware switches without a reported configuration change or detectable gap remain unverified. Live Chrome requires Accessibility access.
 
 ## Build 106 | Compare Stop on identical audio
 
