@@ -227,3 +227,7 @@ Build 116 moves the weighted MVP estimate to 45%. One routing point reflects a g
 ### Installed build 116 | User trial on 20 December 2026
 
 The user confirmed that the Proxa pointer moved left and right and a spoken search worked with Chrome in front. This was the installed Self-drive build with the pointer visible. Count the foreground search as one real desktop task and the two movements as pointer evidence. Keep the estimate at 45% to avoid counting the same search twice. The query and tab count were independently checked only in the earlier generated trial. Continuous listening through extended silence, prompt guidance, clicking a new control, changed tabs and physical Stop latency still need separate trials. No personal transcript or recording is stored here.
+
+### Build 117 | Local control suggestions
+
+45% weighted MVP, 55 points remaining. The real Mac fixture verifies button identity in a disposable native app. Generated voice checks establish question routing separately. A user still needs to ask a goal question in an everyday app and confirm the cue, including speech interruption and a changing target. Hardware Stop latency, same-window changes, protected and unlabelled interfaces, multi-app workflows and the wider release gates remain open. No new task credited.

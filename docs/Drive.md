@@ -1,5 +1,11 @@
 # Proxa Drive
 
+## Ask where to do something
+
+With Drive listening and the relevant window in front, ask “Where do I make the sound louder?” or “Show me where to crop”. If wake words are on, say “Proxa” first. Keep the window still while Proxa checks it. The cue points to a possible control and describes its position. It cannot be used as approval to click. Say the name of a button for an exact lookup.
+
+This needs Accessibility access and Apple Intelligence ready on the Mac. The local model receives your short goal and up to 20 eligible control labels. It receives no screenshots, text field values, addresses or window titles. Labels can still contain personal information. Protected apps, private Chrome windows, unlabelled custom controls, complex layouts and changing windows may return no match.
+
 ## Try a search or find a control
 
 In Self-drive, say “Search for dogs with Chrome” from another app, or “Search for dogs” with Chrome in front. “Open a new tab and search for dogs” sends one Google search request to Chrome. If you enabled the wake word, start with “Proxa”. An implicit search requires the same Chrome process, window and display layout after lookup. “Find” remains local. Use “Search Notes for shopping” to choose Notes.

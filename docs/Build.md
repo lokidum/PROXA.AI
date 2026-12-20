@@ -1,6 +1,18 @@
-# Proxa 0.110.0 | Build record
+# Proxa 0.111.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 117 | Find a control by purpose
+
+Continuous Drive accepts a short goal question. Apple Foundation Models classifies up to 20 short button, checkbox, radio or menu button labels locally. No screen values, images, URLs, window titles or tool access enter the model. The Mac retains the original Accessibility identities in memory and checks the full candidate list, focus, window, ancestry, geometry, active app and centre hit before pointing. A fresh speech onset cancels pending selection. Stop cancels the task. A timeout drops the request after eight seconds. A suggestion cannot grant a click. No new third-party code or dependency. The existing Clicky pointer adaptation and notice remain in place.
+
+The first model trial guessed Font Size when Page Size was also present. Added shared-word ambiguity rejection and a second pass in reverse order for multiple options. Repeated the five fictional cases in tools/ControlGoalCheck.swift using swiftc with apps/macos/TaskMatcher.swift. Three matches and two abstentions passed. Final classifier times ranged from 0.40 to 1.23 seconds, excluding speech and window inspection. Two model passes cannot guarantee correct interpretation. A stable wrong suggestion remains possible.
+
+tools/check-control-goal.sh launched a disposable native window with Crop, Volume and Rotate. The signed build selected Volume for a louder sound, checked its centre, placed the Proxa pointer and verified the target again. The separate --lesson-ring-check verified retargeting, visibility, cancellation and keyboard focus. No app content, microphone, physical click or network search was used. The native test calls the resolver directly. Live spoken guidance in an everyday app remains unverified.
+
+tools/check-drive.sh --control-goals-only initially matched two of three generated Australian questions. The third used “leads me” for “lets me”. After handling the question frame, three of three preserved the expected goal, one with different wording. The separate --chrome-search-only run passed three of three. No task was dispatched by either file test.
+
+./test.sh passed 9,744 core checks and the integration suites. ./build.sh, strict signature verification, notice comparison, --smoke and --stop-benchmark passed. Across 100 idle and 100 working simulated stops, revocation median, p95 and maximum were 0.004, 0.009, 0.034 ms and 0.007, 0.012, 0.015 ms. Full events were 0.121, 0.200, 4.111 ms and 2.498, 4.611, 23.791 ms. tools/check-speech.sh exited 10. General cancelled on a recognised variant before exact wake confirmation in the generated sample and both playback speeds. Drive matched the exact phrase at both speeds. Physical microphone latency was not measured.
 
 ## Build 116 | Drive search, visible controls and teaching voice
 
