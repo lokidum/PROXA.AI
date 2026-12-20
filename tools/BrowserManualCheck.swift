@@ -356,6 +356,45 @@ import Foundation
             let empty = (try? BrowserManual.noSearchResults(invalid,window:0)) == true
             precondition(!empty && !invalid.enumerated.contains(30) && invalid.values.isEmpty)
         }
+        func counted() -> Fixture {
+            let tree = example()
+            tree.identifiers[21] = "SearchResultsCountLabel"
+            tree.selectors[21] = "12 results"
+            tree.identifiers[31] = "SearchResultsCountLabel"
+            tree.selectors[31] = "22 results"
+            return tree
+        }
+        for (label,count) in [("1 result",1),("12 results",12),("1 Search Result",1),("345 search results",345)] {
+            let tree = counted()
+            tree.selectors[21] = label
+            tree.descriptions[20] = nil
+            let evidence = try BrowserManual.searchStatus(tree,window:0)
+            precondition(evidence == .count(count) && !tree.contentReads.contains(31) && !tree.enumerated.contains(30))
+        }
+        for label in ["0 results","2 result","1 results","1,000 results","12 results for shopping",
+                      "12 results ","+12 results","012 results","１２ results","1000000 results","No results"] {
+            let tree = counted()
+            tree.selectors[21] = label
+            let evidence = try? BrowserManual.searchStatus(tree,window:0)
+            precondition(evidence == nil)
+        }
+        for mutate:(Fixture)->Void in [
+            { $0.identifiers[21] = nil }, { $0.identifiers[21] = "DocumentCount" },
+            { $0.titles[21] = "13 results" }, { $0.descriptions[21] = "No results" },
+            { $0.links[20] = [21,21] }, { $0.busy = true }, { $0.changedWindow = true },
+            { $0.hidden.insert(21) }, { $0.writableFields.insert(21) }, { $0.active = 11 },
+            { $0.frames[21] = CGRect(x:500,y:10,width:20,height:20) },
+            { $0.roles[20] = "AXDocument" }, { $0.roles[20] = "AXRow" },
+            { $0.links[20] = [21,22]; $0.parents[22] = 20; $0.roles[22] = "AXStaticText"; $0.selectors[22] = "No results" }
+        ] {
+            let tree = counted()
+            mutate(tree)
+            let evidence = try? BrowserManual.searchStatus(tree,window:0)
+            precondition(evidence == nil || evidence == .unknown)
+            precondition(!tree.contentReads.contains(31) && !tree.enumerated.contains(30))
+            if tree.roles[20] != "AXGroup" { precondition(!tree.contentReads.contains(21)) }
+        }
+        print("Dedicated result counts, conflicting labels and document isolation passed")
         print("Local toolbar search, reveal, content isolation and explicit empty status checks passed")
     }
 

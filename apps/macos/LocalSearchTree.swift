@@ -89,13 +89,31 @@ extension BrowserManual {
         return buttons.count == 1 ? buttons[0] : nil
     }
 
-    /// Absence of rows is not evidence. Inspect only a dedicated empty-state
-    /// label, never the contents of a row, note, document or text editor.
+    enum SearchStatus: Equatable, Sendable {
+        case unknown, empty, count(Int)
+    }
+
     static func noSearchResults<T: Tree>(_ tree:T, window:T.Node) throws -> Bool {
-        guard let bounds = try searchWindow(tree,window:window),
-              try tree.focused().window == window else { throw Failure.rejected }
+        try searchStatus(tree,window:window) == .empty
+    }
+
+    private static func resultCount(_ label:String) -> Int? {
+        let digits = label.prefix { $0.isASCII && $0.isNumber }
+        guard (1...6).contains(digits.count), let count = Int(digits), count > 0 else { return nil }
+        let noun = count == 1 ? "result" : "results"
+        guard label == "\(count) \(noun)" || label == "\(count) search \(noun)" else { return nil }
+        return count
+    }
+
+    /// Never infer totals by counting rows. Only dedicated count labels can
+    /// establish a positive result, even inside a named search results group.
+    static func searchStatus<T: Tree>(_ tree:T, window:T.Node) throws -> SearchStatus {
+        let start = try tree.focused()
+        guard start.window == window, let bounds = try searchWindow(tree,window:window),
+              try !["AXSecureTextField","AXSecureTextArea"].contains(tree.text(start.focus,"AXSubrole"))
+        else { throw Failure.rejected }
         var queue = [(window,0,false)], cursor = 0, budget = 128
-        var found = false
+        var found = SearchStatus.unknown
         while cursor < queue.count {
             let (parent,depth,results) = queue[cursor]
             cursor += 1
@@ -114,19 +132,34 @@ extension BrowserManual {
                     queue.append((node,depth+1,group))
                 } else if role == "AXStaticText" {
                     let identifier = try tree.text(node,"AXIdentifier")?.lowercased() ?? ""
-                    guard results || ["nosearchresults","nosearchresultslabel"].contains(identifier),
+                    let countLabel = ["searchresultscount","searchresultscountlabel","searchresultcount","searchresultcountlabel"].contains(identifier)
+                    let emptyLabel = ["nosearchresults","nosearchresultslabel"].contains(identifier)
+                    guard results || emptyLabel || countLabel,
                           try !tree.flag(node,"AXEditable"), try !tree.writable(node),
                           let frame = try tree.frame(node), !frame.isEmpty, bounds.contains(frame) else { continue }
                     let labels = try ["AXTitle","AXDescription","AXValue"].compactMap {
                         try tree.text(node,$0)?.lowercased()
                     }.filter { !$0.isEmpty }
-                    guard !labels.isEmpty, labels.allSatisfy({ ["no results","no results found","no search results","no matches"].contains($0) }) else { continue }
-                    guard !found else { throw Failure.rejected }
-                    found = true
+                    let status: SearchStatus
+                    if countLabel {
+                        guard let label = labels.first, let count = resultCount(label),
+                              labels.allSatisfy({ resultCount($0) == count }) else { throw Failure.rejected }
+                        status = .count(count)
+                    } else {
+                        let empty = ["no results","no results found","no search results","no matches"]
+                        guard emptyLabel || labels.contains(where:empty.contains) else { continue }
+                        guard !labels.isEmpty, labels.allSatisfy(empty.contains) else { throw Failure.rejected }
+                        status = .empty
+                    }
+                    guard found == .unknown else { throw Failure.rejected }
+                    found = status
                 }
             }
         }
-        guard try tree.focused().window == window, try searchWindow(tree,window:window) == bounds else { throw Failure.rejected }
+        try Task.checkCancellation()
+        let end = try tree.focused()
+        guard end.window == window, end.focus == start.focus,
+              try searchWindow(tree,window:window) == bounds else { throw Failure.rejected }
         return found
     }
 }
