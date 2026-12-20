@@ -177,3 +177,7 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 100 | 0.95.0
 
 44% of the weighted MVP. Generated speech demonstrated a failed monitor withholding a command, primary Stop during failure and fresh monitored recognition afterwards. All 44 simulated interruptions cancelled, with 33 exact expected phrases. No live microphone or physical device trial. General Chrome still required review in the noise suite. Keep real speech, false actions, physical Stop latency and end-to-end Chrome open.
+
+## Build 101 | 0.96.0
+
+44% of the weighted MVP. Generated noisy Chrome speech reached the direct launch route after local corroboration. Three soundalikes did not launch. All 44 simulated interruptions cancelled, 33 with exact wording. The accelerated general wake phrase still produced a variant. Verify real speech, continuous listening, tab identity, destination and physical Stop separately before increasing the score.

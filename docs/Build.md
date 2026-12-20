@@ -1,6 +1,20 @@
-# Proxa 0.95.0 | Build record
+# Proxa 0.96.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 101 | Chrome voice recognition
+
+The general recogniser sometimes returns “Open crime”. Only this whole phrase with a Chrome alternative and a successful Stop monitor check can request another reading. Prime or the spelling “Chrime” can compete in the first set but cannot trigger the check on its own. A separate local dictation pass with Chrome and Prime hints must return “Open Chrome” without competing destinations. More than five alternatives per segment disqualify the correction. The Stop monitor never supplies command text. Typed commands, Drive navigation and draft wording keep their existing routes. No new dependency or borrowed code.
+
+Monitored general commands buffer at most five seconds or 2 MiB in memory and discard the entire copy on overflow. The extra pass has a two second timeout. An uncertain reading stays in review. Recognition time is separate from the existing cancellable launch delay.
+
+On this Mac, ./test.sh passed 9,276 core checks and the integration suites. The development build passed strict signature, bundled notices comparison and smoke checks. The synthetic Escape test had zero failures in 100 trials with software p95 of 0.010 ms. The 100 working state trials with 2,000 history entries measured revocation p95 of 0.017 ms and maximum of 0.018 ms. Full event p95 was 5.709 ms and maximum was 21.049 ms. No physical latency was measured.
+
+tools/check-noisy-stop.sh passed. All 44 generated interruptions cancelled with no action or review. Of these, 33 matched the expected phrase. Two general samples and nine longer Drive interruptions cancelled without exact wording. The noisy general Chrome request required the extra reading. Crime, cream and Prime did not launch and the draft remained a draft. tools/check-wake-recovery.sh blocked the Chrome request during a simulated monitor fault and accepted a fresh time request afterwards.
+
+tools/check-speech.sh returned 10. Accelerated general “Proxa stop” cancelled with a variant. Bare Stop, practice and rolling checks passed. No live mic, hardware Stop or actual Chrome launch was tested.
+
+tools/check-dictation.sh passed 40 of 42 generated cases. The first run also missed Chrome with a long pause. After accounting for a competing spelling, the rerun passed direct Chrome, the Chrome guide and guided search. Cases 39 and 41 still missed literal “bus stop” as the first draft choice, with the correct wording available separately. The literal search passed. Keep the two draft cases open.
 
 ## General command Stop recovery
 
