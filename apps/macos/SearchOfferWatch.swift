@@ -43,10 +43,19 @@ import AppKit
 
     func detach() {
         guard let observer else { return }
-        Self.callbacks[ObjectIdentifier(observer)] = nil
-        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        Self.remove(observer)
         self.observer = nil
     }
 
-    isolated deinit { detach() }
+    private static func remove(_ observer: AXObserver) {
+        callbacks[ObjectIdentifier(observer)] = nil
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+    }
+
+    deinit {
+        // Retain the exact observer until removal. Never capture a dying watch.
+        if let observer {
+            Task { @MainActor in SearchOfferWatch.remove(observer) }
+        }
+    }
 }

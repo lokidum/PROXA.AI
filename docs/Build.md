@@ -1,6 +1,12 @@
-# Proxa 0.104.0 | Build record
+# Proxa 0.104.1 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 110 | Search observer compatibility
+
+Both GitHub jobs for 1b5f9dc passed ./test.sh but failed ./build.sh because the runner compiler required an experimental flag for isolated deinit. Version 0.104.1 schedules fallback removal of the retained observer on the main actor without capturing the dying watch. Explicit detach remains synchronous. No new dependencies.
+
+The local ./test.sh run passed 9,451 core checks and integration tests. ./build.sh, strict signature, notices, --smoke and 200 simulated Escape events passed. Working revocation median, p95 and maximum were 0.009, 0.016 and 0.028 ms. Full working events measured 2.597, 5.554 and 29.029 ms. tools/check-speech.sh exited 10 for the same General wake phrase variants at both speeds. Bare Stop, Drive, practice and rolling checks passed. Live tests remain open as for build 109. MVP remains 44%.
 
 ## Build 109 | Reusing a local search
 
