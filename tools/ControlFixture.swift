@@ -18,8 +18,17 @@ for (i,name) in ["Crop","Volume","Rotate"].enumerated() {
 window.makeKeyAndOrderFront(nil)
 window.makeFirstResponder(field)
 app.activate(ignoringOtherApps:true)
+let speech = CommandLine.arguments.contains("--speech")
+let observer = DistributedNotificationCenter.default().addObserver(
+    forName:Notification.Name("co.nunik.proxa.fixture.change"),object:String(getpid()),queue:.main
+) { _ in
+    MainActor.assumeIsolated {
+        if speech { field.currentEditor()?.selectedRange = NSRange(location:3,length:4) }
+    }
+}
 DispatchQueue.main.asyncAfter(deadline:.now()+8) {
+    guard !speech else { return }
     field.currentEditor()?.selectedRange = NSRange(location:3,length:4)
 }
-DispatchQueue.main.asyncAfter(deadline:.now()+18) { app.terminate(nil) }
+DispatchQueue.main.asyncAfter(deadline:.now()+(speech ? 45 : 18)) { app.terminate(nil) }
 app.run()

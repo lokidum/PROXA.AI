@@ -291,6 +291,116 @@ final class Strip: NSPanel {
         }
     }
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
+    // The generated-audio trial uses these same onset, caption and final guards.
+    func connectDriveSpeech() {
+        voice.highlightedControl = { [weak self] in
+            guard let self else { return false }
+            return self.model.continuous && self.model.mode == .selfDrive && self.pointLesson.offersClick
+        }
+        voice.teacherSpeaking = { [weak self] in self?.tutor.speaking == true }
+        voice.audioSample = { [weak self] rms,duration in
+            guard let self, self.model.continuous else { return }
+            switch self.onset.sample(rms:rms,duration:duration) {
+            case .began:
+                // A later burst shares the same recogniser stream. Never let
+                // delayed words from the first burst acquire a new window.
+                self.bindSpeechTarget()
+                if duration >= 0.08 { self.interruptForSpeech() }
+            case .sustained: self.interruptForSpeech()
+            case .discard, .none: break
+            }
+        }
+        voice.level = { [weak self] value in
+            guard let self else { return }
+            self.model.samples.removeFirst()
+            self.model.samples.append(value)
+        }
+        voice.report = { [weak self] message in
+            guard let self else { return }
+            if self.island.page == .video {
+                self.model.refresh()
+                self.video.notice = self.model.ready ? "Voice ready. Select the microphone to speak." : message
+                return
+            }
+            if !self.voice.active {
+                if self.wordingCapture != nil { self.model.wordings = nil }
+                self.endDrive()
+            }
+            if self.voice.dictatingNote {
+                self.reportCaptureStatus(self.voice.recording ? "Dictating a local note" : "Finishing your note")
+                self.present(self.voice.recording ? .listening : .thinking, page:.console)
+                return
+            }
+            if self.model.continuous && self.voice.active {
+                self.reportCaptureStatus(message)
+            } else {
+                self.report(message)
+            }
+            if self.voice.active {
+                let keepDetails = self.island.page == .inspector && self.island.phase != .idle
+                self.present(self.voice.recording ? .listening : self.voice.finishing ? .thinking : .held,
+                             page:keepDetails ? .inspector : .compact)
+            } else if self.island.phase != .approval && self.island.phase != .working {
+                if self.island.page == .meeting { self.model.meetingNotice = message }
+                else if self.island.page != .drive { self.present(.idle,page:.console) }
+            }
+        }
+        voice.caption = { [weak self] text in
+            guard let self, self.island.page != .video else { return }
+            if !text.isEmpty, self.resultSession.opening { self.clearResults() }
+            self.bubble.partial = !text.isEmpty
+            if self.bubble.partial { self.bubble.clearConfirmation() }
+            if self.model.continuous {
+                if !text.isEmpty {
+                    self.onset.caption()
+                    self.interruptForSpeech()
+                }
+            } else { self.model.heard = text }
+        }
+        voice.review = { [weak self] raw in
+            guard let self, self.island.page != .video else { return }
+            if self.wordingOnly {
+                self.finishWordingReview("Kept your wording")
+                return
+            }
+            if self.model.continuous {
+                self.retryDriveSpeech(raw, incomplete:true)
+                return
+            }
+            let text = raw
+            self.desktop.cancel()
+            self.resetIsland()
+            self.present(.idle,page:.console)
+            if self.model.practice {
+                self.model.heard = text
+                self.model.plan = "Practice only"
+                self.report("Incomplete speech. Nothing ran.")
+                return
+            }
+            self.model.recovered = true
+            self.model.input = text
+            self.report("Review the transcript, then press Run")
+            self.model.plan = "Check text before running"
+            self.show()
+        }
+        voice.execute = { [weak self] text in
+            guard let self else { return }
+            if self.model.continuous {
+                if Command.parse(text) == .stop || VoiceSession.interrupts(text,driveInput:true) {
+                    self.stop()
+                    return
+                }
+                guard !self.onset.uncertain, self.hasSpeechTarget,
+                      self.voiceTarget == self.front, self.speechOrigin == self.appWorkspace.active,
+                      self.speechWindowID == LearningScreen.frontWindowID(self.voiceTarget) else {
+                    self.retryDriveSpeech(text,incomplete:true)
+                    return
+                }
+            }
+            self.routeVoiceFinal(text)
+        }
+    }
+
     func applicationDidFinishLaunching(_ note: Notification) {
         if let i = CommandLine.arguments.firstIndex(of:"--speech-fixture"), CommandLine.arguments.indices.contains(i+1) {
             let url = URL(fileURLWithPath:CommandLine.arguments[i+1])
@@ -502,112 +612,7 @@ final class Strip: NSPanel {
             self.marker.show(bounds,pid:pid)
         }
         speech.cancelled = { [weak self] in self?.stop() }
-        voice.highlightedControl = { [weak self] in
-            guard let self else { return false }
-            return self.model.continuous && self.model.mode == .selfDrive && self.pointLesson.offersClick
-        }
-        voice.teacherSpeaking = { [weak self] in self?.tutor.speaking == true }
-        voice.audioSample = { [weak self] rms,duration in
-            guard let self, self.model.continuous else { return }
-            switch self.onset.sample(rms:rms,duration:duration) {
-            case .began:
-                // A later burst shares the same recogniser stream. Never let
-                // delayed words from the first burst acquire a new window.
-                self.bindSpeechTarget()
-                if duration >= 0.08 { self.interruptForSpeech() }
-            case .sustained: self.interruptForSpeech()
-            case .discard, .none: break
-            }
-        }
-        voice.level = { [weak self] value in
-            guard let self else { return }
-            self.model.samples.removeFirst()
-            self.model.samples.append(value)
-        }
-        voice.report = { [weak self] message in
-            guard let self else { return }
-            if self.island.page == .video {
-                self.model.refresh()
-                self.video.notice = self.model.ready ? "Voice ready. Select the microphone to speak." : message
-                return
-            }
-            if !self.voice.active {
-                if self.wordingCapture != nil { self.model.wordings = nil }
-                self.endDrive()
-            }
-            if self.voice.dictatingNote {
-                self.reportCaptureStatus(self.voice.recording ? "Dictating a local note" : "Finishing your note")
-                self.present(self.voice.recording ? .listening : .thinking, page:.console)
-                return
-            }
-            if self.model.continuous && self.voice.active {
-                self.reportCaptureStatus(message)
-            } else {
-                self.report(message)
-            }
-            if self.voice.active {
-                let keepDetails = self.island.page == .inspector && self.island.phase != .idle
-                self.present(self.voice.recording ? .listening : self.voice.finishing ? .thinking : .held,
-                             page:keepDetails ? .inspector : .compact)
-            } else if self.island.phase != .approval && self.island.phase != .working {
-                if self.island.page == .meeting { self.model.meetingNotice = message }
-                else if self.island.page != .drive { self.present(.idle,page:.console) }
-            }
-        }
-        voice.caption = { [weak self] text in
-            guard let self, self.island.page != .video else { return }
-            if !text.isEmpty, self.resultSession.opening { self.clearResults() }
-            self.bubble.partial = !text.isEmpty
-            if self.bubble.partial { self.bubble.clearConfirmation() }
-            if self.model.continuous {
-                if !text.isEmpty {
-                    self.onset.caption()
-                    self.interruptForSpeech()
-                }
-            } else { self.model.heard = text }
-        }
-        voice.review = { [weak self] raw in
-            guard let self, self.island.page != .video else { return }
-            if self.wordingOnly {
-                self.finishWordingReview("Kept your wording")
-                return
-            }
-            if self.model.continuous {
-                self.retryDriveSpeech(raw, incomplete:true)
-                return
-            }
-            let text = raw
-            self.desktop.cancel()
-            self.resetIsland()
-            self.present(.idle,page:.console)
-            if self.model.practice {
-                self.model.heard = text
-                self.model.plan = "Practice only"
-                self.report("Incomplete speech. Nothing ran.")
-                return
-            }
-            self.model.recovered = true
-            self.model.input = text
-            self.report("Review the transcript, then press Run")
-            self.model.plan = "Check text before running"
-            self.show()
-        }
-        voice.execute = { [weak self] text in
-            guard let self else { return }
-            if self.model.continuous {
-                if Command.parse(text) == .stop || VoiceSession.interrupts(text,driveInput:true) {
-                    self.stop()
-                    return
-                }
-                guard !self.onset.uncertain, self.hasSpeechTarget,
-                      self.voiceTarget == self.front, self.speechOrigin == self.appWorkspace.active,
-                      self.speechWindowID == LearningScreen.frontWindowID(self.voiceTarget) else {
-                    self.retryDriveSpeech(text,incomplete:true)
-                    return
-                }
-            }
-            self.routeVoiceFinal(text)
-        }
+        connectDriveSpeech()
         installSwitchInput()
         let failed = installKeys(global:!diagnosticLaunch) { [weak self] id,down in
             guard let self else { return }
@@ -1207,7 +1212,7 @@ final class Strip: NSPanel {
         prepareWordingCapture()
         draftCapture = model.continuous && model.mode == .selfDrive ? (ticket,model.revision) : nil
         #if DEBUG
-        if let driveSequence {
+        if let driveSequence, driveSequence.guideTrial == nil {
             onset = SpeechOnset()
             hasSpeechTarget = false
             resultSession.spokenList = nil
@@ -1238,6 +1243,12 @@ final class Strip: NSPanel {
         model.plan = handsFree ? (model.pause == .manual ? "Choose Finish" : "Pause or choose Finish") : "Release to run"
         model.samples = Array(repeating:0,count:53)
         voice.pause = model.continuous && model.pause == .manual ? .standard : model.pause
+        #if DEBUG
+        if let trial = driveSequence?.guideTrial {
+            trial.feed(self)
+            return
+        }
+        #endif
         voice.begin(handsFree:handsFree,monitorWake:!model.continuous)
     }
     @objc func toggle() { if model.continuous { stop(); return }; if let numberVoice { numberVoice.release() } else if voice.active { voice.release() } else { start(handsFree:true) } }

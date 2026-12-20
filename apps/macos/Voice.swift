@@ -322,12 +322,20 @@ final class Voice {
     #if DEBUG
     /// Feed generated PCM at real-time speed through the same converter, level
     /// meter and silence detector as the microphone. Never open an input node.
-    func streamTestAudio(_ file: AVAudioFile, handsFree:Bool = true, monitorWake:Bool = false, note:NoteHandler? = nil, started:(() -> Void)? = nil) async throws {
+    func streamTestAudio(_ file: AVAudioFile, handsFree:Bool = true, monitorWake:Bool = false, note:NoteHandler? = nil, sendSilenceWhile:(() -> Bool)? = nil, started:(() -> Void)? = nil) async throws {
         guard installed != nil, let sink = makeStream(handsFree:handsFree,limit:15,monitorWake:monitorWake,note:note),
               let chunk = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024) else { return }
         started?()
         while self.sink === sink && recording && file.framePosition < file.length {
-            try file.read(into:chunk,frameCount:1024)
+            // A generated follow-up can wait for a visible cue while audio keeps streaming.
+            if sendSilenceWhile?() == true {
+                chunk.frameLength = chunk.frameCapacity
+                for buffer in UnsafeMutableAudioBufferListPointer(chunk.mutableAudioBufferList) {
+                    if let data = buffer.mData { memset(data,0,Int(buffer.mDataByteSize)) }
+                }
+            } else {
+                try file.read(into:chunk,frameCount:1024)
+            }
             guard chunk.frameLength > 0 else { return }
             sink.append(chunk)
             try await Task.sleep(for:.seconds(Double(chunk.frameLength)/file.processingFormat.sampleRate))

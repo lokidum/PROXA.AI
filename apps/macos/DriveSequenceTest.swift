@@ -6,6 +6,7 @@ import AVFoundation
 /// executeNavigation intercepts dispatch before any workspace lookup.
 @MainActor final class DriveSequenceTest {
     private let directory:URL
+    private(set) var guideTrial:GuideSpeechTrial?
     private let draftSteps = [
         ("Proxa make a note meeting on Tuesday", "meeting on tuesday"),
         ("Proxa change Tuesday to Thursday", "meeting on thursday"),
@@ -64,6 +65,13 @@ import AVFoundation
     func run(_ app:App) async -> Never {
         guard let locale = await Voice.preferredLocale() else { fail("local speech unavailable") }
         app.useEngine(locale)
+        if let i = CommandLine.arguments.firstIndex(of:"--guide-fixture") {
+            guard CommandLine.arguments.indices.contains(i+1), let pid = Int32(CommandLine.arguments[i+1]),
+                  !editing, !results else { fail("invalid guide fixture") }
+            let trial = GuideSpeechTrial(directory:directory,pid:pid)
+            guideTrial = trial
+            await trial.run(app)
+        }
         app.model.mode = .selfDrive
         app.model.practice = false
         app.model.requireWake = true
