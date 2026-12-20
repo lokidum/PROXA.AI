@@ -24,6 +24,8 @@ struct AgentLoopEffects {
     var model: @MainActor (String, Duration) async throws -> String
     var perform: @MainActor (AgentStep, ScreenSnapshot, AgentStepSource) async -> AgentOutcome
     var tell: @MainActor (String) -> Void
+    /// Reference notes for the app on screen. Data for the prompt only.
+    var pack: @MainActor (ScreenSnapshot) -> AppPack? = { _ in nil }
 }
 
 struct AgentLoopResult: Equatable, Sendable {
@@ -49,7 +51,7 @@ enum AgentPlanLoop {
             if case .stop(let reason) = budget.verdict(now: e.now(), cancelled: !e.live()) { return end(reason) }
             guard let screen = await e.read(nil) else { return e.live() ? end(.refused) : end(.cancelled) }
             guard e.live() else { return end(.cancelled) }
-            guard let built = AgentPrompt.build(goal: goal, snapshot: screen, history: history.turns) else {
+            guard let built = AgentPrompt.build(goal: goal, snapshot: screen, history: history.turns, pack: e.pack(screen)) else {
                 return end(.invalid)
             }
             var prompt = built.text

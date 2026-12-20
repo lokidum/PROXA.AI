@@ -38,7 +38,8 @@ import Carbon
                 case .cancelled: return .cancelled
                 }
             },
-            tell: { line in app.bubble.showRetryCue(line, duration: .seconds(4)) })
+            tell: { line in app.bubble.showRetryCue(line, duration: .seconds(4)) },
+            pack: { AppPacks.builtIn.pack(bundle: $0.bundle, host: $0.host) })
         _ = await AgentPlanLoop.run(goal: goal, effects: effects)
     }
 }
