@@ -161,7 +161,7 @@ During continuous Drive, the X stays in place between commands. A filled microph
 
 Say “Proxa stop” to interrupt a longer request. Option Escape is the keyboard fallback. A stop cannot undo an action already sent to another app.
 
-When the Mac supplies word times, Drive can also recognise a separate “Stop” after a pause of at least 350 ms at the end of a command. Say phrases such as “bus stop” together. A long pause before the last word can cancel the request. The pause rule does not apply to meeting audio or video captions.
+When the Mac supplies speech timing, Drive and general commands can recognise “Stop”, “Stop please”, “Stop now” or “Please stop” after a pause of at least 350 ms at the end of a request. Pause before the whole phrase. Say phrases such as “bus stop” together. A long pause before the last word can cancel the request. The pause rule does not apply to meeting audio or video captions.
 
 ## Control a video preview
 

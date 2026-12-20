@@ -1,6 +1,16 @@
-# Proxa 0.108.0 | Build record
+# Proxa 0.109.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 115 | Pause before a spoken interruption
+
+A local comparison used three generated Karen searches with seeded noise and 850 ms of added silence before “Stop please”, “Stop now” or “Please stop”. The earlier code missed all six. Drive delivered three results to the isolated executor and General sent three to review. The updated code cancelled all six without either outcome. Both literal bus stop controls passed before and after. No real desktop action ran.
+
+The primary reader checks a complete two-word ending in one or two timed runs against earlier speech, including a committed segment. The pause must precede the phrase by at least 350 ms. No wait is added to an existing interruption. Draft and note capture use the same timing check. Meeting audio and captions remain separate. No new recognition hints, transcript rewriting, dependencies or upstream code.
+
+On the development Mac, ./test.sh passed 9,683 core checks including 164 new timing assertions and the integration suites. ./build.sh, strict development signature, notice comparison, --smoke and --stop-benchmark passed. For 100 idle and 100 working synthetic stops, revocation median, p95 and maximum in ms were 0.005, 0.008, 0.032 and 0.012, 0.021, 0.029 respectively. Full events took 0.126, 0.338, 7.156 and 2.708, 6.099, 6.589 ms.
+
+tools/check-noisy-stop.sh cancelled 62 of 62 generated interruptions with no execution or review. Drive matched 12 of 12 standalone samples exactly and General matched 10 of 12. Both cancelled 18 interrupted commands and one paused bare Stop. The three new phrases used trailing silence. They were not tested under abrupt input loss or early release. tools/check-wake-recovery.sh passed. The paced practice wake fixture matched. tools/check-speech.sh returned 10 because General cancelled on a recognised variant first at both speeds. Drive matched exactly. Keep the first interrupt, never wait for a later exact reading. No physical microphone, live noise or physical Stop latency measured. Real voice and permission trials remain open.
 
 ## Build 114 | Checking the Notes suggestions panel before entry
 
