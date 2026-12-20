@@ -79,6 +79,10 @@ enum AgentPlanLoop {
                 return end(.done, AgentPlan.shown(question, as: .ask))
             default: break
             }
+            if let twin = AgentPlan.twin(step, goal: goal, snapshot: screen) {
+                let name = AgentPlan.clean(twin.label, limit: 60) ?? "that name"
+                return end(.done, "I can see \(twin.count) controls called “\(name)”. Say which one, for example the first or the last.")
+            }
             let line = AgentPlan.describe(step, in: screen)
             if loops.repeated(step, in: screen) {
                 budget.recordFailure()

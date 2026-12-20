@@ -113,7 +113,7 @@ struct OllamaPlanner: PlannerModel {
     static var schema: [String: Any] {
         [
             "type": "array", "minItems": 2, "maxItems": 6,
-            "prefixItems": [["type": "string"], ["type": "string", "enum": AgentStep.Op.allCases.map(\.rawValue)]],
+            "prefixItems": [["type": "string", "enum": [AgentPrompt.marker]], ["type": "string", "enum": AgentStep.Op.allCases.map(\.rawValue)]],
             "items": ["anyOf": [["type": "integer"], ["type": "string"], ["type": "array", "items": ["type": "string"]]]]
         ]
     }
