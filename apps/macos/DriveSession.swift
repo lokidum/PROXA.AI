@@ -210,19 +210,23 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
-        if let label = PointLesson.orientation(command,raw:raw) {
+        let label = PointLesson.orientation(command,raw:raw)
+        let goal = label == nil && !tutor.library.attached ? PointLesson.screenGoal(command,raw:raw) : nil
+        if label != nil || goal != nil {
             clearSearchOffer()
             clearResults()
             canvaFollowUp = nil
             pendingDriveLaunch = nil
             let origin = speechOrigin, window = speechWindowID, binding = speechScreen
+            let sourcePID = voiceTarget
             waitForDrive()
             guard let origin, let window, let binding, origin == appWorkspace.active,
+                  goal == nil || origin.pid == sourcePID,
                   binding.window.id == window, binding.isCurrent(for:origin.pid) else {
                 bubble.showRetryCue("Focus a window and ask again")
                 return
             }
-            pointLesson.orient(self,origin:origin,window:window,label:label,binding:binding)
+            pointLesson.orient(self,origin:origin,window:window,label:label ?? "",binding:binding,goal:goal)
             return
         }
         if model.mode == .selfDrive && handleContextSearch(raw) { return }

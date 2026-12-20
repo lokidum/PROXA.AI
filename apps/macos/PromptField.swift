@@ -45,6 +45,11 @@ enum PromptField {
     private static let secure:Set<String> = ["AXSecureTextField","AXSecureTextArea"]
 
     private static func match<T:BrowserManual.ToolbarTree>(_ tree:T, chrome:Bool, named:String? = nil,nativeOnly:Bool = false) throws -> Match<T.Node>? {
+        try scan(tree,chrome:chrome,named:named,nativeOnly:nativeOnly)?.first
+    }
+
+    private static func scan<T:BrowserManual.ToolbarTree>(_ tree:T, chrome:Bool, named:String? = nil,
+        nativeOnly:Bool = false, discover:Bool = false) throws -> [Match<T.Node>]? {
         let (window,focus) = try tree.focused()
         guard try tree.owned(window), try tree.owned(focus),
               try tree.text(window,"AXRole") == "AXWindow", try tree.text(window,"AXSubrole") == "AXStandardWindow",
@@ -59,7 +64,7 @@ enum PromptField {
         }
         var stack = [(window,[window],bounds)]
         var budget = 320
-        var result:Match<T.Node>?
+        var results = [Match<T.Node>]()
         var area:T.Node?
         var address:String?
         while let (parent,path,clip) = stack.popLast() {
@@ -74,7 +79,7 @@ enum PromptField {
                 guard !["AXSheet","AXDialog","AXSystemDialog"].contains(role), !secure.contains(role),
                       try !tree.flag(child,"AXModal") else { return nil }
                 let input = role == "AXTextField" || role == "AXTextArea"
-                let field = input || (named != nil && ["AXButton","AXMenuButton","AXRadioButton","AXCheckBox"].contains(role))
+                let field = input || ((discover || named != nil) && ["AXButton","AXMenuButton","AXRadioButton","AXCheckBox"].contains(role))
                 guard field || containers.contains(role) else { continue }
                 guard !path.contains(child), try tree.parent(child) == parent else { return nil }
                 let sub = try tree.text(child,"AXSubrole") ?? ""
@@ -96,6 +101,7 @@ enum PromptField {
                 if nativeOnly && (input || !tag.isEmpty) { continue }
                 guard !chrome || nativeOnly || area.map(path.contains) == true, sub.isEmpty || sub == "AXTextEntryArea",
                       try tree.flag(child,"AXEnabled"), try !tree.flag(child,"AXBusy") else { continue }
+                if discover && input { continue }
                 if input {
                     guard try tree.writable(child) || tree.flag(child,"AXEditable") else { continue }
                 }
@@ -106,13 +112,19 @@ enum PromptField {
                     if let named { return SpokenLabel.key(text) == named }
                     return recognised(text)
                 }
-                guard labels.contains(where:matches) else { continue }
-                guard result == nil, labels.allSatisfy(matches), clip.contains(rect) else { return nil }
-                result = Match(window:window,focus:focus,bounds:bounds,path:path + [child],frame:rect,
-                               role:role,labels:labels,address:address)
+                if discover {
+                    guard let first = labels.first, let key = SpokenLabel.key(first),
+                          labels.allSatisfy({ SpokenLabel.key($0) == key }), clip.contains(rect) else { continue }
+                    guard results.count < 20 else { return nil }
+                } else {
+                    guard labels.contains(where:matches) else { continue }
+                    guard results.isEmpty, labels.allSatisfy(matches), clip.contains(rect) else { return nil }
+                }
+                results.append(Match(window:window,focus:focus,bounds:bounds,path:path + [child],frame:rect,
+                               role:role,labels:labels,address:address))
             }
         }
-        guard let result else { return nil }
+        guard !results.isEmpty else { return nil }
         var node = focus
         let root = area ?? window
         for _ in 0..<24 {
@@ -122,16 +134,64 @@ enum PromptField {
         }
         guard node == root else { return nil }
         if let area, try tree.text(area,"AXURL") != address { return nil }
-        return result
+        return results
+    }
+
+    struct Options: @unchecked Sendable, Equatable {
+        let matches:[Match<AXUIElement>]
+    }
+
+    /// AX identities stay here. Only short button labels enter the local classifier.
+    @MainActor static func suggest(_ goal:String,origin:AppIdentity,binding:ScreenBinding) async -> Proof? {
+        let pid = origin.pid, chrome = origin.bundle == "com.google.Chrome"
+        func current() -> Bool {
+            !Task.isCancelled && AXIsProcessTrusted() && !IsSecureEventInputEnabled() &&
+            MacWorkspace().active == origin && binding.isCurrent(for:pid) && LearningScreen.resourceApp(pid) != nil
+        }
+        guard current(), TaskMatcher.available else { return nil }
+        let lookup:@Sendable () throws -> Options? = {
+            let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(650)),timeout:0.018)
+            guard let matches = try scan(tree,chrome:chrome,discover:true),
+                  matches.first?.bounds.integral == binding.window.bounds.integral,
+                  ContinuousClock.now < tree.deadline else { return nil }
+            return Options(matches:matches)
+        }
+        let options:Options?
+        if chrome {
+            options = await BrowserManual.readPage(pid:pid,chromeOnly:true) { _ in try lookup() }
+        } else {
+            let worker = Task.detached(priority:.userInitiated,operation:lookup)
+            options = await withTaskCancellationHandler { try? await worker.value } onCancel: { worker.cancel() }
+        }
+        guard let options, current() else { return nil }
+        let labels = options.matches.compactMap { $0.labels.first.flatMap(SpokenLabel.key) }
+        guard labels.count == options.matches.count else { return nil }
+        let id = await TaskMatcher.control(goal,labels)
+        guard current(), id > 0, id <= labels.count,
+              let proof = await locate(origin,binding:binding,named:labels[id-1],expected:options),
+              proof.match == options.matches[id-1], current() else { return nil }
+        return proof
     }
 
     struct Proof: @unchecked Sendable, Equatable {
+        let options:Options?
         let match:Match<AXUIElement>
         let frame:CGRect
     }
 
-    private static func inspect(_ tree:BrowserManual.LiveTree,chrome:Bool,top:CGFloat,bounds:CGRect,named:String?,nativeOnly:Bool) throws -> Proof? {
-        guard let result = try match(tree,chrome:chrome,named:named,nativeOnly:nativeOnly), result.bounds.integral == bounds.integral,
+    private static func inspect(_ tree:BrowserManual.LiveTree,chrome:Bool,top:CGFloat,bounds:CGRect,named:String?,nativeOnly:Bool,expected:Options?) throws -> Proof? {
+        let result:Match<AXUIElement>
+        if let expected {
+            guard let named, let fresh = try scan(tree,chrome:chrome,discover:true),
+                  fresh == expected.matches else { return nil }
+            let matching = fresh.filter { $0.labels.first.flatMap(SpokenLabel.key) == named }
+            guard matching.count == 1, let only = matching.first else { return nil }
+            result = only
+        } else {
+            guard let found = try match(tree,chrome:chrome,named:named,nativeOnly:nativeOnly) else { return nil }
+            result = found
+        }
+        guard result.bounds.integral == bounds.integral,
               let field = result.path.last, let owner = try tree.attribute(field,"AXWindow"),
               CFEqual(owner,result.window) else { return nil }
         let app = AXUIElementCreateApplication(tree.pid)
@@ -148,10 +208,10 @@ enum PromptField {
               try tree.frame(end.window) == result.bounds, try tree.frame(field) == rect,
               try tree.flag(field,"AXEnabled"), try !tree.flag(field,"AXHidden"),
               ContinuousClock.now < tree.deadline else { return nil }
-        return Proof(match:result,frame:CGRect(x:rect.minX,y:top-rect.maxY,width:rect.width,height:rect.height))
+        return Proof(options:expected,match:result,frame:CGRect(x:rect.minX,y:top-rect.maxY,width:rect.width,height:rect.height))
     }
 
-    @MainActor static func locate(_ origin:AppIdentity,binding:ScreenBinding,named:String? = nil,nativeOnly:Bool = false) async -> Proof? {
+    @MainActor static func locate(_ origin:AppIdentity,binding:ScreenBinding,named:String? = nil,nativeOnly:Bool = false,expected:Options? = nil) async -> Proof? {
         let pid = origin.pid
         func current() -> Bool {
             !Task.isCancelled && AXIsProcessTrusted() && !IsSecureEventInputEnabled() &&
@@ -162,7 +222,7 @@ enum PromptField {
         let proof:Proof?
         let lookup:@Sendable () throws -> Proof? = {
             let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(650)),timeout:0.018)
-            return try inspect(tree,chrome:chrome,top:top,bounds:binding.window.bounds,named:named,nativeOnly:nativeOnly)
+            return try inspect(tree,chrome:chrome,top:top,bounds:binding.window.bounds,named:named,nativeOnly:nativeOnly,expected:expected)
         }
         if chrome {
             proof = await BrowserManual.readPage(pid:pid,chromeOnly:true) { _ in try lookup() }
@@ -213,6 +273,20 @@ extension PromptField {
 
     static func check() {
         func accepts(_ tree:Fixture) -> Bool { (try? match(tree,chrome:tree.chrome)) != nil }
+        func candidates(_ tree:Fixture) -> Int {
+            (try? scan(tree,chrome:tree.chrome,discover:true))?.count ?? 0
+        }
+        precondition(candidates(Fixture()) == 0)
+        precondition(candidates(Fixture(role:"AXButton",label:"Volume")) == 1)
+        precondition(candidates(Fixture(role:"AXButton",label:"Password")) == 0)
+        precondition(candidates(Fixture(secureFocus:true,role:"AXButton",label:"Volume")) == 0)
+        precondition(candidates(Fixture(role:"AXButton",label:"Volume",chrome:true,privateWindow:true)) == 0)
+        precondition(candidates(Fixture(hidden:true,role:"AXButton",label:"Volume")) == 0)
+        precondition(candidates(Fixture(duplicate:true,role:"AXButton",label:"Volume")) == 2)
+        precondition(!TaskMatcher.unique(1,task:"change size",labels:["page size","font size"]))
+        precondition(!TaskMatcher.unique(2,task:"sound",labels:["volume","volume"]))
+        precondition(!TaskMatcher.unique(Int.min,task:"sound",labels:["volume"]))
+        precondition(TaskMatcher.unique(1,task:"sound",labels:["volume","crop"]))
         let custom = Fixture(role:"AXButton",label:"Colour balance",chrome:true)
         precondition((try? match(custom,chrome:true,named:"colour balance"))?.path.last == 2)
         precondition((try? match(custom,chrome:true,named:"brightness")) == nil)

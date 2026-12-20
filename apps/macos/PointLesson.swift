@@ -23,6 +23,7 @@ import SwiftUI
     private var spokenCue:UUID?
     private var dispatchID:UUID?
     private var orienting = false
+    private var resolvingGoal = false
 
     var offersClick:Bool {
         guard let cue, active == cue.lease.id, overlay.visible else { return false }
@@ -30,6 +31,7 @@ import SwiftUI
     }
 
     func bindSpeech(_ app:App) {
+        if resolvingGoal { cancel() }
         spokenCue = nil
         guard let cue, offersClick, !app.tutor.speaking,
               !app.voice.hasLessonAudio, app.pairAllowed else { return }
@@ -83,6 +85,7 @@ import SwiftUI
     }
 
     func cancel() {
+        resolvingGoal = false
         orienting = false
         dispatchID = nil
         if cue != nil { owner?.voice.setHighlight(false) }
@@ -219,6 +222,7 @@ import SwiftUI
 
     static func orientation(_ command:String,raw:String? = nil) -> String? {
         let phrase = Command.normal(command)
+        if phrase.hasPrefix("show me where to ") { return nil }
         if PromptField.requested(phrase) {
             let source = raw ?? command
             guard source.utf8.count <= 144, source.rangeOfCharacter(from:.controlCharacters) == nil,
@@ -236,14 +240,29 @@ import SwiftUI
         return nil
     }
 
+    static func screenGoal(_ command:String,raw:String) -> String? {
+        let phrase = Command.normal(command)
+        guard raw.utf8.count <= 160, raw.rangeOfCharacter(from:.controlCharacters) == nil,
+              Drive.addressed(raw) == nil || Drive.validWake(raw),
+              let prefix = ["where do i ","where can i ","where should i ","show me where to ",
+                            "which button lets me ","which control lets me "].first(where:phrase.hasPrefix),
+              !PointQuestion.matches(command), ManualRequest.parse(command) == nil else { return nil }
+        let goal = String(phrase.dropFirst(prefix.count))
+        let words = goal.split(separator:" ")
+        guard !words.isEmpty, goal.allSatisfy({ $0.isLetter || $0 == " " }),
+              Set(words).isDisjoint(with:["and","then","or","stop","proxa","password","passcode","secret","pin"]) else { return nil }
+        return goal
+    }
+
     /// Explain only controls confirmed under a fresh hit test in the same window.
-    func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String,binding:ScreenBinding) {
+    func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String,binding:ScreenBinding,goal:String? = nil) {
         cancel()
         guard app.model.continuous, !app.model.practice, !app.model.guided,
               !app.island.exclusive, app.island.request == nil else { return }
         let id = UUID(), mode = app.model.mode
         app.tutor.withdrawHint()
         orienting = true
+        resolvingGoal = goal != nil
         active = id
         owner = app
         app.model.pointTitle = "On this screen"
@@ -265,7 +284,21 @@ import SwiftUI
             var refresh:(@MainActor () async -> Bool)?
             let prompt = label == PromptField.label
             let custom = !prompt && !label.isEmpty && PointTutor.vocabulary[label.lowercased()] == nil
-            if prompt {
+            if let goal {
+                let timeout = Task { @MainActor [weak self,weak app] in
+                    do { try await Task.sleep(for:.seconds(8)) } catch { return }
+                    guard let self, self.active == id else { return }
+                    self.cancel()
+                    app?.bubble.showRetryCue("Try asking for the button by name")
+                }
+                defer { timeout.cancel() }
+                if let proof = await PromptField.suggest(goal,origin:origin,binding:binding),
+                   let key = proof.match.labels.first.flatMap(SpokenLabel.key) {
+                    names = ["Try here"]
+                    frame = proof.frame
+                    refresh = { await PromptField.locate(origin,binding:binding,named:key,expected:proof.options) == proof }
+                }
+            } else if prompt {
                 if let proof = await PromptField.locate(origin,binding:binding) {
                     names = [PromptField.label]
                     frame = proof.frame
@@ -315,15 +348,16 @@ import SwiftUI
             }
             guard valid() else { return }
             // Discovery can outlive the original control, even in the same window.
-            if let refresh, !(await refresh()) {
+            if goal == nil, let refresh, !(await refresh()) {
                 names.removeAll()
             }
             guard valid() else { return }
+            resolvingGoal = false
             let message:String
             if let first = names.first, let frame {
                 if UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool != false {
                     var target:FollowTarget?
-                    if !prompt, mode == .selfDrive, !label.isEmpty, names.count == 1 {
+                    if goal == nil, !prompt, mode == .selfDrive, !label.isEmpty, names.count == 1 {
                         if let searchLocation { target = .search(searchLocation) }
                         else if let buttonNode, let button = HighlightedButton.capture(
                             buttonNode,name:label,origin:origin,window:window,frame:frame) {
@@ -333,7 +367,7 @@ import SwiftUI
                     let duration:Duration = target == nil ? .seconds(3) : .seconds(16)
                     let deadline = ContinuousClock.now.advanced(by:duration)
                     let shown = overlay.show(target:frame,label:first,avoiding:exclusions(app),duration:duration)
-                    if shown, !label.isEmpty, app.model.pointerVisible, !app.pointerDriver.active, valid() {
+                    if shown, goal != nil || !label.isEmpty, app.model.pointerVisible, !app.pointerDriver.active, valid() {
                         let tip = CGPoint(x:frame.midX,y:frame.midY)
                         app.pointerPoint = tip
                         app.pointer.show(at:tip)
@@ -344,13 +378,13 @@ import SwiftUI
                         app.highlightAppeared()
                     }
                 }
-                if prompt {
+                if goal != nil || prompt {
                     let bounds = binding.window.bounds
                     let side = (frame.midX - bounds.minX) / bounds.width
                     let height = ((binding.displays.first?.frame.maxY ?? 0) - frame.midY - bounds.minY) / bounds.height
                     let row = height < 0.33 ? "top" : height > 0.67 ? "bottom" : "middle"
                     let column = side < 0.33 ? "left" : side > 0.67 ? "right" : "centre"
-                    message = "Write your prompt in the text box near the " + row + " " + column + " of this window."
+                    message = (prompt ? "Write your prompt in the text box near the " : "Try the control near the ") + row + " " + column + " of this window."
                 } else if custom {
                     message = "Here’s the control you asked for."
                 } else if first == "Search", let name = origin.name, ContextSearch.followUp(name) == name {
@@ -360,6 +394,9 @@ import SwiftUI
                 } else {
                     message = "I can see " + names.joined(separator:", ") + ". Ask me where a control is."
                 }
+            } else if goal != nil {
+                message = TaskMatcher.available ? "I couldn’t narrow it down. What’s the button called?" :
+                    "The local model isn’t ready. Ask me where a named button is."
             } else {
                 message = prompt ? "I couldn’t identify a single prompt box. Bring the prompt into view and ask again." :
                     "I couldn’t verify that control here. Check the toolbar and Accessibility access."
@@ -392,6 +429,18 @@ import SwiftUI
         precondition(Self.orientation("Where do I write a prompt then send it?") == nil)
         precondition(Self.orientation("Where do I write a prompt",raw:"Where do I write\na prompt") == nil)
         precondition(Self.orientation("Move the cursor to the Colour Balance button") == "colour balance")
+        for phrase in ["where do i make the sound louder","which button lets me trim the clip"] {
+            precondition(Self.screenGoal(phrase,raw:phrase) != nil)
+        }
+        for phrase in ["where do i enter a password","where can i crop and send","where can i stop","how do i play piano","where do i enter\na prompt"] {
+            precondition(Self.screenGoal(phrase,raw:phrase) == nil)
+        }
+        let show = "Show me where to crop"
+        precondition(Self.orientation(show) == nil && Self.screenGoal(show,raw:show) == "crop")
+        active = UUID()
+        resolvingGoal = true
+        bindSpeech(app)
+        precondition(active == nil && !resolvingGoal && !offersClick)
         PromptField.check()
         overlay.check()
         app.model.pointHint = "Example"
