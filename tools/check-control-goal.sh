@@ -33,6 +33,21 @@ if [[ "$app" == --speech || "$app" == --speech-stale || "$app" == --speech-overv
     "$dir/drive" --drive-sequence-test "$dir" --guide-fixture "$pid" "$app" -proxa.learning.voice NO -proxa.requireWake NO -proxa.coach.enabled YES
     exit 0
 fi
-open -n "$fixture"
-sleep 2
-"$app/Contents/MacOS/Proxa" --control-goal-check
+# Let the fixture change selection only once the pointer hit is verified.
+# A fixed delay can expire during a cold model load and invalidate the target.
+"$fixture/Contents/MacOS/ControlFixture" --wait-for-hit &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+for attempt in {1..100}; do
+    [[ -f "$dir/ready-$pid" ]] && break
+    sleep 0.05
+done
+[[ -f "$dir/ready-$pid" ]] || { echo "Fixture did not gain keyboard focus"; exit 2; }
+set -o pipefail
+NSUnbufferedIO=YES "$app/Contents/MacOS/Proxa" --control-goal-check |
+while IFS= read -r line; do
+    printf '%s\n' "$line"
+    if [[ "$line" == "Local model, native Volume button, pointer and fresh hit passed" ]]; then
+        touch "$dir/selection-$pid"
+    fi
+done

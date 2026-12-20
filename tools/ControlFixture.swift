@@ -20,10 +20,21 @@ window.makeFirstResponder(field)
 app.activate(ignoringOtherApps:true)
 let staleTrial = CommandLine.arguments.contains("--speech-stale")
 let speech = staleTrial || CommandLine.arguments.contains("--speech")
-if speech {
+let synchronised = speech || CommandLine.arguments.contains("--wait-for-hit")
+if synchronised {
     let folder = Bundle.main.bundleURL.deletingLastPathComponent()
     let signal = folder.appendingPathComponent("selection-\(getpid())")
     let second = folder.appendingPathComponent("after-arrival-\(getpid())")
+    if !speech {
+        let ready = folder.appendingPathComponent("ready-\(getpid())")
+        _ = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { timer in
+            MainActor.assumeIsolated {
+                guard app.isActive, window.isKeyWindow, field.currentEditor() != nil else { return }
+                try? Data().write(to:ready,options:.atomic)
+                timer.invalidate()
+            }
+        }
+    }
     func watch(_ file:URL, selection:NSRange) {
         _ = Timer.scheduledTimer(withTimeInterval:0.04,repeats:true) { timer in
             MainActor.assumeIsolated {
@@ -38,8 +49,8 @@ if speech {
     if staleTrial { watch(second,selection:NSRange(location:9,length:3)) }
 }
 DispatchQueue.main.asyncAfter(deadline:.now()+8) {
-    guard !speech else { return }
+    guard !synchronised else { return }
     field.currentEditor()?.selectedRange = NSRange(location:3,length:4)
 }
-DispatchQueue.main.asyncAfter(deadline:.now()+(speech ? 45 : 18)) { app.terminate(nil) }
+DispatchQueue.main.asyncAfter(deadline:.now()+(synchronised ? 45 : 18)) { app.terminate(nil) }
 app.run()
