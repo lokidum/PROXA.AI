@@ -41,6 +41,7 @@ import Accelerate
         case previousFrame = "Proxa previous frame"
         case nextEdit = "Proxa next cut"
         case previousEdit = "Proxa previous cut"
+        case markIn = "Proxa go to mark in", markOut = "Proxa go to mark out"
         case shortIn = "Proxa go to In point"
         case shortOut = "Proxa go to Out point"
         case goToIn = "Proxa go to the in point"
@@ -112,8 +113,8 @@ import Accelerate
             case .previousFrame: return EditorTransport.parse(text) == .previousFrame
             case .nextEdit: return EditorTransport.parse(text) == .nextEdit
             case .previousEdit: return EditorTransport.parse(text) == .previousEdit
-            case .shortIn, .goToIn: return EditorTransport.parse(text) == .goToIn
-            case .shortOut, .goToOut: return EditorTransport.parse(text) == .goToOut
+            case .shortIn, .markIn, .goToIn: return EditorTransport.parse(text) == .goToIn
+            case .shortOut, .markOut, .goToOut: return EditorTransport.parse(text) == .goToOut
             case .showWordings: return WordingCommand.parse(text) == .show
             case .useFirst: return WordingCommand.parse(text) == .use(1)
             case .useSecond: return WordingCommand.parse(text) == .use(2)
@@ -128,7 +129,40 @@ import Accelerate
         }
     }
 
+    // Only classify unmatched finals. Parser outcomes cannot prove a desktop action.
+    enum Miss: String {
+        case pairRejected = "app pair rejected by parser"
+        case editorRejected = "editor command rejected by parser"
+        case premiereRetry = "Premiere retry only"
+        case otherPair = "conflicting app pair parsed"
+        case otherEditor = "conflicting editor command parsed"
+        case unverified = "expected intent unverified"
+    }
+
+    static func miss(_ sample:Sample, _ text:String) -> Miss {
+        if case .request = DrivePair.parse(text) { return .otherPair }
+        if EditorTransport.parse(text) != nil { return .otherEditor }
+        if ActionPolicy.premiereRetry(text) { return .premiereRetry }
+        switch sample {
+        case .previewCanva, .notesSearch: return .pairRejected
+        case .play, .pause, .toggle, .nextFrame, .previousFrame, .nextEdit, .previousEdit,
+             .shortIn, .shortOut, .markIn, .markOut, .goToIn, .goToOut: return .editorRejected
+        default: return .unverified
+        }
+    }
+
+    static func checkMisses() {
+        precondition(miss(.previewCanva,"Proxa preview then open Canva post templates") == .pairRejected)
+        precondition(miss(.previewCanva,"Proxa open Preview then open Canva then stop") == .pairRejected)
+        precondition(miss(.previewCanva,Sample.notesSearch.rawValue) == .otherPair)
+        precondition(miss(.goToIn,"Proxa go to the employment") == .premiereRetry)
+        precondition(miss(.goToIn,"go to the in point") == .editorRejected)
+        precondition(miss(.goToIn,Sample.goToOut.rawValue) == .otherEditor)
+        precondition(miss(.toolbar,"unrecognised") == .unverified)
+    }
+
     static func main() async throws {
+        checkMisses()
         #if compiler(>=6.2)
         if #available(macOS 26, *), let locale = await LocalTranscriber.installedLocale() {
             print("Australian Karen samples. Local recognition",locale.identifier)
@@ -170,7 +204,13 @@ import Accelerate
             print("Wake interruption after 12 seconds of silence", afterSilence)
             let delayed = try await check(.gallery,locale:locale,filename:"gallery-lead")
             print("Gallery after six seconds of silence",delayed)
-            if passed != Sample.allCases.count || delayed != "passed" || afterSilence != "passed" { exit(1) }
+            var blocked = 0
+            for nearMiss in ["Proxa open Preview then open Canva post templates","Proxa preview then open Canva post templates"] {
+                let outcome = try await check(.previewCanva,locale:locale,filename:nearMiss)
+                if outcome == Miss.pairRejected.rawValue { blocked += 1 }
+            }
+            print("Preview near misses rejected",blocked,"of 2")
+            if blocked != 2 || passed != Sample.allCases.count || delayed != "passed" || afterSilence != "passed" { exit(1) }
             return
         }
         #endif
@@ -203,7 +243,7 @@ import Accelerate
                     result = "Chrome suggestion only, direct action rejected"
                 } else if sample == .chrome && ActionPolicy.navigation(query) == nil {
                     result = "no direct navigation match"
-                } else { result = "wrong action" }
+                } else { result = final ? miss(sample,query).rawValue : "non-final command" }
             case .review: result = "review required"
             case .failed: result = "recognition failed"
             case .none: break
