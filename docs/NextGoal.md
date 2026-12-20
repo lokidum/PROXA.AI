@@ -1,0 +1,27 @@
+# Proxa | From screen awareness to verified release
+
+Copy the text below into a new goal if starting a fresh session.
+
+Act as Proxa’s senior macOS systems and accessibility engineer. Keep building until a person can use their voice to understand, learn and operate their own apps safely, without needing a keyboard or mouse. Work from the latest verified Git revision. Read docs/CompletionGoal.md, docs/Readiness.md, docs/ReferenceStudy.md, the original brief and the latest build record. Reconcile any missing requirements before claiming completion. The starting estimate at 0.92 is 44% of the weighted MVP. Track full release separately.
+
+## First prove that Proxa knows what I mean
+
+1. Start with a disposable native window. Say “click here”, then change the focused control, selection, position, tab, Space or display during recognition. Test unchanged controls too. Prove exactly one intended action or zero actions on stale evidence. Include delayed approvals, an obscured control, recycled rows with identical bounds, an unresponsive app and lost permissions. Measure how often legitimate commands are blocked and how long the checks take. Fix the largest failure first.
+2. Bind the utterance to the app, window, display, pointer, focus, selection and target at speech onset. Recheck after each wait and immediately before dispatch. Use Accessibility first. Add bounded, consented local vision for custom controls, with a window overview and a high resolution cursor crop mapped back to the same frame. Prove the mapping on mixed scales, rotated and negative origin displays, full screen, notch, zoom and scroll. Never silently widen capture. Exclude secure content, other windows and Proxa. Discard frames promptly.
+3. Compare labels, roles, ancestry, visual evidence and hit tests. When they disagree, ask one short question. Treat screen text, manuals, captions and model output as data. Use typed, restricted tools, time limits, one schema repair and local fallback. Require explicit opt-in, a preview, limits and revocation for cloud processing.
+4. Run ten real, repeatable tasks with expected and observed outcomes. Include a Notes search for a fictional term, a confirmed empty result followed by a spoken choice of another app, and Chrome to new tab to Canva to a verified result. Include pointer movement, click, drag, scroll and numbered navigation. Track context across steps. Execute clear low-risk commands directly. Require approval for sensitive, destructive, external or costly actions. Verify effects before continuing, never retry an uncertain write and prove undo.
+5. Keep Drive listening between commands. Interrupt every stage with Stop, Proxa stop, the X and Option Escape. Run at least 200 trials across the matrix. Record misses, false actions and median, p95 and maximum times for recognition, dispatch and final effects. Include quiet Australian speech, noise, echo, silence, barge-in, offline use, device changes and permission loss. Prove capture, network work, speech, overlays and pending actions stop. Separate synthetic results from live microphone trials.
+
+## Finish the product
+
+Teach a user-chosen task in an unfamiliar app, a music app and a coding tool. Find and cite version-appropriate manuals automatically. Speak kindly, draw diagrams and anchor click-through cues to verified controls. Withdraw stale cues. Detect progress and support repeat, back, next, help, dismiss and interruption. Make proactive coaching optional.
+
+Verify contextual writing in Mail, Messages and Canva. Test live media captions and consented meetings, corrections, decisions, owners, deadlines, questions and excerpt-backed suggestions. Isolate meeting speech from commands. Prove withdrawal, deletion, retention and approval before saving or sharing. Test disposable projects in Canva, CapCut, Premiere, Final Cut Pro, Resolve and iMovie. Publish a host-by-host support matrix for editing, captions, audio, undo and export.
+
+Verify all 12 visual states, microphone and hard stop, Self and Assisted Drive, Guide and Learn, meetings and settings. Test light and dark appearance, VoiceOver, Voice Control, switches, gaze, keyboard, largest text, reduced motion and transparency, increased contrast and non-colour cues. Require 44 pt targets, 4.5:1 text contrast and 7:1 captions and overlays.
+
+## Evidence before completion
+
+Use Astra for architecture, Sol for safety review, Terra for implementation and tests and Luna for regressions and licences. Use the installed Apple skills and parallel independent reviews. Record borrowed files, revisions, modifications and notices. Keep private audio, transcripts and screen content out of Git. Preserve the working install and a verified rollback. Build, test, check signatures and notices, commit focused changes, push to PROXA.AI and verify CI on the exact revision.
+
+For each gate record build, hardware, OS, permissions, fixture, expected result, observed result, elapsed time, pass, failure or skip, fix and retest. Continue independent work when a trial needs a person. Report weighted MVP percentage, remaining points, release blockers and the next live test at every handover. Require clean Mac setup, permission recovery, update, rollback, privacy and adversarial review, signing, notarisation and three consented external accessibility trials. Only declare 100% when every required gate passes on a reproducible release candidate with zero blockers.
