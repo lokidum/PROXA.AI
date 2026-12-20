@@ -6,6 +6,12 @@ With Drive listening and the relevant window in front, ask “Where do I make th
 
 This needs Accessibility access and Apple Intelligence ready on the Mac. The local model receives your short goal and up to 20 eligible control labels. It receives no screenshots, text field values, addresses or window titles. Labels can still contain personal information. Protected apps, private Chrome windows, unlabelled custom controls, complex layouts and changing windows may return no match.
 
+## When a target changes
+
+Keep the same window and control focused while you ask. If you switch tabs, select different text or move to another app, ask again in the new context. For a page in Chrome, focus the page first. With the address bar focused Proxa may have no way to tell which page you mean. A named click or a request about an on-screen control can then be declined. In a protected app, named clicks can be unavailable even when a dedicated command such as Notes search works.
+
+Drive prepares Accessibility by checking the front app’s role. When speech starts it can compare the focused window, control and Chrome web area. For standard native text inputs it can compare selection offsets. It does not need the selected text for this check. Equal offsets cannot detect rewritten text of the same length.
+
 ## Try a search or find a control
 
 In Self-drive, say “Search for dogs with Chrome” from another app, or “Search for dogs” with Chrome in front. “Open a new tab and search for dogs” sends one Google search request to Chrome. If you enabled the wake word, start with “Proxa”. An implicit search requires the same Chrome process, window and display layout after lookup. “Find” remains local. Use “Search Notes for shopping” to choose Notes.

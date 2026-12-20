@@ -1,6 +1,18 @@
-# Proxa 0.111.0 | Build record
+# Proxa 0.112.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 118 | Keep guidance on the intended control
+
+Continuous Drive binds a short-lived Accessibility sample at speech onset. Named guidance, prompt lookup and semantic suggestions check the focused window, control, role, Chrome web area or native text selection offsets. The local classifier still receives only a goal and eligible control names. Named and square button resolution and follow-up button approvals now carry the focus check to dispatch. Notes and other dedicated native Search cues retain their separate proof. Chrome editor binding shares the onset sample. Unknown focus can block a request, including when Chrome’s address bar is focused. Existing guidance app exclusions now also affect resolved button clicks. No new licences, packages or third-party source. The earlier comparison in ReferenceStudy.md applies.
+
+Two cold native fixture runs failed to capture selection. A diagnostic measured about 40 ms on the first attempt, then three short timeouts and sub-millisecond warm reads. Drive now prepares the Accessibility connection with an app role request off the main thread at startup and activation. This supplies no evidence for later dispatch. Native pointer capture keeps priority within the shared 24 ms deadline. The role request can still be in progress when a user speaks immediately.
+
+tools/check-chrome-focus.sh passed on this Mac with an isolated Chrome child, two local pages with identical buttons and forced renderer accessibility. The window stayed the same and the observed web area changed. No regular Chrome profile was targeted. This checks the reader independently of live speech. The fixture initially lacked the selection reader conformance, which now lives in AXSelection.swift. The native fixture initially used the wrong NSText setter and now uses the SDK property.
+
+tools/check-control-goal.sh passed three times with the signed app. Calling bindSpeechTarget without microphone input took 5.11, 5.94 and 6.67 ms including pointer and native selection evidence. The local model found Volume, the pointer appeared and the hit was verified again. After a scripted selection change in the same field, the old proof failed and the new proof worked. --lesson-ring-check passed retargeting, interruption and keyboard focus. Generated Australian control goals and Chrome searches passed three of three each. One goal retained the right meaning with different wording.
+
+./test.sh passed 9,744 core checks and integration suites. ./build.sh, strict signature, notices, --smoke and --stop-benchmark passed. For 100 idle and 100 working simulated stops, revocation median, p95 and maximum in ms were 0.005, 0.011, 0.030 and 0.010, 0.020, 0.029. Full events took 0.128, 0.334, 7.650 and 2.667, 7.032, 28.370 ms. tools/check-speech.sh exited 10 for safe variant cancellations in General at both speeds and the generated wake sample. Drive matched the exact wake phrase. No physical microphone, pointer press or user account trial. Sampling can miss changes that revert between checks and navigation that reuses the same page and focus identities.
 
 ## Build 117 | Find a control by purpose
 

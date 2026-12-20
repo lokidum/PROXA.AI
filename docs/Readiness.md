@@ -231,3 +231,7 @@ The user confirmed that the Proxa pointer moved left and right and a spoken sear
 ### Build 117 | Local control suggestions
 
 45% weighted MVP, 55 points remaining. The real Mac fixture verifies button identity in a disposable native app. Generated voice checks establish question routing separately. A user still needs to ask a goal question in an everyday app and confirm the cue, including speech interruption and a changing target. Hardware Stop latency, same-window changes, protected and unlabelled interfaces, multi-app workflows and the wider release gates remain open. No new task credited.
+
+### Build 118 | Same-window context
+
+45% weighted MVP. Three signed native trials rejected changed selection and accepted fresh evidence. A separate disposable Chrome trial detected different web areas in the same window. These tests establish two parts of the screen loop. They do not verify a spoken command across a live tab change, an approved click, a navigation that reuses an area, or an accessibility field trial. General exact wake recognition remains open. No new end-to-end task credited.
