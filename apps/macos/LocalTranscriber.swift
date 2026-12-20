@@ -18,6 +18,11 @@ extension DictationTranscriber.Result: LocalSpeechResult {}
 @MainActor final class WakeCompletion {
     private let channel = AsyncStream<Bool>.makeStream(bufferingPolicy:.bufferingOldest(1))
 
+    #if DEBUG
+    private(set) var errors = 0
+    func recordError() { errors += 1 }
+    #endif
+
     func finish(clear: Bool) {
         channel.continuation.yield(clear)
         channel.continuation.finish()
@@ -165,7 +170,6 @@ final class LocalTranscriber {
     // recogniser of a running session, even if availability changes.
     private static var dictationLocales = Set<Locale>()
     private static var failedLocales = Set<Locale>()
-    private static var failedMonitors = Set<Locale>()
 
     static func supportsDictation(_ locale:Locale) -> Bool {
         dictationLocales.contains(locale) && !failedLocales.contains(locale)
@@ -251,7 +255,9 @@ final class LocalTranscriber {
             self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,highlight:drive && highlight,
                       commandSegments:mode == .command || drive || mode == .note, literalNote:mode == .note,
                       draftOptions:offerDrafts || drive ? draftOptions : nil, speechModelFailed:speechModelFailed,
-                      role:monitorWake && mode == .command && Self.supportsDictation(locale) && !Self.failedMonitors.contains(locale) ? .monitoredCommand : .standard,
+                      // A failed Drive model or previous monitor must not silently
+                      // disable the independent Stop check on a fresh command.
+                      role:monitorWake && mode == .command && Self.dictationLocales.contains(locale) ? .monitoredCommand : .standard,
                       interruptSegment:microphoneInterrupt,receive:receive)
         }
     }
@@ -302,6 +308,9 @@ final class LocalTranscriber {
             wakeMonitor = LocalTranscriber(module:helper,locale:locale,drive:false,rollingCaptions:false,
                                           role:.wakeMonitor,interruptSegment:nil) { text,final,failed in
                 if failed || final {
+                    #if DEBUG
+                    if failed { result.recordError() }
+                    #endif
                     result.finish(clear:final && !failed)
                     return
                 }
@@ -452,6 +461,14 @@ final class LocalTranscriber {
                 receive(transcript, true, false)
             } catch {
                 reader.cancel()
+                // Veto this capture before awaiting potentially slow analyser
+                // teardown. Keep the primary reader listening for Stop until
+                // it finishes. No retry or audio replay within this capture.
+                if role == .wakeMonitor {
+                    if !Task.isCancelled && self?.cancelled == false { receive("",false,true) }
+                    await analyzer.cancelAndFinishNow()
+                    return
+                }
                 await analyzer.cancelAndFinishNow()
                 guard !Task.isCancelled, self?.cancelled == false else { return }
                 // Never submit failed or partial audio to another engine.
@@ -461,16 +478,22 @@ final class LocalTranscriber {
                 case Failure.incomplete, Failure.invalidAudio, Failure.overflow, is CancellationError:
                     break
                 default:
-                    if role == .wakeMonitor { Self.failedMonitors.insert(locale) }
-                    else {
-                        if module is DictationTranscriber { Self.failedLocales.insert(locale) }
-                        else { speechModelFailed() }
-                    }
+                    if module is DictationTranscriber { Self.failedLocales.insert(locale) }
+                    else { speechModelFailed() }
                 }
                 receive("", false, true)
             }
         }
     }
+
+    #if DEBUG
+    // Inject a non-audio failure into the actual secondary analyser only.
+    var monitorErrors: Int { monitorResult?.errors ?? 0 }
+    var hasWakeMonitor: Bool { wakeMonitor != nil }
+    func failWakeMonitorForTest() {
+        wakeMonitor?.continuation.finish(throwing:CocoaError(.fileReadUnknown))
+    }
+    #endif
 
     nonisolated func append(_ buffer: AVAudioPCMBuffer) {
         do {
