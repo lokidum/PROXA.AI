@@ -19,6 +19,8 @@ import Foundation
         var help = [Int:String]()
         var positionReads = [Int]()
         var contentReads = [Int]()
+        var afterAreaTitle: ((Fixture) -> Void)?
+        var areaTitleReads = 0
         func related(_ node:Int,_ key:String) -> Int? {
             switch key {
             case "AXWindow","AXFocusedWindow": windows[node]
@@ -72,6 +74,12 @@ import Foundation
         }
         func text(_ node: Int, _ key: String) -> String? {
             if ["AXValue","AXTitle","AXDescription","AXHelp","AXURL"].contains(key) { contentReads.append(node) }
+            if key == "AXTitle", roles[node] == "AXWebArea" {
+                areaTitleReads += 1
+                let value = titles[node]
+                afterAreaTitle?(self)
+                return value
+            }
             return switch key {
             case "AXOrientation": orientations[node]
             case "AXHelp": help[node]
@@ -896,6 +904,47 @@ import Foundation
         }
     }
 
+    private static func checkCanvaArrival() throws {
+        func observe(_ requested:CanvaPage = .home, _ change:(Fixture)->Void = { _ in }) -> (Bool,Int) {
+            let tree = Fixture()
+            tree.links[0] = [1,7]
+            tree.active = 7
+            tree.parents[7] = 0
+            tree.addresses[7] = BrowserCommand.canva(requested).destination.absoluteString
+            tree.titles[7] = requested.rawValue
+            let search = BrowserCommand.searchCanva(requested,follow:true).destination.absoluteString
+            let origin = BrowserManual.Snapshot(window:0,area:2,address:search,viewport:tree.frame(0)!)
+            change(tree)
+            let result = try? BrowserManual.arrivalSample(tree,from:origin,page:requested)
+            precondition(tree.values.isEmpty && !tree.enumerated.contains(7) && tree.selectionReads.isEmpty)
+            return (result?.focus.area == 7 && result?.page.address == BrowserCommand.canva(requested).destination.absoluteString,
+                    tree.areaTitleReads)
+        }
+        for page in CanvaPage.allCases { precondition(observe(page) == (true,2)) }
+        for invalid:(Fixture)->Void in [
+            { $0.addresses[7] = "https://www.canva.com.evil.org/" },
+            { $0.addresses[7] = "https://www.canva.com/?redirect=external" },
+            { $0.addresses[7] = "https://www.canva.com/templates/" },
+            { $0.active = 2; $0.links[0] = [2]; $0.parents[2] = 0; $0.url = "https://www.canva.com/" },
+            { $0.privateMode = true }, { $0.title = "Incognito" }, { $0.dialog = true },
+            { $0.modalNodes.insert(7) }, { $0.busy = true }, { $0.foreign.insert(7) },
+            { $0.subroles[7] = "AXSecureTextField" }, { $0.hidden.insert(7) },
+            { $0.changedWindow = true }, { $0.secondFocus = 5 }, { $0.frameless.insert(7) }
+        ] { precondition(observe(.home,invalid) == (false,0)) }
+        for label in ["Canvas","Canva sign in","Canva loading","Canva 404","Canva error",
+                      "Canva\u{200b}","Canva " + String(repeating:"a",count:240)] {
+            precondition(!observe(.home,{ $0.titles[7] = label }).0)
+        }
+        precondition(!observe(.posters,{ $0.titles[7] = "Canva presentation templates" }).0)
+        for change:(Fixture)->Void in [
+            { $0.active = 5 }, { $0.dialog = true }, { $0.privateMode = true }, { $0.busy = true },
+            { $0.addresses[7] = "https://www.canva.com/login/" },
+            { $0.titles[7] = "Canva designs" },
+            { $0.frames[7] = CGRect(x:6,y:5,width:300,height:200) }
+        ] { precondition(!observe(.home,{ $0.afterAreaTitle = change }).0) }
+        print("Canva arrival window, area, exact address, title, privacy and late changes passed")
+    }
+
     private static func checkResults() throws {
         let google = "https://www.google.com/search?q=coastal+walks&hl=en"
         let youtube = "https://www.youtube.com/results?search_query=ocean"
@@ -1102,6 +1151,7 @@ import Foundation
         await checkWrites()
         await checkRevisions()
         try checkResults()
+        try checkCanvaArrival()
         try checkTemplates()
         try checkControls()
         try checkCanvaInsertion()

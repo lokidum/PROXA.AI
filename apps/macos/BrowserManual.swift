@@ -502,6 +502,46 @@ extension BrowserManual {
         }
     }
 
+    /// A new focused web area with the expected address and title is evidence
+    /// of the destination only. Do not inspect the page body or retain its title.
+    static func arrivalSample<T:ObservationTree>(_ tree:T, from origin:Snapshot<T.Node>, page:CanvaPage)
+        throws -> (focus:ResultFocus<T.Node>, page:Snapshot<T.Node>, titleID:Int)? {
+        try Task.checkCancellation()
+        let address = BrowserCommand.canva(page).destination.absoluteString
+        guard canvaQuery(origin.address,page:page),
+              let focus = try resultFocus(tree), focus.window == origin.window, focus.area != origin.area,
+              try tree.text(focus.area,"AXURL") == address else { return nil }
+        let visible = try snapshot(tree)
+        guard visible.window == focus.window, visible.area == focus.area, visible.address == address,
+              !visible.viewport.isEmpty, try resultFocus(tree) == focus,
+              let title = try resultTitle(tree.text(focus.area,"AXTitle")),
+              appropriateCanvaTitle(title,page:page) else { return nil }
+        let words = title.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator:" ")
+        let blocked = ["error","404","403","not found","access denied","unavailable","log in",
+                       "login","sign in","sign up","loading","redirecting","captcha","verify you are human"]
+        guard !blocked.contains(where: { (" " + words + " ").contains(" " + $0 + " ") }),
+              try snapshot(tree) == visible, try resultFocus(tree) == focus,
+              try tree.text(focus.area,"AXURL") == address,
+              try resultTitle(tree.text(focus.area,"AXTitle")) == title,
+              try resultFocus(tree) == focus else { return nil }
+        try Task.checkCancellation()
+        return (focus,visible,title.hashValue)
+    }
+
+    struct ArrivalSample: Equatable, Sendable {
+        let binding: ResultBinding
+        // Per-process comparison only. No page titles in receipts or history.
+        let titleID: Int
+    }
+
+    @MainActor static func canvaArrival(pid:pid_t, from:ResultBinding, page:CanvaPage) async -> ArrivalSample? {
+        guard from.focus.window == from.page.window, from.focus.area == from.page.area else { return nil }
+        return await readPage(pid:pid,chromeOnly:true) { tree in
+            guard let sample = try arrivalSample(tree,from:from.page,page:page) else { return nil }
+            return ArrivalSample(binding:ResultBinding(focus:sample.focus,page:sample.page),titleID:sample.titleID)
+        }
+    }
+
     /// Only a visible heading paired with a visible link is a choice. Chrome
     /// can nest either role inside the other, with groups between them.
     static func collectResults<T: Tree>(
