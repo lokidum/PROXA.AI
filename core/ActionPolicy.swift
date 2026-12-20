@@ -54,6 +54,24 @@ enum ActionPolicy {
         return only
     }
 
+    // Only a completed, known gallery miss can request an independent local
+    // reading. Never substitute a missing wake word or release an arbitrary verb.
+    static func needsGalleryReading(_ raw:String) -> Bool {
+        ["shug hand templates","shug canva templates"].contains(raw.lowercased())
+    }
+
+    static func galleryReading(_ raw:String, second:String) -> String {
+        guard needsGalleryReading(raw),
+              ["show canva templates","show canva templates."].contains(second.lowercased())
+        else { return raw }
+        return "Show Canva templates"
+    }
+
+    static func premiereRetry(_ raw:String) -> Bool {
+        guard Drive.validWake(raw), let phrase = Drive.addressed(raw)?.lowercased() else { return false }
+        return ["go to the employment","go to the end point","go to the endpoint"].contains(phrase)
+    }
+
     static func shortCommand(_ raw:String) -> Bool {
         let text = Drive.addressed(raw) ?? raw
         if let action = navigation(text) {

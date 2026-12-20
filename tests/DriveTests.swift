@@ -2,6 +2,21 @@ import Foundation
 
 func checkDriveCore() {
     checkSpeechSafety()
+    for miss in ["Shug hand templates","Shug Canva templates"] {
+        check(ActionPolicy.galleryReading(miss,second:"Show Canva templates.") == "Show Canva templates","independent gallery evidence")
+        for other in ["Open template one","Show templates","Proxa show Canva templates","Show Canva templates then click","Stop",""] {
+            check(ActionPolicy.galleryReading(miss,second:other) == miss,"second recogniser cannot substitute other commands")
+        }
+    }
+    for other in ["Proxa stop","Proxa Shug hand templates","Shug hand templates then open","Proxa go to the employment",""] {
+        check(!ActionPolicy.needsGalleryReading(other),"no unrelated replay")
+    }
+    for miss in ["Proxa go to the employment","Proxa go to the end point","Peroxa, go to the endpoint"] {
+        check(ActionPolicy.premiereRetry(miss) && EditorTransport.parse(miss) == nil,"retry never authorises a press")
+    }
+    for other in ["go to the employment","Proxa go to the in point","Proxa go to the employment stop"] {
+        check(!ActionPolicy.premiereRetry(other),"restricted editor retry")
+    }
     check(ActionPolicy.preferredFinal(["Open","crime."],alternatives:[["Open"],["crime.","Chrome."]]) == "open chrome","only explicit Chrome alternative")
     check(ActionPolicy.preferredFinal(["Open crime."],alternatives:[["Open crime."]]) == "Open crime.","no unsupported correction")
     check(ActionPolicy.preferredFinal(["Move lift."],alternatives:[["Move left","Move right"]]) == "Move lift.","reject ambiguous directions")

@@ -182,6 +182,19 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
+        if model.mode == .selfDrive, ActionPolicy.premiereRetry(raw),
+           let active = appWorkspace.active, active.pid == voiceTarget,
+           EditorTransport.editor(bundle:active.bundle) == .premiere,
+           let speechWindowID, LearningScreen.frontWindowID(active.pid) == speechWindowID {
+            clearResults()
+            pendingDriveLaunch = nil
+            canvaFollowUp = nil
+            pointLesson.cancel()
+            model.editorPrompt = ""
+            waitForDrive()
+            bubble.showRetryCue("Say “Proxa go to In point” or “Proxa go to Out point”")
+            return
+        }
         if handleResults(command, raw:raw, addressed:addressed != nil) { return }
         clearResults()
         let phrase = Command.normal(command)
