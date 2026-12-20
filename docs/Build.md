@@ -1,6 +1,16 @@
-# Proxa 0.113.0 | Build record
+# Proxa 0.114.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 120 | Recheck native hits and test Stop after withdrawal
+
+The native control reader previously classified a transport timeout on an attribute read but discarded the same error from the final hit test. Now an AX cannotComplete result can repeat the full read once within the original 650 ms. The new read must still prove the focus, candidates, hit, bounds and visibility. Other errors, changed targets, browser reads and actions get no extra attempt. Seven smoke cases exercise retry success, exhaustion, expiry, disabled retry, invalid targets, permission loss and an unsuccessful second read. No third-party source, permission or licence changes. See ReferenceStudy.md for the original comparison.
+
+The DEBUG Drive trial now dispatches recognised Stop before grading the cue. It checks listener closure, cancellation, the stop indicator and overlay removal immediately and again after 550 ms. The normal --speech trial also samples for disappearance during generated Stop audio. The --speech-stale option for tools/check-control-goal.sh changes the fixture selection again after arrival. The test requires evidence of the change in the same focused field while the cue is visible, followed by withdrawal while Drive is still listening, before feeding Stop. All audio is generated locally. This does not measure physical microphone latency or spontaneous interruption.
+
+The original diagnostic build passed six consecutive repeats on this Mac. A preliminary stale trial passed before we tightened the order check. The stricter runs lost foreground focus or could not establish the selection change. They do not qualify as passes. The intermittent withdrawal in build 119 is still open. Do not infer that the missing timeout classification was the cause. No microphone, real actions or installation trial.
+
+The first compilation overlapped a DEBUG edit and failed. A clean ./test.sh and development ./build.sh passed, including 9,744 core checks, integration suites, --smoke and notice comparison. Sandbox certificate evaluation failed on a separate recheck. Both installed and candidate signatures verified with codesign --verify --strict using Mac trust services. In --stop-benchmark 100 idle and 100 working synthetic Escape events passed. Revocation median, p95 and max were 0.006, 0.011 and 0.029 ms idle, 0.012, 0.018 and 0.027 ms working. Full events measured 0.143, 1.379 and 24.354 ms idle, 2.705, 3.432 and 4.650 ms working. Generated tools/check-speech.sh returned 10. Drive matched both Stop forms at both speeds. General cancelled on a variant before exact wake recognition. Paced Drive bare Stop and wake Stop measured 766.9 and 1121.2 ms from file start.
 
 ## Build 119 | Interruptible screen guidance
 
