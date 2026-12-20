@@ -9,8 +9,25 @@ enum RiskTier:Int, Comparable, Sendable {
         "send","post","publish","share","submit","buy","order","delete","remove","erase",
         "install","uninstall","sign","grant","allow","logout","signout","upload","invite",
         "discard","empty","replace","overwrite","transfer","subscribe","purchase","confirm",
-        "authorise","authorize","approve","resend","trash","reset","paywall","export"
+        "authorise","authorize","approve","resend","trash","reset","paywall","export",
+        "quit","close","exit","revert"
     ]
+    /// Irregular forms that no suffix rule reaches.
+    private static let irregular:Set<String> = ["sent","bought"]
+    /// Each review word with its plain inflections: s, es, d, ed, ing, a dropped
+    /// final e before ing, a final y turned to ies or ied, and a doubled final
+    /// consonant (quitting, submitted). Agent nouns such as sender or closer and
+    /// words that only start with a stem, such as closet or postage, are not forms.
+    private static let reviewForms:Set<String> = {
+        var forms = review.union(irregular)
+        for word in review where word.count >= 3 {
+            forms.formUnion([word + "s",word + "es",word + "d",word + "ed",word + "ing"])
+            if word.hasSuffix("e") { forms.insert(String(word.dropLast()) + "ing") }
+            if word.hasSuffix("y") { forms.formUnion([String(word.dropLast()) + "ied",String(word.dropLast()) + "ies"]) }
+            if let last = word.last, !"aeiouwxy".contains(last) { forms.formUnion([word + String(last) + "ed",word + String(last) + "ing"]) }
+        }
+        return forms
+    }()
     private static let refuse:Set<String> = [
         "pay","payment","payments","checkout","password","passcode","keychain","cvv","otp",
         "paynow","applepay","placeorder","creditcard","buynow","paymentmethod","wallet","banking","bank","authenticate","sudo","unlock","autofill","paypal"
@@ -32,7 +49,7 @@ enum RiskTier:Int, Comparable, Sendable {
         if !tokens.isDisjoint(with:refuse) || refuse.contains(joined) ||
             !pairs.isDisjoint(with:["creditcard","placeorder","buynow","paynow","applepay",
                                     "checkout","systemsettings","securitysettings","paymentmethod"]) { return .blocked }
-        if !tokens.isDisjoint(with:review) || review.contains(joined) ||
+        if !tokens.isDisjoint(with:reviewForms) || reviewForms.contains(joined) ||
             !pairs.isDisjoint(with:["logout","signout","signin","logoff","movebin","tobin"]) ||
             plain != normal || raw.rangeOfCharacter(from:.controlCharacters) != nil { return .consequential }
         return .read

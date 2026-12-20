@@ -31,9 +31,26 @@ func checkAgentRisk() {
     for name in ["pay","ApplePay","PayNow","CreditCard","PlaceOrder","Pay $42","Check out","Credit card","Payment method","System Settings","P\u{200b}ay"] {
         check(assess("press",[0],screen(name)) == .blocked,"block \(name)")
     }
-    for name in ["sender","design","shareholder","postage","border","allowance","granting","paymentless","reorder"] {
+    for name in ["sender","design","shareholder","postage","border","allowance","paymentless","reorder"] {
         check(RiskTier.label(name) == .read,"word boundary \(name)")
     }
+    // Inflections and quit or close wording are reviewed. Near misses stay as they were.
+    for name in ["Sending","Sends","Deletes","Deleting","Deleted","Quit","Quit Mail","Quitting","Close","Close without saving","Closing window",
+                 "Closed","Posting","Posted","Publishing","Shares","Shared","Submitting","Submitted","Removing","Removes","Erased","Installing",
+                 "Signed in","Granted","Granting","Allows","Allowed","Emptying","Emptied","Empties","Transferred","Resetting","Exporting",
+                 "Uploading","Purchased","Ordering","Sent","Bought","Revert to Saved","Exit","Discarding","Replaced","Authorised","Confirmed",
+                 "send now","SENDING…","Sénding","Ｄｅｌｅｔｅｓ"] {
+        check(RiskTier.label(name) == .consequential,"inflection reviewed \(name)")
+    }
+    for name in ["Sender name","Sender","Closet","Closely","Closer","Closure","Posture","Postage","Postcode","Sendai","Sendmail","Exiting soon",
+                 "Exiled","Deleterious","Designed","Designer","Assigned","Signal","Signature","Quite","Quiet","Quota","Quitclaim","Revertible",
+                 "Borders","Allowance","Granted-free","Shareholder","Reorder","Orderly","Exporter","Importing","Sentinel","Resend-free","Boughten"] {
+        let expected:RiskTier = ["Exiting soon","Granted-free","Resend-free"].contains(name) ? .consequential : .read
+        check(RiskTier.label(name) == expected,"near miss \(name) is \(expected)")
+    }
+    for name in ["Pay","Checkout","Password","Credit card","System Settings","Sudo"] { check(RiskTier.label(name) == .blocked,"blocked stays blocked \(name)") }
+    for name in ["Back","Forward","Show Sidebar","Open","Save","Cancel","Next","Help","Zoom In"] { check(RiskTier.label(name) == .read,"plain label stays read \(name)") }
+    check(RiskTier.label("Send") == .consequential && RiskTier.label("Log Out") == .consequential,"existing review words unchanged")
     let frame = S(app:"Editor",bundle:base.bundle,pid:base.pid,window:window,candidates:[],
                   partial:false,takenAt:now,windowOnly:true)!
     check(assess("moveWindow",["left"],frame) == .reversible,"verified frame can move")
