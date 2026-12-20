@@ -5,14 +5,14 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 | Capability | Weight | Earned | Remaining evidence or work |
 | --- | ---: | ---: | --- |
 | Local voice, dictation, Stop and Mac controls | 12 | 9 | Reliable live transcription, physical Stop latency, ten real desktop tasks |
-| Numbered navigation, vocabulary, history and undo | 10 | 8 | Wider controls, command accuracy and real editing coverage |
+| Numbered navigation, vocabulary, history and undo | 10 | 9 | Wider controls, command accuracy and real editing coverage |
 | Screen understanding, switch and gaze access | 13 | 8 | Verify live lesson targets, test switches and gaze with hardware |
 | Multi-step planning, approvals and local routing | 15 | 10 | Mixed multi-app actions, trusted confirmation and broader model benchmarks |
 | Canva workflow and connectors | 15 | 2 | End to end design and export trials |
 | Video editing workflow | 10 | 4 | Multiple captions, trimming, playback and music verified with generated clips. Real projects, hands-free file handling and editing app trials remain |
 | Meeting workflow and memory controls | 10 | 4 | Live decision and task accuracy, retention controls and field review |
 | Security, onboarding and field acceptance | 15 | 0 | Red team, independent setup and three external testers |
-| **Total** | **100** | **45** | **55 points remaining** |
+| **Total** | **100** | **46** | **54 points remaining** |
 
 Version 0.10.0 started at approximately 15 points. Version 0.11.0 adds one point for local recognition from explicitly selected images and a tested review path. A chosen image cannot identify a live button or authorise a click.
 
@@ -240,13 +240,15 @@ Build 119 keeps the weighted MVP at 45/100. Generated speech reached a real nati
 
 Build 120 remains at 45/100. Native rechecks handle an additional hit test timeout and the diagnostic now separates Stop dispatch from cue grading. Repeat the strengthened foreground trials with a stable test window. The original early cue withdrawal, live speech and exact general wake recognition remain open.
 
-## Agent release plan | Build 122
+Build 123 adds one point for moving, resizing and zooming a real disposable Mac window, restoring its exact original frame three times and rejecting 100 changes of focus without a stale press. The fixture recorded one intended press. The point reflects native action and undo evidence. A live voice trial across consumer apps is still outstanding.
 
-20 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP remains 45/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures.
+## Agent release plan | Build 123
+
+20 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP is 46/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures.
 
 | Gate | Evidence and outstanding work |
 | --- | --- |
-| A. Perceive and act | In progress. A1 named buttons committed. A2 eight structural measurements. A3 to A7 read-only components and a Drive overview. Native selection invalidation passed on retry. Header menus and Chrome inspected in fixtures only. A8 proposal decoding and classification passed fixtures. Three consecutive synchronised pointer trials passed. Live page support, the executor, all tool verification and 100 scripted focus changes remain open. |
+| A. Perceive and act | In progress. A1 named buttons committed. A2 eight structural measurements. A3 to A7 read-only components and a Drive overview. Native selection invalidation passed on retry. Header menus and Chrome inspected in fixtures only. A8 proposal decoding and classification passed fixtures. Three consecutive synchronised pointer trials passed. A9 to A12 now have a working executor, guarded adapters and a DEBUG route. A disposable native window passed 100 actual focus changes with zero stale presses. The full 52-operation set and the Finder, Notes and Chrome acceptance checklist remain open. |
 | B. Brain | Open. Bounded planner, routing, hostile input and 60-goal trials outstanding. |
 | C. Dictation | Open. Format data, protected tokens and five destination trials outstanding. |
 | D. Teaching | Open. Three unfamiliar workflows and stale cue evidence outstanding. |

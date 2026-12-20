@@ -31,7 +31,8 @@ func checkAgentGeometry() {
     }
     check(result("resizeWindow",["size",1150,810]) == CGRect(x:50,y:50,width:1150,height:810),"fit explicit size")
     check(result("resizeWindow",["size",1200,900]) == nil,"menu bar and Dock remain clear")
-    check(result("zoomWindow",[]) == nil && result("undo",[]) == nil,"never infer zoom or undo geometry")
+    check(result("zoomWindow",[]) == CGRect(x:20,y:30,width:1180,height:830),"window zoom leaves menu bar and Dock visible")
+    check(result("undo",[]) == nil,"undo requires verified geometry")
     let end = CGRect(x:20,y:30,width:400,height:830)
     check(AgentGeometry.stages(from:start,to:end) == [CGRect(x:100,y:100,width:400,height:400),
         CGRect(x:20,y:30,width:400,height:400),end],"shrink before moving and grow afterwards")

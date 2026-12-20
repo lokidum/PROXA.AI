@@ -35,7 +35,7 @@ enum AgentGeometry {
         case (.moveWindow,[.word("right")]): result.origin.x = available.maxX-before.width
         case (.moveWindow,[.word("top")]): result.origin.y = available.minY
         case (.moveWindow,[.word("bottom")]): result.origin.y = available.maxY-before.height
-        case (.resizeWindow,[.word("full")]): result = available
+        case (.resizeWindow,[.word("full")]), (.zoomWindow,[]): result = available
         case (.resizeWindow,[.word("half")]), (.resizeWindow,[.word("third")]):
             result = available
             result.size.width = floor(available.width / (step.arguments == [.word("half")] ? 2 : 3))

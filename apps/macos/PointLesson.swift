@@ -310,7 +310,10 @@ import SwiftUI
                     return
                 }
                 resolvingControl = false
-                let result = inventory.overview
+                guard let result = app.agentExecutor.describe(inventory,origin:origin,onset:onset,binding:binding) else {
+                    app.bubble.showRetryCue("The window changed. Ask again.")
+                    return
+                }
                 app.model.pointTitle = inventory.partial ? "Partial view" : "Window overview"
                 app.model.pointHint = result.detail
                 narrated = true

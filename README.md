@@ -1,6 +1,8 @@
-# Proxa 0.116.0 | Voice control for Mac
+# Proxa 0.117.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+Try **Proxa, move this window left** in Self-drive, then **Proxa, undo window change**. [Supported windows and local file search](docs/Drive.md#move-and-restore-a-window)
 
 Try **Proxa, describe this window** in Drive for a read-only control summary. [How it works](docs/Drive.md#describe-this-window)
 

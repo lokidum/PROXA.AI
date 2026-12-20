@@ -3,11 +3,20 @@ import Carbon
 
 /// Read-only discovery. Paths identify child slots, never action targets.
 protocol SnapshotTree: BrowserManual.ToolbarTree where Node: Hashable {
+    func standardZoom(_ node:Node,window:Node) throws -> Bool
     func childCount(_ node: Node) throws -> Int
     func page(_ node: Node, offset: Int, count: Int) throws -> [Node]
 }
 
+extension SnapshotTree {
+    func standardZoom(_ node:Node,window:Node) throws -> Bool { false }
+}
+
 extension BrowserManual.LiveTree: SnapshotTree {
+    func standardZoom(_ node:Node,window:Node) throws -> Bool {
+        try related(window,"AXZoomButton") == node || related(window,"AXFullScreenButton") == node
+    }
+
     func childCount(_ node: Node) throws -> Int {
         try prepare(node)
         var count = 0
@@ -143,6 +152,12 @@ enum SnapshotReader {
                         guard let name = try native(tree,child), name != "AXWindow",
                               try tree.parent(child) == parent else { return nil }
                         if try tree.flag(child,"AXHidden") { continue }
+                        // The green title-bar control owns a system tiling menu.
+                        // Leave it to the dedicated window adapter. Do not infer
+                        // this from a label or a claimed subrole alone.
+                        if parent == root.window, name == "AXButton",
+                           try tree.text(child,"AXSubrole") == "AXFullScreenButton",
+                           try tree.standardZoom(child,window:root.window) { continue }
                         let branch = containers.contains(name)
                         let role = roles[name]
                         guard branch || role != nil else {

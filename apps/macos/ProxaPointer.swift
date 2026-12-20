@@ -18,9 +18,7 @@ import SwiftUI
     private let glyph = PointerGlyph(frame: NSRect(x: 0, y: 0, width: 56, height: 56))
     private var motion: Task<Void, Never>?
     private var motionOwner:UUID?
-    #if DEBUG
     var settledTip:CGPoint? { cursor.isVisible && cursor.ignoresMouseEvents && motion == nil ? location : nil }
-    #endif
 
     /// Only stop the flight begun by this cue. A newer pointer command owns its own motion.
     func withdrawFlight(_ owner:UUID) -> CGPoint? {

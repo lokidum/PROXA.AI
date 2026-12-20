@@ -1,5 +1,17 @@
 # Proxa Drive
 
+## Move and restore a window
+
+Start Self-drive with a standard window in front and Accessibility permission enabled. Say “Proxa, move this window left”. Wait for the result, then try “Proxa, undo window change”. Proxa checks the window position after moving it. Undo applies to the latest verified geometry change and requires the same app, window, layout and resulting frame. Manually moving the window invalidates the restore. Stop clears it.
+
+Other examples include “Proxa, move window centre”, “Proxa, move window to display 2”, “Proxa, resize window to half” and “Proxa, zoom window”. The display number follows the Mac screen order, starting at 1. These commands require the wake name. “Move left” still moves the pointer. Window controls can decline when an app hides its structure, focus changes, a sheet appears, the inventory is incomplete or a window has a fixed size. If Proxa asks you to check the result, inspect the window before repeating. It does not resend an uncertain action.
+
+## Find a local file
+
+Say “Proxa, find file seaside” to look for indexed filenames in Desktop, Documents, Downloads and Pictures. The search supports up to 12 eligible local text files, PDFs and images. Online-only files, hidden files, links, executable files and ambiguous paths are excluded. A missing match does not establish that no file exists.
+
+Within 45 seconds, say “Proxa, open found file seaside.txt” using a unique full name, or “Proxa, reveal found file” for a single match. Review the full path and select Continue. The card expires with the current action and closes on Stop. Speech cannot approve it. A verified result requires the document or Finder selection to match the file. A launch request alone is insufficient.
+
 ## Describe this window
 
 With Drive listening, say “Proxa, describe this window”. Keep the same window in front. Proxa summarises the control types and whether a text field has focus. The card lists a few control and menu labels. “Partial view” means there may be more controls. Nothing is clicked.

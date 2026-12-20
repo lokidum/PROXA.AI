@@ -22,7 +22,9 @@ stage=$(mktemp -d "$(dirname "$destination")/.ProxaBuild.XXXXXX")
 app="$stage/Proxa.app"
 mkdir -p "$app/Contents/MacOS"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-swiftc -j 4 -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift apps/macos/DesignSystem/*.swift -o "$app/Contents/MacOS/Proxa"
+flags=()
+if [[ "${PROXA_AGENT_DEBUG:-0}" == 1 ]]; then flags=(-D DEBUG); fi
+swiftc ${flags[@]+"${flags[@]}"} -j 4 -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift apps/macos/DesignSystem/*.swift -o "$app/Contents/MacOS/Proxa"
 mkdir -p "$app/Contents/Resources"
 work=$(mktemp -d)
 trap 'rm -f "$work"/Proxa.iconset/icon_*.png && rmdir "$work/Proxa.iconset" "$work"' EXIT

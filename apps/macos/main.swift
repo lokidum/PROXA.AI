@@ -14,6 +14,8 @@ final class Strip: NSPanel {
     let speech = ReadAloud()
     let island = Island()
     let bubble = BubbleFeedback()
+    let agentExecutor = AgentExecutor()
+    var agentWork:Task<Void,Never>?
     let pointer = ProxaPointer()
     let pointerDriver = PointerDriver()
     var pointerPoint = CGPoint.zero
@@ -228,6 +230,7 @@ final class Strip: NSPanel {
     }
 
     private func interruptForSpeech() {
+        cancelAgentWork(clear:false)
         browserGuide = nil
         canvaArrival.cancel()
         cancelObservation()
@@ -415,6 +418,13 @@ final class Strip: NSPanel {
             return
         }
         let arguments = CommandLine.arguments
+        #if DEBUG
+        if arguments.contains("--agent-action-check") {
+            item.isVisible = false
+            Task { await checkAgentActions(arguments) }
+            return
+        }
+        #endif
         if arguments.contains("--teacher-voice-check") {
             let line = ReadAloud.utterance("Take your time.",teaching:true)
             guard let voice = line.voice else { exit(2) }
@@ -831,6 +841,9 @@ final class Strip: NSPanel {
             stop()
             precondition(!highlightTurn)
             pointLesson.check(self)
+            AgentFiles.check()
+            AgentScroll.check()
+            AgentSearch.check()
             SnapshotReader.check()
             SnapshotMenu.check()
             SnapshotWeb.check()
@@ -955,6 +968,7 @@ final class Strip: NSPanel {
         }
     }
     @objc func pointSpaceChanged(_ notification:Notification) {
+        agentExecutor.contextChanged()
         invalidateBrowserScreen()
         pointer.hideGrid()
         tutor.withdrawHint()
@@ -969,6 +983,7 @@ final class Strip: NSPanel {
         clearResults()
     }
     @objc private func windowAppChanged(_ notification: Notification) {
+        agentExecutor.contextChanged()
         cancelObservation()
         speechOrigin = nil
         clearSearchOffer()

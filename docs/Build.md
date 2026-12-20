@@ -1,6 +1,25 @@
-# Proxa 0.116.0 | Build record
+# Proxa 0.117.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 123 | Verified native actions
+
+The executor binds an operation to one process birth time, one inventory generation, one window and display layout, and a cancellation token. Before acting it compares a fresh inventory and, for a native button, compares AX identity, role, labels, frame, native ancestry and the visible hit. A review cannot override a blocked tier. Changing focus, speaking again or pressing Stop can invalidate a pending review. Observation retries do not resend effects. A changed label proves only that control transition. It does not establish that a whole workflow finished.
+
+| Area | Implemented | Limits |
+| --- | --- | --- |
+| A9 | Single-use permit, point, control label read, screen description, restricted navigation press, result checks and one geometry restore | No arbitrary click, text insertion, menu, drag or unsupported operation fallback. A press needs a known verifiable label transition. |
+| A10 | Position, size, display, window zoom, minimise, full screen, guarded next or previous Space and scrollbar writes | The Space observer can verify a change and disappearance of the old window on one display. Numbered Spaces and Mission Control are unavailable. Window zoom does not magnify document content. An inaccessible scroll extent refuses a numeric move. |
+| A11 | Spotlight name search, identity checks and reviewed viewer or Finder handoff, native search entry and reviewed Chrome navigation | Live file and web actions remain unproven. The generic reader excludes Notes, which retains its existing scoped search flow. A supported native field must already be available. Chrome must prove ordinary browsing and show the expected destination twice. |
+| A12 | DEBUG build flag, wake-addressed developer steps and disposable fixture | The developer route uses the same checks and refuses unsupported operations. No release command for raw steps. |
+
+Build a fresh developer copy with `PROXA_AGENT_DEBUG=1 PROXA_SIGN_IDENTITY=development ./build.sh /private/tmp/ProxaAgentTrial.app`. Run `PROXA_TEST_ZOOM=1 tools/check-agent-action.sh /private/tmp/ProxaAgentTrial.app` with the fixture in front. In a DEBUG Self-drive session try “Proxa, run step move window left”, “Proxa, run step undo” or “Proxa, run step describe screen”. Control indexes are zero based and expire with the inventory. File and external navigation requests cannot use spoken approval. Existing direct commands retain their separate routes.
+
+The first DEBUG compile overlapped a source edit. A test attempted to mutate immutable evidence and was corrected. Foundation shortened /private/tmp to /tmp, so the harness compares the canonical path using realpath. A nested tiling menu initially made ordinary window inventories partial. The reader now excludes only the window's own verified full-screen button. A fixture that only claims the subrole still yields a partial inventory. Early runs failed before all 100 observations, including one at 22 changes. The harness now waits for activation and a distinct AX focus after each change. It can retry preparation before a test event, never an action. A standard window passed the full run with one preparation retry. Dedicated zoom was unavailable, so the fallback fits the usable display area. No microphone, personal documents or external searches were used for these trials.
+
+The final signed DEBUG run with standard window buttons and PROXA_TEST_ZOOM=1 passed pointing, Stop revocation, an identical-looking replacement, 100 live focus changes with zero stale presses and zero preparation retries, move, resize, zoom, three exact restores and one independently counted press. These are real AX calls against fictional controls. The test invokes the executor directly. It does not measure speech recognition.
+
+The final ./test.sh passed 10,269 core checks and integration suites. The development-signed release configuration passed strict verification on the host, notice comparison, smoke and 200 synthetic Escape trials. Working revocation p95 was 0.011 ms. A sandboxed signature check could not access signing trust. Both binaries passed outside the sandbox. Only the DEBUG binary contained the action test and developer command strings. Generated speech exited 10. Drive matched bare Stop and exact Proxa stop at both speeds. General cancelled on a variant before the full wake wording was confirmed.
 
 ## Build 122 | Proposed actions and risk checks
 

@@ -11,6 +11,7 @@ import Cocoa
     }
 
     func endDrive(reportClosure:Bool = true) {
+        cancelAgentWork(clear:true)
         guidePreparation?.cancel()
         guidePreparation = nil
         browserGuide = nil
@@ -207,6 +208,7 @@ import Cocoa
     }
 
     func driveHeard(_ raw:String,resultSource:ResultSource? = nil) {
+        cancelAgentWork(clear:false)
         cancelObservation()
         cancelPair()
         driveRecovery = DriveRecovery()
@@ -222,6 +224,8 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
+        if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
+           model.mode == .selfDrive, handleAgentCommand(addressed) { return }
         let label = PointLesson.orientation(command,raw:raw)
         let goal = label == nil && !tutor.library.attached ? ScreenGoal.parse(command,raw:raw) : nil
         if label != nil || goal != nil {

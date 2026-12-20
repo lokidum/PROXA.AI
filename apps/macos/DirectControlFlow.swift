@@ -3,7 +3,7 @@ import Carbon
 
 /// The worker hands off an immutable AX handle for identity comparison only.
 /// A fresh hit test is mandatory before any effect.
-private enum ControlLookup {
+enum ControlLookup {
     struct Match: @unchecked Sendable {
         let element: AXUIElement
         let frame: CGRect

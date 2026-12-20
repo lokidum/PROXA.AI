@@ -13,6 +13,9 @@ extension SnapshotReader {
         var web = false
         var duplicate = false
         var nested = false
+        var zoom = false
+        var proven = false
+        func standardZoom(_ node:Int,window:Int) -> Bool { proven && node == 2 && window == 0 }
         var cycle = false
         var short = false
         var timedOut = false
@@ -27,7 +30,7 @@ extension SnapshotReader {
         func writable(_ n:Int) -> Bool { false }
         func parent(_ n:Int) -> Int? { n == 0 ? nil : 0 }
         func frame(_ n:Int) -> CGRect? { n == 0 ? bounds : CGRect(x:-480,y:45,width:80,height:24) }
-        func childCount(_ n:Int) -> Int { n == 0 ? count : (nested && n == 3 ? 1 : 0) }
+        func childCount(_ n:Int) -> Int { n == 0 ? count : ((nested && n == 3) || (zoom && n == 2) ? 1 : 0) }
         func children(_ n:Int,limit:Int) -> [Int] { preconditionFailure("unbounded read") }
         func page(_ n:Int,offset:Int,count:Int) throws -> [Int] {
             precondition(n == 0 && (1...32).contains(count))
@@ -52,6 +55,7 @@ extension SnapshotReader {
             case "AXRole":
                 if web && n == 2 { return "AXWebArea" }
                 return n == 0 ? "AXWindow" : n == 1 ? "AXTextField" : n == 3 ? "AXRow" : "AXButton"
+            case "AXSubrole" where zoom && n == 2: return "AXFullScreenButton"
             case "AXSubrole": return n == 0 ? "AXStandardWindow" : n == 1 && secure ? "AXSecureTextField" : nil
             case "AXHelp": return "Send"
             case "AXTitle","AXDescription":
@@ -68,6 +72,11 @@ extension SnapshotReader {
             let origin = AppIdentity(pid:1,path:"/Example.app",bundle:bundle,launched:Date())
             return try? read(tree,origin:origin,window:.init(id:1,bounds:tree.bounds),limit:limit)
         }
+        let titleBar = Fixture()
+        titleBar.zoom = true
+        precondition(sample(titleBar)?.partial == true)
+        titleBar.proven = true
+        precondition(sample(titleBar)?.partial == false && sample(titleBar)?.elements.count == 2)
         let tree = Fixture()
         let first = sample(tree)
         precondition(first?.elements.first(where: { $0.label == "Crop" })?.labelRisk == .consequential)
