@@ -3,6 +3,8 @@ var checks = 0
 checkSnapshots()
 checkAgentSteps()
 checkAgentRisk()
+checkAgentExecution()
+checkAgentGeometry()
 check(ManualRequest.parse("Find the manual") == .current,"current app manual")
 check(ManualRequest.parse("Find documentation for Blender") == .named("blender"),"arbitrary app")
 check(ManualRequest.parse("Find the manual for this app") == .current,"active app")

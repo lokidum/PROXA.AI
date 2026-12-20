@@ -54,6 +54,7 @@ struct AgentEvidence {
     var shortcuts:[String:Set<String>] = [:]
     var verifiedNavigation = false
     var fieldRisk:RiskTier?
+    var verifiedWindowRestore = false
     var resolvedResource = false
 }
 
@@ -113,7 +114,10 @@ extension RiskTier {
         case .menu:
             guard e.resolvedResource else { return .blocked }
             return max(.consequential,step.path.map(label).max() ?? .blocked)
-        case .openFile,.openURL,.openResult,.revealInFinder,.undo:
+        case .undo:
+            guard e.resolvedResource, e.verifiedWindowRestore else { return .blocked }
+            return max(.reversible,tier)
+        case .openFile,.openURL,.openResult,.revealInFinder:
             guard e.resolvedResource else { return .blocked }
             return .consequential
         case .closeWindow,.drag,.clear,.searchWeb,.lookupManual: return .consequential
