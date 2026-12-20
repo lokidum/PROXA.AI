@@ -5,6 +5,11 @@ import Accelerate
 // Exercise the real Drive endpoint and recogniser without constructing an action executor.
 @main @MainActor struct DriveSpeechCheck {
     enum Sample:String, CaseIterable {
+        case insideNotes = "Proxa open Notes and search for coastal walks"
+        case currentFind = "Proxa find shopping list"
+        case nextApp = "Proxa try Notes"
+        case notesSearch = "Proxa open Notes then search Google for coastal walks"
+        case previewCanva = "Proxa open Preview then open Canva poster templates"
         case chrome = "Open Chrome", tab = "New tab", canva = "Search for Canva"
         case show = "Show results", choose = "Open result two", dismiss = "Dismiss results"
         case shortGallery = "Show templates", shortHide = "Hide templates"
@@ -51,6 +56,13 @@ import Accelerate
         func matches(_ text:String) -> Bool {
             let command = Drive.addressed(text) ?? text
             switch self {
+            case .insideNotes: return ContextSearch.parse(text.lowercased()) == .named("Notes","coastal walks")
+            case .currentFind: return ContextSearch.parse(text.lowercased()) == .current("shopping list")
+            case .nextApp: return Drive.addressed(text) != nil && ContextSearch.followUp(text) == "Notes"
+            case .notesSearch:
+                guard case .request("Notes",.search(let query)) = DrivePair.parse(text) else { return false }
+                return query.lowercased() == "coastal walks"
+            case .previewCanva: return DrivePair.parse(text) == .request("Preview",.canva(.posters))
             case .chrome: return ActionPolicy.navigation(command) == .launch("Chrome")
             case .tab: return ActionPolicy.navigation(command) == .browser(.newTab)
             case .canva: return ActionPolicy.navigation(command) == .browser(.searchCanva(.home,follow:false))
