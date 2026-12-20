@@ -215,3 +215,5 @@ Build 109 keeps the MVP estimate at 44%. Verify a spoken Notes to Finder transfe
 Build 111 remains at 44%. Generated interruption and monitor recovery checks passed. General exact wake recognition and live noisy speech during desktop actions remain open.
 
 Build 112 remains at 44%. Real Notes accepted the fictional query. Final in-app readback and an explicit empty result remain unverified. This is not a completed spoken desktop task.
+
+Build 113 stays at 44%. Two of three signed diagnostic searches verified the exact fictional query in Notes. One stopped before writing. No explicit empty result or spoken cross-app choice was verified.

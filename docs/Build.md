@@ -1,6 +1,14 @@
-# Proxa 0.106.0 | Build record
+# Proxa 0.107.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 113 | Query verification and result evidence
+
+Readback runs off the main actor. It checks the same field, focus and window before and after exact UTF-16 comparison. Notes permits two more observations only for a classified Accessibility transport timeout. Mismatches end the attempt. No press or write is replayed. After verification, an optional status read failure does not erase evidence of entry. A replaced or reopened suggestions panel is rejected. If a verified panel closes between reads, the original document, unobscured field and keyboard focus must still match. No external code or dependencies added.
+
+On this Mac, the final development-signed --notes-toolbar-check entered and verified the fictional query on two of three trials. An independent comparison confirmed both and the fixture was removed after each. Trial three stopped at the focus window check before dispatch. The field was confirmed empty. All three diagnostics returned 4 because no explicit empty result was proven. A separate metadata check found a static child in the initial split group reporting an AXUnknown parent. The status reader rejects conflicting ancestry. After entry the accessible layout exposed no trusted empty label through the inspected groups. No document values, microphone input or real handoff to Finder were tested. Next isolate the pre-write panel failure and obtain explicit result evidence without traversing note rows.
+
+./test.sh passed 9,519 core checks and integration suites. The toolbar suite includes 162 observation sequences, 648 decision assertions, panel replacement and closure, and absent versus rejected status layouts. ./build.sh, strict signature, notice comparison, --smoke and 200 synthetic Escape events passed. Working revocation median, p95 and maximum were 0.007, 0.015 and 0.018 ms. Full working events took 2.512, 5.859 and 6.299 ms. tools/check-speech.sh returned 10. General cancelled on a variant at both speeds. Drive, bare Stop, practice and rolling checks passed. No physical Stop latency measured.
 
 ## Build 112 | Apple Notes search on the development Mac
 

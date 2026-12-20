@@ -30,7 +30,7 @@ This uses Accessibility and a single visible native toolbar search field in Note
 
 Proxa can report a count when the app exposes a dedicated English result label that changes after your search and agrees across two checks. It does not count rows or open results. If a label is missing, ambiguous or unchanged, check the app.
 
-In Apple Notes, Proxa can open the toolbar Search control when no text field is focused. If Notes displays search suggestions after Proxa focuses Search, Proxa checks that the panel belongs to the same Notes window and leaves the field clear. A timeout triggers a check of the field, never a second write. “Search entered. Check the results” means Proxa verified the query but could not verify a result count. If another window is in front, close it or return to the original Notes window before trying again.
+In Apple Notes, Proxa can open the toolbar Search control when no text field is focused. If Notes displays search suggestions after Proxa focuses Search, Proxa checks that the panel belongs to the same Notes window and leaves the field clear. If Notes takes too long to respond after entry, Proxa can check the same field twice more. It never sends the query a second time. If focus changes, check the field before repeating your request. “Search entered. Check the results” means Proxa verified the query but could not verify a result count. If another window is in front, close it or return to the original Notes window before trying again.
 
 If an explicit empty result persists, Proxa offers another app. Wait for the offer, then say “Proxa, try Finder” or “Proxa, look in Notes instead”. Saying only an app name does not reuse your search. The original 20 seconds includes the time to open the next app and enter the query.
 
