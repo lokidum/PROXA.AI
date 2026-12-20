@@ -472,7 +472,42 @@ import Foundation
         precondition(!accepts(bounds:field))
     }
 
+    private static func checkSearchReadback() {
+        var panels = BrowserManual.SearchPanelBinding<Int>()
+        precondition(panels.observe(nil) && panels.observe(10) && panels.observe(10))
+        precondition(!panels.observe(11) && panels.previous == 10)
+        precondition(panels.observe(nil) && panels.observe(nil))
+        precondition(!panels.observe(10) && !panels.observe(11))
+        typealias Readback = BrowserManual.SearchReadback
+        let samples: [Readback.Sample] = [.matched, .mismatch, .timeout]
+        // Three observations exhaust the longest budget. A fourth checks
+        // that every possible late callback is rejected after termination.
+        var sequences: [[Readback.Sample]] = [[]]
+        for _ in 0..<4 {
+            sequences = sequences.flatMap { prefix in samples.map { prefix + [$0] } }
+        }
+        for notes in [false, true] {
+            for sequence in sequences {
+                var reader = Readback(notes:notes)
+                var closed = false
+                for (index, sample) in sequence.enumerated() {
+                    let expected: Readback.Decision
+                    switch sample {
+                    case _ where closed: expected = .reject
+                    case .matched: expected = .verified
+                    case .mismatch: expected = .reject
+                    case .timeout: expected = notes && index < 2 ? .retry : .reject
+                    }
+                    let actual = reader.observe(sample)
+                    precondition(actual == expected, "Unexpected search readback at observation \(index) for \(sequence)")
+                    closed = expected != .retry
+                }
+            }
+        }
+    }
+
     private static func checkLocalSearch() throws {
+        checkSearchReadback()
         checkSearchWrapper()
         // Notes can expose its main window before it assigns keyboard focus.
         // Only explicit absence may stand in for the missing control.
@@ -549,6 +584,29 @@ import Foundation
             let rejected = try? BrowserManual.searchTarget(invalid)
             precondition(rejected == nil && invalid.values.isEmpty)
         }
+        let notes = example()
+        notes.roles[20] = "AXSplitGroup"
+        notes.descriptions[20] = nil
+        notes.links[20] = [22,23,24]
+        notes.roles[22] = "AXScrollArea"
+        notes.roles[23] = "AXSplitter"
+        notes.roles[24] = "AXScrollArea"
+        for id in 22...24 { notes.parents[id] = 20 }
+        notes.links[24] = [21]
+        notes.parents[21] = 24
+        notes.links[0]?.append(25)
+        notes.roles[25] = "AXStaticText"
+        notes.parents[25] = 0
+        let notesStatus = try BrowserManual.searchStatus(notes,window:0)
+        precondition(notesStatus == .unknown && !notes.enumerated.contains(24))
+        precondition(!notes.contentReads.contains(21) && !notes.contentReads.contains(25))
+        notes.links[20]?.append(26)
+        notes.roles[26] = "AXStaticText"
+        notes.parents[26] = 27
+        notes.roles[27] = "AXUnknown"
+        notes.parents[27] = 20
+        let rejectedLayout = try? BrowserManual.searchStatus(notes,window:0)
+        precondition(rejectedLayout == nil && !notes.contentReads.contains(26))
         let status = example()
         let empty = try BrowserManual.noSearchResults(status,window:0)
         precondition(empty && !status.enumerated.contains(30) && status.values.isEmpty)

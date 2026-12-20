@@ -39,16 +39,25 @@ enum NativeSearch {
 
     // A missing toolbar is distinct from ambiguous controls, unsafe focus,
     // a failed AX read or a changed window. Only genuine absence may be retried.
-    private static func probe(_ pid:pid_t,status:Bool,notesSearch:Bool = false) async -> Probe? {
+    private static func probe(_ pid:pid_t,status:Bool,notesSearch:Bool = false,diagnostic:Bool = false) async -> Probe? {
         let worker = Task.detached(priority:.userInitiated) { () -> Probe? in
-            let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(650)),timeout:notesSearch ? 0.060 : 0.012,notesSearch:notesSearch)
+            let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(650)),timeout:notesSearch || status ? 0.060 : 0.012,notesSearch:notesSearch,classifyTimeouts:status)
             do {
                 let start = try tree.focused()
                 var missing = false
                 let field = try BrowserManual.searchTarget(tree,missing:{ missing = true })
                 guard missing || field?.window == start.window else { return nil }
-                let evidence = status && field != nil
-                    ? try? BrowserManual.searchStatus(tree,window:start.window,expectedFocus:start.focus) : nil
+                var evidence:BrowserManual.SearchStatus?
+                if status && field != nil {
+                    do {
+                        evidence = try BrowserManual.searchStatus(tree,window:start.window,expectedFocus:start.focus)
+                        if diagnostic { print(evidence == .unknown ? "Status absent" : "Status identified") }
+                    } catch is BrowserManual.ReadTimeout {
+                        if diagnostic { print("Status timed out") }
+                    } catch {
+                        if diagnostic { print("Status rejected") }
+                    }
+                }
                 let end = try tree.focused()
                 guard start.window == end.window, start.focus == end.focus, !Task.isCancelled else { return nil }
                 let state = field.map { Inspection(field:$0,focus:start.focus,status:evidence) }
@@ -58,8 +67,8 @@ enum NativeSearch {
         return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
     }
 
-    private static func inspect(_ pid:pid_t,status:Bool) async -> Inspection? {
-        await probe(pid,status:status)?.state
+    private static func inspect(_ pid:pid_t,status:Bool,diagnostic:Bool = false) async -> Inspection? {
+        await probe(pid,status:status,diagnostic:diagnostic)?.state
     }
 
     @MainActor private static func readyField(_ pid:pid_t, notesSearch:Bool, after button:Inspection? = nil, current:() -> Bool) async throws -> Inspection? {
@@ -81,7 +90,29 @@ enum NativeSearch {
         return nil
     }
 
-    private enum ReadbackError: Error { case hitTestTimedOut }
+    // The worker owns this inspection for the duration of a single read.
+    // Only comparison evidence returns to the main actor, never field content.
+    private static func readback(_ state:Inspection, pid:pid_t, query:String) async -> BrowserManual.SearchReadback.Sample {
+        let worker = Task.detached(priority:.userInitiated) { () -> BrowserManual.SearchReadback.Sample in
+            let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(180)),
+                                              timeout:0.060,classifyTimeouts:true)
+            let field = state.field
+            do {
+                guard AXIsProcessTrusted(), state.focus == field.node,
+                      try live(field,tree:tree,focus:field.node),
+                      let value = try tree.text(field.node,"AXValue"),
+                      value.utf16.elementsEqual(query.utf16) else { return .mismatch }
+                let end = try tree.focused()
+                guard end.window == field.window, end.focus == field.node,
+                      try tree.frame(field.node) == field.frame, try tree.frame(field.window) == field.windowFrame,
+                      !Task.isCancelled, ContinuousClock.now < tree.deadline else { return .mismatch }
+                return .matched
+            } catch is BrowserManual.ReadTimeout {
+                return .timeout
+            } catch { return .mismatch }
+        }
+        return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+    }
 
     private static func live(_ field:Field, tree:BrowserManual.LiveTree, focus:AXUIElement) throws -> Bool {
         let pair = try tree.focused()
@@ -121,7 +152,7 @@ enum NativeSearch {
         try tree.prepare(app)
         var hit:AXUIElement?
         let result = AXUIElementCopyElementAtPosition(app,Float(field.frame.midX),Float(field.frame.midY),&hit)
-        if result == .cannotComplete { throw ReadbackError.hitTestTimedOut }
+        if result == .cannotComplete { throw BrowserManual.ReadTimeout() }
         guard result == .success, let hit else { return false }
         if hit == field.node { return true }
         if tree.notesSearch, field.kind == .field, focus != field.node,
@@ -257,6 +288,8 @@ enum NativeSearch {
         var stage = "discovery"
         defer { if diagnostic { print("Search stage",stage) } }
         var activatedSearch = false
+        var sent = false
+        var panels = BrowserManual.SearchPanelBinding<ScreenBinding.Window>()
         func current(_ field:Field? = nil) -> Bool {
             guard signed, !Task.isCancelled, authorised(), AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
                   NSEvent.pressedMouseButtons == 0,
@@ -264,8 +297,21 @@ enum NativeSearch {
                   MacWorkspace().active == origin, let front = LearningScreen.frontWindowSnapshot(pid) else { return false }
             if front != pinned {
                 guard activatedSearch, name == "Notes", let field else { return false }
-                return suggestions(front,above:pinned,anchor:field,pid:pid)
+                if suggestions(front,above:pinned,anchor:field,pid:pid) {
+                    return panels.observe(front)
+                }
+                // The verified suggestions panel may close between CG and AX
+                // reads. A different document or panel is never a substitute.
+                guard sent, panels.previous == front, panels.observe(front), LearningScreen.frontWindowSnapshot(pid) == pinned,
+                      MacWorkspace().active == origin, authorised(), !Task.isCancelled else { return false }
+                let point = CGPoint(x:field.frame.midX,y:field.frame.midY)
+                let tree = BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(32)),timeout:0.012)
+                guard EditorControls.windowFrame(pid:pid,id:window,point:point) == field.windowFrame.integral,
+                      let pair = try? tree.focused(), pair.window == field.window, pair.focus == field.node,
+                      LearningScreen.frontWindowSnapshot(pid) == pinned else { return false }
+                return panels.observe(nil)
             }
+            guard panels.observe(nil) else { return false }
             guard let field else { return true }
             let point = CGPoint(x:field.frame.midX,y:field.frame.midY)
             return EditorControls.windowFrame(pid:pid,id:window,point:point) == field.windowFrame.integral
@@ -275,7 +321,7 @@ enum NativeSearch {
             return BrowserManual.LiveTree(pid:pid,deadline:.now.advanced(by:.milliseconds(notes ? 48 : 32)),
                                           timeout:notes ? 0.012 : 0.004,notesSearch:notes)
         }
-        var sent = false
+        var verified = false
         do {
             guard var state = try await readyField(pid,notesSearch:name == "Notes",current:{ current() }), current(state.field) else { return .unavailable }
             if state.field.kind == .reveal {
@@ -305,7 +351,7 @@ enum NativeSearch {
             stage = "focus window"
             guard current(field) else { return .unavailable }
             stage = "focus inspection"
-            guard let before = await inspect(pid,status:true) else { return .unavailable }
+            guard let before = await inspect(pid,status:true,diagnostic:diagnostic) else { return .unavailable }
             stage = "focus identity"
             guard before.field == field, before.focus == field.node, current(field) else { return .unavailable }
             stage = "final field"
@@ -318,22 +364,19 @@ enum NativeSearch {
             // Notes can be busy laying out its results after a successful write.
             // Retry observation only, never a write or a changed binding.
             stage = "readback"
-            var verified = false
-            for delay in (name == "Notes" ? [120,180,300] : [120]) {
+            var gate = BrowserManual.SearchReadback(notes:name == "Notes")
+            for delay in [120,180,300] {
                 try await Task.sleep(for:.milliseconds(delay))
+                stage = "readback window"
                 guard current(field) else { return .uncertain }
-                let check = reader()
-                let pair = try check.focused()
-                guard pair.window == field.window, pair.focus == field.node,
-                      try check.frame(field.node) == field.frame else { return .uncertain }
-                do {
-                    guard try live(field,tree:check,focus:field.node) else { return .uncertain }
-                } catch ReadbackError.hitTestTimedOut {
-                    continue
+                let sample = await readback(before,pid:pid,query:query)
+                guard current(field) else { return .uncertain }
+                stage = sample == .timeout ? "readback timeout" : "readback binding or value"
+                switch gate.observe(sample) {
+                case .retry: continue
+                case .reject: return .uncertain
+                case .verified: verified = true
                 }
-                guard let value = try check.text(field.node,"AXValue"),
-                      value.utf16.elementsEqual(query.utf16), current(field) else { return .uncertain }
-                verified = true
                 break
             }
             guard verified else { return .uncertain }
@@ -342,7 +385,7 @@ enum NativeSearch {
             var evidence = BrowserManual.SearchEvidence(baseline:baseline)
             for _ in 0..<5 {
                 try await Task.sleep(for:.milliseconds(340))
-                guard current(field), let after = await inspect(pid,status:true), after.field == field,
+                guard current(field), let after = await inspect(pid,status:true,diagnostic:diagnostic), after.field == field,
                       after.focus == field.node, current(field) else { return .entered }
                 let finalCheck = reader()
                 guard try live(field,tree:finalCheck,focus:field.node),
@@ -355,6 +398,9 @@ enum NativeSearch {
                 }
             }
             return .entered
-        } catch { return sent ? .uncertain : .unavailable }
+        } catch {
+            if verified && !Task.isCancelled { return .entered }
+            return sent ? .uncertain : .unavailable
+        }
     }
 }

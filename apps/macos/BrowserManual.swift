@@ -180,12 +180,15 @@ enum BrowserManual {
         notesSearch && error == .noValue && isMain && mainWindow == window
     }
 
+    struct ReadTimeout: Error {}
+
     struct LiveTree: Tree {
         typealias Node = AXUIElement
         let pid: pid_t
         var deadline = ContinuousClock.now.advanced(by: .seconds(3))
         var timeout: Float = 0.025
         var notesSearch = false
+        var classifyTimeouts = false
 
         func prepare(_ node: Node) throws {
             try Task.checkCancellation()
@@ -199,6 +202,7 @@ enum BrowserManual {
             switch AXUIElementCopyAttributeValue(node, key as CFString, &value) {
             case .success: return value
             case .attributeUnsupported, .noValue: return nil
+            case .cannotComplete where classifyTimeouts: throw ReadTimeout()
             default: throw Failure.rejected
             }
         }
@@ -241,6 +245,7 @@ enum BrowserManual {
             switch AXUIElementIsAttributeSettable(node, "AXValue" as CFString, &settable) {
             case .success: return settable.boolValue
             case .attributeUnsupported, .noValue: return false
+            case .cannotComplete where classifyTimeouts: throw ReadTimeout()
             default: throw Failure.rejected
             }
         }

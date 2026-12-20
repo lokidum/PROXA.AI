@@ -160,6 +160,42 @@ extension BrowserManual {
         case unknown, empty, count(Int)
     }
 
+    /// Once a panel has closed, a later panel belongs to a different interaction.
+    struct SearchPanelBinding<Panel:Equatable> {
+        private(set) var previous:Panel?
+        private var closed = false
+
+        mutating func observe(_ panel:Panel?) -> Bool {
+            guard let panel else {
+                if previous != nil { closed = true }
+                return true
+            }
+            guard !closed, previous == nil || previous == panel else { return false }
+            previous = panel
+            return true
+        }
+    }
+
+    /// Only transport timeouts permit another observation of the same field.
+    struct SearchReadback {
+        enum Sample: Sendable { case matched, mismatch, timeout }
+        enum Decision { case verified, reject, retry }
+        private var retries:Int
+        private var closed = false
+
+        init(notes:Bool) { retries = notes ? 2 : 0 }
+
+        mutating func observe(_ sample:Sample) -> Decision {
+            guard !closed else { return .reject }
+            if sample == .timeout && retries > 0 {
+                retries -= 1
+                return .retry
+            }
+            closed = true
+            return sample == .matched ? .verified : .reject
+        }
+    }
+
     /// A pre-existing label does not establish the outcome of a new search.
     struct SearchEvidence {
         let baseline:SearchStatus
