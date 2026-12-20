@@ -312,7 +312,7 @@ final class Strip: NSPanel {
                 guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) else { print("Proxa needs Accessibility access"); exit(2) }
                 guard let notes = MacWorkspace().active, notes.name == "Notes",
                       let window = LearningScreen.frontWindowID(notes.pid) else { print("Focus Notes first"); exit(3) }
-                let outcome = await NativeSearch.enter("ProxaSampleCobalt462",in:notes,window:window) {
+                let outcome = await NativeSearch.enter("ProxaSampleCobalt462",in:notes,window:window,diagnostic:true) {
                     !Task.isCancelled
                 }
                 print(outcome.message)

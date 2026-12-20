@@ -1,3 +1,4 @@
+import ApplicationServices
 import Foundation
 
 @main struct BrowserManualCheck {
@@ -438,7 +439,57 @@ import Foundation
         print("Spoken toolbar labels, identity, bounds and content isolation checks passed")
     }
 
+    private static func checkSearchWrapper() {
+        let field = CGRect(x:40,y:20,width:150,height:24)
+        let window = CGRect(x:0,y:0,width:300,height:200)
+        let panel = CGRect(x:0,y:field.maxY+3,width:262,height:179)
+        precondition(BrowserManual.searchPopover(panel,anchor:field,role:"AXPopover",actual:panel))
+        for role in ["AXWindow","AXSheet","AXGroup","AXMenu"] {
+            precondition(!BrowserManual.searchPopover(panel,anchor:field,role:role,actual:panel))
+        }
+        precondition(!BrowserManual.searchPopover(panel,anchor:field,role:"AXPopover",actual:nil))
+        precondition(!BrowserManual.searchPopover(panel,anchor:field,role:"AXPopover",actual:panel.offsetBy(dx:1,dy:0)))
+        for invalid in [panel.offsetBy(dx:150,dy:0),panel.offsetBy(dx:0,dy:-4),panel.offsetBy(dx:0,dy:14),
+                        panel.insetBy(dx:-200,dy:0),CGRect.zero] {
+            precondition(!BrowserManual.searchPopoverBounds(invalid,anchor:field))
+        }
+        let padded = field.insetBy(dx:-4,dy:-8)
+        func accepts(parent:Int? = 3, children:[Int] = [5], frame:CGRect? = nil,
+                     focus:Int = 0, notes:Bool = true, kind:BrowserManual.SearchTargetKind = .field,
+                     bounds:CGRect? = nil) -> Bool {
+            let target = BrowserManual.SearchTarget(node:5,window:0,frame:field,
+                                                    windowFrame:bounds ?? window,kind:kind)
+            return BrowserManual.searchWrapper(target,hit:3,parent:parent,children:children,
+                                               frame:frame ?? padded,focus:focus,notesSearch:notes)
+        }
+        precondition(accepts() && accepts(frame:field.insetBy(dx:-8,dy:-12)))
+        precondition(!accepts(children:[5,8]) && !accepts(children:[]) && !accepts(children:[8]))
+        precondition(!accepts(parent:8) && !accepts(parent:nil))
+        precondition(!accepts(frame:field.insetBy(dx:-9,dy:-8)))
+        precondition(!accepts(frame:field.insetBy(dx:-4,dy:-13)))
+        precondition(!accepts(frame:padded.offsetBy(dx:5,dy:0)))
+        precondition(!accepts(notes:false) && !accepts(focus:5) && !accepts(kind:.reveal))
+        precondition(!accepts(bounds:field))
+    }
+
     private static func checkLocalSearch() throws {
+        checkSearchWrapper()
+        // Notes can expose its main window before it assigns keyboard focus.
+        // Only explicit absence may stand in for the missing control.
+        let errors: [AXError] = [.noValue, .success, .cannotComplete, .attributeUnsupported,
+                                 .invalidUIElement, .apiDisabled, .failure]
+        for error in errors {
+            for notesSearch in [true, false] {
+                for isMain in [true, false] {
+                    for mainWindow in [42, 43, nil] as [Int?] {
+                        let allowed = BrowserManual.allowsWindowFocus(notesSearch:notesSearch, error:error,
+                            window:42, mainWindow:mainWindow, isMain:isMain)
+                        let expected = notesSearch && error == .noValue && isMain && mainWindow == 42
+                        precondition(allowed == expected, "Unexpected search window fallback")
+                    }
+                }
+            }
+        }
         func example() -> Fixture {
             let tree = Fixture()
             tree.active = 30
@@ -464,6 +515,8 @@ import Foundation
         precondition(field?.node == 5 && field?.kind == .field && field?.window == 0)
         precondition(tree.values.isEmpty && !tree.enumerated.contains(20) && !tree.enumerated.contains(30))
         tree.links[3] = [8]
+        tree.active = 0
+        tree.subroles[8] = "AXSearchField"
         let reveal = try BrowserManual.searchTarget(tree)
         precondition(reveal?.kind == .reveal && reveal?.node == 8)
         tree.titles[8] = "Delete"

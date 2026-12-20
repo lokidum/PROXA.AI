@@ -92,6 +92,25 @@ extension BrowserManual {
         return buttons.count == 1 ? buttons[0] : nil
     }
 
+    static func searchPopover(_ rect:CGRect, anchor:CGRect, role:String?, actual:CGRect?) -> Bool {
+        role == "AXPopover" && actual == rect && searchPopoverBounds(rect,anchor:anchor)
+    }
+
+    static func searchPopoverBounds(_ rect:CGRect, anchor:CGRect) -> Bool {
+        !rect.isEmpty && !anchor.isEmpty && rect.height >= 16 &&
+        rect.width <= 600 && rect.height <= 600 && rect.minY >= anchor.maxY &&
+        rect.minY <= anchor.maxY + 16 && rect.minX <= anchor.midX && rect.maxX >= anchor.midX
+    }
+
+    // An unfocused Notes search can hit its padded, single-child wrapper.
+    // This can authorise focus only. Writing still requires a direct field hit.
+    static func searchWrapper<Node:Equatable>(_ field:SearchTarget<Node>, hit:Node,
+        parent:Node?, children:[Node], frame:CGRect, focus:Node, notesSearch:Bool) -> Bool {
+        notesSearch && field.kind == .field && focus != field.node && parent == hit &&
+        children == [field.node] && frame.contains(field.frame) && field.windowFrame.contains(frame) &&
+        field.frame.insetBy(dx:-8,dy:-12).contains(frame)
+    }
+
     /// A missing toolbar may arrive later. Once a control is visible, losing
     /// or replacing it ends this attempt. A ready decision is single use.
     struct SearchReadiness<Node:Equatable> {

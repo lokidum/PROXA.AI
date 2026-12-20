@@ -232,6 +232,10 @@ import Carbon
         stage()
         cancelPair("Sequence interrupted")
         precondition(bubble.retryCue == "Sequence interrupted" && pairRun == nil)
+        for error:AXError in [.success, .cannotComplete, .noValue, .failure, .invalidUIElement,
+                              .attributeUnsupported, .actionUnsupported, .apiDisabled] {
+            precondition(NativeSearch.shouldVerify(error) == (error == .success || error == .cannotComplete))
+        }
         let stub = AXUIElementCreateApplication(fake.origin.pid)
         let field = NativeSearch.Field(node:stub,window:stub,frame:.zero,windowFrame:.zero,kind:.field)
         let offer = SearchOffer(origin:fake.origin,window:44,field:field,query:"test",deadline:.now.advanced(by:.seconds(2)))

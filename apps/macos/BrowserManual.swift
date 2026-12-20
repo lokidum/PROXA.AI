@@ -173,11 +173,19 @@ enum BrowserManual {
         return (reference, label)
     }
 
+    // Notes can expose a main window with no keyboard focus before Search opens.
+    // A failed read or an unsupported attribute is never evidence of this state.
+    static func allowsWindowFocus<Node:Equatable>(notesSearch:Bool, error:AXError, window:Node,
+                                                   mainWindow:Node?, isMain:Bool) -> Bool {
+        notesSearch && error == .noValue && isMain && mainWindow == window
+    }
+
     struct LiveTree: Tree {
         typealias Node = AXUIElement
         let pid: pid_t
         var deadline = ContinuousClock.now.advanced(by: .seconds(3))
         var timeout: Float = 0.025
+        var notesSearch = false
 
         func prepare(_ node: Node) throws {
             try Task.checkCancellation()
@@ -203,7 +211,19 @@ enum BrowserManual {
         func focused() throws -> (window: Node, focus: Node) {
             let app = AXUIElementCreateApplication(pid)
             guard try flag(app, "AXFrontmost") else { throw Failure.rejected }
-            return (try element(app, "AXFocusedWindow"), try element(app, "AXFocusedUIElement"))
+            let window = try element(app, "AXFocusedWindow")
+            guard notesSearch else { return (window, try element(app, "AXFocusedUIElement")) }
+            try prepare(app)
+            var value: CFTypeRef?
+            let error = AXUIElementCopyAttributeValue(app, "AXFocusedUIElement" as CFString, &value)
+            if error == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+                return (window, value as! Node)
+            }
+            guard error == .noValue, value == nil,
+                  BrowserManual.allowsWindowFocus(notesSearch:notesSearch, error:error, window:window,
+                      mainWindow:try element(app, "AXMainWindow"), isMain:try flag(window, "AXMain"))
+            else { throw Failure.rejected }
+            return (window, window)
         }
 
         func text(_ node: Node, _ key: String) throws -> String? {
@@ -237,9 +257,13 @@ enum BrowserManual {
         }
 
         func children(_ node: Node, limit: Int) throws -> [Node] {
+            try elements(node,key:"AXChildren",limit:limit)
+        }
+
+        func elements(_ node:Node, key:String, limit:Int) throws -> [Node] {
             try prepare(node)
             var count = 0
-            switch AXUIElementGetAttributeValueCount(node, "AXChildren" as CFString, &count) {
+            switch AXUIElementGetAttributeValueCount(node, key as CFString, &count) {
             case .success: break
             case .attributeUnsupported, .noValue: return []
             default: throw Failure.rejected
@@ -247,7 +271,7 @@ enum BrowserManual {
             if count == 0 { return [] }
             var values: CFArray?
             guard count > 0, count <= limit,
-                  AXUIElementCopyAttributeValues(node, "AXChildren" as CFString, 0, count, &values) == .success,
+                  AXUIElementCopyAttributeValues(node, key as CFString, 0, count, &values) == .success,
                   let result = values as? [Node], result.count == count else { throw Failure.rejected }
             return result
         }

@@ -128,7 +128,11 @@ import Carbon
         guard !Task.isCancelled, pairRun?.id == run.id else { return }
         pairRun = nil
         pairTask = nil
-        guard appWorkspace.active == identity, LearningScreen.frontWindowSnapshot(identity.pid) == pinned else { return }
+        guard appWorkspace.active == identity else { return }
+        guard LearningScreen.frontWindowSnapshot(identity.pid) == pinned else {
+            bubble.showRetryCue("Window changed. Check Search before repeating")
+            return
+        }
         if case .empty(let field) = outcome { offerAnotherApp(identity,window:window,field:field,query:query) }
         else { bubble.showRetryCue(outcome.message) }
     }
