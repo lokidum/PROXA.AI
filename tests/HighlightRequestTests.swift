@@ -31,6 +31,13 @@ func checkHighlightRequest() {
     check(DirectControl.parse("click here") == .press(.here),"explicit pointer command preserved")
     check(DirectControl.parse("click that square") == .press(.square),"shape command preserved")
 
+    for command in ["click","Proxa click","Proxa, click.","Proxy click!"] {
+        check(HighlightRequest.parse(command,duringHighlight:true) == .invalid,"truncated click cannot use pointer")
+        check(HighlightRequest.parse(command) == nil,"ordinary pointer command is unaffected")
+    }
+    check(HighlightRequest.parse("Proxa click here",duringHighlight:true) == nil,"explicit pointer remains available")
+    check(HighlightRequest.parse("Proxa click that",duringHighlight:true) == .click,"explicit highlight remains available")
+
     let origin = AppIdentity(pid:101,path:"/Test.app",bundle:"test",launched:.distantPast)
     let relaunched = AppIdentity(pid:101,path:origin.path,bundle:origin.bundle,launched:.distantFuture)
     let now = ContinuousClock.now

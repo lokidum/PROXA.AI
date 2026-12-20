@@ -11,12 +11,14 @@ enum HighlightRequest: Equatable, Sendable {
         "click the highlighted control", "press the highlighted control"
     ]
 
-    static func parse(_ raw:String) -> Self? {
+    static func parse(_ raw:String, duringHighlight:Bool = false) -> Self? {
         let addressed = Drive.addressed(raw)
         let body = (addressed ?? raw).lowercased()
         // Recognise malformed references only to reject them. Never use this
         // loose tokenisation for a positive match or for an unrelated command.
         let words = body.split { !$0.isLetter && !$0.isNumber }.joined(separator:" ")
+        // A clipped "click it" must not fall through to the previous pointer.
+        if duringHighlight && words == "click" { return .invalid }
         guard phrases.contains(words) else { return nil }
         guard addressed != nil, Drive.validWake(raw), raw.utf8.count <= 96,
               raw.utf8.allSatisfy({ (32...126).contains($0) }) else { return .invalid }
