@@ -64,6 +64,33 @@ private func checkTemplateChoices() {
     }
 }
 
+private func checkCanvaRevisions() {
+    let prefix = "Proxa, change Canva text from "
+    let limit = String(repeating:"🌊",count:120)
+    for (before,after) in [("Coastal Walks","Ocean Views"),("Café  10:30","日本語  🌊!"),
+                           ("Today","open Chrome then share"),("Bus stop","Tomorrow"),(limit,limit)] {
+        check(CanvaRevision.parse(prefix + before + "  TO  " + after) == .change(before,after),
+              "preserve both literal fields and interior spacing")
+    }
+    for phrase in ["Proxa undo Canva", "Proxa undo Canva edit", "PROXA,  UNDO Canva EDIT!", "Proxy undo Canva edit."] {
+        check(CanvaRevision.parse(phrase) == .undo, "addressed Canva undo")
+    }
+    for phrase in ["change Canva text from A to B", "undo Canva edit", "Proxa undo Canva now", "Proxa undo Canva edit then send",
+                   "Hey Proxa change Canva text from A to B", "Proxa,, undo Canva edit", "Proxa change Canva A to B",
+                   "Proxa change the Canva text from A to B", "Proxa change Canva text to Blue", "Proxa undo Canva edit!!"] {
+        check(CanvaRevision.parse(phrase) == .invalid, "reserve malformed Canva requests")
+    }
+    for args in ["", "Blue", "to Yellow", "Blue to", "A to B to C", "A to to C",
+                 "A\nB to C", "B to C\tD", "A\u{202E}B to C", "A to \u{200B}B", limit+"x to B", "A to "+limit+"x"] {
+        check(CanvaRevision.parse(prefix + args) == .invalid, "ambiguous, unsafe or oversized Canva change")
+    }
+    for phrase in ["Proxa change Tuesday to Friday", "Proxa change Canva to Figma", "Proxa change my Canva to Figma", "undo draft", "Proxa undo draft", "Proxa open Canva",
+                   "Proxa add a heading saying change Canva text", "Proxa make a note undo Canva edit"] {
+        check(CanvaRevision.parse(phrase) == nil, "leave unrelated commands alone")
+    }
+    check(VoiceSession.interrupts(prefix + "Blue to Green Proxa stop",driveInput:true), "interrupt a spoken revision")
+}
+
 private func checkCanvaDictation() {
     check(CanvaDictation.parse("Proxa add a heading say in Coastal Walks") == .insert(.heading,"Coastal Walks"),
           "Australian split separator")
@@ -121,6 +148,7 @@ private func checkCanvaControls() {
 }
 
 func checkDriveLaunch() {
+    checkCanvaRevisions()
     checkCanvaDictation()
     checkCanvaControls()
     checkResultTitles()
