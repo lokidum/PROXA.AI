@@ -14,7 +14,7 @@ tools/check-noisy-stop.sh passed. All 44 generated interruptions cancelled with 
 
 tools/check-speech.sh returned 10. Accelerated general “Proxa stop” cancelled with a variant. Bare Stop, practice and rolling checks passed. No live mic, hardware Stop or actual Chrome launch was tested.
 
-tools/check-dictation.sh passed 40 of 42 generated cases. The first run also missed Chrome with a long pause. After accounting for a competing spelling, the rerun passed direct Chrome, the Chrome guide and guided search. Cases 39 and 41 still missed literal “bus stop” as the first draft choice, with the correct wording available separately. The literal search passed. Keep the two draft cases open.
+tools/check-dictation.sh passed 40 of 42 generated cases. The first run also missed Chrome with a long pause. After accounting for a competing spelling, the rerun passed direct Chrome, the Chrome guide and guided search. Cases 39 and 41 still missed literal “bus stop” as the first draft choice, with the correct wording available separately only in case 39 on this run. The literal search passed. Keep the two draft cases open.
 
 ## General command Stop recovery
 
