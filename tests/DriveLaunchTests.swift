@@ -170,7 +170,44 @@ private func checkCanvaControls() {
     }
 }
 
+private func checkDrivePairs() {
+    for (phrase,name,browser):(String,String,BrowserCommand) in [
+        ("Proxa open Notes then search Google for coastal walks","Notes",.search("coastal walks")),
+        ("Proxa, open Preview, then open Canva poster templates.","Preview",.canva(.posters)),
+        ("Proxa open Text Edit then open a new tab","TextEdit",.newTab),
+        ("Proxa open Calculator then browse news","Calculator",.news),
+        ("Proxy open Music then search YouTube for jazz","Music",.youtube("jazz")),
+        ("Proxa open Calendar then search the web for Canva","Calendar",.searchCanva(.home,follow:false))
+    ] {
+        check(DrivePair.parse(phrase) == .request(name,browser),"two explicit Drive steps")
+    }
+    for phrase in ["Proxa open Notes then search for medical history","Proxa open Text Edit and browse news","open Notes then search for walks", "Hey Proxa open Notes then new tab",
+                   "Proxa,, open Notes then browse news", "Proxa open Notes then", "Proxa open Notes and browse news",
+                   "Proxa launch Notes then search for walks", "Proxa open Unknown then new tab",
+                   "Proxa open Terminal then browse news","Proxa open Notes then new tab then search for dogs",
+                   "Proxa open Notes then open Canva then open the link","Proxa open Notes then open the link",
+                   "Proxa open Notes then search for Canva and open the link","Proxa open Notes then open Chrome search for coastal walks",
+                   "Proxa open Notes then search Google for coastal walks and send email", "Proxa open Preview then open Calendar",
+                   "Proxa open Preview then search for cats\n", "Proxa open Notes\tthen browse news",
+                   "Proxa open Notes then search Google for coastal walks Proxa stop", "Proxa open Notes then search for cats!!"] {
+        check(DrivePair.parse(phrase) == .invalid,"reserve unsafe or incomplete Drive pairs")
+    }
+    for query in ["my verification code one two three four five six","one two three 45","security passphrase","https://example.com", "example.org", "example dot org", "localhost", "www site",
+                  "password", "secret token", "my PIN", "cvv 123", "credit card", "123 45 678 90", "1000000",
+                  "my files", "a name in TextEdit", "a name in the text editor", "cats then click", "cats and dogs",
+                  "cats open Mail", "dogs delete file", "cats or send", "cats paste", "cats search again"] {
+        check(DrivePair.parse("Proxa open Notes then search Google for " + query) == .invalid,"avoid unintended web searches")
+    }
+    for phrase in ["Proxa open Notes", "Proxa open Canva poster templates", "Proxa search for cats",
+                   "Proxa open Chrome then search for Canva then open the link", "Open a new tab then search for music",
+                   "Proxa switch to Preview then Finder", "Proxa add to draft open Notes then browse news"] {
+        check(DrivePair.parse(phrase) == nil,"preserve unrelated Drive actions")
+    }
+}
+
 func checkDriveLaunch() {
+    checkDrivePairs()
+    checkPairOrdering()
     checkCanvaExports()
     checkCanvaRevisions()
     checkCanvaDictation()
@@ -258,4 +295,48 @@ func checkDriveLaunch() {
     check(duplicate.beginValidation(id:search,chrome:chrome,now:1), "first callback")
     check(!duplicate.beginValidation(id:search,chrome:chrome,now:2), "duplicate callback cannot restart validation")
     check(duplicate.consume(id:wrongID,active:chrome,now:3) == nil, "ignore stale validation")
+}
+
+private func checkPairOrdering() {
+    let origin = AppIdentity(pid:201,path:AppIdentity.systemPath("Finder"),bundle:"com.apple.finder",launched:.distantPast)
+    let notes = AppIdentity(pid:202,path:AppIdentity.systemPath("Notes"),bundle:"com.apple.Notes",launched:.distantPast)
+    let replaced = AppIdentity(pid:202,path:notes.path,bundle:notes.bundle,launched:.distantFuture)
+    let fake = AppIdentity(pid:203,path:"/tmp/Notes.app",bundle:notes.bundle,launched:.distantPast)
+    func start() -> DrivePairRun {
+        DrivePairRun(origin:origin,name:"Notes",destination:.search("coastal walks"),deadline:10)
+    }
+    for early in [true,false] {
+        var run = start()
+        let id = run.id
+        check(run.consume(id:id,active:notes,now:0) == nil,"no continuation before a callback")
+        check(!run.open(id:UUID(),active:origin,now:1),"ignore stale preflight")
+        check(run.open(id:id,active:origin,now:2),"open once")
+        check(!run.open(id:id,active:origin,now:2),"no repeat opening")
+        if early { check(run.activation(notes),"allow early matching activation") }
+        check(run.validate(id:id,callback:notes,active:notes,now:3),"callback attests front app")
+        check(!run.validate(id:id,callback:notes,active:notes,now:3),"duplicate callback")
+        check(run.activation(notes),"matching activation after callback")
+        check(run.consume(id:UUID(),active:notes,now:4) == nil,"stale worker isolated")
+        check(run.consume(id:id,active:notes,now:5) == .search("coastal walks"),"one browser request")
+        check(run.consume(id:id,active:notes,now:6) == nil,"one-use continuation")
+    }
+    for wrong in [nil,origin,replaced,fake] {
+        var run = start()
+        let id = run.id
+        check(run.open(id:id,active:origin,now:1) && run.activation(notes),"expected first app")
+        check(!run.activation(wrong) && !run.activation(notes),"activation change is permanent")
+        check(!run.validate(id:id,callback:notes,active:notes,now:3),"no late callback after changing apps")
+        var other = start()
+        let token = other.id
+        check(other.open(id:token,active:origin,now:1),"second preflight")
+        check(other.validate(id:token,callback:notes,active:notes,now:2),"second validation")
+        check(other.consume(id:token,active:wrong,now:3) == nil && other.consume(id:token,active:notes,now:4) == nil,"recheck at dispatch")
+    }
+    var late = start()
+    let id = late.id
+    check(late.open(id:id,active:origin,now:1) && late.validate(id:id,callback:notes,active:notes,now:2),"timed pair")
+    check(late.consume(id:id,active:notes,now:10) == nil,"strict expiry")
+    var spoof = start()
+    let token = spoof.id
+    check(spoof.open(id:token,active:origin,now:1) && !spoof.validate(id:token,callback:fake,active:fake,now:2),"reject unsigned location")
 }
