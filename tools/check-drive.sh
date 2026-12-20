@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
-if [[ "$#" -gt 1 || ( "$#" -eq 1 && "$1" != "--chrome-search-only" ) ]]; then
-    echo "Usage: $0 [--chrome-search-only]" >&2
+if [[ "$#" -gt 1 || ( "$#" -eq 1 && "$1" != "--chrome-search-only" && "$1" != "--control-goals-only" ) ]]; then
+    echo "Usage: $0 [--chrome-search-only|--control-goals-only]" >&2
     exit 2
 fi
 cd "$(dirname "$0")/.."
@@ -12,9 +12,11 @@ swiftc -j 4 -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules"
 cd "$work"
 # File output only. No speaker playback, microphone, desktop events or external requests.
 chrome_samples=("Search for dogs with Chrome" "Search for dogs" "Open a new tab and search for dogs")
+goal_samples=("Where do I make the sound louder" "Show me where to crop" "Which button lets me turn the picture sideways")
 phrases=("${chrome_samples[@]}")
+if [[ "${1:-}" == "--control-goals-only" ]]; then phrases=("${goal_samples[@]}"); fi
 if [[ "$#" -eq 0 ]]; then
-    phrases+=("Proxa skip it" "Proxa don't click it" "Proxa" "Proxa click" "Proxa click that" "Proxa click it" "Proxa where is colour balance" "Proxa customise this template" "Proxa show Canva text" "Proxa add a heading" "Proxa add a text box" \
+    phrases+=("${goal_samples[@]}" "Proxa skip it" "Proxa don't click it" "Proxa" "Proxa click" "Proxa click that" "Proxa click it" "Proxa where is colour balance" "Proxa customise this template" "Proxa show Canva text" "Proxa add a heading" "Proxa add a text box" \
     "Proxa open Notes and search for coastal walks" "Proxa find shopping list" "Proxa try Notes" \
     "Proxa open Preview then open Canva post templates" "Proxa preview then open Canva post templates" \
     "Proxa open Notes then search Google for coastal walks" "Proxa open Preview then open Canva poster templates" \
@@ -35,7 +37,7 @@ for phrase in "${phrases[@]}"; do
     afconvert -f WAVE -d LEI16@48000 -c 1 "$phrase.aiff" "$phrase.wav"
 done
 if [[ "$#" -eq 1 ]]; then
-    ./drive --chrome-search-only
+    ./drive "$1"
     exit 0
 fi
 python3 - <<'AUDIO'

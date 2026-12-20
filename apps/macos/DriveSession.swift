@@ -211,7 +211,7 @@ import Cocoa
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
         let label = PointLesson.orientation(command,raw:raw)
-        let goal = label == nil && !tutor.library.attached ? PointLesson.screenGoal(command,raw:raw) : nil
+        let goal = label == nil && !tutor.library.attached ? ScreenGoal.parse(command,raw:raw) : nil
         if label != nil || goal != nil {
             clearSearchOffer()
             clearResults()

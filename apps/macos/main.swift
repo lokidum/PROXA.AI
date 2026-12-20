@@ -303,6 +303,26 @@ final class Strip: NSPanel {
             print("Microphone granted",mic)
             exit(trusted && mic ? 0 : 2)
         }
+        if arguments.contains("--control-goal-check") {
+            item.isVisible = false
+            Task {
+                guard let origin = MacWorkspace().active, origin.bundle == "co.nunik.proxa.controlfixture",
+                      let window = ScreenBinding.frontWindow(origin.pid),
+                      let binding = ScreenBinding(window:window,displays:ScreenBinding.currentDisplays(),
+                                                  pointer:.zero,visible:false) else { print("Focus the test window"); exit(2) }
+                guard let proof = await PromptField.suggest("make the sound louder",origin:origin,binding:binding),
+                      proof.match.labels.first == "Volume", abs(proof.frame.midX - window.bounds.midX) < 12 else {
+                    print("No verified Volume target"); exit(3)
+                }
+                pointer.show(at:CGPoint(x:proof.frame.midX,y:proof.frame.midY))
+                try? await Task.sleep(for:.milliseconds(600))
+                guard await PromptField.locate(origin,binding:binding,named:"volume",expected:proof.options) == proof
+                else { print("Target changed"); exit(4) }
+                print("Local model, native Volume button, pointer and fresh hit passed")
+                exit(0)
+            }
+            return
+        }
         if arguments.contains("--lesson-ring-check") {
             item.isVisible = false
             Task {

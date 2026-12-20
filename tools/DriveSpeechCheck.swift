@@ -6,6 +6,9 @@ import Accelerate
 @main @MainActor struct DriveSpeechCheck {
     enum Sample:String, CaseIterable {
         case clickThat = "Proxa click that", clickIt = "Proxa click it"
+        case volumeGoal = "Where do I make the sound louder"
+        case cropGoal = "Show me where to crop"
+        case rotateGoal = "Which button lets me turn the picture sideways"
         case toolbar = "Proxa where is colour balance"
         case insideNotes = "Proxa open Notes and search for coastal walks"
         case currentFind = "Proxa find shopping list"
@@ -66,6 +69,11 @@ import Accelerate
             let command = Drive.addressed(text) ?? text
             switch self {
             case .clickThat, .clickIt: return HighlightRequest.parse(text) == .click
+            case .volumeGoal, .cropGoal, .rotateGoal:
+                guard let expected = ScreenGoal.parse(rawValue,raw:rawValue),
+                      let heard = ScreenGoal.parse(command,raw:text), expected == heard else { return false }
+                if Command.normal(command) != Command.normal(rawValue) { print("Goal preserved, wording varied") }
+                return true
             case .toolbar: return Drive.addressed(text) != nil && SpokenLabel.request(command) == "colour balance"
             case .insideNotes: return ContextSearch.parse(text.lowercased()) == .named("Notes","coastal walks")
             case .currentFind: return ContextSearch.parse(text.lowercased()) == .current("shopping list")
@@ -208,7 +216,9 @@ import Accelerate
             }
             print("Wake monitor completion, veto and cancellation passed")
             let chromeOnly = CommandLine.arguments.dropFirst().elementsEqual(["--chrome-search-only"])
-            let samples = chromeOnly ? Sample.chromeSearchSamples : Sample.allCases
+            let goalsOnly = CommandLine.arguments.dropFirst().elementsEqual(["--control-goals-only"])
+            let samples = goalsOnly ? [Sample.volumeGoal,.cropGoal,.rotateGoal] :
+                (chromeOnly ? Sample.chromeSearchSamples : Sample.allCases)
             var passed = 0
             for sample in samples {
                 let result = try await check(sample,locale:locale,highlight:sample == .clickIt || sample == .clickThat)
@@ -216,7 +226,7 @@ import Accelerate
                 if result == "passed" { passed += 1 }
             }
             print(passed,"of",samples.count,"passed")
-            if chromeOnly {
+            if chromeOnly || goalsOnly {
                 guard passed == samples.count else { exit(1) }
                 return
             }

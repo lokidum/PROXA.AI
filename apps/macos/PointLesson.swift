@@ -240,20 +240,6 @@ import SwiftUI
         return nil
     }
 
-    static func screenGoal(_ command:String,raw:String) -> String? {
-        let phrase = Command.normal(command)
-        guard raw.utf8.count <= 160, raw.rangeOfCharacter(from:.controlCharacters) == nil,
-              Drive.addressed(raw) == nil || Drive.validWake(raw),
-              let prefix = ["where do i ","where can i ","where should i ","show me where to ",
-                            "which button lets me ","which control lets me "].first(where:phrase.hasPrefix),
-              !PointQuestion.matches(command), ManualRequest.parse(command) == nil else { return nil }
-        let goal = String(phrase.dropFirst(prefix.count))
-        let words = goal.split(separator:" ")
-        guard !words.isEmpty, goal.allSatisfy({ $0.isLetter || $0 == " " }),
-              Set(words).isDisjoint(with:["and","then","or","stop","proxa","password","passcode","secret","pin"]) else { return nil }
-        return goal
-    }
-
     /// Explain only controls confirmed under a fresh hit test in the same window.
     func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String,binding:ScreenBinding,goal:String? = nil) {
         cancel()
@@ -430,13 +416,15 @@ import SwiftUI
         precondition(Self.orientation("Where do I write a prompt",raw:"Where do I write\na prompt") == nil)
         precondition(Self.orientation("Move the cursor to the Colour Balance button") == "colour balance")
         for phrase in ["where do i make the sound louder","which button lets me trim the clip"] {
-            precondition(Self.screenGoal(phrase,raw:phrase) != nil)
+            precondition(ScreenGoal.parse(phrase,raw:phrase) != nil)
         }
         for phrase in ["where do i enter a password","where can i crop and send","where can i stop","how do i play piano","where do i enter\na prompt"] {
-            precondition(Self.screenGoal(phrase,raw:phrase) == nil)
+            precondition(ScreenGoal.parse(phrase,raw:phrase) == nil)
         }
+        let variant = "Which control leads me turn the picture sideways"
+        precondition(ScreenGoal.parse(variant,raw:variant) == "turn the picture sideways")
         let show = "Show me where to crop"
-        precondition(Self.orientation(show) == nil && Self.screenGoal(show,raw:show) == "crop")
+        precondition(Self.orientation(show) == nil && ScreenGoal.parse(show,raw:show) == "crop")
         active = UUID()
         resolvingGoal = true
         bindSpeech(app)

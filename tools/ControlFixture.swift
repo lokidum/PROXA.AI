@@ -1,0 +1,21 @@
+import AppKit
+
+// A disposable window with no data, network, actions or microphone.
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let window = NSWindow(contentRect:NSRect(x:0,y:0,width:520,height:200),
+                      styleMask:[.titled,.closable],backing:.buffered,defer:false)
+window.title = "Proxa control test"
+window.center()
+let field = NSTextField(frame:NSRect(x:20,y:130,width:480,height:32))
+window.contentView?.addSubview(field)
+for (i,name) in ["Crop","Volume","Rotate"].enumerated() {
+    let button = NSButton(title:name,target:nil,action:nil)
+    button.frame = NSRect(x:20+i*160,y:50,width:150,height:48)
+    window.contentView?.addSubview(button)
+}
+window.makeKeyAndOrderFront(nil)
+window.makeFirstResponder(field)
+app.activate(ignoringOtherApps:true)
+DispatchQueue.main.asyncAfter(deadline:.now()+18) { app.terminate(nil) }
+app.run()
