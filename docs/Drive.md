@@ -28,11 +28,11 @@ Proxa rechecks controls before showing the cue and periodically while it is visi
 
 ## Act on a highlight
 
-In Self Drive, ask “Proxa, where is Search?” in Notes. If you see the click prompt, wait for Proxa to finish speaking. While the highlight is visible, say “Proxa, click that”. Proxa can reveal Search or focus its field. It leaves the current query alone. To search directly, say “Proxa, find shopping list”.
+In Self Drive, ask “Proxa, where is Search?” in Notes. If you see the click prompt, wait for Proxa to finish speaking. While the highlight is visible, say “Proxa, click that” or “Proxa, click it”. Proxa can reveal Search or focus its field. It leaves the current query alone. To search directly, say “Proxa, find shopping list”.
 
 You can also ask for a single named native button. Some navigation controls work immediately. Other buttons still need approval. Proxa checks the original app, window, focused element, button and position again before acting. A changed label can invalidate approval even if the app reused the button.
 
-The highlight lasts up to 16 seconds and works once. Stop, an unrelated command or a failed check clears it. “Click it” and “click there” also need a visible highlight and the Proxa wake word. Use “click here” for the blue pointer.
+The highlight lasts up to 16 seconds and works once. Stop, an unrelated command or a failed check clears it. “Click it” and “click there” also need a visible highlight and the Proxa wake word. If Proxa hears only “click” during that turn, it will wait for a fresh command. Say “Proxa, click here” to use the blue pointer.
 
 An overview, a label read from pixels, a web page or a button whose centre hits a separate icon cannot authorise this follow-up. You may still see a short teaching highlight without a click prompt.
 

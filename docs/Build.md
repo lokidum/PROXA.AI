@@ -1,6 +1,14 @@
-# Proxa 0.88.0 | Build record
+# Proxa 0.88.1 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Spoken follow-ups on verified highlights
+
+Build 93 updates local speech hints when a verified Self Drive highlight appears or expires, including during an existing listening session. Recognition cannot authorise a click. A clipped “click” during that turn cannot fall through to the pointer. Explicit “click here” keeps its pointer meaning.
+
+The signed app passed strict signature and notice checks, smoke tests, 9,128 core checks and four simulated Drive scenarios. All 100 software Stop trials and 600 streamed Escape trials passed. These measure software cancellation, excluding microphone latency. All 26 generated noisy Stop samples cancelled, with 24 exact recognitions. The separate accelerated general speech suite returned code 10 for safe cancellation on a variant.
+
+Australian generated speech passed 61 of 62 commands. The suite returned 1 because “Proxa go to the in point” required a retry. “Proxa go to mark in” passed. Both highlight phrases passed, including “click it” after discovery during listening. Four near misses triggered no action. Both Stop phrases interrupted with hints active. Live Notes and physical microphone checks remain outstanding.
 
 ## Screen capture boundaries, speech context and signing
 

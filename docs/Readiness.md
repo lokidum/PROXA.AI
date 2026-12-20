@@ -153,3 +153,5 @@ Version 0.86.0 holds at 44%. The Preview and Canva request passed the standalone
 Version 0.87.0 holds at 44%. Live acceptance needs a named button, a Search field and a collapsed Search button. Check a successful second command, then repeat after moving the window, switching apps, changing the button during approval and saying Stop. Verify that neither the previous pointer position nor a replacement control is clicked. General screen understanding and live verification of task outcomes remain open.
 
 Version 0.88.0 holds at 44%. Live permission recovery, actual toolbar pixel boundaries on two displays, a same-window voice follow-up, interruption during an app switch and microphone recognition remain open. The signed candidate and two isolated copies share a designated requirement. Prove permission continuity across an installed update before awarding credit.
+
+Version 0.88.1 holds at 44%. Generated Australian speech exercises the highlight follow-up. It cannot prove how the microphone handles a live speaker, whether Accessibility stays enabled after an upgrade or whether the visible control is still correct on mixed displays.
