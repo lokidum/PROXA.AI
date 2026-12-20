@@ -7,6 +7,11 @@ extension BrowserManual {
         case sent = "Sent to Canva"
         case placeholder = "Check the new box. No text sent"
         case uncertain = "Check Canva before repeating"
+        case selectionChanged = "Check Canva. Text may still be selected"
+        case mismatch = "Check the focused box and original words"
+        case restored = "Original Canva text restored"
+        case revised = "Text verified. Say “Proxa undo Canva edit”"
+        case expired = "No matching Canva edit to undo"
         case verified = "Text verified in Canva"
     }
 
@@ -50,7 +55,13 @@ extension BrowserManual {
 
     static func designField<T: Tree>(_ tree:T, field:T.Node, area:T.Node, inventory:CanvaInventory<T.Node>,
                                      viewport:CGRect) throws -> CGRect? {
-        guard !inventory.original.contains(field), try tree.text(field,"AXRole") == "AXTextArea",
+        guard !inventory.original.contains(field) else { return nil }
+        return try validatedField(tree,field:field,area:area,inventory:inventory,viewport:viewport)
+    }
+
+    static func validatedField<T: Tree>(_ tree:T, field:T.Node, area:T.Node, inventory:CanvaInventory<T.Node>,
+                                        viewport:CGRect) throws -> CGRect? {
+        guard try tree.text(field,"AXRole") == "AXTextArea",
               try tree.text(field,"AXDOMTag")?.lowercased() == "div",
               try tree.flag(field,"AXEnabled"), try tree.flag(field,"AXFocused"),
               try !tree.flag(field,"AXHidden"), try !tree.flag(field,"AXModal"),
@@ -107,6 +118,20 @@ extension BrowserManual {
         case waiting, settling(AXUIElement), ready(Field)
     }
 
+    static func visibleText(_ tree:LiveTree, focus:AXUIElement, rect:CGRect) throws -> String? {
+        let app = AXUIElementCreateApplication(tree.pid)
+        var hit: AXUIElement?
+        guard AXUIElementSetMessagingTimeout(app,tree.timeout) == .success,
+              AXUIElementCopyElementAtPosition(app,Float(rect.midX),Float(rect.midY),&hit) == .success,
+              let hit else { return nil }
+        if hit != focus {
+            guard try tree.text(hit,"AXRole") == "AXStaticText", try tree.parent(hit) == focus else { return nil }
+        }
+        guard let count = try tree.attribute(focus,"AXNumberOfCharacters") as? Int, (0...240).contains(count),
+              let value = try tree.text(focus,"AXValue"), count == value.utf16.count else { return nil }
+        return value
+    }
+
     private static func inspect(_ tree:LiveTree, binding:CanvaPageBinding, inventory:CanvaInventory<AXUIElement>,
                                 action:CanvaControl, previous:AXUIElement, button:AXUIElement,
                                 expected:AXUIElement? = nil) throws -> Lookup? {
@@ -120,16 +145,7 @@ extension BrowserManual {
         guard expected == nil || expected == focus,
               let rect = try designField(tree,field:focus,area:binding.area,inventory:inventory,viewport:binding.viewport)
         else { return nil }
-        let app = AXUIElementCreateApplication(tree.pid)
-        var hit: AXUIElement?
-        guard AXUIElementSetMessagingTimeout(app,tree.timeout) == .success,
-              AXUIElementCopyElementAtPosition(app,Float(rect.midX),Float(rect.midY),&hit) == .success,
-              let hit else { return nil }
-        if hit != focus {
-            guard try tree.text(hit,"AXRole") == "AXStaticText", try tree.parent(hit) == focus else { return nil }
-        }
-        guard let count = try tree.attribute(focus,"AXNumberOfCharacters") as? Int, (0...240).contains(count),
-              let value = try tree.text(focus,"AXValue"), count == value.utf16.count else { return nil }
+        guard let value = try visibleText(tree,focus:focus,rect:rect) else { return nil }
         if expected == nil {
             var settable = DarwinBoolean(false)
             var range = CFRange()
@@ -139,7 +155,7 @@ extension BrowserManual {
                   CFGetTypeID(raw) == AXValueGetTypeID(), AXValueGetValue(raw as! AXValue,.cfRange,&range),
                   range.location >= 0, range.length >= 0 else { return nil }
             if !replaceable(value,selection:NSRange(location:range.location,length:range.length),action:action) {
-                guard range.length == 0, replaceable(value,selection:NSRange(location:0,length:count),action:action)
+                guard range.length == 0, replaceable(value,selection:NSRange(location:0,length:value.utf16.count),action:action)
                 else { return nil }
                 return .settling(focus)
             }

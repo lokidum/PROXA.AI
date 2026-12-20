@@ -313,6 +313,33 @@ import Foundation
         print("Offline Chrome result visibility, ordering, scope and destination checks passed")
     }
 
+    @MainActor private static func checkRevisions() async {
+        let caret = NSRange(location:2,length:0), full = NSRange(location:0,length:3)
+        for (source,selection,undo,valid) in [
+            ("red",caret,false,true),("red",full,true,false),("Red",full,true,true),
+            ("Red",NSRange(location:1,length:2),false,false),("Red",NSRange(location:4,length:0),false,false),
+            ("Re",caret,false,false),("Red ",caret,false,false)
+        ] {
+            precondition(BrowserManual.revisionAllowed(value:"Red",spoken:source,selection:selection,undo:undo) == valid)
+        }
+        for (initial,validAfter,successful,readback,expected) in [
+            (caret,true,true,"Blue",BrowserManual.CanvaOutcome.verified),
+            (full,true,true,"Blue",.verified), (caret,false,true,"Blue",.selectionChanged),
+            (caret,true,false,"Blue",.uncertain), (caret,true,true,"BLUE",.uncertain)
+        ] {
+            var selections = 0, writes = 0
+            let outcome = await BrowserManual.commitRevision(previous:"Red",replacement:"Blue",selection:initial,
+                current:{ $0 == caret || ($0 == full && validAfter) },
+                select:{ selections += 1; return true },send:{ writes += 1; return successful },readback:{ readback })
+            precondition(outcome == expected && selections == (initial == caret ? 1 : 0))
+            precondition(writes == (validAfter ? 1 : 0))
+        }
+        let cancelled = await BrowserManual.commitRevision(previous:"Red",replacement:"Blue",selection:caret,
+            current:{ _ in false },select:{ preconditionFailure() },send:{ preconditionFailure() },readback:{ nil })
+        precondition(cancelled == .mismatch)
+        print("Canva full-field replacement, exact undo, changed selection and uncertain writes passed")
+    }
+
     @MainActor private static func checkWrites() async {
         for (allowed,previous,sent,result,expected) in [
             (true,"",true,"Café",BrowserManual.CanvaOutcome.verified),
@@ -338,6 +365,7 @@ import Foundation
 
     static func main() async throws {
         await checkWrites()
+        await checkRevisions()
         try checkResults()
         try checkTemplates()
         try checkControls()

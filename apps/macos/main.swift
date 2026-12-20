@@ -158,7 +158,7 @@ final class Strip: NSPanel {
         // A tap can stage a result after the first level but before a caption.
         if resultSession.opening { clearResults() }
         guard !hasSpeechTarget else { return }
-        editorSession.cancel()
+        editorSession.cancel(keepingEdit:true)
         hasSpeechTarget = true
         resultSpeechBegan()
         speechPoint = NSEvent.mouseLocation
@@ -838,6 +838,17 @@ final class Strip: NSPanel {
         }
         model.wordings = nil
         wordingCapture = nil
+        if model.continuous, let revision = CanvaRevision.parse(text) {
+            guard !VoiceSession.interrupts(text,driveInput:true) else { stop(); return }
+            guard model.mode == .selfDrive else {
+                editorSession.cancel()
+                bubble.showRetryCue("Use Self Drive for Canva edits")
+                waitForDrive()
+                return
+            }
+            runCanvaRevision(revision)
+            return
+        }
         if model.continuous, model.mode == .selfDrive, let request = CanvaDictation.parse(text) {
             guard !VoiceSession.interrupts(text,driveInput:true) else { stop(); return }
             switch request {

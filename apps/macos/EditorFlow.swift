@@ -4,6 +4,32 @@ import Carbon
 /// Speech rearming changes App.ticket. An editor press survives that change
 /// only until another utterance, interruption or focus change.
 @MainActor final class EditorSession {
+    private var receipt: BrowserManual.CanvaUndo?
+    private var expiry: Task<Void,Never>?
+
+    func remember(_ edit: BrowserManual.CanvaUndo) {
+        forgetEdit()
+        receipt = edit
+        let deadline = edit.expiry
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(until:deadline,clock:.continuous) } catch { return }
+            guard self?.receipt?.expiry == deadline else { return }
+            self?.forgetEdit()
+        }
+    }
+
+    func forgetEdit() {
+        receipt = nil
+        expiry?.cancel()
+        expiry = nil
+    }
+
+    func takeEdit() -> BrowserManual.CanvaUndo? {
+        defer { forgetEdit() }
+        guard let receipt, ContinuousClock.now < receipt.expiry else { return nil }
+        return receipt
+    }
+
     var captureID: UUID?
     var lookup: Task<Void,Never>?
     var binding: BrowserManual.CanvaPageBinding?
@@ -25,7 +51,8 @@ import Carbon
         origin = nil
     }
 
-    func cancel() {
+    func cancel(keepingEdit:Bool = false) {
+        if !keepingEdit { forgetEdit() }
         clearCapture()
         token = nil
         press?.cancel()
@@ -68,7 +95,21 @@ import Carbon
         }
     }
 
+    private enum CanvaOperation {
+        case control(CanvaControl,String?)
+        case revision(CanvaRevision)
+    }
+
     func runCanvaControl(_ action: CanvaControl, text: String? = nil) {
+        runCanva(.control(action,text))
+    }
+
+    func runCanvaRevision(_ request: CanvaRevision) {
+        runCanva(.revision(request))
+    }
+
+    private func runCanva(_ operation:CanvaOperation) {
+        let undo = editorSession.takeEdit()
         let origin = editorSession.origin
         let binding = editorSession.binding
         let window = speechWindowID
@@ -84,6 +125,14 @@ import Carbon
         model.editorPrompt = ""
         bubble.clearRetryCue()
         waitForDrive()
+        if case .revision(.invalid) = operation {
+            bubble.showRetryCue("Say “Proxa, change Canva text from Red to Blue”")
+            return
+        }
+        if case .revision(.undo) = operation, undo == nil {
+            bubble.showRetryCue(BrowserManual.CanvaOutcome.expired.rawValue)
+            return
+        }
         guard enabled, let origin, let window, let binding, origin.pid == voiceTarget,
               origin.bundle == "com.google.Chrome", appWorkspace.active == origin else {
             bubble.showRetryCue("Focus Canva in Chrome and try again")
@@ -101,10 +150,20 @@ import Carbon
                                          current:LearningScreen.frontWindowID(origin.pid),deadline:deadline)
         }
         editorSession.press = Task { [weak self] in
-            let outcome = await BrowserManual.pressCanva(action,binding:binding,pid:origin.pid,text:text,authorised:authorised)
+            let outcome: BrowserManual.CanvaOutcome
+            var receipt: BrowserManual.CanvaUndo?
+            switch operation {
+            case .control(let action,let literal):
+                outcome = await BrowserManual.pressCanva(action,binding:binding,pid:origin.pid,text:literal,authorised:authorised)
+            case .revision(let request):
+                (outcome,receipt) = await BrowserManual.reviseCanva(request,undo:undo,binding:binding,pid:origin.pid,authorised:authorised)
+            }
             guard let self, editorSession.token == id, !Task.isCancelled else { return }
             editorSession.cancel()
-            if editorEnabled { bubble.showRetryCue(outcome.rawValue) }
+            if editorEnabled {
+                if let receipt { editorSession.remember(receipt) }
+                bubble.showRetryCue(outcome.rawValue)
+            }
         }
     }
 
@@ -170,7 +229,9 @@ import Carbon
         present(.listening)
         island.results = Self.sampleResults()
         resultSession.token = UUID()
-        for phrase in ["Proxa add a heading saying Coastal walks", "Proxa add a text box saying Open on Sunday", "Proxa customise this template", "Proxa show Canva text", "Proxa add a heading", "Proxa add a text box"] {
+        routeVoiceFinal("Proxa undo Canva edit")
+        precondition(editorSession.press == nil && bubble.retryCue == BrowserManual.CanvaOutcome.expired.rawValue)
+        for phrase in ["Proxa change Canva text from coastal walks to ocean views","Proxa add a heading saying Coastal walks", "Proxa add a text box saying Open on Sunday", "Proxa customise this template", "Proxa show Canva text", "Proxa add a heading", "Proxa add a text box"] {
             routeVoiceFinal(phrase)
             precondition(model.continuous && driveTask != nil && editorSession.token == nil &&
                          editorSession.press == nil && bubble.retryCue == "Focus Canva in Chrome and try again")
@@ -194,6 +255,24 @@ import Carbon
         routeVoiceFinal("Proxa next frame")
         precondition(model.continuous && driveTask != nil && editorSession.token == nil)
         let session = editorSession
+        // Inert identities only. The smoke test never sends an AX action.
+        let handle = AXUIElementCreateApplication(getpid())
+        let field = BrowserManual.EditingTarget(node:handle,frame:.zero,selection:NSRange(location:0,length:0))
+        func binding(_ path:String) -> BrowserManual.CanvaPageBinding {
+            .init(window:handle,area:handle,address:path,viewport:.zero,editing:field)
+        }
+        let receipt = BrowserManual.CanvaUndo(binding:binding("A"),page:handle,before:"Red",after:"Blue",expiry:.now.advanced(by:.seconds(30)))
+        precondition(receipt.matches(binding("A")) && !receipt.matches(binding("B")))
+        session.remember(receipt)
+        session.cancel(keepingEdit:true)
+        session.clearCapture()
+        precondition(session.takeEdit()?.before == "Red" && session.takeEdit() == nil)
+        session.remember(.init(binding:binding("A"),page:handle,before:"A",after:"B",expiry:.now))
+        precondition(session.takeEdit() == nil)
+        session.remember(receipt)
+        session.cancel()
+        precondition(session.takeEdit() == nil)
+        session.remember(receipt)
         session.origin = AppIdentity(pid:123,path:"/test",bundle:"com.apple.FinalCut",launched:Date())
         let id = UUID()
         session.token = id
@@ -212,7 +291,7 @@ import Carbon
         precondition(lookup.isCancelled && session.captureID == nil && session.lookup == nil &&
                      !pending.isCancelled && session.token == id)
         routeVoiceFinal("Proxa stop")
-        precondition(!canPress() && !model.continuous && driveTask == nil)
+        precondition(!canPress() && !model.continuous && driveTask == nil && session.takeEdit() == nil)
         precondition(session.token == nil && session.origin == nil && session.press == nil && pending.isCancelled)
     }
 }

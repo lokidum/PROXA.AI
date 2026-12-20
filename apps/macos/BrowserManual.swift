@@ -89,7 +89,7 @@ enum BrowserManual {
         return !["iframe", "frame", "input", "textarea", "select", "form", "button", "script", "style"].contains(tag)
     }
 
-    private static func snapshot<T: Tree>(_ tree: T, controls: Bool = false) throws -> Snapshot<T.Node> {
+    private static func snapshot<T: Tree>(_ tree: T, controls: Bool = false, editing: T.Node? = nil) throws -> Snapshot<T.Node> {
         let (window, focus) = try tree.focused()
         let title = try tree.text(window, "AXTitle")?.lowercased() ?? ""
         guard !["incognito", "private browsing", "private window", "private mode", "inprivate"].contains(where: title.contains),
@@ -117,6 +117,15 @@ enum BrowserManual {
               let bounds = try tree.frame(area), bounds.intersects(frame) else { throw Failure.rejected }
         // A tab header, omnibox, popover or a nested frame is never the active guide.
         var ancestor = focus
+        if let editing {
+            guard focus == editing, editorAddress(address),
+                  try tree.text(focus,"AXRole") == "AXTextArea",
+                  try tree.text(focus,"AXDOMTag")?.lowercased() == "div",
+                  try !tree.flag(focus,"AXHidden"), try !tree.flag(focus,"AXModal"),
+                  (try tree.text(focus,"AXSubrole") ?? "").isEmpty,
+                  let parent = try tree.parent(focus) else { throw Failure.rejected }
+            ancestor = parent
+        }
         for _ in 0..<24 {
             if ancestor == area { return Snapshot(window: window, area: area, address: address, viewport: frame.intersection(bounds)) }
             guard let role = try tree.text(ancestor, "AXRole"),
@@ -478,20 +487,35 @@ extension BrowserManual {
         return address.utf8.count <= 240 && address.range(of: pattern, options: .regularExpression) == address.startIndex..<address.endIndex
     }
 
-    // Keep the original document handles only for the duration of one utterance.
+    // Capture handles and selection metadata only. Read the field after an explicit edit request.
     struct CanvaPageBinding: @unchecked Sendable {
         let window: AXUIElement
         let area: AXUIElement
         let address: String
         let viewport: CGRect
+        let editing: EditingTarget?
     }
 
     @MainActor static func bindCanva(pid: pid_t) async -> CanvaPageBinding? {
         await readPage(pid: pid, chromeOnly: true) { tree in
-            let page = try snapshot(tree, controls: true)
+            let focus = try tree.focused().focus
+            let editing = try tree.text(focus,"AXRole") == "AXTextArea" ? focus : nil
+            let page = try snapshot(tree, controls: true, editing: editing)
             guard templateURL(page.address) != nil || editorAddress(page.address) else { return nil }
-            return CanvaPageBinding(window: page.window, area: page.area, address: page.address, viewport: page.viewport)
+            var target: EditingTarget?
+            if let editing {
+                guard let frame = try tree.frame(editing), page.viewport.contains(frame),
+                      let range = try singleSelection(tree,editing), try tree.focused().focus == editing else { return nil }
+                target = EditingTarget(node:editing,frame:frame,selection:range)
+            }
+            return CanvaPageBinding(window:page.window,area:page.area,address:page.address,viewport:page.viewport,editing:target)
         }
+    }
+
+    static func sameEditor(_ tree:LiveTree, binding:CanvaPageBinding, field:AXUIElement) throws -> Bool {
+        let current = try snapshot(tree,controls:true,editing:field)
+        return current.window == binding.window && current.area == binding.area &&
+            current.address == binding.address && current.viewport == binding.viewport
     }
 
     struct CanvaMatch<Node: Equatable>: Equatable {
@@ -611,6 +635,7 @@ extension BrowserManual {
 
     @MainActor static func pressCanva(_ action: CanvaControl, binding: CanvaPageBinding, pid: pid_t, text: String?,
                                       authorised: @escaping @MainActor (CGPoint,CGRect) -> Bool) async -> CanvaOutcome {
+        guard binding.editing == nil else { return .unavailable }
         let pressBy = ContinuousClock.now.advanced(by:.milliseconds(text == nil ? 3000 : 1800))
         let prepared: PreparedCanva? = await readPage(pid:pid,chromeOnly:true) { tree in
             let start = try snapshot(tree,controls:true)
