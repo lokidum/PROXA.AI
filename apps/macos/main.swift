@@ -180,7 +180,7 @@ final class Strip: NSPanel {
         cancelObservation()
         cancelPair("Sequence interrupted")
         // A tap can stage a result after the first level but before a caption.
-        if resultSession.opening { clearResults() }
+        if resultSession.token != nil { clearResults() }
     }
 
     private func bindSpeechTarget() {
@@ -1009,8 +1009,9 @@ final class Strip: NSPanel {
             runEditorTransport(action)
             return
         }
+        let resultSource = editorSession.resultSource
         editorSession.cancel()
-        if model.continuous { driveHeard(text); return }
+        if model.continuous { driveHeard(text,resultSource:resultSource); return }
         run(text,pid:voiceTarget,fromVoice:true)
     }
 

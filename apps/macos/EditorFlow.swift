@@ -33,6 +33,7 @@ import Carbon
     var captureID: UUID?
     var lookup: Task<Void,Never>?
     var binding: BrowserManual.CanvaPageBinding?
+    var resultSource:ResultSource?
     var origin: AppIdentity?
     var token: UUID?
     var press: Task<Void,Never>?
@@ -47,6 +48,7 @@ import Carbon
         captureID = nil
         lookup?.cancel()
         lookup = nil
+        resultSource = nil
         binding = nil
         origin = nil
     }
@@ -81,17 +83,23 @@ import Carbon
             return
         }
         guard app.bundle == "com.google.Chrome", app.path == "/Applications/Google Chrome.app",
-              let window = speechWindowID else { return }
+              let window = speechWindowID, let screen = speechScreen, speechOrigin == app,
+              let onset = BrowserManual.chromeOnset(pid:app.pid) else { return }
         let id = UUID()
         editorSession.captureID = id
         let deadline = ProcessInfo.processInfo.systemUptime + 0.65
         editorSession.lookup = Task { [weak self] in
-            guard let binding = await BrowserManual.bindCanva(pid:app.pid), let self, editorEnabled,
+            guard let binding = await BrowserManual.bindChrome(pid:app.pid,onset:onset), let self, editorEnabled,
                   !Task.isCancelled, editorSession.captureID == id, appWorkspace.active == app,
-                  LearningScreen.frontWindowID(app.pid) == window,
+                  screen.window.id == window, screen.isCurrent(for:app.pid),
                   ProcessInfo.processInfo.systemUptime < deadline else { return }
-            editorSession.origin = app
-            editorSession.binding = binding
+            switch binding {
+            case .editor(let page):
+                editorSession.origin = app
+                editorSession.binding = page
+            case .results(let page):
+                editorSession.resultSource = ResultSource(chrome:app,screen:screen,binding:page)
+            }
         }
     }
 
@@ -115,6 +123,7 @@ import Carbon
         let undo = editorSession.takeEdit()
         let origin = editorSession.origin
         let binding = editorSession.binding
+        let screen = speechScreen
         let window = speechWindowID
         editorSession.cancel()
         guard canResumeAfterPlayback else { endDrive(); return }
@@ -144,7 +153,7 @@ import Carbon
             bubble.showRetryCue(BrowserManual.CanvaOutcome.expired.rawValue)
             return
         }
-        guard enabled, let origin, let window, let binding, origin.pid == voiceTarget,
+        guard enabled, let origin, let window, let binding, let screen, screen.window.id == window, origin.pid == voiceTarget,
               origin.bundle == "com.google.Chrome", appWorkspace.active == origin else {
             bubble.showRetryCue("Focus Canva in Chrome and try again")
             return
@@ -153,7 +162,7 @@ import Carbon
         editorSession.token = id
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
         let authorised: @MainActor (CGPoint,CGRect) -> Bool = { [weak self] point,frame in
-            guard let self, editorEnabled, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+            guard let self, editorEnabled, screen.isCurrent(for:origin.pid), AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
                   NSEvent.pressedMouseButtons == 0,
                   NSEvent.modifierFlags.intersection([.command,.option,.shift,.control]).isEmpty,
                   EditorControls.windowFrame(pid:origin.pid,id:window,point:point) == frame else { return false }

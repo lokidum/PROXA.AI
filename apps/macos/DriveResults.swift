@@ -1,6 +1,18 @@
 import AppKit
 import Carbon
 
+struct ResultSource: Equatable {
+    let chrome:AppIdentity
+    let screen:ScreenBinding
+    let binding:BrowserManual.ResultBinding
+
+    func matches(_ other:ResultSource?) -> Bool {
+        guard let other else { return false }
+        return chrome == other.chrome && binding == other.binding &&
+            screen.matches(window:other.screen.window,displays:other.screen.displays)
+    }
+}
+
 /// URLs come only from the signed browser's visible search headings or gallery links. A list
 /// exists for one selection and never enters the activity log or transcript.
 struct DriveResults {
@@ -9,6 +21,7 @@ struct DriveResults {
     let window: CGWindowID
     let page: BrowserManual.ResultPage
     let deadline: TimeInterval
+    var source:ResultSource? = nil
 
     func matches(_ fresh:BrowserManual.ResultPage?, active:AppIdentity?, front:CGWindowID?, now:TimeInterval) -> Bool {
         active == chrome && front == window && now < deadline && fresh == page
@@ -59,7 +72,7 @@ struct DriveResults {
 
     /// Explicit result commands take precedence over the generic app launcher.
     /// Bare link phrases retain their Canva meaning outside a displayed list.
-    func handleResults(_ command:String, raw:String, addressed:Bool) -> Bool {
+    func handleResults(_ command:String, raw:String, addressed:Bool, source:ResultSource?) -> Bool {
         guard model.mode == .selfDrive, let intent = ResultCommand.parse(command) else { return false }
         let list = island.results
         if raw.rangeOfCharacter(from:.controlCharacters.union(.newlines)) != nil {
@@ -104,7 +117,7 @@ struct DriveResults {
             }
             guard AXIsProcessTrusted() else { reply("Check Accessibility access"); return true }
             reply(templates ? "Looking for templates" : "Looking for results")
-            readResults(chrome:active,window:window,choice:nil,templates:templates)
+            readResults(chrome:active,window:window,choice:nil,source:source,templates:templates)
         case .single, .open, .about, .template, .templateAbout:
             guard let list, list.page.isCanva == templates, list.chrome.pid == voiceTarget, speechWindowID == list.window,
                   list.chrome == appWorkspace.active, ProcessInfo.processInfo.systemUptime < list.deadline else {
@@ -134,7 +147,7 @@ struct DriveResults {
             }
             guard list.page.rows.indices.contains(index) else { return retry("Choose a listed number") }
             waitForDrive()
-            readResults(chrome:list.chrome,window:list.window,choice:(list,index))
+            readResults(chrome:list.chrome,window:list.window,choice:(list,index),source:source)
         }
         return true
     }
@@ -148,7 +161,7 @@ struct DriveResults {
         }
     }
 
-    private func readResults(chrome:AppIdentity, window:CGWindowID, choice:(DriveResults,Int)?, templates:Bool = false) {
+    private func readResults(chrome:AppIdentity, window:CGWindowID, choice:(DriveResults,Int)?, source:ResultSource?, templates:Bool = false) {
         let gallery = choice?.0.page.isCanva ?? templates
         let token = UUID()
         resultSession.token = token
@@ -157,7 +170,7 @@ struct DriveResults {
         #if DEBUG
         if let driveSequence {
             guard let (list,_) = choice, driveSequence.results else { preconditionFailure("Unexpected Chrome read") }
-            sendResult(token:token,fresh:list.page,deadline:deadline,window:{ list.window },send:driveSequence.simulateResult)
+            sendResult(token:token,fresh:list.page,deadline:deadline,window:{ list.window },simulated:true,send:driveSequence.simulateResult)
             return
         }
         #endif
@@ -168,22 +181,31 @@ struct DriveResults {
             bubble.showRetryCue("Search check timed out")
         }
         resultSession.read = Task { [weak self] in
-            guard !Task.isCancelled else { return }
-            let target = await Task.detached(priority:.userInitiated) { LaunchTarget.resolve("Chrome") }.value
             guard !Task.isCancelled, let self, resultSession.token == token else { return }
+            guard let source, source.chrome == chrome, source.screen.window.id == window,
+                  choice == nil || source.matches(choice?.0.source),
+                  source.screen.isCurrent(for:chrome.pid) else {
+                clearResults()
+                bubble.showRetryCue("Focus the original tab and ask again")
+                return
+            }
+            let target = await Task.detached(priority:.userInitiated) { LaunchTarget.resolve("Chrome") }.value
+            guard !Task.isCancelled, resultSession.token == token else { return }
             guard let target, target.isChrome, appWorkspace.active == chrome,
-                  LearningScreen.frontWindowID(chrome.pid) == window else {
+                  source.screen.isCurrent(for:chrome.pid) else {
                 clearResults()
                 bubble.showRetryCue("Check Chrome and try again")
                 return
             }
-            let fresh = gallery ? await BrowserManual.templates(pid:chrome.pid) : await BrowserManual.results(pid:chrome.pid)
+            let fresh = await BrowserManual.results(pid:chrome.pid,binding:source.binding,gallery:gallery)
             guard !Task.isCancelled, resultSession.token == token else { return }
             let now = ProcessInfo.processInfo.systemUptime
             let frontWindow = LearningScreen.frontWindowID(chrome.pid)
             guard resultsEnabled, now < deadline, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
                   appWorkspace.active == chrome, frontWindow == window, let fresh, !fresh.rows.isEmpty,
-                  let app = NSRunningApplication(processIdentifier:chrome.pid), target.matches(app) else {
+                  let app = NSRunningApplication(processIdentifier:chrome.pid), target.matches(app),
+                  source.screen.isCurrent(for:chrome.pid),
+                  choice != nil || BrowserManual.resultStillCurrent(pid:chrome.pid,binding:source.binding) else {
                 clearResults()
                 bubble.showRetryCue(gallery ? "No visible templates. Check the gallery" : "No matching results visible")
                 return
@@ -196,7 +218,7 @@ struct DriveResults {
                 }
             } else {
                 clearResults()
-                let list = DriveResults(chrome:chrome,window:window,page:fresh,deadline:now+30)
+                let list = DriveResults(chrome:chrome,window:window,page:fresh,deadline:now+30,source:source)
                 bubble.clearRetryCue()
                 island.results = list
                 expireResults(list)
@@ -206,7 +228,7 @@ struct DriveResults {
     }
 
     private func sendResult(token:UUID,fresh:BrowserManual.ResultPage?,
-                            deadline:TimeInterval,window:()->CGWindowID?,send:(URL)->Void) {
+                            deadline:TimeInterval,window:()->CGWindowID?,simulated:Bool = false,send:(URL)->Void) {
         guard resultSession.token == token, let (list,index) = resultSession.selection else { return }
         clearResults()
         let front = window()
@@ -219,6 +241,15 @@ struct DriveResults {
         }
         let url = list.page.rows[index].url
         guard !list.page.isCanva || BrowserManual.templateURL(url.absoluteString) == url else { return }
+        if !simulated {
+            guard let source = list.source, source.chrome == list.chrome, source.screen.window.id == list.window,
+                  source.screen.isCurrent(for:list.chrome.pid),
+                  BrowserManual.resultStillCurrent(pid:list.chrome.pid,binding:source.binding),
+                  appWorkspace.active == list.chrome, ProcessInfo.processInfo.systemUptime < min(deadline,list.deadline) else {
+                bubble.showRetryCue("Tab changed. Ask again")
+                return
+            }
+        }
         send(url)
         bubble.showRetryCue("Sent to Chrome")
     }
@@ -230,7 +261,7 @@ struct DriveResults {
               list.page.rows.indices.contains(index), model.recording, !bubble.partial,
               list.chrome == appWorkspace.active, ProcessInfo.processInfo.systemUptime < list.deadline else { return }
         clearResults()
-        readResults(chrome:list.chrome,window:list.window,choice:(list,index))
+        readResults(chrome:list.chrome,window:list.window,choice:(list,index),source:list.source)
     }
 
     static func sampleResults() -> DriveResults {
@@ -265,8 +296,11 @@ struct DriveResults {
             return id
         }
         func send(_ token:UUID,_ page:BrowserManual.ResultPage?) {
-            sendResult(token:token,fresh:page,deadline:now+5,window:{list.window}) { sent.append($0) }
+            sendResult(token:token,fresh:page,deadline:now+5,window:{list.window},simulated:true) { sent.append($0) }
         }
+        // A synthetic list without a source must never reach the production sender.
+        sendResult(token:stage(),fresh:list.page,deadline:now+5,window:{list.window}) { sent.append($0) }
+        precondition(sent.isEmpty && resultSession.token == nil)
         let previousWake = model.requireWake
         model.requireWake = true
         island.results = list
@@ -348,8 +382,8 @@ struct DriveResults {
         send(stale,list.page)
         precondition(sent.isEmpty)
         model.requireWake = previousWake
-        sendResult(token:stage(0),fresh:list.page,deadline:now,window:{list.window}) { sent.append($0) }
-        sendResult(token:stage(0),fresh:list.page,deadline:now+5,window:{8}) { sent.append($0) }
+        sendResult(token:stage(0),fresh:list.page,deadline:now,window:{list.window},simulated:true) { sent.append($0) }
+        sendResult(token:stage(0),fresh:list.page,deadline:now+5,window:{8},simulated:true) { sent.append($0) }
         precondition(sent.isEmpty)
         let first = stage()
         send(UUID(),list.page)

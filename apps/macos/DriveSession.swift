@@ -178,7 +178,7 @@ import Cocoa
         }
     }
 
-    func driveHeard(_ raw:String) {
+    func driveHeard(_ raw:String,resultSource:ResultSource? = nil) {
         cancelObservation()
         cancelPair()
         driveRecovery = DriveRecovery()
@@ -239,7 +239,7 @@ import Cocoa
             bubble.showRetryCue("Say “Proxa go to mark in” or “Proxa go to mark out”")
             return
         }
-        if handleResults(command, raw:raw, addressed:addressed != nil) { return }
+        if handleResults(command, raw:raw, addressed:addressed != nil, source:resultSource) { return }
         clearResults()
         let phrase = Command.normal(command)
         let navigation = ActionPolicy.navigation(command)
