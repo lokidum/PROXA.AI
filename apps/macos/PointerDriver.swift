@@ -14,17 +14,14 @@ import Carbon
         fileprivate let app: AppIdentity
         fileprivate let window: Window
         fileprivate let top: CGFloat
+        fileprivate let displays:[ScreenBinding.Display]
         fileprivate let source: AXUIElement
         fileprivate let destination: AXUIElement?
         fileprivate let highlight: HighlightedButton?
 
-        func matches(_ origin:AppIdentity, windowID:CGWindowID?, hit:AXUIElement) -> Bool {
-            matchesSpeechWindow(origin,windowID:windowID,expectedSource:hit)
-        }
-
-        func matchesSpeechWindow(_ origin:AppIdentity, windowID:CGWindowID?, expectedSource:AXUIElement?) -> Bool {
-            app == origin && windowID == window.id && window.id != 0 &&
-                (expectedSource.map { CFEqual(source,$0) } ?? true)
+        func matches(_ origin:AppIdentity, binding:ScreenBinding?, hit:AXUIElement?) -> Bool {
+            app == origin && binding?.matches(window:.init(id:window.id,bounds:window.bounds),displays:displays) == true &&
+                (hit.map { CFEqual(source,$0) } ?? true)
         }
     }
 
@@ -104,10 +101,11 @@ import Carbon
 
     func prepare(start:CGPoint,end:CGPoint?,pid:pid_t,highlight:HighlightedButton? = nil) -> Plan? {
         pending = nil
-        guard !active, NSEvent.pressedMouseButtons == 0, let app = Self.standardProcess(pid),
+        let displays = ScreenBinding.currentDisplays()
+        guard ScreenBinding.valid(displays), !active, NSEvent.pressedMouseButtons == 0, let app = Self.standardProcess(pid),
               let identity = MacWorkspace.identity(app), let name = app.localizedName,
-              let top = NSScreen.screens.first?.frame.maxY,
-              NSScreen.screens.contains(where:{ $0.visibleFrame.contains(start) && $0.visibleFrame.contains(end ?? start) })
+              let top = displays.first?.frame.maxY,
+              displays.contains(where:{ $0.visible.contains(start) && $0.visible.contains(end ?? start) })
         else { return nil }
         let a = Self.quartz(start,top), b = Self.quartz(end ?? start,top)
         let windows = Self.windows()
@@ -121,14 +119,14 @@ import Carbon
         let destination = end == nil ? nil : Self.element(b,pid:pid)
         guard end == nil || (destination != nil && hypot(a.x-b.x,a.y-b.y) >= 4) else { return nil }
         let plan = Plan(start:start,end:end,name:name,pid:pid,deadline:now+15,app:identity,
-                        window:window,top:top,source:hit,destination:destination,highlight:highlight)
+                        window:window,top:top,displays:displays,source:hit,destination:destination,highlight:highlight)
         pending = plan.id
         return plan
     }
 
     private func valid(_ plan:Plan, point:CGPoint) -> Bool {
         guard now < plan.deadline, let app = Self.standardProcess(plan.pid),
-              MacWorkspace.identity(app) == plan.app, NSScreen.screens.first?.frame.maxY == plan.top else { return false }
+              MacWorkspace.identity(app) == plan.app, ScreenBinding.currentDisplays() == plan.displays else { return false }
         let windows = Self.windows()
         return Self.target(point,in:windows,pid:plan.pid) == plan.window &&
             Self.target(Self.quartz(plan.end ?? plan.start,plan.top),in:windows,pid:plan.pid) == plan.window
@@ -224,15 +222,24 @@ import Carbon
         precondition(Self.target(CGPoint(x:310,y:10),in:[window],pid:100) == nil)
         let origin = AppIdentity(pid:100,path:"/Fixture",bundle:"test.fixture",launched:.distantPast)
         let source = AXUIElementCreateApplication(getpid())
+        let frame = CGRect(x:0,y:0,width:1200,height:800)
+        let display = ScreenBinding.Display(id:1,frame:frame,visible:frame,scale:2,rotation:0)
+        func binding(_ id:UInt32, _ bounds:CGRect, _ display:ScreenBinding.Display) -> ScreenBinding? {
+            ScreenBinding(window:.init(id:id,bounds:bounds),displays:[display],pointer:point,visible:true)
+        }
+        let original = binding(22,window.bounds,display)
         let plan = Plan(start:point,end:nil,name:"Fixture",pid:100,deadline:now+1,app:origin,
-                        window:window,top:800,source:source,destination:nil,highlight:nil)
+                        window:window,top:800,displays:[display],source:source,destination:nil,highlight:nil)
         precondition(!driver.isCurrent(plan))
-        precondition(plan.matches(origin,windowID:22,hit:source))
-        precondition(!plan.matches(origin,windowID:23,hit:source))
-        precondition(!plan.matches(origin,windowID:nil,hit:source))
-        precondition(!plan.matches(origin,windowID:22,hit:AXUIElementCreateSystemWide()))
+        precondition(plan.matches(origin,binding:original,hit:source))
+        let other = ScreenBinding.Display(id:1,frame:frame,visible:frame,scale:1,rotation:0)
+        precondition(!plan.matches(origin,binding:binding(23,window.bounds,display),hit:source))
+        precondition(!plan.matches(origin,binding:binding(22,window.bounds.offsetBy(dx:5,dy:0),display),hit:source))
+        precondition(!plan.matches(origin,binding:binding(22,window.bounds,other),hit:source))
+        precondition(!plan.matches(origin,binding:nil,hit:source))
+        precondition(!plan.matches(origin,binding:original,hit:AXUIElementCreateSystemWide()))
         let relaunched = AppIdentity(pid:100,path:"/Fixture",bundle:"test.fixture",launched:.distantFuture)
-        precondition(!plan.matches(relaunched,windowID:22,hit:source))
+        precondition(!plan.matches(relaunched,binding:original,hit:source))
         var releases = 0
         let token = UUID()
         driver.pending = token

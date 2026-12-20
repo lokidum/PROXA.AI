@@ -107,11 +107,23 @@ private enum ControlLookup {
     }
 }
 
+extension ScreenBinding {
+    @MainActor func isCurrent(for pid:pid_t) -> Bool {
+        matches(window:LearningScreen.frontWindowSnapshot(pid),displays:Self.currentDisplays())
+    }
+}
+
 @MainActor extension App {
+    func speechScreenMatches(_ origin:AppIdentity, checkPointer:Bool = false) -> Bool {
+        guard speechOrigin == origin, voiceTarget == origin.pid, let binding = speechScreen,
+              binding.window.id == speechWindowID,
+              !checkPointer || binding.matchesPointer(pointerPoint,visible:model.pointerVisible) else { return false }
+        return binding.isCurrent(for:origin.pid)
+    }
     private func canDirect(_ origin: AppIdentity, desktopOnly:Bool = false) -> Bool {
         guard speechOrigin == origin else { return false }
         if !desktopOnly {
-            guard let id = speechWindowID, id != 0, LearningScreen.frontWindowID(origin.pid) == id else { return false }
+            guard speechScreenMatches(origin) else { return false }
         }
         guard model.continuous, !model.guided, !model.practice, !model.recovered, !model.checking,
               island.request == nil, !island.paused, !island.exclusive,
@@ -134,6 +146,14 @@ private enum ControlLookup {
         guard let origin = appWorkspace.active, canDirect(origin,desktopOnly:switchingSpace) else {
             finish(AXIsProcessTrusted() ? "Check the front app" : "Allow Accessibility in Settings")
             return true
+        }
+        switch action {
+        case .scroll, .press(.here), .drag:
+            guard speechScreen?.matchesPointer(pointerPoint,visible:model.pointerVisible) == true else {
+                finish("Pointer changed. Please repeat")
+                return true
+            }
+        default: break
         }
         switch action {
         case .desktop(let right):
@@ -201,7 +221,7 @@ private enum ControlLookup {
                                   wheel1:down ? -360 : 360,wheel2:0,wheel3:0),
               let hit = ControlLookup.hit(location,app:app,window:window,allowWindow:true),
               let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid),
-              plan.matches(origin,windowID:speechWindowID,hit:hit) else {
+              plan.matches(origin,binding:speechScreen,hit:hit) else {
             finish("Choose a visible scroll area")
             return
         }
@@ -252,7 +272,7 @@ private enum ControlLookup {
                let bounds = ControlLookup.frame(bar), bounds.contains(CGPoint(x:end.x,y:top-end.y)),
                (bounds.width > bounds.height ? dy == 0 : dx == 0),
                let plan = pointerDriver.prepare(start:point,end:end,pid:origin.pid) {
-                guard plan.matches(origin,windowID:speechWindowID,hit:current), canDirect(origin) else {
+                guard plan.matches(origin,binding:speechScreen,hit:current), canDirect(origin) else {
                     pointerDriver.cancel()
                     finish("Target changed")
                     return
@@ -270,7 +290,7 @@ private enum ControlLookup {
                   expected.role == info.role else { finish("Target changed"); return }
         }
         guard let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid,highlight:highlight),
-              plan.matches(origin,windowID:speechWindowID,hit:current), canDirect(origin),
+              plan.matches(origin,binding:speechScreen,hit:current), canDirect(origin),
               let fresh = ControlLookup.hit(location,app:app,window:window), CFEqual(fresh,current) else {
             pointerDriver.cancel()
             finish("Target changed")

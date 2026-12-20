@@ -68,6 +68,8 @@ struct ScreenBinding: Equatable, Sendable {
     }
 
     func matchesPointer(_ point: CGPoint, visible: Bool) -> Bool {
-        self.visible == visible && pointer == point && displays.contains { $0.frame.contains(point) }
+        guard self.visible == visible else { return false }
+        // Hidden-pointer scrolling uses the window centre. Clicks require a visible pointer.
+        return !visible || (pointer == point && displays.contains { $0.frame.contains(point) })
     }
 }

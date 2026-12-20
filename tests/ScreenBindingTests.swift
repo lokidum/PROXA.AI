@@ -26,6 +26,9 @@ func checkScreenBinding() {
     check(!saved.matchesPointer(CGPoint(x:CGFloat.nan,y:42),visible:true),"nonfinite pointer")
     check(bind(pointer:.zero,visible:false) != nil,"hidden pointer sentinel")
     let stale = CGPoint(x:1500,y:90)
+    let hidden = bind(pointer:stale,visible:false)!
+    check(hidden.matchesPointer(.zero,visible:false),"hidden scroll ignores disconnected pointer")
+    check(!hidden.matchesPointer(point,visible:true),"newly shown pointer changes scroll destination")
     let offscreen = bind(pointer:stale)
     check(offscreen?.matches(window:window,displays:screens) == true,"pointer does not block window commands")
     check(offscreen?.matchesPointer(stale,visible:true) == false,"stale offscreen pointer")

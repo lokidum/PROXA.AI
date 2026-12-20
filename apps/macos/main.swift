@@ -69,7 +69,10 @@ final class Strip: NSPanel {
     var searchOffer: SearchOffer?
     private(set) var spokenSearchID:UUID?
     var offerTimeout: Task<Void,Never>?
-    var speechOrigin: AppIdentity?
+    var speechOrigin: AppIdentity? {
+        didSet { if speechOrigin == nil { speechScreen = nil } }
+    }
+    private(set) var speechScreen:ScreenBinding?
     var observationID: UUID?
     var observationTask: Task<Void,Never>?
     var pairReceipt: UUID?
@@ -192,7 +195,12 @@ final class Strip: NSPanel {
         spokenSearchID = searchOffer?.id
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
-        speechWindowID = LearningScreen.frontWindowID(voiceTarget)
+        let window = LearningScreen.frontWindowSnapshot(voiceTarget)
+        speechWindowID = window?.id
+        speechScreen = window.flatMap {
+            ScreenBinding(window:$0,displays:ScreenBinding.currentDisplays(),
+                          pointer:pointerPoint,visible:model.pointerVisible)
+        }
         bindEditorOrigin()
     }
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
@@ -766,7 +774,17 @@ final class Strip: NSPanel {
             quit()
         }
     }
-    @objc private func pointSpaceChanged(_ notification:Notification) { cancelObservation(); speechOrigin = nil; clearSearchOffer(); cancelPair("Space changed. Sequence ended"); editorSession.cancel(); pointLesson.cancel(); clearResults() }
+    @objc private func pointSpaceChanged(_ notification:Notification) {
+        speechOrigin = nil
+        if pointerDriver.active { stop(); return }
+        if case .pointer = island.request?.action { stop(); return }
+        cancelObservation()
+        clearSearchOffer()
+        cancelPair("Space changed. Sequence ended")
+        editorSession.cancel()
+        pointLesson.cancel()
+        clearResults()
+    }
     @objc private func windowAppChanged(_ notification: Notification) {
         cancelObservation()
         speechOrigin = nil
@@ -902,6 +920,7 @@ final class Strip: NSPanel {
         highlightTurn = false
         hasSpeechTarget = false
         speechPoint = nil
+        speechOrigin = nil
         speechWindowID = nil
         model.editorPrompt = ""
         guideAfterLaunch = false

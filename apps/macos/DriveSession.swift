@@ -199,14 +199,14 @@ import Cocoa
             clearResults()
             canvaFollowUp = nil
             pendingDriveLaunch = nil
-            let origin = speechOrigin, window = speechWindowID
+            let origin = speechOrigin, window = speechWindowID, binding = speechScreen
             waitForDrive()
-            guard let origin, let window, origin == appWorkspace.active,
-                  LearningScreen.frontWindowID(origin.pid) == window else {
+            guard let origin, let window, let binding, origin == appWorkspace.active,
+                  binding.window.id == window, binding.isCurrent(for:origin.pid) else {
                 bubble.showRetryCue("Focus a window and ask again")
                 return
             }
-            pointLesson.orient(self,origin:origin,window:window,label:label)
+            pointLesson.orient(self,origin:origin,window:window,label:label,binding:binding)
             return
         }
         if model.mode == .selfDrive && handleContextSearch(raw) { return }
@@ -268,9 +268,14 @@ import Cocoa
             supersedeSearch()
             let position = speechPoint
             let pid = voiceTarget
-            let windowID = speechWindowID
+            let binding = speechScreen, origin = speechOrigin
             waitForDrive()
-            if let position { pointLesson.begin(self,at:position,pid:pid,windowID:windowID) }
+            guard let position, let binding, let origin, origin.pid == pid, origin == appWorkspace.active,
+                  binding.isCurrent(for:pid) else {
+                bubble.showRetryCue("Window changed. Please point and ask again")
+                return
+            }
+            pointLesson.begin(self,at:position,pid:pid,windowID:binding.window.id,binding:binding)
             return
         }
         if !model.mode.teaching, LiveCaptions.requested(command) { supersedeSearch(); openCaptions(); return }
@@ -395,6 +400,12 @@ import Cocoa
         case .cell(let n): point = Drive.point(n,in:area)
         case .move(let dx,let dy): point = Drive.clamp(CGPoint(x:point.x+CGFloat(dx),y:point.y+CGFloat(dy)),in:area)
         case .click, .drag:
+            if model.continuous {
+                guard let origin = speechOrigin, speechScreenMatches(origin,checkPointer:true) else {
+                    finish("Target changed. Please repeat")
+                    return
+                }
+            }
             guard model.pointerVisible, point == pointerPoint else { finish("Show the pointer first"); return }
             var end:CGPoint?
             var detail = "At the blue pointer"
@@ -416,8 +427,8 @@ import Cocoa
             }
             if model.continuous {
                 guard let origin = speechOrigin, appWorkspace.active == origin,
-                      let id = speechWindowID, LearningScreen.frontWindowID(pid) == id,
-                      plan.matchesSpeechWindow(origin,windowID:id,expectedSource:expectedSource) else {
+                      speechScreenMatches(origin,checkPointer:true),
+                      plan.matches(origin,binding:speechScreen,hit:expectedSource) else {
                     pointerDriver.cancel()
                     finish("Target changed")
                     return

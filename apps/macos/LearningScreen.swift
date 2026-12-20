@@ -563,15 +563,14 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return await opticalHit(image,crop:crop,point:point)
     }
 
-    // Capture only the front window number at speech onset. Do not read a title or pixels.
     static func frontWindowID(_ pid:pid_t) -> CGWindowID? {
-        guard pid > 0, pid != getpid(), !IsSecureEventInputEnabled(),
-              let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],
-                                                      kCGNullWindowID) as? [[String:Any]] else { return nil }
-        return rows.first(where:{
-            ($0[kCGWindowOwnerPID as String] as? pid_t) == pid &&
-            ($0[kCGWindowLayer as String] as? Int) == 0 && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
-        })?[kCGWindowNumber as String] as? CGWindowID
+        frontWindowSnapshot(pid)?.id
+    }
+
+    // Read ID and bounds together so they cannot come from different windows.
+    static func frontWindowSnapshot(_ pid:pid_t) -> ScreenBinding.Window? {
+        guard pid != getpid(), !IsSecureEventInputEnabled() else { return nil }
+        return ScreenBinding.frontWindow(pid)
     }
 
     static func pointed(at point:CGPoint,pid:pid_t,windowID:CGWindowID,allowVision:Bool) async -> (snapshot:LearningSnapshot,label:String,frame:CGRect)? {

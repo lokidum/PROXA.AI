@@ -109,7 +109,7 @@ import SwiftUI
         [app.panel,app.rail].filter(\.isVisible).map(\.frame)
     }
 
-    func begin(_ app:App,at point:CGPoint,pid:pid_t,windowID:CGWindowID?) {
+    func begin(_ app:App,at point:CGPoint,pid:pid_t,windowID:CGWindowID?,binding:ScreenBinding? = nil) {
         cancel()
         guard app.model.mode.teaching || app.model.continuous, !app.model.guided, !app.model.practice,
               !app.island.exclusive, app.island.request == nil, !app.tutor.library.attached,
@@ -133,7 +133,7 @@ import SwiftUI
             !app.tutor.library.attached && (app.island.page == .drive || (continuous && app.island.page == .compact))
         }
         func valid() -> Bool {
-            sameSession() && (bounds?.contains(NSEvent.mouseLocation) ?? true) && PointQuestion.stable(point,now:NSEvent.mouseLocation,obstacles:exclusions(app))
+            sameSession() && binding?.isCurrent(for:pid) != false && (bounds?.contains(NSEvent.mouseLocation) ?? true) && PointQuestion.stable(point,now:NSEvent.mouseLocation,obstacles:exclusions(app))
         }
         guard valid() else {
             model.pointHint = "Hold the pointer still over a control and ask again."
@@ -230,7 +230,7 @@ import SwiftUI
     }
 
     /// Explain only controls confirmed under a fresh hit test in the same window.
-    func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String) {
+    func orient(_ app:App,origin:AppIdentity,window:CGWindowID,label:String,binding:ScreenBinding) {
         cancel()
         guard app.model.continuous, !app.model.practice, !app.model.guided,
               !app.island.exclusive, app.island.request == nil else { return }
@@ -245,7 +245,7 @@ import SwiftUI
             guard let self,let app else { return }
             @MainActor func valid() -> Bool {
                 !Task.isCancelled && active == id && app.model.continuous && app.model.mode == mode &&
-                app.appWorkspace.active == origin && LearningScreen.frontWindowID(origin.pid) == window &&
+                app.appWorkspace.active == origin && binding.window.id == window && binding.isCurrent(for:origin.pid) &&
                 !app.island.exclusive && app.island.request == nil
             }
             defer { if active == id { cancel() } }
