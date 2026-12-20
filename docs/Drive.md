@@ -249,7 +249,9 @@ Say “Write bus stop” or “Proxa, search stop” to use the word as content.
 
 ## Follow a Canva search
 
-Say “Search for Canva poster templates”, then “Open the link”. You can ask while Chrome opens. Keep Chrome in front. Proxa opens Canva’s official poster collection once, without choosing a Google result. Say “Stop” to cancel a pending request. If you require the wake word, start each command with “Proxa”.
+Say “Search for Canva poster templates”, wait for the search results and say “Open the link”. Keep Chrome in front with the page focused. Start each command with “Proxa” if required. To combine the steps, say “Search Canva poster templates then open link”. Say “Stop” to cancel pending work. An address already sent to Chrome cannot be recalled.
+
+Proxa needs Accessibility access for this check. It looks for the exact Google query and a single visible heading with the expected official address. It checks again before opening the address. Tab changes, changed labels, duplicate links, dialogs or visible English ad markers can stop the follow-up. Chrome may omit ad markers. Slow loading, regional links or tracking parameters can also cause a valid result to be declined. The verified choice expires within 30 seconds. If you already know the destination, say “Open Canva” or “Open Canva poster templates” directly. Chrome controls redirects after the handoff.
 
 ## Ask about a control
 

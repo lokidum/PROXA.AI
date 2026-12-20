@@ -181,3 +181,7 @@ Version 0.91.0 holds at 44%. Live Chrome acceptance requires two tabs with the s
 ## Build 101 | 0.96.0
 
 44% of the weighted MVP. Generated noisy Chrome speech reached the direct launch route after local corroboration. Three soundalikes did not launch. All 44 simulated interruptions cancelled, 33 with exact wording. The accelerated general wake phrase still produced a variant. Verify real speech, continuous listening, tab identity, destination and physical Stop separately before increasing the score.
+
+## Build 102 | 0.97.0
+
+44% of the weighted MVP. Simulated Chrome searches now require a visible, unambiguous official result before a Canva follow-up. Live new tab identity, browser loading, ad labelling, destination arrival and spoken interruption still need evidence. No new field trial or release gate is claimed.

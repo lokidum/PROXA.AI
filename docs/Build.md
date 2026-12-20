@@ -1,6 +1,16 @@
-# Proxa 0.96.0 | Build record
+# Proxa 0.97.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Build 102 | Verify the Canva search before following a link
+
+Previously, bringing Chrome to the front could trigger a Canva handoff even after a failed search. Drive and reviewed commands now require signed Chrome, matching window and display geometry, page focus, exact Google query and one visible result for the requested official page. The check runs before URL deduplication and the three choice limit. The follow-up uses the fixed reviewed address. A new check compares the heading, URL and frame before dispatch. Only the observation can repeat. No automatic retry sends another search or opens another link. No external dependency or copied reference code.
+
+The app skips a previously focused Chrome web area when available and waits up to four seconds for a new page binding. The initial area can be unavailable, so this does not prove a new tab was created. Once bound, a missing heading ends the attempt. Exposed English advertising markers anywhere in the scanned visible content may reject a legitimate result. Markers absent from Accessibility cannot be verified. A handoff does not establish that the destination loaded.
+
+On the local Mac, ./test.sh passed 9,276 core checks and the integration suites. BrowserManualCheck used synthetic Accessibility trees for all five destinations and invalid queries, mismatched focus, deceptive URLs, duplicate headings, ad markers and dialogs. The development build passed strict signature verification, bundled notices comparison and --smoke including missing and wrong early sources, cancellation and expiry token checks. The final --stop-benchmark measured zero failures in 100 synthetic Escape trials with p95 of 0.014 ms. Another 100 working trials gave revocation p95 of 0.015 ms and maximum of 0.032 ms. Full event p95 was 6.014 ms and maximum was 8.744 ms.
+
+tools/check-speech.sh exited 10. General accelerated “Proxa stop” cancelled on a variant. Bare Stop, rolling and practice checks passed. Live microphone, physical Stop, real Chrome and page arrival were not tested. Next, verify a successful search followed by a same-window tab change and a delayed load on a Mac with Accessibility enabled.
 
 ## Build 101 | Chrome voice recognition
 
