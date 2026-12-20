@@ -152,6 +152,7 @@ final class Strip: NSPanel {
     var voiceTarget: pid_t = 0
     private(set) var spokenChapterID:UUID?
     private var onset = SpeechOnset()
+    private var highlightTurn = false
     private var hasSpeechTarget = false
     #if DEBUG
     func bindSampleResult() {
@@ -163,6 +164,14 @@ final class Strip: NSPanel {
         speechWindowID = sample.window
     }
     #endif
+    func highlightAppeared() {
+        // Restrict a clipped command even if the mark expires mid-utterance.
+        highlightTurn = true
+        if !hasSpeechTarget && !onset.hasText && !voice.hasLessonAudio {
+            voice.setHighlight(true)
+        }
+    }
+
     private func interruptForSpeech() {
         cancelObservation()
         cancelPair("Sequence interrupted")
@@ -172,6 +181,7 @@ final class Strip: NSPanel {
 
     private func bindSpeechTarget() {
         guard model.continuous, !hasSpeechTarget else { return }
+        highlightTurn = highlightTurn || pointLesson.offersClick
         pointLesson.bindSpeech(self)
         editorSession.cancel(keepingEdit:true)
         hasSpeechTarget = true
@@ -322,6 +332,10 @@ final class Strip: NSPanel {
             self.marker.show(bounds,pid:pid)
         }
         speech.cancelled = { [weak self] in self?.stop() }
+        voice.highlightedControl = { [weak self] in
+            guard let self else { return false }
+            return self.model.continuous && self.model.mode == .selfDrive && self.pointLesson.offersClick
+        }
         voice.teacherSpeaking = { [weak self] in self?.tutor.speaking == true }
         voice.audioSample = { [weak self] rms,duration in
             guard let self, self.model.continuous else { return }
@@ -621,6 +635,13 @@ final class Strip: NSPanel {
             precondition(island.request == nil && model.status.contains("expired"))
             LearningScreen.check()
             ScreenAccess.check()
+            model.continuous = true
+            highlightAppeared()
+            pointLesson.cancel()
+            routeVoiceFinal("Proxa click")
+            precondition(island.request == nil && driveTask != nil && !pointerDriver.active)
+            stop()
+            precondition(!highlightTurn)
             pointLesson.check(self)
             checkHistory()
             checkWordFlow()
@@ -875,6 +896,7 @@ final class Strip: NSPanel {
         }
         pointLesson.cancel()
         onset = SpeechOnset()
+        highlightTurn = false
         hasSpeechTarget = false
         speechPoint = nil
         speechWindowID = nil
@@ -915,7 +937,7 @@ final class Strip: NSPanel {
         }
         model.wordings = nil
         wordingCapture = nil
-        if model.continuous, let reference = HighlightRequest.parse(text) {
+        if model.continuous, let reference = HighlightRequest.parse(text,duringHighlight:highlightTurn || pointLesson.offersClick) {
             editorSession.cancel()
             pointLesson.follow(reference,app:self)
             return
@@ -1011,6 +1033,7 @@ final class Strip: NSPanel {
         capturedAt = ProcessInfo.processInfo.systemUptime
         editorSession.clearCapture()
         onset = SpeechOnset()
+        highlightTurn = model.continuous && pointLesson.offersClick
         speechOrigin = nil
         hasSpeechTarget = false
         resultSession.spokenList = nil

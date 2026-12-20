@@ -125,6 +125,39 @@ final class LocalTranscriber {
     // bypasses the wait. Cancellation terminates a suspended stream iterator.
     private let monitorResult: WakeCompletion?
     private var task: Task<Void, Never>?
+    private var highlightActive = false
+    private var allowsHighlight = false
+    private var contextReady = false
+    private var contextUpdate:Task<Void,Never>?
+
+    private static func driveHints(highlight:Bool) -> [String] {
+        let ordinary = ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab","In Point","Out Point","go to the in point","go to the out point","Proxa go to the in point","Proxa go to the out point","Proxa open the result about","Proxa open result about","Proxa open template about","Proxa show Canva text","Proxa add a heading","Proxa add a text box","Proxa add a text box saying","Proxa add to draft","add to draft","make a note"]
+        return highlight ? ["Proxa click it","Proxa click that","Proxa click on it"] + ordinary : ordinary
+    }
+
+    // Discovery can finish after the listener starts. Keep the same microphone
+    // and recogniser, including its Stop path. Only use fixed vocabulary.
+    func setHighlight(_ enabled:Bool) {
+        guard allowsHighlight, !cancelled, !released, highlightActive != enabled else { return }
+        highlightActive = enabled
+        if contextReady { refreshContext() }
+    }
+
+    private func refreshContext() {
+        guard contextUpdate == nil else { return }
+        contextUpdate = Task { [weak self] in
+            guard let self else { return }
+            defer { contextUpdate = nil }
+            while !Task.isCancelled && !cancelled && !released {
+                let desired = highlightActive
+                let context = AnalysisContext()
+                context.contextualStrings[.general] = Self.driveHints(highlight:desired)
+                try? await analyzer.setContext(context)
+                if desired == highlightActive { return }
+            }
+        }
+    }
+
     private var released = false
     private var cancelled = false
 
@@ -190,7 +223,7 @@ final class LocalTranscriber {
         }
     }
 
-    convenience init(locale: Locale, mode:Mode, monitorWake:Bool = false,
+    convenience init(locale: Locale, mode:Mode, monitorWake:Bool = false, highlight:Bool = false,
          draftOptions: (@MainActor (DraftAlternatives) -> Void)? = nil,
          speechModelFailed: @escaping @MainActor () -> Void = {},
          interruptSegment: (@MainActor (String) -> Bool)? = nil,
@@ -203,7 +236,7 @@ final class LocalTranscriber {
                 transcriptionOptions:drive ? [] : [.punctuation],reportingOptions:drive
                     ? [.volatileResults,.frequentFinalization,.alternativeTranscriptions]
                     : [.volatileResults,.frequentFinalization],attributeOptions:drive || mode == .note ? [.audioTimeRange] : [])
-            self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
+            self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,highlight:drive && highlight,
                       commandSegments:mode == .command || drive || mode == .note, literalNote:mode == .note,
                       draftOptions:drive ? draftOptions : nil,
                       interruptSegment:microphoneInterrupt,receive:receive)
@@ -215,7 +248,7 @@ final class LocalTranscriber {
             let module = drive
                 ? SpeechTranscriber(locale:locale,transcriptionOptions:[],reportingOptions:[.volatileResults,.alternativeTranscriptions,.fastResults],attributeOptions:[.audioTimeRange])
                 : SpeechTranscriber(locale:locale,preset:preset)
-            self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,
+            self.init(module:module,locale:locale,drive:drive,rollingCaptions:rollingCaptions,highlight:drive && highlight,
                       commandSegments:mode == .command || drive || mode == .note, literalNote:mode == .note,
                       draftOptions:offerDrafts || drive ? draftOptions : nil, speechModelFailed:speechModelFailed,
                       role:monitorWake && mode == .command && Self.supportsDictation(locale) && !Self.failedMonitors.contains(locale) ? .monitoredCommand : .standard,
@@ -249,7 +282,7 @@ final class LocalTranscriber {
 
     private enum RecognitionRole { case standard, monitoredCommand, wakeMonitor, previewReader }
 
-    private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,
+    private init<Module: SpeechModule>(module:Module,locale:Locale,drive:Bool,rollingCaptions:Bool,highlight:Bool = false,
         commandSegments:Bool = false, literalNote:Bool = false,
         draftOptions: (@MainActor (DraftAlternatives) -> Void)? = nil,
         speechModelFailed: @escaping @MainActor () -> Void = {},
@@ -282,6 +315,8 @@ final class LocalTranscriber {
         }
         let analyzer = SpeechAnalyzer(modules: [module])
         self.analyzer = analyzer
+        allowsHighlight = drive && role == .standard
+        highlightActive = allowsHighlight && highlight
         task = Task { [weak self] in
             let reader = Task { @MainActor [weak self] () throws -> (String,Bool) in
                 // A reader failure must also end the producer, even if the
@@ -374,13 +409,15 @@ final class LocalTranscriber {
                 }
                 if drive || module is DictationTranscriber {
                     let context = AnalysisContext()
-                    context.contextualStrings[.general] = !drive
-                        ? ["Proxa","Proxa stop"]
-                        : ["Chrome","Open Chrome","Proxa","Proxa stop","Canva","New tab","In Point","Out Point","go to the in point","go to the out point","Proxa go to the in point","Proxa go to the out point","Proxa open the result about","Proxa open result about","Proxa open template about","Proxa show Canva text","Proxa add a heading","Proxa add a text box","Proxa add a text box saying","Proxa add to draft","add to draft","make a note"]
+                    let initial = self?.highlightActive == true
+                    context.contextualStrings[.general] = drive
+                        ? Self.driveHints(highlight:initial) : ["Proxa","Proxa stop"]
                     if role == .previewReader {
                         context.contextualStrings[.general] = ["Proxa","Canva","Preview","Chrome","Premiere Pro","Final Cut Pro","iMovie","Notes","Finder","Pages"]
                     }
                     try? await analyzer.setContext(context)
+                    self?.contextReady = true
+                    if self?.highlightActive != initial { self?.refreshContext() }
                 }
                 let converter = Resampler(format)
                 let retain = drive && module is DictationTranscriber
@@ -462,6 +499,7 @@ final class LocalTranscriber {
     func cancel() {
         guard !cancelled else { return }
         cancelled = true
+        contextUpdate?.cancel()
         wakeMonitor?.cancel()
         continuation.finish()
         task?.cancel()

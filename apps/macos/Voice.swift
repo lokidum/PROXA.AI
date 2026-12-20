@@ -77,6 +77,9 @@ final class Voice {
     private var timer: Task<Void, Never>?
     private var permission: Task<Void, Never>?
     private var session = VoiceSession()
+    private var updateHighlight: ((Bool) -> Void)?
+    func setHighlight(_ enabled:Bool) { updateHighlight?(enabled) }
+    var highlightedControl: () -> Bool = { false }
     var teacherSpeaking: () -> Bool = { false }
     private var overlapsLesson = false
     var hasLessonAudio:Bool { overlapsLesson && recording }
@@ -211,6 +214,7 @@ final class Voice {
         if #available(macOS 26, *), let installed {
             let mode:LocalTranscriber.Mode = dictatingNote ? .note : directSpeech ? .drive : practiceRecognition ? .practice : .command
             let pipeline = LocalTranscriber(locale:installed,mode:mode,monitorWake:monitorWake,
+                highlight:mode == .drive && !overlapsLesson && highlightedControl(),
                 draftOptions:{ [weak self] options in
                     guard let self, self.session.id == id, self.active else { return }
                     self.pendingDraft = options
@@ -220,6 +224,7 @@ final class Voice {
                 },receive:receive)
             consume = { pipeline.append($0) }
             completeInput = { pipeline.finish() }
+            updateHighlight = { [weak pipeline] enabled in pipeline?.setHighlight(enabled) }
             cancelLocal = { pipeline.cancel() }
         } else {
             guard let feed = legacy(receive) else { return nil }
@@ -385,6 +390,7 @@ final class Voice {
         closeAudio()
         cancelLocal?()
         cancelLocal = nil
+        updateHighlight = nil
         completeInput = nil
         task?.cancel()
         task = nil

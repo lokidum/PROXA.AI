@@ -24,9 +24,14 @@ import SwiftUI
     private var dispatchID:UUID?
     private var orienting = false
 
+    var offersClick:Bool {
+        guard let cue, active == cue.lease.id, overlay.visible else { return false }
+        return ContinuousClock.now < cue.lease.deadline
+    }
+
     func bindSpeech(_ app:App) {
         spokenCue = nil
-        guard let cue, active == cue.lease.id, overlay.visible, !app.tutor.speaking,
+        guard let cue, offersClick, !app.tutor.speaking,
               !app.voice.hasLessonAudio, app.pairAllowed else { return }
         spokenCue = cue.lease.id
     }
@@ -80,6 +85,7 @@ import SwiftUI
     func cancel() {
         orienting = false
         dispatchID = nil
+        if cue != nil { owner?.voice.setHighlight(false) }
         cue = nil
         spokenCue = nil
         guard active != nil else { return }
@@ -310,6 +316,7 @@ import SwiftUI
                        let target, let refresh, valid() {
                         cue = Cue(lease:HighlightLease(id:id,origin:origin,window:window,deadline:deadline),
                                   target:target,refresh:refresh)
+                        app.highlightAppeared()
                     }
                 }
                 if custom {
@@ -356,7 +363,7 @@ import SwiftUI
         active = UUID()
         orienting = true
         invalidateFollowUp()
-        precondition(!orienting && active == nil)
+        precondition(!orienting && active == nil && !offersClick)
         app.model.continuous = true
         app.routeVoiceFinal("Proxa click it")
         precondition(app.driveTask != nil && !app.pointerDriver.active && app.island.request == nil)
