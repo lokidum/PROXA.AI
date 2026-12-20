@@ -94,6 +94,64 @@ import Foundation
         func writable(_ node: Int) -> Bool { node == 13 || writableFields.contains(node) }
     }
 
+    private static func checkButtonBinding() throws {
+        func example() -> Fixture {
+            let tree = Fixture()
+            tree.active = 5
+            tree.parents = [1:0,3:1,5:0,8:3,9:3]
+            tree.windows = [5:0,8:0,9:0]
+            for node in [8,9] {
+                tree.roles[node] = "AXButton"
+                tree.titles[node] = "Search…"
+                tree.frames[node] = CGRect(x:40,y:20,width:70,height:30)
+                tree.enabled.insert(node)
+            }
+            return tree
+        }
+        func read(_ tree:Fixture, _ node:Int = 8) throws -> BrowserManual.ButtonBinding<Int>? {
+            defer {
+                precondition(tree.values.isEmpty && tree.positionReads.isEmpty && tree.enumerated.isEmpty)
+                precondition(tree.contentReads.allSatisfy { $0 == node })
+            }
+            return try BrowserManual.bindButton(tree,node:node,name:"search")
+        }
+        let tree = example()
+        guard let original = try read(tree) else { preconditionFailure("Missing native search button") }
+        let repeatRead = try read(tree)
+        let replacement = try read(example(),9)
+        precondition(repeatRead == original && replacement != nil && replacement != original)
+        // A valid button can still be a different target after a focus or layout change.
+        for mutate: (Fixture) -> Void in [
+            { $0.titles[8] = "Search" }, { $0.help[8] = "New action" },
+            { $0.descriptions[8] = "Search" },
+            { $0.active = 3 }, { $0.parents[8] = 1 }, { $0.roles[8] = "AXMenuButton" },
+            { $0.frames[8] = CGRect(x:41,y:20,width:70,height:30) },
+            { $0.frames[0] = CGRect(x:5,y:5,width:351,height:250) }
+        ] {
+            let changed = example()
+            mutate(changed)
+            let rebound = try read(changed)
+            precondition(rebound != original)
+        }
+        for mutate: (Fixture) -> Void in [
+            { $0.titles[8] = "Send" }, { $0.titles[8] = nil }, { $0.descriptions[8] = "Delete" },
+            { $0.changedWindow = true }, { $0.windows[8] = 99 }, { $0.dialog = true },
+            { $0.foreign.insert(8) }, { $0.foreign.insert(3) }, { $0.foreign.insert(5) },
+            { $0.active = 11 }, { $0.subroles[5] = "AXSecureTextArea" }, { $0.subroles[8] = "AXSecureTextField" },
+            { $0.parents[3] = 8 }, { $0.hidden.insert(8) }, { $0.hidden.insert(1) },
+            { $0.enabled.remove(8) }, { $0.disabled.insert(3) }, { $0.busy = true },
+            { $0.frames[8] = .zero }, { $0.frames[8] = CGRect(x:330,y:20,width:70,height:30) },
+            { $0.tags[8] = "button" }, { $0.tags[8] = "div" }, { $0.tags[3] = "span" },
+            { $0.parents[8] = 2; $0.parents[2] = 0 }
+        ] {
+            let invalid = example()
+            mutate(invalid)
+            let result = try read(invalid)
+            precondition(result == nil)
+        }
+        print("Highlighted button identity, focus, bounds, ancestry and content isolation passed")
+    }
+
     private static func checkActionObservation() throws {
         func example() -> Fixture {
             let tree = Fixture()
@@ -252,7 +310,12 @@ import Foundation
         tree.links[3] = [8]
         let reveal = try BrowserManual.searchTarget(tree)
         precondition(reveal?.kind == .reveal && reveal?.node == 8)
+        tree.titles[8] = "Delete"
+        let conflict = try BrowserManual.searchTarget(tree)
+        precondition(conflict == nil)
+        tree.titles[8] = nil
         for mutate:(Fixture)->Void in [
+            { $0.subroles[30] = "AXSecureTextArea" },
             { $0.subroles[5] = "AXSecureTextField"; $0.links[3] = [5] },
             { $0.writableFields.remove(5) }, { $0.enabled.remove(5) },
             { $0.links[3] = [5,5] }, { $0.links[3] = [8,8] },
@@ -738,6 +801,7 @@ import Foundation
         try checkCanvaDownload()
         try checkLocalSearch()
         try checkSpokenToolbar()
+        try checkButtonBinding()
         try checkActionObservation()
         let example = Fixture()
         example.active = 4

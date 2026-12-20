@@ -21,7 +21,7 @@ extension BrowserManual {
         return frame
     }
 
-    private static func searchLabel<T: Tree>(_ tree:T, _ node:T.Node, expected:String) throws -> Bool {
+    static func searchLabel<T: Tree>(_ tree:T, _ node:T.Node, expected:String) throws -> Bool {
         let title = try tree.text(node,"AXTitle") ?? ""
         let detail = try tree.text(node,"AXDescription") ?? ""
         return (!title.isEmpty || !detail.isEmpty) &&
@@ -35,7 +35,7 @@ extension BrowserManual {
         try Task.checkCancellation()
         let (window,focus) = try tree.focused()
         guard let bounds = try searchWindow(tree,window:window),
-              try tree.text(focus,"AXSubrole") != "AXSecureTextField" else { return nil }
+              try !["AXSecureTextField","AXSecureTextArea"].contains(tree.text(focus,"AXSubrole")) else { return nil }
         var toolbar:T.Node?
         for child in try tree.children(window,limit:96) {
             try Task.checkCancellation()
