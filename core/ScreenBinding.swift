@@ -67,6 +67,21 @@ struct ScreenBinding: Equatable, Sendable {
         return self.window == window && self.displays == displays
     }
 
+    /// Both points are in Quartz coordinates. Inset only a sufficiently
+    /// large window so a tiny window cannot produce a reflected target.
+    var clickLocation:CGPoint? {
+        guard visible, let primary = displays.first else { return nil }
+        let location = CGPoint(x:pointer.x,y:primary.frame.maxY-pointer.y)
+        return window.bounds.contains(location) ? location : nil
+    }
+
+    var scrollLocation:CGPoint {
+        let rect = window.bounds
+        if rect.width > 40, rect.height > 120, let tip = clickLocation,
+           rect.insetBy(dx:20,dy:60).contains(tip) { return tip }
+        return CGPoint(x:rect.midX,y:rect.midY)
+    }
+
     func matchesPointer(_ point: CGPoint, visible: Bool) -> Bool {
         guard self.visible == visible else { return false }
         // Hidden-pointer scrolling uses the window centre. Clicks require a visible pointer.

@@ -19,6 +19,18 @@ func checkScreenBinding() {
         ScreenBinding(window:Window(id:id,bounds:bounds),displays:screens,pointer:pointer,visible:visible)
     }
     let saved = bind()!
+    let centre = CGPoint(x:720,y:450)
+    check(saved.clickLocation == nil && saved.scrollLocation == centre,"other display scroll fallback")
+    let interior = bind(pointer:CGPoint(x:100,y:720))!
+    check(interior.scrollLocation == CGPoint(x:100,y:180) && interior.clickLocation == interior.scrollLocation,"shared interior hit")
+    let edge = bind(pointer:CGPoint(x:15,y:890))!
+    check(edge.clickLocation == CGPoint(x:15,y:10) && edge.scrollLocation == centre,"toolbar scroll fallback")
+    let invisible = bind(pointer:CGPoint(x:100,y:720),visible:false)!
+    check(invisible.clickLocation == nil && invisible.scrollLocation == centre,"hidden pointer cannot click")
+    let tiny = bind(CGRect(x:0,y:0,width:30,height:50),pointer:CGPoint(x:13,y:880))!
+    check(tiny.scrollLocation == CGPoint(x:15,y:25),"tiny window scroll fallback")
+    let leftTip = bind(CGRect(x:-1900,y:0,width:800,height:900),pointer:CGPoint(x:-1400,y:320))!
+    check(leftTip.scrollLocation == CGPoint(x:-1400,y:580),"mixed scale scroll location")
     check(saved.matches(window:window,displays:screens),"fullscreen spans menu bar and Dock")
     check(saved.matchesPointer(point,visible:true),"Proxa pointer on another display")
     check(!saved.matchesPointer(CGPoint(x:-1600.5,y:42),visible:true),"subpoint movement")
