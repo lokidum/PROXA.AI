@@ -1,6 +1,7 @@
 import Foundation
 
 func checkDriveCore() {
+    checkPreviewEvidence()
     checkSpeechSafety()
     for miss in ["Shug hand templates","Shug Canva templates"] {
         check(ActionPolicy.galleryReading(miss,second:"Show Canva templates.") == "Show Canva templates","independent gallery evidence")
@@ -11,10 +12,10 @@ func checkDriveCore() {
     for other in ["Proxa stop","Proxa Shug hand templates","Shug hand templates then open","Proxa go to the employment",""] {
         check(!ActionPolicy.needsGalleryReading(other),"no unrelated replay")
     }
-    for miss in ["Proxa go to the employment","Proxa go to the end point","Peroxa, go to the endpoint"] {
+    for miss in ["Proxa go to the employment","Proxa go to the end point","Peroxa, go to the endpoint","Proxa, go to the employment.","Proxa go to the end point?"] {
         check(ActionPolicy.premiereRetry(miss) && EditorTransport.parse(miss) == nil,"retry never authorises a press")
     }
-    for other in ["go to the employment","Proxa go to the in point","Proxa go to the employment stop"] {
+    for other in ["go to the employment","Proxa go to the in point","Proxa go to the employment stop","Proxa go to the employment!!","Proxa go to the\nendpoint"] {
         check(!ActionPolicy.premiereRetry(other),"restricted editor retry")
     }
     check(ActionPolicy.preferredFinal(["Open","crime."],alternatives:[["Open"],["crime.","Chrome."]]) == "open chrome","only explicit Chrome alternative")
@@ -146,4 +147,36 @@ func checkSpeechSafety() {
     let stop = session.start(handsFree:true,now:6)
     check(session.receive("Draft Nunik Nunik Nunik Peroxa stop",final:false,failed:true,id:stop,now:7) == .stop,"raw Stop beats echo review and recognition errors")
     check(GuidedCheck.confirmsStop("Peroxa, stop.") && !GuidedCheck.confirmsStop("draft Peroxa stop"),"exact local alias in practice")
+}
+
+private func checkPreviewEvidence() {
+    let raw = "Proxa preview then open Canva post templates"
+    let parts = ["Proxa preview","then open Canva","post templates"]
+    let alternatives = [["Proxa open preview"],["then open Canva"],["poster templates"]]
+    let exact = "Proxa, open Preview, then open Canva poster templates."
+    check(ActionPolicy.needsPreviewReading(parts,alternatives:alternatives),"complete evidence permits a second reading")
+    check(ActionPolicy.needsPreviewReading([raw],alternatives:[["Proxa open Preview then open Canva poster templates"]]),"single segment evidence")
+    for bad in [[[],[],["poster templates"]],[["Proxa open preview"],[],[]],
+                [["Proxa open preview"],["stop"],["poster templates"]],
+                [["Proxa open preview","Proxa open Notes"],[],["poster templates"]],
+                [["Proxa open preview"],[],["poster templates","Instagram post templates"]],[]] {
+        check(!ActionPolicy.needsPreviewReading(parts,alternatives:bad),"never invent missing evidence")
+    }
+    for bad in ["preview then open Canva post templates","Proxy preview then open Canva post templates",
+                "Proxa preview then open Canva Instagram post templates",raw+" then send",raw+" Proxa stop",
+                "Proxa preview then open Canva post templates\n","Proxa preview then open Canva post templates."] {
+        check(!ActionPolicy.needsPreviewReading([bad],alternatives:[[exact]]),"limit second pass to bounded complete speech")
+        check(ActionPolicy.previewReading(bad,second:exact) == bad,"no changes outside allowed first reading")
+    }
+    for valid in [exact,"Proxa open Preview then open Canva poster templates"] {
+        check(ActionPolicy.previewReading(raw,second:valid) == valid,"full final with exact wake and destination")
+        check(DrivePair.parse(valid) == .request("Preview",.canva(.posters)),"use existing pair parser")
+    }
+    for second in ["",raw,"Stop","Proxa stop",exact+" Proxa stop",exact+" and click",
+                   "Proxa open Notes then open Canva poster templates","Proxa open Preview then open Canva post templates",
+                   "Proxa open Preview then open Canva Instagram post templates","open Preview then open Canva poster templates",
+                   "Proxy open Preview then open Canva poster templates","Proxa open Preview then open Canva poster templates\n",
+                   "Proxa open Preview then open Canva posters","Proxa preview then open Canva poster templates"] {
+        check(ActionPolicy.previewReading(raw,second:second) == raw,"do not substitute other recognised instructions")
+    }
 }

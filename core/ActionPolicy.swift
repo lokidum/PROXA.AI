@@ -67,8 +67,56 @@ enum ActionPolicy {
         return "Show Canva templates"
     }
 
+    // The first pass must contain every word of the proposed pair among its
+    // own segment alternatives. This check only permits a second reading.
+    static func needsPreviewReading(_ parts:[String], alternatives:[[String]]) -> Bool {
+        guard parts.count == alternatives.count, (1...8).contains(parts.count),
+              parts.joined(separator:" ").lowercased() == "proxa preview then open canva post templates"
+        else { return false }
+        let target = "proxa open preview then open canva poster templates"
+        let permitted = [target, "proxa preview then open canva post templates",
+                         "proxa preview then open canva poster templates",
+                         "proxa open preview then open canva post templates"]
+        var prefixes:Set<String> = [""]
+        for (part,options) in zip(parts,alternatives) {
+            var next = Set<String>()
+            for word in [part] + options.prefix(5) {
+                guard word.utf8.count <= 64, word.utf8.allSatisfy({ (32...126).contains($0) }),
+                      !VoiceSession.interrupts(word,driveInput:true) else { return false }
+                for prefix in prefixes {
+                    let candidate = prefix.isEmpty ? word.lowercased() : prefix + " " + word.lowercased()
+                    // Never discard a competing app, verb or destination to make a match.
+                    guard permitted.contains(where:{ $0 == candidate || $0.hasPrefix(candidate + " ") })
+                    else { return false }
+                    next.insert(candidate)
+                }
+            }
+            guard !next.isEmpty else { return false }
+            prefixes = next
+        }
+        return prefixes.contains(target) && prefixes.allSatisfy(permitted.contains)
+    }
+
+    // Never insert an absent wake word, launch verb or destination. The
+    // independent top final must supply all three, without action hints.
+    static func previewReading(_ raw:String, second:String) -> String {
+        guard raw.lowercased() == "proxa preview then open canva post templates",
+              second.utf8.count <= 80, second.utf8.allSatisfy({ (32...126).contains($0) }),
+              second.lowercased().hasPrefix("proxa ") || second.lowercased().hasPrefix("proxa, "),
+              DrivePair.parse(second) == .request("Preview",.canva(.posters)) else { return raw }
+        var phrase = second.lowercased()
+        if phrase.hasSuffix(".") { phrase.removeLast() }
+        guard ["proxa open preview","proxa, open preview"].contains(where: {
+            phrase == $0 + " then open canva poster templates" ||
+            phrase == $0 + ", then open canva poster templates"
+        }) else { return raw }
+        return second
+    }
+
     static func premiereRetry(_ raw:String) -> Bool {
-        guard Drive.validWake(raw), let phrase = Drive.addressed(raw)?.lowercased() else { return false }
+        guard raw.utf8.count <= 96, raw.utf8.allSatisfy({ (32...126).contains($0) }),
+              Drive.validWake(raw), var phrase = Drive.addressed(raw)?.lowercased() else { return false }
+        if let last = phrase.last, ".!?".contains(last) { phrase.removeLast() }
         return ["go to the employment","go to the end point","go to the endpoint"].contains(phrase)
     }
 
