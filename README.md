@@ -1,6 +1,8 @@
-# Proxa 0.86.0 | Voice control for Mac
+# Proxa 0.87.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+In Self Drive, ask **Proxa, where is Search?** in Notes. If the highlight offers a click, wait until listening resumes and say **Proxa, click it**. This focuses or reveals Search without changing your query. [How follow-ups work](docs/Drive.md#act-on-a-highlight).
 
 In Self Drive, try **Proxa, scroll down** or **Proxa, click Show Sidebar**. Where macOS exposes the control, Proxa checks the result while listening for your next command. [What the feedback means](docs/Drive.md#how-drive-checks-a-change).
 

@@ -1,6 +1,14 @@
-# Proxa 0.86.0 | Build record
+# Proxa 0.87.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Single-use follow-ups for visible controls
+
+Build 91 reserves spoken references for the named native control highlighted in Self Drive. The cue must be present when speech starts. It expires after 16 seconds and is consumed before the asynchronous recheck. Direct navigation and reviewed clicks both revalidate the control. The separate Search action only focuses or reveals the toolbar field.
+
+The signed build, notice comparison, smoke test, 8,811 core checks, 46 component tests and 700 software Escape trials passed. The native fixtures checked changed button metadata, reused positions, lost focus, secure fields and conflicting Search labels. The first fixture run shared an access log between two buttons. The corrected run isolated the two read histories and passed.
+
+All 26 generated noisy Stop samples cancelled, 24 with an exact phrase. The accelerated general speech check returned code 10 because a recognised variant cancelled before the full wake phrase was confirmed. General Chrome reached review without matching the exact name. No live microphone, personal note or desktop click was used for these tests.
 
 ## Voice recovery for two-step commands and Premiere marks
 

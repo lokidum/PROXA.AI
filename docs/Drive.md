@@ -20,6 +20,16 @@ This extra lookup works in selected editors such as Xcode, iMovie and Final Cut 
 
 Proxa rechecks controls before showing the cue and periodically while it is visible. When an accessible button moves, disappears or is replaced, Proxa ends the cue and its narration on the next failed check. Previously enabled optical guidance does not continuously recapture pixels. An image changing inside the same accessible control can go undetected.
 
+## Act on a highlight
+
+In Self Drive, ask “Proxa, where is Search?” in Notes. If you see the click prompt, wait for Proxa to finish speaking. While the highlight is visible, say “Proxa, click it”. Proxa can reveal Search or focus its field. It leaves the current query alone. To search directly, say “Proxa, find shopping list”.
+
+You can also ask for a single named native button. Some navigation controls work immediately. Other buttons still need approval. Proxa checks the original app, window, focused element, button and position again before acting. A changed label can invalidate approval even if the app reused the button.
+
+The highlight lasts up to 16 seconds and works once. Stop, an unrelated command or a failed check clears it. “Click that” and “click there” also need a visible highlight and the Proxa wake word. Use “click here” for the blue pointer.
+
+An overview, a label read from pixels, a web page or a button whose centre hits a separate icon cannot authorise this follow-up. You may still see a short teaching highlight without a click prompt.
+
 ## When the screen changes during a command
 
 Drive checks that the original app and window are still in front for clicks, scrolling and drags. Named navigation buttons must still be the same accessible control when the lookup finishes. If a different window covers the point, repeat the command after bringing the intended window back. Switching desktop spaces only needs an active app. A “Press sent” or “Scroll sent” message records dispatch. It cannot establish that the app completed the intended task.
