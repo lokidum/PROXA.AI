@@ -3,18 +3,26 @@ import Carbon
 import Security
 
 enum NativeSearch {
-    enum Outcome:String {
-        case unavailable = "Show the app’s Search field and try again"
-        case occupied = "Clear the existing search first"
-        case uncertain = "Check the search field before repeating"
-        case entered = "Search entered. Check the results"
-        case empty = "No results"
+    typealias Field = BrowserManual.SearchTarget<AXUIElement>
+    enum Outcome {
+        case unavailable, occupied, uncertain, entered, empty(Field), count(Int)
+
+        var message:String {
+            switch self {
+            case .unavailable: return "Show the app’s Search field and try again"
+            case .occupied: return "Clear the existing search first"
+            case .uncertain: return "Check the search field before repeating"
+            case .entered: return "Search entered. Check the results"
+            case .empty: return "No results"
+            case .count(let total): return total == 1 ? "1 result" : "\(total) results"
+            }
+        }
     }
-    private typealias Field = BrowserManual.SearchTarget<AXUIElement>
+
     private struct Inspection: @unchecked Sendable {
         let field:Field
         let focus:AXUIElement
-        let noMatches:Bool?
+        let status:BrowserManual.SearchStatus?
     }
 
     private static func inspect(_ pid:pid_t, status:Bool) async -> Inspection? {
@@ -23,8 +31,8 @@ enum NativeSearch {
             do {
                 guard let field = try BrowserManual.searchTarget(tree) else { return nil }
                 let focus = try tree.focused().focus
-                let empty = status ? try? BrowserManual.noSearchResults(tree,window:field.window) : nil
-                return Inspection(field:field,focus:focus,noMatches:empty)
+                let evidence = status ? try? BrowserManual.searchStatus(tree,window:field.window,expectedFocus:focus) : nil
+                return Inspection(field:field,focus:focus,status:evidence)
             } catch { return nil }
         }
         return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
@@ -108,6 +116,31 @@ enum NativeSearch {
         }
     }
 
+    /// A late response or a query edit can invalidate an offer without changing windows.
+    @MainActor static func stillEmpty(_ offer:SearchOffer) async -> Bool {
+        func current() -> Bool {
+            !Task.isCancelled && AXIsProcessTrusted() && !IsSecureEventInputEnabled() &&
+            NSEvent.pressedMouseButtons == 0 &&
+            NSEvent.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty &&
+            offer.matches(MacWorkspace().active,window:LearningScreen.frontWindowID(offer.origin.pid))
+        }
+        let origin = offer.origin
+        guard current(), await Task.detached(priority:.userInitiated,operation:{
+            EditorControls.signedSystemApp(origin)
+        }).value, current(), let state = await inspect(origin.pid,status:true), current(),
+              state.field == offer.field, state.focus == offer.field.node, state.status == .empty,
+              offer.field.kind == .field else { return false }
+        let field = offer.field
+        let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(32)),timeout:0.004)
+        let point = CGPoint(x:field.frame.midX,y:field.frame.midY)
+        guard EditorControls.windowFrame(pid:origin.pid,id:offer.window,point:point) == field.windowFrame.integral,
+              (try? live(field,tree:tree,focus:field.node)) == true,
+              let value = try? tree.text(field.node,"AXValue"),
+              BrowserManual.canTransferSearch(from:field,to:state.field,focus:state.focus,status:state.status,
+                                              query:offer.query,value:value), ContinuousClock.now < tree.deadline else { return false }
+        return current()
+    }
+
     @MainActor static func enter(_ query:String,in origin:AppIdentity,window:CGWindowID,
                                  authorised:@escaping @MainActor () -> Bool) async -> Outcome {
         let pid = origin.pid
@@ -160,15 +193,21 @@ enum NativeSearch {
             let check = reader()
             guard current(field), try live(field,tree:check,focus:field.node),
                   try check.text(field.node,"AXValue")?.utf16.elementsEqual(query.utf16) == true else { return .uncertain }
-            guard before.noMatches == false else { return .entered }
-            var streak = 0
+            guard let baseline = before.status else { return .entered }
+            var evidence = BrowserManual.SearchEvidence(baseline:baseline)
             for _ in 0..<5 {
                 try await Task.sleep(for:.milliseconds(340))
                 guard current(field), let after = await inspect(pid,status:true), after.field == field,
-                      after.focus == field.node, current(field),
-                      try reader().text(field.node,"AXValue")?.utf16.elementsEqual(query.utf16) == true else { return .entered }
-                streak = after.noMatches == true ? streak+1 : 0
-                if streak >= 2 { return .empty }
+                      after.focus == field.node, current(field) else { return .entered }
+                let finalCheck = reader()
+                guard try live(field,tree:finalCheck,focus:field.node),
+                      try finalCheck.text(field.node,"AXValue")?.utf16.elementsEqual(query.utf16) == true,
+                      current(field) else { return .entered }
+                switch evidence.observe(after.status) {
+                case .unknown: continue
+                case .empty: return .empty(field)
+                case .count(let total): return .count(total)
+                }
             }
             return .entered
         } catch { return sent ? .uncertain : .unavailable }

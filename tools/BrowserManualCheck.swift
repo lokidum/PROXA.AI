@@ -297,6 +297,7 @@ import Foundation
             tree.subroles[5] = "AXSearchField"
             tree.descriptions[8] = "Search"
             tree.descriptions[20] = "Search Results"
+            tree.identifiers[21] = "NoSearchResults"
             tree.selectors[21] = "No Results"
             tree.selectors[31] = "No Results"
             tree.writableFields = [5,30]
@@ -312,6 +313,12 @@ import Foundation
         precondition(reveal?.kind == .reveal && reveal?.node == 8)
         tree.titles[8] = "Delete"
         let conflict = try BrowserManual.searchTarget(tree)
+        for foreign in [0,1,3,5,30] {
+            let invalid = example()
+            invalid.foreign.insert(foreign)
+            let rejected = try? BrowserManual.searchTarget(invalid)
+            precondition(rejected == nil)
+        }
         precondition(conflict == nil)
         tree.titles[8] = nil
         for mutate:(Fixture)->Void in [
@@ -342,7 +349,7 @@ import Foundation
         let dedicated = try BrowserManual.noSearchResults(status,window:0)
         precondition(dedicated)
         for mutate:(Fixture)->Void in [
-            { $0.descriptions[20] = nil }, { $0.roles[20] = "AXList" },
+            { $0.identifiers[21] = nil }, { $0.roles[20] = "AXList" },
             { $0.roles[20] = "AXTable" }, { $0.roles[20] = "AXRow" },
             { $0.roles[20] = "AXDocument" }, { $0.roles[20] = "AXScrollArea" },
             { $0.hidden.insert(21) }, { $0.hidden.insert(20) }, { $0.changedWindow = true },
@@ -356,6 +363,45 @@ import Foundation
             let empty = (try? BrowserManual.noSearchResults(invalid,window:0)) == true
             precondition(!empty && !invalid.enumerated.contains(30) && invalid.values.isEmpty)
         }
+        for foreign in [0,20,21,30] {
+            let tree = example()
+            tree.foreign.insert(foreign)
+            let result = try? BrowserManual.searchStatus(tree,window:0)
+            precondition(result == nil && !tree.contentReads.contains(foreign))
+        }
+        let shifted = example()
+        let stale = try? BrowserManual.searchStatus(shifted,window:0,expectedFocus:5)
+        precondition(stale == nil && shifted.contentReads.isEmpty)
+        let ambiguous = example()
+        ambiguous.links[20] = [21,22]
+        ambiguous.parents[22] = 20
+        ambiguous.roles[22] = "AXStaticText"
+        ambiguous.selectors[22] = "12 results"
+        let conflictStatus = try? BrowserManual.searchStatus(ambiguous,window:0)
+        precondition(conflictStatus == nil && !ambiguous.contentReads.contains(22))
+        var sequence = BrowserManual.SearchEvidence(baseline:.count(4))
+        for sample:BrowserManual.SearchStatus? in [.count(4),.count(4),.empty,nil,.empty,.count(5),.unknown,.count(5)] {
+            precondition(sequence.observe(sample) == .unknown)
+        }
+        precondition(sequence.observe(.count(5)) == .count(5))
+        precondition(sequence.observe(.empty) == .unknown)
+        precondition(sequence.observe(.empty) == .empty)
+        let original = field!
+        func allowed(_ target:BrowserManual.SearchTarget<Int>,_ focus:Int,_ status:BrowserManual.SearchStatus?,
+                     _ value:String?) -> Bool {
+            BrowserManual.canTransferSearch(from:original,to:target,focus:focus,status:status,query:"café",value:value)
+        }
+        precondition(allowed(original,original.node,.empty,"café"))
+        for changed:String? in [nil,"","edited","cafe\u{301}"] {
+            precondition(!allowed(original,original.node,.empty,changed))
+        }
+        for changed:BrowserManual.SearchStatus? in [nil,.unknown,.count(2)] {
+            precondition(!allowed(original,original.node,changed,"café"))
+        }
+        precondition(!allowed(original,999,.empty,"café"))
+        let replaced = BrowserManual.SearchTarget(node:999,window:original.window,frame:original.frame,
+                                                   windowFrame:original.windowFrame,kind:.field)
+        precondition(!allowed(replaced,999,.empty,"café"))
         func counted() -> Fixture {
             let tree = example()
             tree.identifiers[21] = "SearchResultsCountLabel"

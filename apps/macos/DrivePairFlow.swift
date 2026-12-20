@@ -35,7 +35,7 @@ import Carbon
         beginPair(name,.browser(browser))
     }
 
-    func beginPair(_ name:String,_ destination:DrivePairRun.Destination) {
+    func beginPair(_ name:String,_ destination:DrivePairRun.Destination,transfer:SearchOffer? = nil) {
         #if DEBUG
         guard driveSequence == nil else { waitForDrive(); return }
         #endif
@@ -52,7 +52,7 @@ import Carbon
         bubble.showRetryCue("1 of 2 · Checking " + name)
         pairTask = Task { [weak self] in
             guard !Task.isCancelled, let self, self.pairRun?.id == run.id else { return }
-            await self.performPair(run)
+            await self.performPair(run,transfer:transfer)
             if self.pairRun?.id == run.id {
                 self.cancelPair("Sequence ended. Check the apps")
             }
@@ -64,7 +64,7 @@ import Carbon
         ProcessInfo.processInfo.systemUptime < run.deadline
     }
 
-    private func performPair(_ run:DrivePairRun) async {
+    private func performPair(_ run:DrivePairRun,transfer:SearchOffer?) async {
         let targets = await Task.detached(priority:.userInitiated) {
             let first = LaunchTarget.resolve(run.name)
             if case .browser = run.destination { return (first,LaunchTarget.resolve("Chrome")) }
@@ -73,6 +73,14 @@ import Carbon
         guard pairReady(run), let app = targets.0,
               app.url.path == AppIdentity.systemPath(run.name), app.name == run.name else { return }
         if case .browser = run.destination, targets.1?.isChrome != true { return }
+        if let transfer {
+            guard run.origin == transfer.origin, case .local(let query,nil) = run.destination,
+                  query.utf16.elementsEqual(transfer.query.utf16),
+                  await NativeSearch.stillEmpty(transfer), pairReady(run) else {
+                if pairRun?.id == run.id { cancelPair("Search changed. Please repeat the full search") }
+                return
+            }
+        }
         guard voice.recording, voice.inputRunning,
               pairRun?.open(id:run.id,active:appWorkspace.active,now:ProcessInfo.processInfo.systemUptime) == true else { return }
         if case .local(_,let window?) = run.destination {
@@ -187,10 +195,15 @@ import Carbon
         stage()
         cancelPair("Sequence interrupted")
         precondition(bubble.retryCue == "Sequence interrupted" && pairRun == nil)
-        let offer = SearchOffer(origin:fake.origin,window:44,query:"test",deadline:.now.advanced(by:.seconds(2)))
+        let stub = AXUIElementCreateApplication(fake.origin.pid)
+        let field = NativeSearch.Field(node:stub,window:stub,frame:.zero,windowFrame:.zero,kind:.field)
+        let offer = SearchOffer(origin:fake.origin,window:44,field:field,query:"test",deadline:.now.advanced(by:.seconds(2)))
         precondition(offer.matches(fake.origin,window:44))
         precondition(!offer.matches(fake.origin,window:45) && !offer.matches(fake.candidates.first,window:44))
         precondition(!offer.matches(fake.origin,window:44,now:offer.deadline))
+        searchOffer = offer
+        routeVoiceFinal("Proxa try Finder")
+        precondition(searchOffer == nil && pairRun == nil && bubble.retryCue == "Please repeat the full search")
         searchOffer = offer
         routeVoiceFinal("Proxa undo Canva edit")
         precondition(searchOffer == nil && pairRun == nil)

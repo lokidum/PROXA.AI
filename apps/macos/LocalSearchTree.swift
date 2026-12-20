@@ -31,14 +31,15 @@ extension BrowserManual {
 
     /// Read native toolbar metadata only. A field that cannot be used must
     /// never turn a request into a press on a neighbouring search button.
-    static func searchTarget<T: Tree>(_ tree:T) throws -> SearchTarget<T.Node>? {
+    static func searchTarget<T: ToolbarTree>(_ tree:T) throws -> SearchTarget<T.Node>? {
         try Task.checkCancellation()
         let (window,focus) = try tree.focused()
-        guard let bounds = try searchWindow(tree,window:window),
+        guard try tree.owned(window), try tree.owned(focus), let bounds = try searchWindow(tree,window:window),
               try !["AXSecureTextField","AXSecureTextArea"].contains(tree.text(focus,"AXSubrole")) else { return nil }
         var toolbar:T.Node?
         for child in try tree.children(window,limit:96) {
             try Task.checkCancellation()
+            guard try tree.owned(child) else { return nil }
             let role = try tree.text(child,"AXRole")
             guard !["AXSheet","AXDialog","AXSystemDialog"].contains(role) else { return nil }
             if role == "AXToolbar" {
@@ -58,7 +59,7 @@ extension BrowserManual {
             budget -= children.count
             for node in children {
                 try Task.checkCancellation()
-                guard try tree.parent(node) == parent, let role = try tree.text(node,"AXRole"),
+                guard try tree.owned(node), try tree.parent(node) == parent, let role = try tree.text(node,"AXRole"),
                       try !tree.flag(node,"AXModal") else { return nil }
                 if try tree.flag(node,"AXHidden") { continue }
                 let kind:SearchTargetKind
@@ -93,7 +94,27 @@ extension BrowserManual {
         case unknown, empty, count(Int)
     }
 
-    static func noSearchResults<T: Tree>(_ tree:T, window:T.Node) throws -> Bool {
+    /// A pre-existing label does not establish the outcome of a new search.
+    struct SearchEvidence {
+        let baseline:SearchStatus
+        private var previous = SearchStatus.unknown
+
+        init(baseline:SearchStatus) { self.baseline = baseline }
+
+        mutating func observe(_ sample:SearchStatus?) -> SearchStatus {
+            let next = sample ?? .unknown
+            defer { previous = next }
+            return next != baseline && next == previous ? next : .unknown
+        }
+    }
+
+    static func canTransferSearch<Node:Equatable>(from original:SearchTarget<Node>, to current:SearchTarget<Node>,
+                                                   focus:Node,status:SearchStatus?,query:String,value:String?) -> Bool {
+        original.kind == .field && current == original && focus == original.node && status == .empty &&
+        !query.isEmpty && value?.utf16.elementsEqual(query.utf16) == true
+    }
+
+    static func noSearchResults<T: ToolbarTree>(_ tree:T, window:T.Node) throws -> Bool {
         try searchStatus(tree,window:window) == .empty
     }
 
@@ -107,9 +128,10 @@ extension BrowserManual {
 
     /// Never infer totals by counting rows. Only dedicated count labels can
     /// establish a positive result, even inside a named search results group.
-    static func searchStatus<T: Tree>(_ tree:T, window:T.Node) throws -> SearchStatus {
+    static func searchStatus<T: ToolbarTree>(_ tree:T, window:T.Node, expectedFocus:T.Node? = nil) throws -> SearchStatus {
         let start = try tree.focused()
-        guard start.window == window, let bounds = try searchWindow(tree,window:window),
+        guard start.window == window, expectedFocus == nil || start.focus == expectedFocus,
+              try tree.owned(window), try tree.owned(start.focus), let bounds = try searchWindow(tree,window:window),
               try !["AXSecureTextField","AXSecureTextArea"].contains(tree.text(start.focus,"AXSubrole"))
         else { throw Failure.rejected }
         var queue = [(window,0,false)], cursor = 0, budget = 128
@@ -122,7 +144,7 @@ extension BrowserManual {
             budget -= children.count
             for node in children {
                 try Task.checkCancellation()
-                guard let role = try tree.text(node,"AXRole"), try tree.parent(node) == parent else { throw Failure.rejected }
+                guard try tree.owned(node), let role = try tree.text(node,"AXRole"), try tree.parent(node) == parent else { throw Failure.rejected }
                 if try tree.flag(node,"AXHidden") { continue }
                 guard !["AXSheet","AXDialog","AXSystemDialog"].contains(role),
                       try !tree.flag(node,"AXModal"), try !tree.flag(node,"AXBusy") else { throw Failure.rejected }
@@ -134,9 +156,14 @@ extension BrowserManual {
                     let identifier = try tree.text(node,"AXIdentifier")?.lowercased() ?? ""
                     let countLabel = ["searchresultscount","searchresultscountlabel","searchresultcount","searchresultcountlabel"].contains(identifier)
                     let emptyLabel = ["nosearchresults","nosearchresultslabel"].contains(identifier)
-                    guard results || emptyLabel || countLabel,
-                          try !tree.flag(node,"AXEditable"), try !tree.writable(node),
-                          let frame = try tree.frame(node), !frame.isEmpty, bounds.contains(frame) else { continue }
+                    // Ambiguous text in a results group can contradict a status.
+                    // Refuse it without reading its contents.
+                    guard emptyLabel || countLabel else {
+                        if results { throw Failure.rejected }
+                        continue
+                    }
+                    guard try !tree.flag(node,"AXEditable"), try !tree.writable(node),
+                          let frame = try tree.frame(node), !frame.isEmpty, bounds.contains(frame) else { throw Failure.rejected }
                     let labels = try ["AXTitle","AXDescription","AXValue"].compactMap {
                         try tree.text(node,$0)?.lowercased()
                     }.filter { !$0.isEmpty }
@@ -147,7 +174,6 @@ extension BrowserManual {
                         status = .count(count)
                     } else {
                         let empty = ["no results","no results found","no search results","no matches"]
-                        guard emptyLabel || labels.contains(where:empty.contains) else { continue }
                         guard !labels.isEmpty, labels.allSatisfy(empty.contains) else { throw Failure.rejected }
                         status = .empty
                     }

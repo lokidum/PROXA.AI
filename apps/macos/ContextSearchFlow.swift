@@ -5,6 +5,7 @@ struct SearchOffer {
     let id = UUID()
     let origin:AppIdentity
     let window:CGWindowID
+    let field:NativeSearch.Field
     let query:String
     let deadline:ContinuousClock.Instant
 
@@ -21,9 +22,9 @@ struct SearchOffer {
         offerTimeout = nil
     }
 
-    private func offerAnotherApp(_ origin:AppIdentity, window:CGWindowID, query:String) {
+    private func offerAnotherApp(_ origin:AppIdentity, window:CGWindowID, field:NativeSearch.Field, query:String) {
         clearSearchOffer()
-        let offer = SearchOffer(origin:origin,window:window,query:query,deadline:.now.advanced(by:.seconds(20)))
+        let offer = SearchOffer(origin:origin,window:window,field:field,query:query,deadline:.now.advanced(by:.seconds(20)))
         searchOffer = offer
         let id = offer.id
         offerTimeout = Task { [weak self] in
@@ -41,15 +42,18 @@ struct SearchOffer {
     }
 
     func handleContextSearch(_ raw:String) -> Bool {
+        var transfer:SearchOffer?
         var request = ContextSearch.parse(raw)
         if let offer = searchOffer {
             clearSearchOffer()
             if Drive.addressed(raw) != nil, let next = ContextSearch.followUp(raw) {
-                guard offer.matches(speechOrigin,window:speechWindowID),
+                guard spokenSearchID == offer.id, next != offer.origin.name, offer.matches(speechOrigin,window:speechWindowID),
                       offer.matches(appWorkspace.active,window:LearningScreen.frontWindowID(offer.origin.pid)) else {
                     waitForDrive()
+                    bubble.showRetryCue("Please repeat the full search")
                     return true
                 }
+                transfer = offer
                 request = .named(next,offer.query)
             }
         }
@@ -92,7 +96,7 @@ struct SearchOffer {
         guard AXIsProcessTrusted() else { return decline("Allow Accessibility for Proxa to search") }
         let alreadyHere = current?.name == name
         guard !alreadyHere || unchanged else { return decline("Window changed. Please repeat") }
-        beginPair(name,.local(query,window:alreadyHere ? speechWindowID : nil))
+        beginPair(name,.local(query,window:alreadyHere ? speechWindowID : nil),transfer:transfer)
         return true
     }
 
@@ -110,7 +114,7 @@ struct SearchOffer {
         pairRun = nil
         pairTask = nil
         guard appWorkspace.active == identity, LearningScreen.frontWindowID(identity.pid) == window else { return }
-        if outcome == .empty { offerAnotherApp(identity,window:window,query:query) }
-        else { bubble.showRetryCue(outcome.rawValue) }
+        if case .empty(let field) = outcome { offerAnotherApp(identity,window:window,field:field,query:query) }
+        else { bubble.showRetryCue(outcome.message) }
     }
 }

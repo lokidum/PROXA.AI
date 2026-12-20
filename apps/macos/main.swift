@@ -67,6 +67,7 @@ final class Strip: NSPanel {
     let editorSession = EditorSession()
     let resultSession = ResultSession()
     var searchOffer: SearchOffer?
+    private(set) var spokenSearchID:UUID?
     var offerTimeout: Task<Void,Never>?
     var speechOrigin: AppIdentity?
     var observationID: UUID?
@@ -188,6 +189,7 @@ final class Strip: NSPanel {
         speechOrigin = appWorkspace.active
         resultSession.spokenList = island.results?.id
         speechPoint = NSEvent.mouseLocation
+        spokenSearchID = searchOffer?.id
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
         speechWindowID = LearningScreen.frontWindowID(voiceTarget)
@@ -216,8 +218,9 @@ final class Strip: NSPanel {
                 let outcome = await NativeSearch.enter("ProxaSampleCobalt462",in:notes,window:window) {
                     !Task.isCancelled
                 }
-                print(outcome.rawValue)
-                exit(outcome == .empty ? 0 : 4)
+                print(outcome.message)
+                if case .empty = outcome { exit(0) }
+                exit(4)
             }
             return
         }
@@ -1038,6 +1041,7 @@ final class Strip: NSPanel {
         hasSpeechTarget = false
         resultSession.spokenList = nil
         speechPoint = NSEvent.mouseLocation
+        spokenSearchID = nil
         spokenChapterID = nil
         voiceTarget = front
         speechWindowID = handsFree || model.practice ? nil : LearningScreen.frontWindowID(voiceTarget)
