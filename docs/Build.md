@@ -1,6 +1,14 @@
-# Proxa 0.83.0 | Build record
+# Proxa 0.84.0 | Build record
 
 20 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
+
+## Live toolbar guidance and action targets
+
+Build 88 checks requested names against native toolbar controls in selected apps. The new path reads control metadata only. The cue is tied to the original accessible element, window and geometry. It does not authorise a press. Existing optical cues can only check the underlying accessible surface between captures. Direct Drive actions now check the window from speech onset, the prepared target and occlusion. A desktop switch remains independent of the window.
+
+The signed local build, smoke checks, 8,207 core checks, 46 component tests, four simulated Drive sequences and 700 software Escape trials passed. Toolbar fixtures include duplicate, clipped, moved, replaced and disabled controls, private focus, wrong owners and unread document branches. The 100 working-state Escape events took 5.71 ms at the 95th percentile. These timings exclude speech and physical input.
+
+Generated Australian Drive speech matched 56 of 58 requests, including “Proxa, where is colour balance”. Preview followed by Canva poster templates and the longer Premiere In point wording failed. Both delayed checks passed. All 26 noisy interruptions cancelled safely, with 24 exact matches. The separate accelerated general wake check returned code 10 for a safe cancellation on a variant. No live speech, Notes content or actual clicks were used to verify this release. The previous Accessibility block remains unresolved.
 
 ## Window context and cross-app search
 

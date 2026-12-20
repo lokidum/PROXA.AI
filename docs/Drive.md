@@ -14,6 +14,16 @@ Use “Proxa, search Google for coastal walks” to explicitly choose the web. W
 
 Try “Proxa, what can I do here?”, “Proxa, where is Search?” or “Proxa, point to Import”. Proxa can describe up to three recognised controls and briefly highlight one after a fresh location check. It never presses a control on the strength of that explanation. The search check in Notes uses toolbar metadata only. Other private apps can withhold screen details. Existing optional toolbar vision remains limited to supported teaching contexts.
 
+For another toolbar name, say “Proxa, where is Colour Balance?”, “Proxa, point to Align Objects” or “Proxa, circle Smart Conform”. Use the name the app gives its button. These examples depend on the app and its current layout. Proxa looks for an exact match of up to five words in the native macOS toolbar. It needs a single visible, enabled button with a matching title or description. If it cannot verify one, it leaves the screen unmarked.
+
+This extra lookup works in selected editors such as Xcode, iMovie and Final Cut Pro, and in Finder, Preview, TextEdit, Pages, Numbers and Keynote. It skips browsers, Notes, document text, text fields and custom canvas drawings. It does not take a screenshot, pass the new name to a model, read it aloud or give Proxa permission to click. “Circle it” and “point to it” still refer to the current lesson.
+
+Proxa rechecks controls before showing the cue and periodically while it is visible. When an accessible button moves, disappears or is replaced, Proxa ends the cue and its narration on the next failed check. Previously enabled optical guidance does not continuously recapture pixels. An image changing inside the same accessible control can go undetected.
+
+## When the screen changes during a command
+
+Drive checks that the original app and window are still in front for clicks, scrolling and drags. Named navigation buttons must still be the same accessible control when the lookup finishes. If a different window covers the point, repeat the command after bringing the intended window back. Switching desktop spaces only needs an active app. A “Press sent” or “Scroll sent” message records dispatch. It cannot establish that the app completed the intended task.
+
 ## Open an app and continue in Chrome
 
 In Self Drive, say both steps together. Start with “Proxa” even when the wake word is optional.

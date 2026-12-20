@@ -1,6 +1,8 @@
-# Proxa 0.83.0 | Voice control for Mac
+# Proxa 0.84.0 | Voice control for Mac
 
 20 December 2026 · Local founder build
+
+Try **Proxa, where is Colour Balance?** in a supported editor with that named toolbar button. Proxa checks the visible control before pointing. It withdraws the cue if the target changes. [What Proxa can see](docs/Drive.md#ask-about-visible-controls).
 
 In Self Drive, say **Proxa, open Notes and search for coastal walks** to use the Notes toolbar. With Notes already active, try **Proxa, find shopping list**. Ask **Where is Search?** for a visual cue. [App search and follow-ups](docs/Drive.md#search-in-the-app-you-are-using).
 
