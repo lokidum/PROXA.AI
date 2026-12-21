@@ -7,6 +7,8 @@ import SwiftUI
     var strong = false
     var still = false
     var probing = false
+    /// An optional extra step shown above the buttons, such as the start at login offer. Nil changes nothing.
+    var extra: AnyView? = nil
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -26,6 +28,7 @@ import SwiftUI
                 instruction("xmark.circle", title: "Stop at any time",
                             detail: "Choose the X on the toolbar or press Option Escape. You can also practise saying “Proxa stop”.")
             }
+            if let extra { extra }
             VStack(spacing: 8) {
                 Button(action: practise) {
                     Text(probing ? "Checking local speech…" : "Practise voice and Stop").font(.headline)

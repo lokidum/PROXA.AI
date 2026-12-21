@@ -241,7 +241,8 @@ private struct StopCross:Shape {
         case .welcome:
             ScrollView {
                 SetupContent(practise: { owner.chooseSetup(practise: true) },
-                             skip: { owner.chooseSetup(practise: false) }, probing: model.probing)
+                             skip: { owner.chooseSetup(practise: false) }, probing: model.probing,
+                             extra: AnyView(LoginOfferRow()))
                     .padding(24)
             }.frame(width:400, height:500).glass(24, adaptive:true)
         case .drive: DrivePanel(owner:owner)
