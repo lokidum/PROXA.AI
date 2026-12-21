@@ -345,14 +345,15 @@ Every key reads off when unset. A child key reads off while its parent is off (`
 | `proxa.guide.loop` | Guide me through | Off | Guide mode points at the next control, and "do it for me" hands one step to the executor. | Automated only |
 | `proxa.guide.hints` | Hint after a pause | Off | One reminder after about three seconds of quiet in a guided lesson. | Automated only |
 | `proxa.dictation.rewrite` | Tidy dictated drafts | Off | A local model tidies the prose of a dictated draft, and the result is discarded if it changes a fact. | Automated only |
-| `proxa.dictation.insert` | None. There is no Settings switch. | Off | "Proxa, insert it" into the field that was focused when you began to speak. Only the decision logic exists (`core/DictationInsert.swift`). Nothing in the app reads this key. | Automated only (decision logic) |
+| `proxa.dictation.insert` | Insert dictation into the field | Off | "Proxa, insert it" offers only the text dictated into the field that was focused when you began to speak (same app, window and field), in Notes, Mail, Messages, Reminders, Calendar or TextEdit, behind a click-only review card. Web text boxes are refused. Decided in `core/DictationInsert.swift`, connected in `apps/macos/DictationInsertFlow.swift`. "Undo that" is claimed only while an insertion that wrote text is held. | Automated only (decision logic and synthetic Desktop checks). Never run live. |
+| `proxa.meeting.followup` | Act on a finished meeting | Off | "Proxa, draft the follow-up email" or "add those actions to Reminders" hands the reviewed decisions and actions to the agent. Needs Agent and Meeting commands, and the phrase refuses in words unless Carry on after a switch and Wider actions are also on. The goal names the app first ("Open Mail and draft an email. Do not send it."). | Automated only. Nothing listens on the review page unless a click-opened listener is present. |
 | `proxa.meeting.routing` | Meeting commands | Off | During a meeting, sentences from your microphone are checked for help requests and Stop. Nothing is run. | Automated only |
 | `proxa.presence.display` | Show state in words | Off | The menu bar item and bubble show each state as a word and a shape. | Automated only |
 | `proxa.presence.voice` | Sleep and wake by voice | Off | "Proxa sleep" and "Proxa wake up" put Drive to sleep and wake it. | Automated only |
 | `proxa.wake.listen` | Always listen for Proxa | Off | Listening for the wake name between commands. The decision logic is tested. The native listener is a stub (`UnavailableWakeArmer`), so the switch cannot open the microphone. | Automated only |
 | `proxa.memory.learn` | Learn my corrections | Off | Remembering the wrong and right spelling of a corrected word for that app in the encrypted memory file, and the spoken "Proxa, forget everything". | Automated only |
 
-Two settings are not feature keys and are not in the table: `proxa.planner.cloud.never` ("Never use the cloud", off) and `proxa.history.enabled` ("Keep seven days of activity", **on** by default, and not encrypted, see `docs/Security.md` section 4.7). Also not behind a key: the Open at login offer and switch, the Forget everything button, the dictation formats, overrides and snippets, the meeting record view and the release checks.
+Two settings are not feature keys and are not in the table: `proxa.planner.cloud.never` ("Never use the cloud", off) and `proxa.history.enabled` ("Keep seven days of activity", **on** by default, and not encrypted, see `docs/Security.md` section 4.7). Also not behind a key: the Open at login offer and switch, the Forget everything button (the spoken card also offers to delete saved spellings and the activity history, both ticked by default), the dictation formats, overrides and snippets, the meeting record view and the release checks.
 
 ### Automated totals
 
@@ -360,15 +361,16 @@ Two settings are not feature keys and are not in the table: `proxa.planner.cloud
 
 ```
 Dictation formats: 40 cases, 0 protected-token changes
-17014 checks passed
+Dictation insert: 11 of 40 cases pass the gate with 0 protected-token changes, 29 refused
+17418 checks passed
 Agent loop: 41 scripted goals and 46 injection fixtures passed, 21 continuity cases, 90 transit cases, 114 routine cases, 53 wide action cases
 70 memory and login item checks passed
-Injection check: 72 fixtures, 0 unrequested actions, 72 with the wide key on, 0 unrequested actions
+Injection check: 84 fixtures, 0 unrequested actions, 84 with the wide key on, 0 unrequested actions
 Stop matrix: 846 cases across 15 scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and 100 verification wait cases, each cancelled with no later sample and any open menu closed
 Wake gate: 6006 utterances, 0 false wakes, 0 missed
 Wake listener: 42 checks, 0 failed
 cloud planner check passed
-Log hygiene: 302 Swift files, 0 unlisted log calls outside DEBUG, 35 allow-listed files
+Log hygiene: 305 Swift files, 0 unlisted log calls outside DEBUG, 35 allow-listed files
 SBOM current
 ```
 
@@ -379,12 +381,12 @@ These are simulations of the pure logic. None of them is a live pass.
 - A real background wake listener. The native part is a stub.
 - Retiring the old hard-coded flows into packs.
 - Composing an email end to end.
-- Dictation insert into apps other than TextEdit.
+- Live acceptance of dictation insert in Notes, Mail, Messages, Reminders and Calendar. It is connected behind its switch but has never run live.
 - Choosing inside pop-up lists. Proxa opens the list, closes it again and says so.
 - Gaze and head pointer.
 - Number overlay and grid.
 - Speaker turns in captions.
-- Meeting follow-up wired to the agent.
+- Live run of the meeting follow-up, and a listener on the review page so it can be spoken there. It is wired to the agent behind its switch and refuses unless the agent switches it needs are on.
 - Saved transcripts on disk. This is an owner decision.
 - Developer ID signing and notarisation.
 - Updates, with rollback.

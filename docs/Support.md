@@ -31,14 +31,14 @@ Columns: **Fixed** is fixed voice commands, **Agent** is the agent loop (Agent s
 | App | Fixed | Agent | Wider | Guide | Shaping | Insert | Meetings |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Finder | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
-| Notes | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
+| Notes | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | TextEdit | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Automated | Automated |
 | Safari | Automated | Not supported | Not supported | Not supported | Automated | Not supported | Automated |
 | Chrome | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
-| Mail | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
-| Messages | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
-| Calendar | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
-| Reminders | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
+| Mail | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
+| Messages | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
+| Calendar | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
+| Reminders | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | Preview | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
 | Canva in Chrome, opening pages and searching | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
 | Canva in Chrome, template list, text, download | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
@@ -79,7 +79,7 @@ Protected apps (listed below) are Not supported for everything except Stop.
 
 **Shaping, Automated.** Shapes the draft Proxa holds, using the field label, role and site read when you start speaking. Formats exist for Mail (email), Messages (message), Notes and TextEdit (document), Calendar and Reminders (entry), Chrome and Safari by site (for example Gmail, ChatGPT, Canva) and code editors (literal). Finder, Preview, Premiere and CapCut fall to plain tidy-up. The 40-case formats suite runs in `./test.sh`. The "Dictation by app" table in `docs/ManualTests.md` has no recorded results. Password, card and similar fields, protected apps, secure input and private browser windows get no shaping.
 
-**Insert.** "Insert draft" puts a reviewed draft into a focused TextEdit document only. Live TextEdit acceptance is open (`docs/Readiness.md`). The "insert into the field you were in" key `proxa.dictation.insert` is decided in code, has no Settings switch and is not connected to the app. Mail, Messages, Notes, Chrome and Canva have no verified way to write (`docs/Drive.md`).
+**Insert.** "Insert draft" puts a reviewed draft into a focused TextEdit document only. Live TextEdit acceptance is open (`docs/Readiness.md`). The "insert into the field you were in" key `proxa.dictation.insert` ("Insert dictation into the field" in Settings, Experimental, off by default, acts so it needs a confirmation) is connected: with it on, "Proxa, insert it" offers the text dictated into that field since you began to speak, behind a review card, in Notes, Mail, Messages, Reminders, Calendar and TextEdit (native text fields only). Experimental means decided and unit tested, never run live. Web text boxes, including Chrome, Safari and Canva, are Not supported and are refused with a sentence saying nothing was inserted (`docs/Drive.md`).
 
 **Meetings, Automated.** Captions use the microphone plus one call app you choose, need local English speech on macOS 26 or later, stop at 15 minutes or 7,500 units, and save no audio. No live meeting, call app or call audio has been tested (`docs/Meetings.md`, `docs/ManualTests.md` Meetings). The "Live captions" panel is separate and uses a private Core Audio tap of Mac audio excluding Proxa. The same applies to every row.
 
@@ -103,8 +103,8 @@ From the code, not from intent.
 
 ## Known gaps in this document's sources
 
-- `docs/Security.md` section 4.7 now lists what is stored: the encrypted memory file, plain `vocabulary.json` for saved spellings, and seven days of activity labels in preferences. Earlier wording said the encrypted file was the only thing stored. Saved spellings are not encrypted, and Forget everything does not remove them (open item in `docs/Security.md` section 5).
+- `docs/Security.md` section 4.7 now lists what is stored: the encrypted memory file, plain `vocabulary.json` for saved spellings, and seven days of activity labels in preferences. Earlier wording said the encrypted file was the only thing stored. Saved spellings are not encrypted, and the spoken Forget everything card removes them only when its box is ticked (open storage item in `docs/Security.md` section 5).
 - `docs/ManualTests.md` still names Safari in several agent trials (Planner items 1, 3, 8, 9 and the Press line of item 10). The code refuses Safari for the agent (`SnapshotReader.privateBundles`), so use Finder or TextEdit for those.
-- `proxa.dictation.insert` is decided in `core/DictationInsert.swift` and nothing in the app reads it.
+- `proxa.dictation.insert` is connected (`apps/macos/DictationInsertFlow.swift`) and is Experimental. It has never been run live.
 - "Always listen for Proxa" has a switch and tested decision logic, and the part that holds the microphone is a stub (`apps/macos/WakeListener.swift`, `UnavailableWakeArmer`).
 - No test with a person using VoiceOver, Switch Control, a physical switch or an outside tester has been run.
