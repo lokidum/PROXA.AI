@@ -44,6 +44,7 @@ import AppKit
                     return
                 }
             }
+            Voice.willOpenMicrophone?()
             let audio = AVAudioEngine()
             let input = audio.inputNode
             let format = input.outputFormat(forBus:0)
@@ -459,6 +460,18 @@ import AppKit
         precondition(noSwitches == .refuse(.needsSwitches(.email,["Carry on after a switch","Wider actions"])))
         // No record is on screen here, so the delete phrase is not ours and the caller carries on as before.
         precondition(meetingRecordOnScreen == nil && !handleMeetingVoice("Proxa, delete this meeting"))
+        // The Record view's listener: the same decisions on the same real record, and a click with no record
+        // on screen opens no capture.
+        let heardDelete = MeetingReviewListen.outcome(.final("Proxa, delete this meeting"),recordOnScreen:true,meetingLive:false,record:spoken,followUpEnabled:false,carryOn:false,wideActions:false)
+        precondition(heardDelete == .act(.confirmDelete))
+        let heardOther = MeetingReviewListen.outcome(.final("Proxa open Safari"),recordOnScreen:true,meetingLive:false,record:spoken,followUpEnabled:true,carryOn:true,wideActions:true)
+        precondition(heardOther == .notACommand)
+        let heardNoSwitches = MeetingReviewListen.outcome(.final("Proxa, draft the follow-up email"),recordOnScreen:true,meetingLive:false,record:spoken,followUpEnabled:true,carryOn:true,wideActions:false)
+        precondition(heardNoSwitches == .act(.refuse(.needsSwitches(.email,["Wider actions"]))))
+        let noticeBefore = meetingRecords.notice
+        listenOnRecord()
+        precondition(!meetingRecords.listening && meetingRecords.capture == nil && meetingRecords.notice == "Open the meeting record first.")
+        meetingRecords.notice = noticeBefore
         session.discard()
         precondition(session.record == nil && !session.confirmingDelete)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")

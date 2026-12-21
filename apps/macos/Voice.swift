@@ -136,6 +136,9 @@ final class Voice {
     var recording: Bool { session.phase == .capturing }
     var report: (String) -> Void = { _ in }
     var caption: (String) -> Void = { _ in }
+    /// Called just before any capture makes its audio engine. Set only while "Always listen for Proxa" is
+    /// configured, so the wake armer gives the input back first and two engines never hold it together.
+    static var willOpenMicrophone: (@MainActor () -> Void)?
     private var pendingDraft:DraftAlternatives?
     private(set) var deliveredDraft:DraftAlternatives?
     var execute: (String) -> Void = { _ in }
@@ -193,6 +196,7 @@ final class Voice {
             report("Choose Enable voice for speech access")
             return
         }
+        Self.willOpenMicrophone?()
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)

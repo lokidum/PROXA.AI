@@ -38,6 +38,7 @@ func checkMeetingVoice() {
     checkMeetingFollowUpHostile()
     checkMeetingFollowUpGrounding()
     checkMeetingFollowUpKey()
+    checkMeetingReviewListen()
 }
 
 // MARK: matcher

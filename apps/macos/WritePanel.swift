@@ -27,6 +27,7 @@ import SwiftUI
                     format("Follow-up email") { owner.reformat(.followUp) }
                     WritingFormatChoice(hint:"Shows the original numbered sentences without changing your edits.",
                                         title:"Source", selected:model.viewingMeetingSource) {
+                        owner.meetingRecords.endListening()
                         model.viewingMeetingRecord = false
                         model.viewingMeetingSource = true
                     }
@@ -150,6 +151,7 @@ import SwiftUI
                 Text(session.notice).font(.callout).fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Record status. " + session.notice)
             }
+            listenRow(session)
             HStack(spacing: 8) {
                 Button { session.save() } label: {
                     Text("Save").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
@@ -183,6 +185,36 @@ import SwiftUI
                     .accessibilityHint("Asks you to confirm before deleting the transcript, summary and any saved copy.")
                 }
             }.font(.system(size: 15, weight: .semibold))
+        }
+    }
+
+    /// One click opens one short command capture. The listening state is a word and a symbol, never colour alone.
+    @ViewBuilder private func listenRow(_ session: MeetingRecordSession) -> some View {
+        if session.listening {
+            HStack(spacing: 8) {
+                Label("Listening", systemImage: "mic.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .accessibilityLabel("Listening for a meeting command")
+                Spacer(minLength: 8)
+                Button { owner.stopRecordListen() } label: {
+                    Label(MeetingReviewListen.stopLabel, systemImage: "stop.fill")
+                        .frame(minWidth: 160, minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(PanelActionStyle(.secondary))
+                .accessibilityLabel(MeetingReviewListen.stopLabel)
+                .accessibilityHint("Closes the microphone. Nothing is done.")
+            }
+            .font(.system(size: 15, weight: .semibold))
+        } else {
+            Button { owner.listenOnRecord() } label: {
+                Label(MeetingReviewListen.buttonLabel, systemImage: "mic")
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(PanelActionStyle(.secondary))
+            .font(.system(size: 15, weight: .semibold))
+            .disabled(session.record == nil || owner.model.meetingLive)
+            .accessibilityLabel(MeetingReviewListen.buttonLabel)
+            .accessibilityHint("Opens the microphone for one command, such as Proxa, draft the follow-up email, or Proxa, delete this meeting. Say Stop to cancel.")
         }
     }
 

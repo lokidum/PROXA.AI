@@ -12,6 +12,9 @@ import UniformTypeIdentifiers
     private(set) var help: MeetingHelpAnswer?
     var notice = ""
     var confirmingDelete = false
+    /// The click-opened command listener is open. Shown in words and a symbol, never by colour alone.
+    private(set) var listening = false
+    @ObservationIgnored private(set) var capture: Voice?
     @ObservationIgnored private var tags: [MeetingChannel]?
     @ObservationIgnored private var taggedText = ""
     @ObservationIgnored private var consented = false
@@ -75,6 +78,7 @@ import UniformTypeIdentifiers
 
     /// Clears the record, any saved copy, the help text and the capture tags. The caller closes the review.
     func discard() {
+        endListening()
         retention.delete()
         extraction = MeetingExtraction()
         source = nil
@@ -94,6 +98,21 @@ import UniformTypeIdentifiers
         confirmingDelete = true
         notice = "Heard “delete this meeting”. Nothing is deleted until you choose Delete now. Keep leaves it as it is."
         return true
+    }
+
+    /// The listener's one capture opened. It is closed by `endListening`, never left running.
+    func startListening(_ voice: Voice) {
+        capture?.cancel()
+        capture = voice
+        listening = true
+    }
+
+    /// Close the listener's capture, if any. Safe to call at any time, including on the Stop path.
+    func endListening() {
+        let open = capture
+        capture = nil
+        listening = false
+        open?.cancel()
     }
 
     /// A text-only answer from the numbered lines held now. Never spoken.
@@ -139,27 +158,34 @@ import UniformTypeIdentifiers
         let decision = MeetingVoice.decide(raw, channel: channel, meetingLive: model.meetingLive,
                                            record: meetingRecordOnScreen, followUpEnabled: MeetingVoice.followUpEnabled,
                                            carryOn: MeetingVoice.carryOnEnabled, wideActions: MeetingVoice.wideActionsEnabled)
+        guard decision != .ignore else { return false }
+        applyMeetingVoice(decision, raw: raw, fromDrive: true)
+        return true
+    }
+
+    /// Carry out a meeting voice decision. Shared by the Drive hook and the Record view's own listener, so both
+    /// take exactly the same gates. Delete only shows the click-only confirmation. A follow-up goes to the
+    /// existing agent loop with its normal review cards. Nothing here sends, posts or deletes.
+    func applyMeetingVoice(_ decision: MeetingVoiceDecision, raw: String, fromDrive: Bool) {
         switch decision {
         case .ignore:
-            return false
+            return
         case .confirmDelete:
             meetingRecords.askDelete()
-            rearmDrive()
-            return true
+            if fromDrive { rearmDrive() }
         case .refuse(let reason):
-            if let message = reason.message { bubble.showRetryCue(message) }
-            rearmDrive()
-            return true
+            if let message = reason.message {
+                if fromDrive { bubble.showRetryCue(message) } else { meetingRecords.notice = message.hasSuffix(".") ? message : message + "." }
+            }
+            if fromDrive { rearmDrive() }
         case .followUp(let goal):
             guard startAgentLoop(goal.task, raw: raw, shown: goal.text) else {
-                bubble.showRetryCue("I can’t start that here")
-                rearmDrive()
-                return true
+                if fromDrive { bubble.showRetryCue("I can’t start that here"); rearmDrive() } else { meetingRecords.notice = "I can’t start that here." }
+                return
             }
             // Starting a loop returns Drive to its idle card. Keep the record on screen.
             present(.idle, page: .writing)
             if goal.omitted > 0 { bubble.showRetryCue("\(goal.omitted) items left out. Check the record", duration: .seconds(4)) }
-            return true
         }
     }
 

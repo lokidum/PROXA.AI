@@ -6,6 +6,7 @@ func checkWakeGate() {
     checkWakeEcho()
     checkWakeSleep()
     checkWakeEligibility()
+    checkWakeArmerPolicy()
 }
 
 private func ready() -> WakeContext { WakeContext(machine: PresenceMachine(state: .ready), sleepPhrasesLive: true) }

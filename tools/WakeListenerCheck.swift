@@ -1,10 +1,12 @@
 import Foundation
 
-/// Checks the wake listener's owner with a fake armer: no microphone, no speech model, no permission prompt
-/// and no stored text. It proves the listener arms only when everything allows it, releases at once when
-/// anything stops allowing it, hands a wake to the manual start entry point and routes Stop.
+/// Checks the wake listener's owner and the real armer's driver with fakes: no microphone, no speech model, no
+/// permission prompt and no stored text. A fake armer proves the owner arms only when everything allows it and
+/// releases at once when anything stops allowing it. A fake recogniser drives `RecognisingWakeArmer` through a
+/// wake, Stop, the hand-off to the command capture and back, error storms, duration limit restarts, route
+/// changes, a lock, a meeting and the key going off, and accounts for Stop latency.
 @MainActor final class FakeArmer: WakeArming {
-    var arms = 0, disarms = 0
+    var arms = 0, disarms = 0, recycles = 0
     var refuse: String?
     var feed: (@MainActor (WakeHeard) -> Void)?
     var fail: (@MainActor () -> Void)?
@@ -15,7 +17,114 @@ import Foundation
         fail = failed
         return nil
     }
+    func recycle() { recycles += 1 }
+    func tick() {}
     func disarm() { disarms += 1; feed = nil; fail = nil }
+}
+
+/// Stands in for the audio engine, tap and recognition request. Counts every open and task and logs the order.
+@MainActor final class FakeRecogniser: WakeRecognising {
+    var note: (String) -> Void = { _ in }
+    var opens = 0, closes = 0, tasks = 0, cancels = 0, finishes = 0
+    var refuseOpen: String?
+    var audioGap: TimeInterval = 0
+    var openDelay: useconds_t = 0
+    private(set) var isOpen = false
+    private(set) var current: Int?
+    private var events: (@MainActor (WakeRecognitionEvent) -> Void)?
+
+    func open(_ events: @escaping @MainActor (WakeRecognitionEvent) -> Void) -> String? {
+        if let refuseOpen { return refuseOpen }
+        if openDelay > 0 { usleep(openDelay) }
+        opens += 1
+        isOpen = true
+        self.events = events
+        note("open")
+        return nil
+    }
+    func startTask() -> Int? {
+        guard isOpen else { return nil }
+        tasks += 1
+        current = tasks
+        note("task")
+        return tasks
+    }
+    func finishTask(_ id: Int) { finishes += 1; note("finish") }
+    func cancelTask(_ id: Int) { cancels += 1; if current == id { current = nil } }
+    var secondsSinceAudio: TimeInterval? { isOpen ? audioGap : nil }
+    func close() {
+        closes += 1
+        isOpen = false
+        events = nil
+        current = nil
+        note("close")
+    }
+
+    func say(_ text: String, final: Bool = false) {
+        guard let current else { return }
+        events?(.result(task: current, text: text, final: final, confidence: nil))
+    }
+    func end(_ domain: String?, _ code: Int?) {
+        guard let current else { return }
+        events?(.ended(task: current, errorDomain: domain, errorCode: code))
+    }
+    func routeChange() { events?(.routeChanged) }
+}
+
+/// One listener, one real armer driver and one fake recogniser, on a clock the check moves.
+@MainActor final class Rig {
+    var time: TimeInterval = 100
+    var facts = Rig.allowed()
+    var log: [String] = []
+    var made = 0
+    var deferArm = false
+    var pending: [@MainActor () -> Void] = []
+    var openAtCapture: Bool?
+    let recogniser = FakeRecogniser()
+    var listener: WakeListener!
+
+    static func allowed() -> WakeEligibility {
+        WakeEligibility(keyOn: true, microphoneGranted: true, speechGranted: true, onDeviceAvailable: true,
+                        screenLocked: false, secureInput: false, meetingLive: false, microphoneInUse: false,
+                        systemSleeping: false)
+    }
+
+    init(retention: WakeRetention.Settings = WakeRetention.Settings()) {
+        recogniser.note = { [unowned self] in self.log.append($0) }
+        let clock: () -> TimeInterval = { [unowned self] in self.time }
+        let maker: @MainActor () -> WakeArming = { [unowned self] in
+            self.made += 1
+            return RecognisingWakeArmer(recogniser: self.recogniser, retention: retention, now: clock)
+        }
+        listener = WakeListener(makeArmer: maker, now: clock, schedule: { [unowned self] work in
+            if self.deferArm { self.pending.append(work) } else { work() }
+        })
+        listener.eligibility = { [unowned self] in self.facts }
+        listener.onWake = { [unowned self] in
+            self.openAtCapture = self.recogniser.isOpen
+            self.log.append("capture")
+            self.facts.microphoneInUse = true
+        }
+        listener.onStop = { [unowned self] in self.log.append("stop") }
+    }
+
+    func flush() {
+        let work = pending
+        pending = []
+        for item in work { item() }
+    }
+
+    /// Move the clock in half second ticks, as the app's timer does.
+    func advance(_ seconds: TimeInterval) {
+        var left = seconds
+        while left > 0.001 {
+            time += 0.5
+            left -= 0.5
+            listener.tick()
+        }
+    }
+
+    func position(_ entry: String) -> Int? { log.firstIndex(of: entry) }
 }
 
 @main @MainActor struct WakeListenerCheck {
@@ -27,40 +136,64 @@ import Foundation
     }
 
     static func main() {
-        var facts = WakeEligibility(keyOn: true, microphoneGranted: true, speechGranted: true, onDeviceAvailable: true,
-                                    screenLocked: false, secureInput: false, meetingLive: false, microphoneInUse: false,
-                                    systemSleeping: false)
+        checkOwner()
+        checkKeyUnset()
+        checkWakeAndHandoff()
+        checkSettlingHandoff()
+        checkStopWhileArmed()
+        checkStopLatency()
+        checkErrorStorm()
+        checkDurationLimit()
+        checkRollingWindow()
+        checkRouteChange()
+        checkBlockers()
+        checkKeyOffMidSession()
+        checkOtherCaptures()
+        checkNoText()
+        print("Wake listener: \(count) checks, \(failures) failed")
+        if failures != 0 { exit(1) }
+    }
+
+    // MARK: the owner, with a fake armer
+
+    static func checkOwner() {
+        var facts = Rig.allowed()
         var time: TimeInterval = 100
         let armer = FakeArmer()
-        let listener = WakeListener(armer: armer, now: { time })
+        var made = 0
+        let listener = WakeListener(makeArmer: { made += 1; return armer }, now: { time }, schedule: { $0() })
         var wakes = 0, stops = 0
         var phrases: [PresenceEvent] = []
-        listener.onWake = { wakes += 1 }
+        listener.onWake = { wakes += 1; facts.microphoneInUse = true }
         listener.onStop = { stops += 1 }
         listener.applyPhrase = { phrases.append($0); return true }
 
         // Nothing configured: off, no microphone.
         listener.reconcile()
-        check(!listener.armed && armer.arms == 0, "unconfigured listener stays off")
+        check(!listener.armed && armer.arms == 0 && made == 0, "unconfigured listener stays off and makes no armer")
 
         listener.eligibility = { facts }
         facts.keyOn = false
         listener.reconcile()
-        check(!listener.armed && armer.arms == 0 && WakeListener.status.contains("Off"), "key off never arms")
-        for (name, change) in [("no microphone access", { facts.microphoneGranted = false }), ("no speech access", { facts.speechGranted = false }),
-                               ("no on-device model", { facts.onDeviceAvailable = false })] as [(String, () -> Void)] {
+        check(!listener.armed && armer.arms == 0 && made == 0 && WakeListener.status.contains("Off"), "key off never arms")
+        var missing: [(String, () -> Void)] = []
+        missing.append(("no microphone access", { facts.microphoneGranted = false }))
+        missing.append(("no speech access", { facts.speechGranted = false }))
+        missing.append(("no on-device model", { facts.onDeviceAvailable = false }))
+        for (name, change) in missing {
             facts.keyOn = true
             change()
             listener.reconcile()
             check(!listener.armed && armer.arms == 0 && !WakeListener.status.isEmpty, "\(name) stays off and says why")
             facts.microphoneGranted = true; facts.speechGranted = true; facts.onDeviceAvailable = true
         }
+        check(made == 0, "no armer is made until listening is allowed")
 
         // Everything in place: arms once, and reconcile again does not arm twice.
         facts.keyOn = true
         listener.reconcile()
         listener.reconcile()
-        check(listener.armed && armer.arms == 1 && WakeListener.status.contains("not stored"), "arms once when everything allows")
+        check(listener.armed && armer.arms == 1 && made == 1 && WakeListener.status.contains("not stored"), "arms once when everything allows")
 
         // Every blocker releases the microphone at once, and re-arms when it clears.
         var blockers: [(String, () -> Void, () -> Void)] = []
@@ -82,13 +215,21 @@ import Foundation
             listener.reconcile()
             check(listener.armed, "\(name) cleared, listening again")
         }
+        check(made == 1, "one armer is made and reused")
 
-        // A wake: releases the microphone first, then starts.
+        // A wake: releases the microphone first, then starts, and re-arms only after the capture has closed.
         let disarmsBefore = armer.disarms
         listener.receive(WakeHeard(text: "Proxa open Safari", final: true, confidence: nil, at: time))
         check(wakes == 1 && armer.disarms == disarmsBefore + 1 && !listener.armed, "a wake releases the microphone then hands over once")
         listener.reconcile()
-        check(listener.armed, "re-armed once idle again")
+        check(!listener.armed, "not re-armed while the capture is open")
+        time += 0.5; listener.tick()
+        check(!listener.armed && listener.handoffPhase == .capturing, "the capture opened")
+        facts.microphoneInUse = false
+        time += 0.5; listener.tick()
+        check(!listener.armed, "not re-armed the moment the capture closes")
+        time += 0.5; listener.tick()
+        check(listener.armed, "re-armed once the capture has closed and settled")
 
         // Mid-sentence and homophones do nothing.
         time += 10
@@ -102,8 +243,9 @@ import Foundation
         listener.proxaSpeech(true)
         listener.receive(WakeHeard(text: "Proxa here is your draft", final: true, confidence: nil, at: time))
         check(wakes == 1, "its own speech never wakes")
+        let recyclesBefore = armer.recycles
         listener.receive(WakeHeard(text: "stop", final: true, confidence: nil, at: time + 1))
-        check(stops == 1, "stop reaches the Stop path during read aloud")
+        check(stops == 1 && armer.recycles == recyclesBefore + 1, "stop reaches the Stop path, then the buffer is dropped")
         listener.proxaSpeech(false)
 
         // Presence phrases go to presence only when the voice switch is live.
@@ -120,34 +262,371 @@ import Foundation
         listener.receive(WakeHeard(text: "Proxa open mail", final: true, confidence: nil, at: time + 10))
         check(wakes == 1, "asleep ignores everything but wake up")
 
-        // The armer failing releases and stays off until the key is cycled.
+        // The armer giving up releases and stays off until the key is cycled.
         listener.machine = { PresenceMachine(state: .ready) }
         armer.fail?()
-        check(!listener.armed && WakeListener.status.contains("could not be kept open"), "an armer failure stops listening")
+        check(!listener.armed && WakeListener.status == WakeListener.gaveUp, "an armer giving up shows not listening")
         listener.reconcile()
-        check(!listener.armed, "no retry loop after a failure")
+        check(!listener.armed, "no retry loop after giving up")
         facts.keyOn = false
         listener.reconcile()
         facts.keyOn = true
         listener.reconcile()
         check(listener.armed, "turning the key off and on again retries")
 
-        // shutDown releases.
+        // A refusal from the armer is shown and not retried.
         listener.shutDown()
         check(!listener.armed, "shut down releases the microphone")
+        armer.refuse = "Not listening. On-device English speech recognition is not available on this Mac."
+        facts.keyOn = false
+        listener.reconcile()
+        facts.keyOn = true
+        listener.reconcile()
+        check(!listener.armed && WakeListener.status == armer.refuse, "an armer refusal is shown")
+        for status in [WakeListener.gaveUp, WakeListener.listening, SpeechWakeRecogniser.unavailable] {
+            check(!status.contains("\u{2014}") && !status.contains("\u{2013}"), "no dashes in status wording")
+        }
+    }
 
-        // The native armer in this build does not listen, and says so.
-        let native = WakeListener(armer: UnavailableWakeArmer())
-        native.eligibility = { facts }
-        native.reconcile()
-        check(!native.armed && WakeListener.status == UnavailableWakeArmer.reason, "the native armer is a stub that reports not available")
-        check(!UnavailableWakeArmer.reason.contains("\u{2014}") && !UnavailableWakeArmer.reason.contains("\u{2013}"), "no dashes in the stub reason")
+    // MARK: the key unset
 
-        // The listener keeps no text: it has no stored string other than its own status wording.
-        let labels = Mirror(reflecting: listener).children.compactMap(\.label)
-        check(!labels.contains { $0.lowercased().contains("text") || $0.lowercased().contains("transcript") || $0.lowercased().contains("audio") }, "no text, transcript or audio field")
+    static func checkKeyUnset() {
+        // The app never sets eligibility with the key off. Even with it set and the key off, nothing is made.
+        var made = 0
+        let real = WakeListener(makeArmer: {
+            made += 1
+            return RecognisingWakeArmer(recogniser: SpeechWakeRecogniser())
+        }, schedule: { $0() })
+        for _ in 0..<5 { real.reconcile(); real.tick() }
+        var facts = Rig.allowed()
+        facts.keyOn = false
+        real.eligibility = { facts }
+        for _ in 0..<5 { real.reconcile(); real.tick() }
+        check(made == 0 && !real.armed, "key unset: no armer is made")
+        check(SpeechWakeRecogniser.enginesMade == 0, "key unset: no audio engine is made")
 
-        print("Wake listener: \(count) checks, \(failures) failed")
-        if failures != 0 { exit(1) }
+        let rig = Rig()
+        rig.facts.keyOn = false
+        for _ in 0..<5 { rig.listener.reconcile() }
+        rig.advance(10)
+        check(rig.made == 0 && rig.recogniser.opens == 0 && rig.log.isEmpty, "key unset: the counting fake is never opened")
+    }
+
+    // MARK: wake and hand-off
+
+    static func checkWakeAndHandoff() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        check(rig.listener.armed && rig.log == ["open", "task"], "arms with its own microphone and task")
+        rig.time += 1
+        rig.recogniser.say("Proxa")
+        check(rig.position("capture") == nil, "one partial does not wake")
+        rig.time += 0.2
+        rig.recogniser.say("Proxa")
+        guard let closed = rig.position("close"), let captured = rig.position("capture") else {
+            check(false, "the name wakes and hands over")
+            return
+        }
+        check(closed < captured, "the armer's microphone closes before the capture starts")
+        check(rig.openAtCapture == false, "two engines never hold the input together")
+        check(!rig.listener.armed && rig.listener.handoffPhase == .handingOver, "handing over")
+
+        // While the capture runs nothing opens the microphone again, however often the facts are read.
+        rig.advance(5)
+        rig.listener.reconcile()
+        check(rig.recogniser.opens == 1 && rig.listener.handoffPhase == .capturing, "no re-arm while capturing")
+        rig.facts.microphoneInUse = false
+        rig.time += 0.5
+        rig.listener.tick()
+        check(rig.recogniser.opens == 1 && rig.listener.handoffPhase == .closing, "no re-arm as the capture closes")
+        rig.advance(1)
+        check(rig.recogniser.opens == 2 && rig.listener.armed, "re-arms after the capture has fully closed")
+        check(rig.log.lastIndex(of: "open")! > captured, "the re-arm comes after the capture")
+    }
+
+    static func checkSettlingHandoff() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.time += 1
+        rig.recogniser.say("Proxa open")
+        rig.time += 0.2
+        rig.recogniser.say("Proxa open")
+        check(rig.position("capture") == nil && rig.listener.handoffPhase == .settling, "mid-sentence waits for a pause")
+        check(rig.recogniser.isOpen && rig.recogniser.cancels == 1 && rig.recogniser.tasks == 2, "the buffer is dropped and a fresh task listens")
+        rig.time += 0.3
+        rig.recogniser.say("Safari")
+        rig.time += 0.2
+        rig.listener.tick()
+        check(rig.position("capture") == nil, "still talking, no capture yet")
+        rig.advance(1)
+        guard let closed = rig.position("close"), let captured = rig.position("capture") else {
+            check(false, "the pause hands over")
+            return
+        }
+        check(closed < captured && rig.openAtCapture == false, "the pause releases then starts the capture")
+    }
+
+    // MARK: Stop
+
+    static func checkStopWhileArmed() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        // Stop is acted on while Proxa speaks, while busy or while asleep, never while idle.
+        rig.time += 1
+        rig.recogniser.say("stop", final: true)
+        check(rig.position("stop") == nil, "stop while idle and quiet is ignored")
+        rig.listener.proxaSpeech(true)
+        rig.time += 2
+        let before = rig.log.count
+        rig.recogniser.say("Proxa stop", final: true)
+        check(rig.position("stop") == before, "Stop while armed goes first, before any armer call")
+        check(rig.log.count > before + 1 && rig.listener.armed, "then the buffer is dropped and listening goes on")
+        rig.listener.proxaSpeech(false)
+        var asleep = PresenceMachine(state: .ready)
+        asleep.apply(.sleepPhrase)
+        rig.listener.machine = { asleep }
+        rig.time += 5
+        rig.recogniser.say("stop", final: true)
+        check(rig.log.filter { $0 == "stop" }.count == 2, "Stop passes while asleep")
+    }
+
+    static func checkStopLatency() {
+        // The Stop path calls reconcile (through the app's status update). With a slow microphone, that call
+        // must not wait for the microphone to open: arming is deferred until after Stop has returned.
+        let rig = Rig()
+        rig.deferArm = true
+        rig.recogniser.openDelay = 200_000
+        var reconcileTime: TimeInterval = 0
+        var opensDuringStop = -1
+        rig.listener.onStop = { [unowned rig] in
+            rig.log.append("stop")
+            let start = ProcessInfo.processInfo.systemUptime
+            rig.listener.reconcile()
+            reconcileTime = ProcessInfo.processInfo.systemUptime - start
+            opensDuringStop = rig.recogniser.opens
+        }
+        rig.listener.reconcile()
+        check(rig.recogniser.opens == 0 && rig.pending.count == 1, "arming is deferred, not done in reconcile")
+        rig.flush()
+        check(rig.listener.armed && rig.recogniser.opens == 1, "the deferred arm opens the microphone")
+
+        rig.listener.proxaSpeech(true)
+        rig.time += 1
+        let start = ProcessInfo.processInfo.systemUptime
+        rig.recogniser.say("Proxa stop", final: true)
+        let stopTime = ProcessInfo.processInfo.systemUptime - start
+        check(opensDuringStop == 1 && reconcileTime < 0.05, "reconcile on the Stop path never opens the microphone")
+        check(stopTime < 0.05, "the whole Stop path took \(Int(stopTime * 1000)) ms with a 200 ms microphone")
+
+        // The same with the armer released: a Stop from the key path reconciles and returns at once.
+        rig.facts.screenLocked = true
+        rig.listener.reconcile()
+        rig.facts.screenLocked = false
+        let keyStart = ProcessInfo.processInfo.systemUptime
+        rig.listener.onStop?()
+        let keyTime = ProcessInfo.processInfo.systemUptime - keyStart
+        check(keyTime < 0.05 && rig.recogniser.opens == 1 && rig.pending.count == 1, "a Stop key press does not wait on the armer")
+        rig.flush()
+        check(rig.listener.armed && rig.recogniser.opens == 2, "the armer returns after Stop has finished")
+    }
+
+    // MARK: restarts
+
+    static func checkErrorStorm() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        var restarts: [Int] = []
+        for _ in 0..<5 {
+            rig.time += 1
+            rig.recogniser.end("com.example.recogniser", 1)
+            let tasks = rig.recogniser.tasks
+            rig.advance(6)
+            restarts.append(rig.recogniser.tasks - tasks)
+        }
+        check(restarts == [1, 1, 1, 1, 0], "errors restart with backoff, then stop")
+        check(!rig.listener.armed && !rig.recogniser.isOpen, "giving up releases the microphone")
+        check(WakeListener.status == WakeListener.gaveUp, "giving up shows a not listening status")
+        let opens = rig.recogniser.opens
+        rig.advance(30)
+        rig.listener.reconcile()
+        check(rig.recogniser.opens == opens, "no spinning after giving up")
+        rig.facts.keyOn = false
+        rig.listener.reconcile()
+        rig.facts.keyOn = true
+        rig.listener.reconcile()
+        check(rig.listener.armed && rig.recogniser.opens == opens + 1, "the key off and on tries again")
+
+        // Backoff timing: the second failure waits a second, not less.
+        let timing = Rig()
+        timing.listener.reconcile()
+        timing.recogniser.end("x", 1)
+        timing.advance(0.5)
+        check(timing.recogniser.tasks == 2, "the first retry waits half a second")
+        timing.time += 1
+        timing.recogniser.end("x", 1)
+        timing.advance(0.5)
+        check(timing.recogniser.tasks == 2, "the second retry has not happened after half a second")
+        timing.advance(0.5)
+        check(timing.recogniser.tasks == 3, "the second retry waits a second")
+
+        // A task that fails to start counts too, and the storm still ends.
+        let refusing = Rig()
+        refusing.listener.reconcile()
+        refusing.recogniser.refuseOpen = "busy"
+        refusing.recogniser.routeChange()
+        refusing.advance(60)
+        check(!refusing.listener.armed && WakeListener.status == WakeListener.gaveUp, "a microphone that will not reopen ends in a visible give-up")
+    }
+
+    static func checkDurationLimit() {
+        let wide = WakeRetention.Settings(window: 1_000, hardWindow: 1_000)
+        let rig = Rig(retention: wide)
+        rig.listener.reconcile()
+        for _ in 0..<4 {
+            rig.advance(55)
+            let tasks = rig.recogniser.tasks
+            rig.recogniser.end(WakeTaskEnd.assistantDomain, 216)
+            check(rig.recogniser.tasks == tasks + 1, "the duration limit restarts at once")
+        }
+        check(rig.listener.armed && rig.recogniser.opens == 1, "duration limit restarts never close the microphone or give up")
+        let tasks = rig.recogniser.tasks
+        rig.recogniser.end(WakeTaskEnd.assistantDomain, 1110)
+        check(rig.recogniser.tasks == tasks + 1 && rig.listener.armed, "no speech restarts at once")
+        rig.time += 1
+        rig.recogniser.say("the weather", final: true)
+        check(rig.recogniser.tasks == tasks + 2, "a final starts a fresh task")
+    }
+
+    static func checkRollingWindow() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.advance(8.5)
+        check(rig.recogniser.tasks == 2 && rig.recogniser.finishes == 0, "a silent task is dropped on the window")
+        rig.time += 0.1
+        rig.recogniser.say("the next song is")
+        rig.advance(1)
+        check(rig.recogniser.finishes == 1 && rig.recogniser.tasks == 3, "a pause ends the utterance and starts fresh")
+        for _ in 0..<80 {
+            rig.time += 0.2
+            rig.recogniser.say("talk radio keeps going")
+            rig.listener.tick()
+        }
+        check(rig.recogniser.tasks >= 4, "constant talk is still cut on the hard window")
+        check(rig.recogniser.opens == 1, "recycling never reopens the microphone")
+    }
+
+    static func checkRouteChange() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.recogniser.routeChange()
+        check(!rig.recogniser.isOpen && rig.recogniser.closes == 1 && rig.listener.armed, "a route change closes the microphone")
+        rig.advance(0.5)
+        check(rig.recogniser.isOpen && rig.recogniser.opens == 2 && rig.recogniser.current != nil, "and opens it again after a settle")
+
+        rig.recogniser.audioGap = 5
+        rig.advance(0.5)
+        check(!rig.recogniser.isOpen, "an input that stops delivering audio is closed")
+        rig.recogniser.audioGap = 0
+        rig.advance(1)
+        check(rig.recogniser.isOpen && rig.listener.armed, "and reopened after a wait")
+
+        let flapping = Rig()
+        flapping.listener.reconcile()
+        for _ in 0..<40 {
+            flapping.time += 0.05
+            flapping.recogniser.routeChange()
+            flapping.advance(1)
+        }
+        check(!flapping.listener.armed && WakeListener.status == WakeListener.gaveUp, "a flapping route gives up visibly")
+    }
+
+    // MARK: blockers
+
+    static func checkBlockers() {
+        var cases: [(String, (inout WakeEligibility) -> Void, String)] = []
+        cases.append(("lock", { $0.screenLocked = true }, "locked"))
+        cases.append(("meeting start", { $0.meetingLive = true }, "meeting"))
+        cases.append(("secure input", { $0.secureInput = true }, "password"))
+        cases.append(("sleep", { $0.systemSleeping = true }, "sleeps"))
+        for (name, block, word) in cases {
+            let rig = Rig()
+            rig.listener.reconcile()
+            block(&rig.facts)
+            rig.listener.tick()
+            check(!rig.recogniser.isOpen && !rig.listener.armed, "\(name) releases the microphone on the next tick")
+            check(WakeListener.status.contains(word), "\(name) says why")
+            rig.advance(20)
+            check(rig.recogniser.opens == 1, "never armed during \(name)")
+            rig.recogniser.say("Proxa", final: true)
+            check(rig.position("capture") == nil, "nothing heard during \(name) is acted on")
+            rig.facts = Rig.allowed()
+            rig.listener.tick()
+            check(rig.listener.armed && rig.recogniser.opens == 2, "\(name) cleared, listening again")
+        }
+    }
+
+    static func checkKeyOffMidSession() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.time += 1
+        rig.recogniser.say("Proxa open")
+        rig.time += 0.2
+        rig.recogniser.say("Proxa open")
+        check(rig.listener.handoffPhase == .settling, "woken mid-sentence")
+        rig.facts.keyOn = false
+        rig.listener.reconcile()
+        check(!rig.recogniser.isOpen && rig.listener.handoffPhase == .idle, "the key off releases and abandons the hand-off")
+        rig.advance(5)
+        check(rig.position("capture") == nil && rig.recogniser.opens == 1, "no capture starts and nothing reopens")
+        check(WakeListener.status.hasPrefix("Off"), "the status says off")
+    }
+
+    // MARK: captures started by the person
+
+    static func checkOtherCaptures() {
+        // A key press or another capture: the armer gives the input back before that capture's engine exists.
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.listener.releaseForCapture()
+        rig.log.append("other capture")
+        rig.facts.microphoneInUse = true
+        check(!rig.recogniser.isOpen && rig.position("close")! < rig.position("other capture")!, "the armer closes before another capture opens")
+        rig.advance(5)
+        check(rig.recogniser.opens == 1, "no re-arm while that capture runs")
+        rig.facts.microphoneInUse = false
+        rig.advance(1)
+        check(rig.listener.armed && rig.recogniser.opens == 2, "re-arms after that capture closes")
+
+        // Stop while waiting for the person to pause: no capture starts afterwards, and Stop waits on nothing.
+        let stopped = Rig()
+        stopped.listener.reconcile()
+        stopped.time += 1
+        stopped.recogniser.say("Proxa open")
+        stopped.time += 0.2
+        stopped.recogniser.say("Proxa open")
+        check(stopped.listener.handoffPhase == .settling, "settling before Stop")
+        stopped.deferArm = true
+        let cancels = stopped.recogniser.cancels
+        stopped.listener.stopPressed()
+        check(stopped.listener.handoffPhase == .idle && stopped.recogniser.cancels == cancels, "Stop abandons the hand-off without touching the armer")
+        stopped.flush()
+        check(stopped.recogniser.cancels == cancels + 1, "the buffer is dropped after Stop returns")
+        stopped.deferArm = false
+        stopped.advance(5)
+        check(stopped.position("capture") == nil && stopped.listener.armed, "no capture starts after Stop, and listening goes on")
+    }
+
+    // MARK: no text kept
+
+    static func checkNoText() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.recogniser.say("Proxa this sentence must not be kept anywhere")
+        var labels = Mirror(reflecting: rig.listener!).children.compactMap(\.label)
+        labels += Mirror(reflecting: RecognisingWakeArmer(recogniser: FakeRecogniser())).children.compactMap(\.label)
+        labels += Mirror(reflecting: SpeechWakeRecogniser()).children.compactMap(\.label)
+        let banned = ["text", "transcript", "audio", "words", "history"]
+        check(!labels.contains { label in banned.contains { label.lowercased().contains($0) } }, "no text, transcript or audio field")
+        check(!WakeListener.status.contains("sentence"), "the status never echoes what was heard")
     }
 }

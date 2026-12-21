@@ -15,7 +15,7 @@ final class Strip: NSPanel {
     let island = Island()
     let bubble = BubbleFeedback()
     let presence = PresenceController()
-    let wakeListener = WakeListener()
+    let wakeListener = WakeListener(makeArmer: App.makeWakeArmer)
     let meetingRecords = MeetingRecordSession()
     let agentExecutor = AgentExecutor()
     let agentLoop = AgentLoop()
@@ -1117,7 +1117,7 @@ final class Strip: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         model.focus += 1
     }
-    func applicationWillTerminate(_ notification:Notification) { bubble.close(); subtitles.stop(); video.cancel(); tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
+    func applicationWillTerminate(_ notification:Notification) { wakeListener.shutDown(); bubble.close(); subtitles.stop(); video.cancel(); tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
     @objc func quit() { tutor.clear(); endDrive(); pointer.hide(); resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
@@ -1137,6 +1137,8 @@ final class Strip: NSPanel {
         editorSession.cancel()
         // Invalidate queued work and release a held drag before any UI or history work.
         revokeWork()
+        meetingRecords.endListening()
+        wakeListener.stopPressed()
         pointerDriver.cancel()
         stopHeldShortcut()
         let guided = model.guided

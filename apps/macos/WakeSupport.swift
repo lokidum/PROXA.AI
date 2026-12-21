@@ -3,29 +3,44 @@ import Carbon
 import Speech
 
 /// The app's side of the wake listener: the facts it reads and the entry points it calls. Everything here is a
-/// read of state the app already has. Nothing requests a permission and nothing opens the microphone.
+/// read of state the app already has. Nothing requests a permission and nothing opens the microphone: only the
+/// listener's own armer does, and only once every fact below allows it.
 @MainActor extension App {
+    /// The armer the listener makes the first time listening is allowed. Never called with the key off.
+    static func makeWakeArmer() -> WakeArming {
+        RecognisingWakeArmer(recogniser: SpeechWakeRecogniser())
+    }
+
+    /// Any capture, card or lesson that holds the microphone or the person's attention. The armer is released
+    /// while this is true and re-arms only after it has been false for a moment.
+    private var wakeMicrophoneInUse: Bool {
+        let captures = !voice.isClosed || model.active || numberVoice != nil || approvalVoice != nil ||
+            rehearsal != nil || video.capture != nil || meeting != nil || meetingRecords.listening
+        let cards = model.continuous || model.practice || model.guided || model.checking || model.recording ||
+            subtitles.phase != .off || island.phase != .idle || island.exclusive
+        return captures || cards
+    }
+
     private var wakeEligibility: WakeEligibility {
         WakeEligibility(
             keyOn: ExperimentalFlags.effective(WakeListener.key),
             microphoneGranted: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
             speechGranted: SFSpeechRecognizer.authorizationStatus() == .authorized,
-            onDeviceAvailable: voice.installed != nil ||
-                SFSpeechRecognizer(locale: Locale(identifier: "en_AU"))?.supportsOnDeviceRecognition == true,
+            // The armer's own recogniser must be on-device. It never falls back to the server.
+            onDeviceAvailable: SpeechWakeRecogniser.onDeviceAvailable,
             screenLocked: presence.sessionLocked,
             secureInput: IsSecureEventInputEnabled(),
             meetingLive: model.meetingLive,
-            // Any capture or lesson that already owns the microphone, and any card waiting on the person.
-            microphoneInUse: voice.active || model.continuous || model.practice || model.guided || model.checking ||
-                model.recording || subtitles.phase != .off || island.phase != .idle || island.exclusive,
+            microphoneInUse: wakeMicrophoneInUse,
             systemSleeping: wakeListener.systemSleeping)
     }
 
     /// Wires the listener once, then keeps it in line with the app. With the key off this is one early return
-    /// and nothing else.
+    /// and nothing else: no timer, no armer and no audio object.
     func syncWake() {
+        let keyOn = ExperimentalFlags.effective(WakeListener.key)
         if wakeListener.eligibility == nil {
-            guard ExperimentalFlags.effective(WakeListener.key) else { return }
+            guard keyOn else { return }
             wakeListener.eligibility = { [weak self] in
                 self?.wakeEligibility ?? WakeEligibility(keyOn: false, microphoneGranted: false, speechGranted: false,
                     onDeviceAvailable: false, screenLocked: false, secureInput: false, meetingLive: false,
@@ -42,7 +57,9 @@ import Speech
             // The same entry point the toggle key uses when nothing is running.
             wakeListener.onWake = { [weak self] in self?.start(handsFree: true) }
             ReadAloud.onSpeech = { [weak self] on in self?.wakeListener.proxaSpeech(on) }
+            Voice.willOpenMicrophone = { [weak self] in self?.wakeListener.releaseForCapture() }
         }
+        wakeListener.setTicking(keyOn)
         wakeListener.reconcile()
     }
 }

@@ -87,8 +87,8 @@ enum ExperimentalFlags {
             parent: nil, acts: false, allows: ""),
         // Always on and memory. Kept as one block at the end of the table.
         ExperimentalFlag(key: "proxa.wake.listen", title: "Always listen for Proxa",
-            summary: "While Proxa is awake it listens on this Mac for its name between commands, so you do not need to press a key first.",
-            risk: "The microphone stays open while Proxa is awake. Audio never leaves the Mac and is never stored.",
+            summary: "While Proxa is awake and idle, its own on-device recogniser listens for its name, so you do not need to press a key. Say “Proxa”, wait for Listening, then say the command.",
+            risk: "The microphone stays open and the Mac's microphone indicator stays on while Proxa waits, and anyone's voice or a recording that says Proxa can start listening. Audio never leaves the Mac, speech is recognised on this Mac only, and no audio or text is kept.",
             parent: nil, acts: false, allows: ""),
         ExperimentalFlag(key: "proxa.memory.learn", title: "Learn my corrections",
             summary: "When you correct a dictated word, Proxa remembers the wrong and right spellings for that app. “Proxa, forget everything” clears memory after you confirm.",
