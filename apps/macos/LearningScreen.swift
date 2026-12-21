@@ -49,21 +49,18 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         return PointTutor.vocabulary[key.lowercased()]
     }
 
-    static func resourceApp(_ pid:pid_t) -> URL? {
+    static func resourceApp(_ pid:pid_t,viewOnly:Bool = false) -> URL? {
         guard pid > 0, pid != getpid(), !IsSecureEventInputEnabled(),
               let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
-              app.activationPolicy == .regular, let id = MacWorkspace.identity(app), allowed(id),
+              app.activationPolicy == .regular, let id = MacWorkspace.identity(app), allowed(id,viewOnly:viewOnly),
               let url = app.bundleURL, url.isFileURL,
               (try? url.resourceValues(forKeys:[.volumeIsLocalKey]).volumeIsLocal) == true else { return nil }
         return url
     }
 
-    static func allowed(_ identity:AppIdentity) -> Bool {
-        let bundle = identity.bundle.lowercased()
-        return !DirectControl.isProtected(bundle) &&
-            !["mail","messages","ichat","facetime","contacts","addressbook","calendar","ical",
-              "whatsapp","telegram","signal","slack","teams","zoom","proton","health","finance",
-              "authenticator","vault","keeper","notes","journal"].contains(where:bundle.contains)
+    /// `viewOnly` is true only for a step that changes nothing and reads nothing (core/ScreenPrivacy.swift).
+    static func allowed(_ identity:AppIdentity,viewOnly:Bool = false) -> Bool {
+        ScreenPrivacy.permits(bundle:identity.bundle,viewOnly:viewOnly)
     }
 
     nonisolated private static func bounds(_ element:AXUIElement) -> CGRect? {

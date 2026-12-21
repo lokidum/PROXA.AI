@@ -205,15 +205,18 @@ enum SnapshotReader {
 
     /// Moving a native window does not require inspecting its document,
     /// overflowing lists or child controls. Never use this for a target ID.
+    /// `viewOnly` is set only for a fixed spoken command that changes nothing. It asks for the window frame alone,
+    /// never the controls, so an app Proxa will not read (Mail, Notes) is never read for it.
     @MainActor static func forAction(_ op:AgentStep.Op,origin:AppIdentity,binding:ScreenBinding,
-                                     onset:GuideOnset) async -> ScreenSnapshot? {
-        guard op.usesWindowFrame, onset.focus.area == nil,
+                                     onset:GuideOnset,viewOnly:Bool = false) async -> ScreenSnapshot? {
+        guard op.usesWindowFrame || viewOnly, onset.focus.area == nil,
               !privateBundles.contains(origin.bundle.lowercased()) else {
             return await read(origin,binding:binding,onset:onset)
         }
         let start = ContinuousClock.now
         guard origin.pid != getpid(), onset.pid == origin.pid, !Task.isCancelled,
-              LearningScreen.allowed(origin), LearningScreen.resourceApp(origin.pid) != nil,
+              LearningScreen.allowed(origin,viewOnly:viewOnly),
+              LearningScreen.resourceApp(origin.pid,viewOnly:viewOnly) != nil,
               binding.isCurrent(for:origin.pid), onset.current(origin) else { return nil }
         let worker = Task.detached(priority:.userInitiated) {
             let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:start.advanced(by:.milliseconds(220)),timeout:0.012)

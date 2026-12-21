@@ -56,6 +56,27 @@ import AppKit
             bubble.showRetryCue("Focus a supported window and repeat")
             return true
         }
+        if fixed != nil, origin.bundle.lowercased() == "com.apple.safari" {
+            waitForDrive()
+            spokenCue(DefaultCommand.safariRefusal)
+            return true
+        }
+        if case .scroll(let kind)? = fixed, DefaultCommand.scrollsByWheel(bundle:origin.bundle) {
+            // Web pages and apps Proxa does not read: the same wheel step as "scroll up" and "scroll down".
+            pointLesson.cancel()
+            clearSearchOffer()
+            pendingDriveLaunch = nil
+            canvaFollowUp = nil
+            clearResults()
+            waitForDrive()
+            let height = Double(speechScreen?.window.bounds.height ?? 0)
+            guard let move = DefaultCommand.wheel(kind,windowHeight:height) else {
+                spokenCue(DefaultCommand.noTopBottom)
+                return true
+            }
+            wheelScroll(horizontal:move.horizontal,vertical:move.vertical,origin:origin)
+            return true
+        }
         let spoken = resultSession.spokenList
         guard request.0 != .openResult || (spoken != nil && spoken == island.results?.id) else {
             waitForDrive()
@@ -90,7 +111,8 @@ import AppKit
                 case .open?: break
                 }
             }
-            guard valid(), let snapshot = await SnapshotReader.forAction(request.0,origin:origin,binding:binding,onset:onset),
+            let viewOnly = fixed != nil && request.0 != .scroll && ScreenPrivacy.isViewOnly(request.0)
+            guard valid(), let snapshot = await SnapshotReader.forAction(request.0,origin:origin,binding:binding,onset:onset,viewOnly:viewOnly),
                   valid(), var step = try? AgentStep.local(request.0,request.1,in:snapshot) else {
                 if !Task.isCancelled { self.bubble.showRetryCue("I couldn’t verify this window") }
                 return

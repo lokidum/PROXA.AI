@@ -375,11 +375,15 @@ Hands-on, with every experimental switch off (check Settings, Experimental). Dri
 | Finder | “switch to Preview” (Preview open), then “switch to Mail” with Mail not open | Preview comes to the front with no card. Then it says “Mail is not open. Say “Proxa, open Mail”.” and nothing opens |
 | Finder | “switch to Finder” | Says Finder is already in front |
 | Finder | “minimise window”, then bring it back with the Dock; “full screen”, then “exit full screen”; “close window” | The window minimises once. It enters and leaves full screen, and the second step waits about a second. “Close window” shows the “Close this window?” card first, and nothing closes until you click Close. Say “Proxa stop” while the card shows: it clears |
-| Chrome (a long page) | “scroll to bottom”, “page down” | Refused with “I can’t find one scroll area to move. In a web page, say scroll up or scroll down.” Then “scroll down” still scrolls the page |
+| Chrome (a long page, pointer shown over the page) | “page down”, “page up”, “scroll down a lot”, “scroll right” | The page moves, as for “scroll down”. Note whether left and right go the right way |
+| Chrome | “scroll to top”, “scroll to bottom” | Refused with “I can’t jump to the top or bottom here. Say scroll up or scroll down.” |
+| Chrome private window | “page down” | Refused like “scroll down”: “Check the scroll area and repeat” |
 | Chrome | “zoom in”, “zoom out”, “actual size” | The page zooms, or Proxa says “I used the zoom command but cannot see whether the view changed”. Note which. No card appears |
 | Chrome | “switch to Preview” | Preview comes to the front |
-| Safari | “switch to Finder”, “scroll to top”, “zoom in” | Refused with “I couldn’t verify this window”. Record the exact words |
-| Notes (a long note) | “scroll to top”, “zoom in”, “minimise window”, “close window” | Refused (Notes is excluded by the learning screen guard). Record the exact words said and that nothing moved, zoomed or closed |
+| Safari | “switch to Finder”, “scroll to top”, “zoom in” | Each says “I cannot act in Safari yet. Chrome works.” |
+| Notes (a long note, pointer over it) | “page down”, “scroll up a lot”, “minimise window”, “full screen”, “exit full screen”, “switch to Finder” | They work. Nothing in the note is read aloud or shown |
+| Notes | “zoom in”, “close window” | Zoom says “This app has no zoom command I can find.” Close window is refused. Nothing is closed |
+| Mail, Calendar | “switch to Finder”, “minimise window” | They work. “Close window” is refused |
 | Preview (a PDF) | “zoom in”, “zoom out”, “actual size” | The view zooms through View, Zoom In and the others, with no card. Open a sheet (File, Export) and repeat: refused while the sheet is attached |
 | Preview | “scroll down a lot”, “scroll to top” | The PDF scrolls, or Proxa says it could not find one scroll area. Record which |
 | Any app in a password field | Any phrase above | Nothing acts |

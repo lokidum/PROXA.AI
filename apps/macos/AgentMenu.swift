@@ -43,11 +43,14 @@ import Carbon
 
     private static func inverse(of path:[String]) -> [String]? { AgentWide.viewInverse(path) }
 
+    /// True only while a fixed spoken zoom is choosing its one View menu item (set and cleared by the executor).
+    static var viewOnly = false
+
     private static func active(_ origin:AppIdentity,_ binding:ScreenBinding,_ onset:GuideOnset) -> Bool {
         !Task.isCancelled && AXIsProcessTrusted() && !IsSecureEventInputEnabled() &&
         origin.pid > 0 && origin.pid != getpid() && origin.pid == onset.pid &&
         onset.focus.area == nil && origin.name != nil && origin.name != "Safari" &&
-        LearningScreen.allowed(origin) && MacWorkspace().active == origin &&
+        LearningScreen.allowed(origin,viewOnly:viewOnly) && MacWorkspace().active == origin &&
         binding.isCurrent(for:origin.pid) && NSEvent.pressedMouseButtons == 0 &&
         NSEvent.modifierFlags.intersection([.control,.command,.option,.shift]).isEmpty
     }

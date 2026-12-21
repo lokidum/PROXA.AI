@@ -14,6 +14,8 @@ import Carbon
     private var restore: Restore?
     private var ticket = UUID()
     private var busy = false
+    /// True only while a minimise or full screen step runs. Those two change nothing in the window's content.
+    private var viewOnlyNow = false
 
     func clear() {
         ticket = UUID()
@@ -35,7 +37,7 @@ import Carbon
     private func pinned(_ origin:AppIdentity,_ binding:ScreenBinding,_ onset:GuideOnset,
                         handle:AXUIElement,full:Bool = false) -> CGRect? {
         guard !Task.isCancelled, onset.pid == origin.pid, onset.focus.window == handle,
-              origin.pid != getpid(), LearningScreen.allowed(origin), AXIsProcessTrusted(),
+              origin.pid != getpid(), LearningScreen.allowed(origin,viewOnly:viewOnlyNow), AXIsProcessTrusted(),
               !IsSecureEventInputEnabled(), MacWorkspace().active == origin,
               binding.displays == ScreenBinding.currentDisplays() else { return nil }
         let tree = reader(origin.pid)
@@ -73,6 +75,8 @@ import Carbon
     func perform(_ step:AgentStep, origin:AppIdentity, binding:ScreenBinding, onset:GuideOnset,
                  current:@MainActor () -> Bool) async -> Bool? {
         guard !busy, current(), binding.isCurrent(for:origin.pid) else { return nil }
+        viewOnlyNow = step.op == .minimise || step.op == .fullScreen
+        defer { viewOnlyNow = false }
         let before = binding.window.bounds
         let tree = reader(origin.pid)
         // "Exit full screen" is the one step that starts from a window already in full screen.

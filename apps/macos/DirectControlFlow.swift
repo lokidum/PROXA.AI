@@ -160,7 +160,7 @@ extension ScreenBinding {
             sendDesktopShortcut(right:right,origin:origin)
         case .scroll(let down):
             guard speechTargets?.scroll != nil else { finish("Check the scroll area and repeat"); return true }
-            sendScroll(down:down,origin:origin)
+            sendScroll(horizontal:0,vertical:down ? -360 : 360,origin:origin)
         case .press(.here), .drag:
             guard model.pointerVisible else { finish("Show the pointer first"); return true }
             guard speechTargets?.pointer != nil else { finish("Point to a control and repeat"); return true }
@@ -210,7 +210,22 @@ extension ScreenBinding {
         finish("Desktop shortcut sent")
     }
 
-    private func sendScroll(down:Bool,origin:AppIdentity) {
+    /// A fixed default scroll phrase for a web page or an app Proxa does not read. Exactly the gates and the wheel
+    /// event of "scroll up" and "scroll down": the pointer must be on the bound window, a scroll area must have
+    /// been found there (private browser windows give none), and the app must be one Drive may direct.
+    func wheelScroll(horizontal:Int,vertical:Int,origin:AppIdentity) {
+        desktop.cancel()
+        guard canDirect(origin) else { finish(AXIsProcessTrusted() ? "Check the front app" : "Allow Accessibility in Settings"); return }
+        guard speechScreen?.matchesPointer(pointerPoint,visible:model.pointerVisible) == true else {
+            finish("Pointer changed. Please repeat")
+            return
+        }
+        guard speechTargets?.scroll != nil else { finish("Check the scroll area and repeat"); return }
+        sendScroll(horizontal:horizontal,vertical:vertical,origin:origin)
+    }
+
+    private func sendScroll(horizontal:Int,vertical:Int,origin:AppIdentity) {
+        let down = vertical < 0
         let app = AXUIElementCreateApplication(origin.pid)
         guard let window = ControlLookup.window(app), let rect = ControlLookup.frame(window),
               let top = NSScreen.screens.first?.frame.maxY else { finish("Choose a window"); return }
@@ -222,8 +237,8 @@ extension ScreenBinding {
         let point = CGPoint(x:location.x,y:top-location.y)
         defer { pointerDriver.cancel() }
         guard !(rail.isVisible && rail.frame.contains(point)), !(panel.isVisible && panel.frame.contains(point)),
-              let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
-                                  wheel1:down ? -360 : 360,wheel2:0,wheel3:0),
+              let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:horizontal == 0 ? 1 : 2,
+                                  wheel1:Int32(vertical),wheel2:Int32(horizontal),wheel3:0),
               let hit = ControlLookup.hit(location,app:app,window:window,allowWindow:true),
               let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid,source:.spoken(speechTargets?.scroll)),
               plan.matches(origin,binding:speechScreen,hit:hit) else {
@@ -242,7 +257,8 @@ extension ScreenBinding {
         event.flags = []
         event.postToPid(origin.pid)
         finish("Scroll sent")
-        observeAction(observation)
+        // The position check is for a vertical move only.
+        if horizontal == 0 { observeAction(observation) }
     }
 
     func requestVisibleButton(_ label:String,origin:AppIdentity,screen:ScreenBinding) {

@@ -25,6 +25,31 @@ enum DefaultCommand: Equatable, Sendable {
     static let noSuchApp = "I can’t find that app."
     static let guideSwitchOff = "Guided walkthroughs need the Guide loop switch in Settings, Experimental. I can teach the built-in lessons now."
 
+    static let safariRefusal = "I cannot act in Safari yet. Chrome works."
+    static let noTopBottom = "I can’t jump to the top or bottom here. Say scroll up or scroll down."
+
+    /// Bundles whose pages are scrolled with a wheel event, because their controls are not read: Chrome pages
+    /// (a web area has no scroll bar to write) and the apps in `ScreenPrivacy` (Mail, Notes and the like).
+    static func scrollsByWheel(bundle: String) -> Bool {
+        bundle.lowercased() == "com.google.chrome" || ScreenPrivacy.listed(bundle)
+    }
+
+    /// The wheel movement for a scroll phrase, in pixels. Vertical is positive upwards and horizontal positive to
+    /// the left, as the existing "scroll up" wheel step has it. Nil for top and bottom: a wheel event cannot say
+    /// "all the way" without guessing the length of the page, so those are refused instead.
+    static func wheel(_ kind: Scroll, windowHeight: Double) -> (horizontal: Int, vertical: Int)? {
+        let page = Int(max(120, min(2000, windowHeight * 0.9)))
+        switch kind {
+        case .top, .bottom: return nil
+        case .left: return (plainPoints, 0)
+        case .right: return (-plainPoints, 0)
+        case .pageUp: return (0, page)
+        case .pageDown: return (0, -page)
+        case .upALot: return (0, lotPoints)
+        case .downALot: return (0, -lotPoints)
+        }
+    }
+
     static func notOpen(_ name: String) -> String { name + " is not open. Say “Proxa, open " + name + "”." }
     static func alreadyFront(_ name: String) -> String { name + " is already in front." }
 

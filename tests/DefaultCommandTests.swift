@@ -9,6 +9,7 @@ func checkDefaultCommands() {
     checkDefaultZoomRoutes()
     checkDefaultHelp()
     checkDefaultWindowOnly()
+    checkViewOnlyReach()
 }
 
 private func checkDefaultGrammar() {
@@ -171,4 +172,97 @@ private func checkDefaultWindowOnly() {
     check(tier("minimise", []) == .reversible, "minimise needs only the window")
     check(tier("fullScreen", ["exit"]) == .reversible, "exit full screen needs only the window")
     check(tier("closeWindow", []) == .consequential, "close window is still reviewed")
+}
+
+private func checkViewOnlyReach() {
+    let privateApps = ["com.apple.Notes", "com.apple.mail", "com.apple.iChat", "com.apple.iCal"]
+    let plainApps = ["com.apple.finder", "com.apple.Preview", "com.google.Chrome", "com.apple.reminders", "com.apple.TextEdit",
+                      "com.apple.MobileSMS"]
+    let blocked = ["com.apple.Terminal", "com.googlecode.iterm2", "com.1password.1password", "com.apple.systempreferences"]
+    let viewOnly: [AgentStep.Op] = [.scroll, .zoom, .switchTo, .minimise, .fullScreen]
+    let others: [AgentStep.Op] = [.press, .type, .closeWindow, .menu, .key, .open, .quit, .hide, .clear, .select, .choose,
+                                  .openURL, .drag, .searchWeb, .openFile, .undo, .moveWindow]
+    for op in viewOnly {
+        check(ScreenPrivacy.isViewOnly(op), "view only: " + op.rawValue)
+    }
+    for op in others {
+        check(!ScreenPrivacy.isViewOnly(op), "not view only: " + op.rawValue)
+    }
+    check(ScreenPrivacy.isViewOnly(.menu, zoomRoute: true), "a zoom menu route is view only")
+    check(ScreenPrivacy.isViewOnly(.key, zoomRoute: true), "a zoom shortcut route is view only")
+    check(!ScreenPrivacy.isViewOnly(.press, zoomRoute: true), "a press is never view only")
+    check(!ScreenPrivacy.isViewOnly(.closeWindow, zoomRoute: true), "close window is never view only")
+    for bundle in privateApps {
+        check(ScreenPrivacy.listed(bundle), "listed: " + bundle)
+        check(!ScreenPrivacy.permits(bundle: bundle, viewOnly: false), "still not read: " + bundle)
+        check(ScreenPrivacy.permits(bundle: bundle, viewOnly: true), "view only allowed in " + bundle)
+    }
+    for bundle in plainApps {
+        check(ScreenPrivacy.permits(bundle: bundle, viewOnly: false), "allowed: " + bundle)
+        check(ScreenPrivacy.permits(bundle: bundle, viewOnly: true), "view only allowed: " + bundle)
+    }
+    for bundle in blocked {
+        check(!ScreenPrivacy.permits(bundle: bundle, viewOnly: false), "protected: " + bundle)
+        check(!ScreenPrivacy.permits(bundle: bundle, viewOnly: true), "protected even view only: " + bundle)
+    }
+    check(DefaultCommand.scrollsByWheel(bundle: "com.google.Chrome"), "Chrome pages scroll by wheel")
+    check(DefaultCommand.scrollsByWheel(bundle: "com.apple.Notes"), "Notes scrolls by wheel")
+    check(!DefaultCommand.scrollsByWheel(bundle: "com.apple.finder"), "Finder keeps the scroll bar path")
+    check(!DefaultCommand.scrollsByWheel(bundle: "com.apple.Safari"), "Safari is refused before this")
+    check(DefaultCommand.wheel(.top, windowHeight: 800) == nil, "top has no wheel move")
+    check(DefaultCommand.wheel(.bottom, windowHeight: 800) == nil, "bottom has no wheel move")
+    check(DefaultCommand.wheel(.pageDown, windowHeight: 800)?.vertical == -720, "page down is 90 percent")
+    check(DefaultCommand.wheel(.pageUp, windowHeight: 800)?.vertical == 720, "page up")
+    check(DefaultCommand.wheel(.pageUp, windowHeight: 99999)?.vertical == 2000, "a page is capped")
+    check(DefaultCommand.wheel(.pageUp, windowHeight: 0)?.vertical == 120, "a page has a floor")
+    check(DefaultCommand.wheel(.left, windowHeight: 800)?.horizontal == 360, "left")
+    check(DefaultCommand.wheel(.right, windowHeight: 800)?.horizontal == -360, "right")
+    check(DefaultCommand.wheel(.downALot, windowHeight: 800)?.vertical == -1440, "down a lot")
+    check(DefaultCommand.safariRefusal == "I cannot act in Safari yet. Chrome works.", "Safari wording")
+    // A window only snapshot reaches a view only step only when the spoken flag is set.
+    typealias S = ScreenSnapshot
+    let gate = CancellationGate()
+    let token = gate.renew()
+    let window = ScreenBinding.Window(id: 9, bounds: CGRect(x: 0, y: 0, width: 640, height: 480))
+    let now = ContinuousClock.Instant.now
+    guard let frame = S(app: "Notes", bundle: "com.apple.Notes", pid: 37, window: window, candidates: [], partial: false,
+                        takenAt: now, windowOnly: true) else { return check(false, "notes frame fixture") }
+    func tier(_ op: String, _ args: [Any], flag: Bool) -> RiskTier {
+        let wire = [frame.generation.uuidString, op] + args
+        guard let data = try? JSONSerialization.data(withJSONObject: wire), let step = try? AgentStep.decode(data) else { return .blocked }
+        var evidence = AgentEvidence(proposal: step, pid: 37, bundle: "com.apple.Notes", window: window, gate: gate, token: token,
+                                     secureInput: false, context: .read)
+        evidence.resolvedBundle = "com.apple.finder"
+        evidence.windowOnlyOK = flag
+        return RiskTier.assess(step, in: frame, evidence: evidence, now: now)
+    }
+    check(tier("switchTo", ["Finder"], flag: false) == .blocked, "no flag, no window only switch")
+    check(tier("switchTo", ["Finder"], flag: true) == .reversible, "flag, a window only switch")
+    check(tier("press", [0], flag: true) == .blocked, "the flag does not help a press")
+    check(tier("type", [0, "hello"], flag: true) == .blocked, "the flag does not help typing")
+    check(tier("closeWindow", [], flag: true) == .blocked, "the flag does not help close window")
+    checkMailFloor(frame: frame, window: window, gate: gate, token: token, now: now)
+}
+
+private func checkMailFloor(frame: ScreenSnapshot, window: ScreenBinding.Window, gate: CancellationGate, token: UUID,
+                            now: ContinuousClock.Instant) {
+    for bundle in ["com.apple.mail", "com.apple.MobileSMS", "com.apple.iChat"] {
+        guard let shot = ScreenSnapshot(app: "App", bundle: bundle, pid: 37, window: window, candidates: [], partial: false,
+                                        takenAt: now, windowOnly: true) else { return check(false, "floor fixture") }
+        func tier(_ op: String, _ args: [Any], flag: Bool) -> RiskTier {
+            let wire = [shot.generation.uuidString, op] + args
+            guard let data = try? JSONSerialization.data(withJSONObject: wire), let step = try? AgentStep.decode(data) else { return .blocked }
+            var evidence = AgentEvidence(proposal: step, pid: 37, bundle: bundle, window: window, gate: gate, token: token,
+                                         secureInput: false, context: .read)
+            evidence.resolvedBundle = "com.apple.finder"
+            evidence.windowOnlyOK = flag
+            return RiskTier.assess(step, in: shot, evidence: evidence, now: now)
+        }
+        check(tier("switchTo", ["Finder"], flag: false) == .blocked || tier("switchTo", ["Finder"], flag: false) == .consequential,
+              "no flag keeps the floor in " + bundle)
+        check(tier("switchTo", ["Finder"], flag: true) == .reversible, "a view only switch has no card in " + bundle)
+        check(tier("minimise", [], flag: false) == .consequential, "minimise from the planner keeps the floor in " + bundle)
+        check(tier("minimise", [], flag: true) == .reversible, "a spoken minimise has no card in " + bundle)
+        check(tier("closeWindow", [], flag: true) == .blocked, "close window keeps its rules in " + bundle)
+    }
 }

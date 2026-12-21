@@ -73,6 +73,8 @@ struct AgentEvidence {
     var fieldRisk:RiskTier?
     var verifiedWindowRestore = false
     var resolvedResource = false
+    /// Set only for a fixed spoken view only step (core/ScreenPrivacy.swift). It lets a window frame stand for the screen and lifts the mail and messages review floor.
+    var windowOnlyOK = false
 }
 
 extension RiskTier {
@@ -80,7 +82,7 @@ extension RiskTier {
     /// where applicable, a separate, expiring human decision.
     static func assess(_ step:AgentStep, in snapshot:ScreenSnapshot, evidence e:AgentEvidence,
                        now:ContinuousClock.Instant = .now) -> Self {
-        guard !snapshot.windowOnly || step.op.usesWindowFrame,
+        guard !snapshot.windowOnly || step.op.usesWindowFrame || (e.windowOnlyOK && ScreenPrivacy.isViewOnly(step.op,zoomRoute:true)),
               e.proposal == step, step.generation == snapshot.generation,
               e.pid == snapshot.pid, e.bundle == snapshot.bundle, e.window == snapshot.window,
               !e.secureInput, e.context != .blocked, e.gate.accepts(e.token),
@@ -129,7 +131,10 @@ extension RiskTier {
         default: break
         }
         guard !snapshot.partial else { return .blocked }
-        if ["com.apple.mail","com.apple.ichat","com.apple.messages","com.apple.mobilesms"].contains(snapshot.bundle.lowercased()) {
+        // A fixed spoken view only step (scroll, zoom, switch, minimise, full screen) changes and sends nothing,
+        // so the review floor for mail and messages does not apply to it. Every other step keeps the floor.
+        let viewOnly = e.windowOnlyOK && ScreenPrivacy.isViewOnly(step.op,zoomRoute:true)
+        if !viewOnly, ["com.apple.mail","com.apple.ichat","com.apple.messages","com.apple.mobilesms"].contains(snapshot.bundle.lowercased()) {
             tier = max(tier,.consequential)
         }
         switch step.op {

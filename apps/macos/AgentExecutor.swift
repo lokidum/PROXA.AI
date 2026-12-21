@@ -111,6 +111,7 @@ import Carbon
         // menu and shortcut routes on for that one step, and for nothing else.
         let fixedZoom = spokenZoom(step,origin:origin,source:source)
         let wide = AgentWideMac.enabled || fixedZoom
+        let viewOnlyStep = Self.windowOnlySpoken(step,source:source,fixedZoom:fixedZoom)
         // Wide presses, menu paths, shortcuts and typing need an English app.
         let english = wide && [.press,.menu,.key,.type,.zoom,.choose].contains(step.op) && running == nil ? AgentWideMac.english(origin) : true
         if running == nil { wideDispatched = false }
@@ -123,7 +124,7 @@ import Carbon
                               beforeRecheck:beforeRecheck,source:source)
         }
         let result = await run(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
-                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && english,fixedZoom:fixedZoom)
+                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && english,fixedZoom:fixedZoom,viewOnlyStep:viewOnlyStep)
         if case .refused = result, wide, !english { return .unverified(AgentWide.englishOnly) }
         var verified = false
         if case .verified = result { verified = true }
@@ -137,7 +138,7 @@ import Carbon
     private func run(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,
                      onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                      beforeRecheck:(@MainActor () async -> Void)?,source:AgentStepSource,
-                     wide:Bool,act:Bool,fixedZoom:Bool = false) async -> Result {
+                     wide:Bool,act:Bool,fixedZoom:Bool = false,viewOnlyStep:Bool = false) async -> Result {
         if running == nil { arrived = nil }
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
@@ -162,6 +163,9 @@ import Carbon
         var permit = AgentPermit(step:step,snapshot:screen,origin:origin,gate:gate,token:token)
         var evidence = AgentEvidence(proposal:step,pid:origin.pid,bundle:origin.bundle,window:binding.window,
                                      gate:gate,token:token,secureInput:false,context:.read)
+        if case .spoken = source { evidence.windowOnlyOK = ScreenPrivacy.isViewOnly(step.op,zoomRoute:fixedZoom) }
+        AgentMenu.viewOnly = fixedZoom && step.op == .menu
+        defer { AgentMenu.viewOnly = false }
         let item = step.target.flatMap { screen.element(screen.id($0)) }
         let pinned = item.flatMap { target($0,origin:origin,onset:onset,binding:binding,wide:wide) }
         let fileProof = files.reviewResult(step)
@@ -310,7 +314,7 @@ import Carbon
             guard reviewed else { return .cancelled }
         }
         await beforeRecheck?()
-        guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset),
+        guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep),
               current(), !watch.dirty, binding.isCurrent(for:origin.pid), onset.current(origin),
               item.map({ target($0,origin:origin,onset:onset,binding:binding,wide:wide) == pinned && pinned != nil }) ?? true,
               current(), permit.consume(fresh,active:MacWorkspace().active,evidence:evidence,reviewed:reviewed)
@@ -480,6 +484,8 @@ import Carbon
                       app:App,authorised:@escaping @MainActor () -> Bool,beforeRecheck:(@MainActor () async -> Void)?,
                       source:AgentStepSource) async -> Result {
         guard case .word(let word)? = step.arguments.first, screen.generation == step.generation else { return .refused }
+        AgentMenu.viewOnly = true
+        defer { AgentMenu.viewOnly = false }
         let pack = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil)
         for path in AgentReach.zoomPaths(word,pack:pack) {
             guard let route = try? AgentStep.local(.menu,[path],in:screen),
@@ -501,6 +507,13 @@ import Carbon
     private func spokenAllowed(_ step:AgentStep,origin:AppIdentity) -> Bool {
         if [.scroll,.zoom,.switchTo,.minimise,.fullScreen,.closeWindow].contains(step.op) { return true }
         return spokenZoom(step,origin:origin,source:.spoken)
+    }
+
+    /// A fixed spoken step that needs only the window frame, never the controls (so Mail and Notes are not read).
+    private static func windowOnlySpoken(_ step:AgentStep,source:AgentStepSource,fixedZoom:Bool) -> Bool {
+        guard case .spoken = source else { return false }
+        if step.op == .scroll || step.op == .zoom { return false }
+        return ScreenPrivacy.isViewOnly(step.op,zoomRoute:fixedZoom)
     }
 
     private func spokenZoom(_ step:AgentStep,origin:AppIdentity,source:AgentStepSource) -> Bool {
