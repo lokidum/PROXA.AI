@@ -50,6 +50,9 @@ struct AppPack: Codable, Equatable {
     var shortcuts: [String: String]
     var hints: [String]
     var recipes: [Recipe]
+    /// Set only when the app's own notes say arrow keys move the selected object. It lets the nudge and move
+    /// steps press arrow keys there. Absent or false: those steps are refused. No built-in pack sets it.
+    var arrowNudge: Bool? = nil
 
     static let maxBytes = 64 * 1024
 

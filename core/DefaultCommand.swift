@@ -173,7 +173,7 @@ enum DefaultCommand: Equatable, Sendable {
     // MARK: The help list
 
     /// Which grammar owns a listed phrase, so a test can check it with that grammar.
-    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop, files, numbers }
+    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop, files, numbers, pointerSteps }
 
     struct Phrase: Sendable {
         let text: String
@@ -199,6 +199,8 @@ enum DefaultCommand: Equatable, Sendable {
         Phrase(text: "click 14", owner: .numbers, topic: .click),
         Phrase(text: "next numbers", owner: .numbers, topic: .click),
         Phrase(text: "hide numbers", owner: .numbers, topic: .click),
+        Phrase(text: "double click budget", owner: .pointerSteps, topic: .click),
+        Phrase(text: "right click budget", owner: .pointerSteps, topic: .click),
         Phrase(text: "scroll up", owner: .direct, topic: .scroll),
         Phrase(text: "scroll down", owner: .direct, topic: .scroll),
         Phrase(text: "search for coastal walks", owner: .navigation, topic: .search),
@@ -239,6 +241,7 @@ enum DefaultCommand: Equatable, Sendable {
         case .stop: return Command.parse(phrase.text) == .stop
         case .files: return FileVoice.parse(phrase.text) != nil
         case .numbers: return NumberOverlay.parse(phrase.text, showing: true) != nil
+        case .pointerSteps: return PointerVoice.parse(phrase.text) != nil
         }
     }
 

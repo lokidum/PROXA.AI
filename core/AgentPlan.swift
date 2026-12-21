@@ -101,13 +101,15 @@ enum AgentPrompt {
         case .desktop: return line("\"next\"", "next or previous")
         case .press: return line("3", "click or tap the control with this id")
         case .read: return line("3", "read aloud the control with this id")
-        case .doublePress, .secondaryPress, .hover, .point, .clear, .selectObject:
-            return line("3", "a control id")
-        case .drag: return line("3,5", "from control id to control id")
+        case .point, .clear, .selectObject: return line("3", "a control id")
+        case .doublePress: return line("3", "double click the named control with this id, always after a card")
+        case .secondaryPress: return line("3", "right click: opens its menu, so your next step must be choose with the same id and an item title from the menu")
+        case .hover: return line("3", "move the pointer over the control with this id and read its help text")
+        case .drag: return line("3,5", "drag from control id to control id, or 3,\"offset\",120,0 to drag by points inside the window")
         case .menu: return line("[\"File\",\"Export\"]", "menu bar path")
         case .scroll: return line("3,\"down\",\"page\"", "scroll area id (leave it out for the one scroll area), then up, down, left or right, then \"line\", \"page\", \"top\", \"bottom\" or points")
         case .zoom: return line("\"in\"", "magnify the content through the app's own View menu: in, out, actual or fit")
-        case .choose: return line("3,\"Large\"", "pop-up menu id, then the exact title of the one item to pick")
+        case .choose: return line("3,\"Large\"", "pop-up menu id (or the control you just right clicked), then the exact title of the one item to pick")
         case .key: return line("\"cmd+s\"", "a keyboard shortcut")
         case .type: return line("3,\"hello world\"", "control id, then the exact text")
         case .select: return line("3,\"all\"", "control id")
@@ -448,7 +450,7 @@ extension AgentPlan {
     static func reviewTier(_ risk: RiskTier, grounded: Bool, step: AgentStep? = nil) -> RiskTier {
         guard risk != .blocked else { return risk }
         // A read only step shows no card whatever words it carries. What it reads is data (AgentReach.shown).
-        if let step, step.op.readsOnly, risk <= .read { return risk }
+        if let step, step.op.readsOnly || step.op == .hover, risk <= .read { return risk }
         var tier = grounded ? risk : max(risk, .consequential)
         if let step, packRisky(step) { tier = max(tier, .consequential) }
         return tier

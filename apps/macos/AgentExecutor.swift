@@ -21,6 +21,10 @@ import Carbon
 
     let windows = AgentWindows()
     let files = AgentFiles()
+    /// The pointer and object steps, and the one context menu a right click may leave open (core/AgentPointer.swift).
+    let pointerMac = AgentPointerMac()
+    /// A plain reason for the last refusal, when one of the pointer steps said why. Nil otherwise.
+    private(set) var refusal:String?
     private let gate = CancellationGate()
     private var running:UUID?
     private let review = AgentReview()
@@ -37,10 +41,17 @@ import Carbon
     /// call to `perform` only. Nil for every other step and every other result.
     private(set) var arrived:AppIdentity?
     func contextChanged() {
+        pointerMac.closeHold(.targetChanged)
         if checking { cancel() }
     }
 
+    /// The plan loop ended. Any context menu it left open is closed.
+    func loopEnded() { pointerMac.closeHold(.loopEnded) }
+
     func cancel() {
+        // Stop: a held drag is released at its origin and any context menu Proxa opened is closed, first.
+        pointerMac.cancel()
+        pointerMac.closeHold(.stop)
         checking = false
         gate.renew()
         running = nil
@@ -180,12 +191,14 @@ import Carbon
         let english = wide && [.press,.menu,.key,.type,.zoom,.choose].contains(step.op) && running == nil ? AgentWideMac.english(origin) : true
         // Risky words are only known in English. In another language a numbered press is always reviewed.
         if named != nil, !english { named?.review = true }
-        if running == nil { wideDispatched = false }
+        if running == nil { wideDispatched = false; refusal = nil }
         if step.op == .zoom, running == nil {
             // Zoom is only ever the app's own View menu item or a pack shortcut, through the menu and
             // shortcut paths with all of their checks. With the key off it is refused, as it always was.
             guard wide else { return .refused }
             guard english else { return .unverified(fixedZoom ? DefaultCommand.noZoom : AgentWide.englishOnly) }
+            // A context menu Proxa left open is closed by any step but its own choose, zoom included.
+            _ = await pointerMac.admit(step,screen:screen)
             return await zoom(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
                               beforeRecheck:beforeRecheck,source:source)
         }
@@ -211,6 +224,12 @@ import Carbon
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
         else { return .refused }
+        // A context menu Proxa left open is used by a `choose` on the same control, and closed by anything else.
+        let held = await pointerMac.admit(step,screen:screen)
+        // Whatever ends this run, a context menu it still holds after a choose is closed.
+        defer { if step.op == .choose, pointerMac.holding != nil { pointerMac.closeHold(.otherStep) } }
+        var spokenPointer = false
+        if case .spoken = source { spokenPointer = AgentPointerMac.handles(step.op) || step.op == .choose }
         let token = gate.renew()
         running = token
         checking = true
@@ -231,6 +250,7 @@ import Carbon
         var permit = AgentPermit(step:step,snapshot:screen,origin:origin,gate:gate,token:token)
         var evidence = AgentEvidence(proposal:step,pid:origin.pid,bundle:origin.bundle,window:binding.window,
                                      gate:gate,token:token,secureInput:false,context:.read)
+        evidence.contextHold = held
         if case .spoken = source { evidence.windowOnlyOK = ScreenPrivacy.isViewOnly(step.op,zoomRoute:fixedZoom) }
         AgentMenu.viewOnly = fixedZoom && step.op == .menu
         defer { AgentMenu.viewOnly = false }
@@ -249,6 +269,7 @@ import Carbon
         var wideUndo:AgentWideMac.ToggleUndo?
         var choiceProof:AgentWideMac.ChoiceProof?
         var browser:LaunchTarget?
+        var pointerProof:AgentPointerMac.Proof?
         var detail:String?
         switch step.op {
         case .open,.switchTo,.hide,.quit,.listApps:
@@ -309,6 +330,27 @@ import Carbon
             keyProof = proof
             evidence.shortcuts = AgentWide.shortcuts(AppPacks.builtIn.pack(bundle:origin.bundle,host:nil),bundle:origin.bundle)
             detail = proof.detail
+        case .doublePress,.secondaryPress,.hover,.drag,.selectObject,.nudge,.moveObject,.resizeObject:
+            // A planner step needs both the loop and the wide key. Only the fixed spoken phrases skip them.
+            guard (wide && AgentLoop.enabled) || spokenPointer, let item else { return .refused }
+            if let why = AgentPointer.appRefusal(step.op,bundle:origin.bundle) { refusal = why; return .refused }
+            guard AgentWideMac.english(origin) else { refusal = AgentWide.englishOnly; return .refused }
+            let pack = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil)
+            switch pointerMac.prepare(step,screen:screen,item:item,origin:origin,onset:onset,binding:binding,pack:pack,hold:nil) {
+            case .refuse(let why): refusal = why; return .refused
+            case .ready(let proof):
+                pointerProof = proof
+                detail = proof.detail
+                if case .review = proof.rule { evidence.resolvedResource = true }
+            }
+        case .choose where held != nil:
+            guard (wide && AgentLoop.enabled) || spokenPointer, let item, AgentWideMac.english(origin) else { return .refused }
+            switch pointerMac.prepare(step,screen:screen,item:item,origin:origin,onset:onset,binding:binding,pack:nil,hold:held) {
+            case .refuse(let why): refusal = why; pointerMac.closeHold(.otherStep); return .refused
+            case .ready(let proof):
+                pointerProof = proof
+                detail = proof.detail
+            }
         case .choose:
             guard act, let pinned, let item, let wanted = step.text,
                   let proof = AgentWideMac.choiceProof(pinned,item:item,screen:screen,wanted:wanted,origin:origin,
@@ -357,12 +399,16 @@ import Carbon
         default: return .refused
         }
         var risk = numberedPress ? RiskTier.assess(step,in:screen,evidence:evidence) :
-            AgentWide.assess(step,in:screen,evidence:evidence,wide:wide)
+            AgentWide.assess(step,in:screen,evidence:evidence,wide:wide || spokenPointer)
         guard risk != .blocked else { return .refused }
+        if let proof = pointerProof {
+            // The pointer rule is the floor: a rule that asks for a card gets one, whatever the tier said.
+            if case .review = proof.rule { risk = max(risk,.consequential) }
+        }
         // A wide undo presses a control again, so it is reviewed like the press was.
         if wideUndo != nil { risk = max(risk,.consequential) }
         let wideReview = widePress != nil || keyProof != nil || wideUndo != nil || menu?.wide == true || field?.wide == true ||
-            choiceProof != nil || browser != nil
+            choiceProof != nil || browser != nil || pointerProof != nil
         // Planned text that the person never said can only run after review.
         if case .planner(let grounded,_) = source {
             risk = AgentPlan.reviewTier(risk,grounded:grounded,step:step)
@@ -389,13 +435,18 @@ import Carbon
                 prompt = marked
                 replay = true
             }
+            // Never show a card while a context menu is open: close it first, and reopen it after approval.
+            if pointerProof?.op == .choose {
+                guard await pointerMac.suspend(origin:origin) else { refusal = AgentPointer.menuStuck; return .refused }
+            }
             reviewed = await review.ask(step.op,detail:prompt,deadline:deadline,replay:replay,wide:wideReview)
             guard reviewed else { return .cancelled }
         }
         await beforeRecheck?()
         guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep),
               current(), !watch.dirty, binding.isCurrent(for:origin.pid), onset.current(origin),
-              item.map({ target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedPress) == pinned && pinned != nil }) ?? true,
+              pointerProof.map({ AgentPointerMac.same($0,screen:screen,origin:origin,onset:onset,binding:binding) }) ??
+                  (item.map({ target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedPress) == pinned && pinned != nil }) ?? true),
               current(), permit.consume(fresh,active:MacWorkspace().active,evidence:evidence,reviewed:reviewed)
         else { return gate.accepts(token) ? .refused : .cancelled }
         checking = false
@@ -463,6 +514,58 @@ import Carbon
                                                     current:current)
             guard let outcome else { return .refused }
             return wideResult(outcome.verdict,undo:.none,toggle:nil,noChange:outcome.note,done:"Pop-up choice changed",
+                              token:token,authorised:authorised)
+        case .doublePress where pointerProof != nil:
+            guard let proof = pointerProof else { return .refused }
+            dispatching()
+            guard let verdict = await pointerMac.doubleClick(proof,origin:origin,screen:screen,onset:onset,binding:binding,current:current)
+            else { return gate.accepts(token) ? .refused : .cancelled }
+            return wideResult(verdict,undo:.none,toggle:nil,noChange:AgentPointer.doubleUnseen,done:"Double clicked",
+                              token:token,authorised:authorised)
+        case .secondaryPress where pointerProof != nil:
+            guard let proof = pointerProof else { return .refused }
+            dispatching()
+            guard let opened = await pointerMac.openMenu(proof,screen:screen,origin:origin,onset:onset,binding:binding,current:current)
+            else { return gate.accepts(token) ? .refused : .cancelled }
+            guard gate.accepts(token), !Task.isCancelled, authorised() else { pointerMac.closeHold(.stop); return .cancelled }
+            if let note = opened.note { return .unverified(note) }
+            return .verified(AgentPointer.menuLine(opened.titles) ?? AgentPointer.menuUnread)
+        case .hover where pointerProof != nil:
+            guard let proof = pointerProof else { return .refused }
+            guard let line = await pointerMac.hover(proof,origin:origin,screen:screen,onset:onset,binding:binding,current:current)
+            else { return gate.accepts(token) ? .refused : .cancelled }
+            return .verified(line)
+        case .drag where pointerProof != nil:
+            guard let proof = pointerProof else { return .refused }
+            dispatching()
+            guard let moved = await pointerMac.slide(proof,origin:origin,screen:screen,onset:onset,binding:binding,current:current)
+            else { return gate.accepts(token) ? .refused : .cancelled }
+            guard gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
+            switch moved {
+            case .moved: return .verified("Moved " + proof.name)
+            case .unseen: return .unverified(AgentPointer.dragUnmoved)
+            case .refused(let why): refusal = why; return .refused
+            case .cancelled: return .cancelled
+            }
+        case .selectObject where pointerProof != nil:
+            guard let proof = pointerProof else { return .refused }
+            guard let verdict = await pointerMac.select(proof,origin:origin,screen:screen,onset:onset,binding:binding,current:current)
+            else { return gate.accepts(token) ? .refused : .cancelled }
+            return wideResult(verdict,undo:.none,toggle:nil,noChange:AgentPointer.selectUnseen,done:"Selected",
+                              token:token,authorised:authorised)
+        case .nudge where pointerProof != nil,.moveObject where pointerProof != nil:
+            guard let proof = pointerProof else { return .refused }
+            dispatching()
+            guard let verdict = await pointerMac.arrows(proof,origin:origin,screen:screen,onset:onset,binding:binding,current:current)
+            else { return gate.accepts(token) ? .refused : .cancelled }
+            return wideResult(verdict,undo:.none,toggle:nil,noChange:AgentPointer.nudgeUnseen,done:"Object moved",
+                              token:token,authorised:authorised)
+        case .choose where pointerProof != nil:
+            guard let proof = pointerProof else { return .refused }
+            dispatching()
+            guard let verdict = await pointerMac.chooseHeld(proof,origin:origin,onset:onset,current:current)
+            else { return gate.accepts(token) ? .refused : .cancelled }
+            return wideResult(verdict,undo:.none,toggle:nil,noChange:AgentWide.chosenNoChange,done:"Menu item chosen",
                               token:token,authorised:authorised)
         case .openURL:
             guard let browser, let url = URL(string:step.text ?? ""), current(), AgentWideMac.open(url,in:browser) else {
@@ -586,6 +689,9 @@ import Carbon
     /// that a spoken zoom turns into.
     private func spokenAllowed(_ step:AgentStep,origin:AppIdentity) -> Bool {
         if [.scroll,.zoom,.switchTo,.minimise,.fullScreen,.closeWindow].contains(step.op) { return true }
+        // Double click and right click by a name the person said, and a pick from the menu that right click opened.
+        if [.doublePress,.secondaryPress].contains(step.op), AgentPointerMac.spokenName != nil { return true }
+        if step.op == .choose, pointerMac.holding?.spoken == true { return true }
         return spokenZoom(step,origin:origin,source:.spoken)
     }
 

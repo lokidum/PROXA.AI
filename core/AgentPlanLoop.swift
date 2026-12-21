@@ -177,7 +177,7 @@ enum AgentPlanLoop {
                 return end(.cancelled)
             case .verified(let detail):
                 var safe = step.op == .findFile ? AgentPlan.fileSummary(detail) : detail
-                if step.op.readsOnly {
+                if step.op.readsOnly || step.op.returnsData {
                     // What was read is data. It is said once, cleaned and capped, and recorded as data for the
                     // next prompt. It is never parsed as a step and never counts as an approval.
                     safe = AgentReach.shown(detail)

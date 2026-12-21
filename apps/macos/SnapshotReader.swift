@@ -100,6 +100,9 @@ enum SnapshotReader {
         case .button, .menuButton, .checkbox, .radio, .tab, .popup:
             guard try !tree.flag(node,"AXEditable") else { return ("",.consequential) }
             return try controlName(tree,node)
+        case .slider where ExperimentalFlags.effective(AgentWide.flag):
+            // A slider's name only matters to a drag (core/AgentPointer.swift), so it is read only with the agent loop and wide keys both on (the wide key needs the loop).
+            return try controlName(tree,node)
         default: return ("",.read)
         }
     }

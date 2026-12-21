@@ -202,8 +202,11 @@ enum GuidePlan {
     /// Interpret one planner step against the screen it was planned for.
     /// Control steps become a point at the control. Menu and key steps become
     /// spoken instructions. Anything else that acts is spoken or refused.
+    /// Steps that need the agent loop as well as the guide: without it they are only pointed at, never run.
+    static let pointerOps: Set<AgentStep.Op> = [.doublePress, .secondaryPress, .drag, .selectObject]
+
     static func interpret(_ step: AgentStep, in snapshot: ScreenSnapshot, goal: String = "",
-                          facts: GuideFacts = GuideFacts()) -> GuideProposal {
+                          facts: GuideFacts = GuideFacts(), pointerActs: Bool = false) -> GuideProposal {
         switch step.op {
         case .done:
             return .finished(AgentPlan.shown(step.text ?? "", as: .done))
@@ -216,7 +219,7 @@ enum GuidePlan {
             return .question(AgentPlan.shown(question, as: .ask))
         case .press, .doublePress, .secondaryPress, .hover, .point, .read, .select, .clear, .selectObject,
              .type, .scroll, .drag, .moveObject, .resizeObject, .nudge:
-            return control(step, in: snapshot)
+            return control(step, in: snapshot, pointerActs: pointerActs)
         case .menu:
             return menu(step, in: snapshot)
         case .key:
@@ -250,7 +253,7 @@ enum GuidePlan {
         }
     }
 
-    private static func control(_ step: AgentStep, in snapshot: ScreenSnapshot) -> GuideProposal {
+    private static func control(_ step: AgentStep, in snapshot: ScreenSnapshot, pointerActs: Bool) -> GuideProposal {
         guard let index = step.target, step.generation == snapshot.generation,
               let item = snapshot.element(snapshot.id(index)), item.enabled else { return .refused }
         // A label the screen supplies never speaks in Proxa's voice: quotes are stripped, long or
@@ -263,6 +266,8 @@ enum GuidePlan {
         }.first ?? ""
         let verb: String, simple: String
         var act: AgentStep? = step
+        // Pointer steps run from the guide only when the agent loop is on too. Otherwise they only point.
+        if pointerOps.contains(step.op), !pointerActs { act = nil }
         switch step.op {
         case .doublePress: verb = "Double-click " + name + "."; simple = "Double-click the marked control."
         case .secondaryPress: verb = "Right-click " + name + "."; simple = "Right-click the marked control."

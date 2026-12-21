@@ -1156,6 +1156,8 @@ final class Strip: NSPanel {
         meetingRecords.endListening()
         wakeListener.stopPressed()
         pointerDriver.cancel()
+        // A held agent drag is released at its origin and any context menu Proxa opened is closed.
+        agentExecutor.cancel()
         stopHeldShortcut()
         let guided = model.guided
         let recordStop = !guided && message == "Stopped" &&

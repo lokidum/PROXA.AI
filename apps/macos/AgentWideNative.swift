@@ -9,11 +9,11 @@ import Carbon
 
     // MARK: Reading
 
-    private enum Read { case value(CFTypeRef), absent, gone, failed }
+    enum Read { case value(CFTypeRef), absent, gone, failed }
 
     /// One bounded read that keeps "no such attribute" apart from a failed or
     /// timed-out read, so a failure is never mistaken for a change.
-    private static func read(_ element:AXUIElement,_ key:String) -> Read {
+    static func read(_ element:AXUIElement,_ key:String) -> Read {
         AXUIElementSetMessagingTimeout(element,0.05)
         var value:CFTypeRef?
         switch AXUIElementCopyAttributeValue(element,key as CFString,&value) {
@@ -25,7 +25,7 @@ import Carbon
     }
 
     /// A known text, "" when absent, nil when the read failed.
-    private static func text(_ element:AXUIElement,_ key:String) -> String? {
+    static func text(_ element:AXUIElement,_ key:String) -> String? {
         switch read(element,key) {
         case .value(let v): return (v as? String) ?? ""
         case .absent: return ""
@@ -33,7 +33,7 @@ import Carbon
         }
     }
 
-    private static func elements(_ element:AXUIElement,_ key:String) -> [AXUIElement]? {
+    static func elements(_ element:AXUIElement,_ key:String) -> [AXUIElement]? {
         switch read(element,key) {
         case .value(let v): return v as? [AXUIElement]
         case .absent: return []
@@ -42,7 +42,7 @@ import Carbon
     }
 
     /// Every name a control carries: title, description, help and a text value.
-    private static func names(_ element:AXUIElement) -> [String]? {
+    static func names(_ element:AXUIElement) -> [String]? {
         var found = [String]()
         for key in ["AXTitle","AXDescription","AXHelp"] {
             guard let value = text(element,key) else { return nil }
@@ -85,7 +85,7 @@ import Carbon
     }
 
     /// A menu attached to the control (a pop-up's open list).
-    private static func openMenu(_ control:AXUIElement) -> AXUIElement? {
+    static func openMenu(_ control:AXUIElement) -> AXUIElement? {
         guard let children = elements(control,"AXChildren") else { return nil }
         return children.first { text($0,"AXRole") == "AXMenu" }
     }
@@ -97,7 +97,9 @@ import Carbon
 
     /// One bounded reading tied to the target and the bound window. Nil when
     /// any required read failed or timed out, so it is skipped, never evidence.
-    static func observe(_ origin:AppIdentity,window:AXUIElement,control:AXUIElement?,mark:AXUIElement? = nil) -> AgentWide.Observation? {
+    /// `watch` adds the control's frame and selection, for the pointer steps only (core/AgentPointer.swift).
+    static func observe(_ origin:AppIdentity,window:AXUIElement,control:AXUIElement?,mark:AXUIElement? = nil,
+                        watch:Bool = false) -> AgentWide.Observation? {
         var o = AgentWide.Observation()
         o.front = MacWorkspace().active == origin
         let app = AXUIElementCreateApplication(origin.pid)
@@ -134,6 +136,14 @@ import Carbon
                 o.label = String(title.hashValue)
                 o.value = value
                 o.enabled = (enabled as? Bool) ?? false
+                if watch {
+                    o.picked = flag(control,"AXSelected").map { $0 ? "1" : "0" }
+                    var point:CFTypeRef?, size:CFTypeRef?
+                    if AXUIElementCopyAttributeValue(control,kAXPositionAttribute as CFString,&point) == .success,
+                       AXUIElementCopyAttributeValue(control,kAXSizeAttribute as CFString,&size) == .success {
+                        o.moved = String(describing:point) + String(describing:size)
+                    }
+                }
                 if (role as? String) == "AXPopUpButton" {
                     guard elements(control,"AXChildren") != nil else { return nil }
                     o.menuOpen = openMenu(control) != nil
@@ -175,7 +185,7 @@ import Carbon
         return AgentWide.english(localisation:localisation,menuTitles:titles)
     }
 
-    private static func rowName(_ row:AXUIElement) -> String {
+    static func rowName(_ row:AXUIElement) -> String {
         for key in ["AXTitle","AXDescription"] { if let t = text(row,key), !t.isEmpty { return t } }
         for child in elements(row,"AXChildren")?.prefix(4) ?? [] {
             if let t = text(child,"AXTitle"), !t.isEmpty { return t }
@@ -320,7 +330,7 @@ import Carbon
     }
 
     /// What a pop-up button shows now (its AXValue), or nil when unreadable or empty.
-    private static func shown(_ node:AXUIElement) -> String? {
+    static func shown(_ node:AXUIElement) -> String? {
         guard case .value(let v) = read(node,"AXValue"), let value = v as? String, !value.isEmpty else { return nil }
         return value
     }
@@ -336,14 +346,14 @@ import Carbon
         return ChoiceProof(node:node,item:item,control:control,wanted:wanted,before:before,detail:detail)
     }
 
-    private static func flag(_ element:AXUIElement,_ key:String) -> Bool? {
+    static func flag(_ element:AXUIElement,_ key:String) -> Bool? {
         if case .value(let v) = read(element,key) { return v as? Bool }
         return nil
     }
 
     /// The items of the list the pop-up opened, with their nodes from the same single read, so the item
     /// AgentReach.pickItem chose is the node that is pressed.
-    private static func listed(_ menu:AXUIElement) -> (items:[AgentReach.PopupItem],nodes:[AXUIElement])? {
+    static func listed(_ menu:AXUIElement) -> (items:[AgentReach.PopupItem],nodes:[AXUIElement])? {
         guard let children = elements(menu,"AXChildren") else { return nil }
         var items = [AgentReach.PopupItem]()
         var nodes = [AXUIElement]()

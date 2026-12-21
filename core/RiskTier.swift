@@ -79,6 +79,9 @@ struct AgentEvidence {
     /// plain, native control (core/NumberOverlay.swift). It is the one way a press is `.reversible`, not
     /// `.consequential`. Every other press, and every risky or unnamed numbered press, still takes a card.
     var numberedPlain = false
+    /// The context menu a right click just opened and left open (core/AgentPointer.swift). Only a `choose` on
+    /// the same element may use it, and it is set by native code from its own record, never from a step.
+    var contextHold:AgentPointer.Hold?
 }
 
 extension RiskTier {
@@ -108,8 +111,9 @@ extension RiskTier {
             case .scroll:
                 guard item.role == .scrollArea else { return .blocked }
             case .choose:
-                // Only a pop-up button opens a list this step may choose from.
-                guard item.role == .popup, item.source == .ax else { return .blocked }
+                // Only a pop-up button, or the control whose context menu was just opened and held, offers a list.
+                let held = e.contextHold?.matches(item,in:snapshot) == true
+                guard (item.role == .popup || held), item.source == .ax else { return .blocked }
             case .press,.secondaryPress,.doublePress:
                 guard [.button,.menuButton,.checkbox,.radio,.tab,.popup,.link,.item,.row].contains(item.role)
                 else { return .blocked }
@@ -121,7 +125,9 @@ extension RiskTier {
                 // review. The flag is set by the executor only for a clean spoken number outside a dialog, and the
                 // allow-list is checked again here, so the flag alone is never enough.
                 let plain = e.numberedPlain && step.op == .press && NumberOverlay.tier(item,bundle:e.bundle) == .reversible
-                if !navigation && !plain { tier = max(tier,.consequential) }
+                // A right click only opens the control's own menu, closed again unless the next step chooses from it.
+                let opensMenuOnly = step.op == .secondaryPress && item.source == .ax
+                if !navigation && !plain && !opensMenuOnly { tier = max(tier,.consequential) }
             case .selectObject,.moveObject,.resizeObject,.nudge:
                 guard [.item,.row].contains(item.role) else { return .blocked }
             default: break
@@ -129,7 +135,7 @@ extension RiskTier {
         }
         if tier == .blocked { return .blocked }
         switch step.op {
-        case .read,.point,.describeScreen,.listApps,.wait,.ask,.done,.recallRoutine:
+        case .read,.point,.hover,.describeScreen,.listApps,.wait,.ask,.done,.recallRoutine:
             return tier
         case .findOnPage,.readSelection:
             // Read only: the snapshot's own labels, or the selected text of the one focused native field.
@@ -161,7 +167,10 @@ extension RiskTier {
             guard e.resolvedResource else { return .blocked }
             return .consequential
         case .closeWindow: return e.resolvedResource ? .consequential : .blocked
-        case .drag,.clear,.searchWeb,.lookupManual: return .consequential
+        case .drag:
+            // A slider moving along its own track is the one drag that can be undone by itself.
+            return AgentPointer.sliderStep(step,in:snapshot) ? max(.reversible,tier) : .consequential
+        case .clear,.searchWeb,.lookupManual: return .consequential
         // Always a card: a list choice, a View menu or pack shortcut for zoom, and a link opened in the browser.
         case .choose,.zoom: return max(.consequential,tier)
         case .readPage,.findFile: return tier

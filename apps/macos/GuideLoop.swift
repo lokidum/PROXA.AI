@@ -269,7 +269,7 @@ import Carbon
         }
         // The screen may have changed while the model thought. Never show a cue for a window that moved on.
         guard live(), current(ctx) else { return }
-        switch GuidePlan.interpret(step, in: screen, goal: goal, facts: facts) {
+        switch GuidePlan.interpret(step, in: screen, goal: goal, facts: facts, pointerActs: AgentLoop.enabled) {
         case .finished(let text):
             session?.finish()
             tell(text, app: app)
@@ -319,7 +319,8 @@ import Carbon
     /// "Do it for me": the one action the cue teaches goes to the normal executor, with its normal checks,
     /// review cards and verification. Refused is the common answer, and then nothing happens.
     private func handOff(_ act: AgentStep, goal: String, app: App, live: @escaping @MainActor () -> Bool) async -> Bool {
-        guard let ctx = refresh(app), current(ctx), let screen = cueScreen,
+        guard AgentLoop.enabled || !GuidePlan.pointerOps.contains(act.op),
+              let ctx = refresh(app), current(ctx), let screen = cueScreen,
               AgentPlan.twin(act, goal: goal, snapshot: screen) == nil,
               let fresh = await SnapshotReader.forAction(act.op, origin: ctx.origin, binding: ctx.binding, onset: ctx.onset),
               live(), let bound = AgentPlan.rebind(act, from: screen, to: fresh) else { return false }

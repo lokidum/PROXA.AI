@@ -189,6 +189,14 @@ import Foundation
                      outcome:{ $0 == 3 ? .unverified(AgentReach.linkSent) : .verified("ok") }),
             Scenario(name:"read and find then done",screens:{ rich(min($0,8)) },
                      replies:[{ wire($0,"read",[3]) },{ wire($0,"findOnPage",["bold"]) },done]),
+            // The pointer steps: hover reads help text, a right click leaves a menu that the next choose uses, and a
+            // drag and a double click are reviewed. Stop at any event ends each one as cancelled.
+            Scenario(name:"hover right click then choose then done",screens:{ rich(min($0,8)) },
+                     replies:[{ wire($0,"hover",[0]) },{ wire($0,"secondaryPress",[3]) },{ wire($0,"choose",[3,"Copy"]) },done]),
+            Scenario(name:"double click and drag then done",screens:{ rich(min($0,8)) },
+                     replies:[{ wire($0,"doublePress",[0]) },{ wire($0,"drag",[0,3]) },
+                              { wire($0,"drag",[3,"offset",40,0]) },done],
+                     outcome:{ $0 == 2 ? .unverified(AgentPointer.dragUnmoved) : .verified("ok") }),
             Scenario(name:"unverified then done",screens:{ _ in boldScreen },
                      replies:[{ wire($0,"press",[$0.elements.firstIndex { $0.role == .checkbox } ?? 0]) },done],
                      outcome:{ $0 == 1 ? wideOutcome() : .verified("ok") }),
@@ -243,12 +251,157 @@ import Foundation
                 }
             }
         }
+        count += await menuWaits()
+        return count
+    }
+
+    /// Stop during the bounded wait for a right click's menu (AgentPointer.verifyMenu). Every Stop point ends it as
+    /// cancelled with no later sample, and the menu is closed exactly once, except when it opened and the ledger
+    /// then owns it.
+    @MainActor static func menuWaits() async -> Int {
+        var count = 0
+        for openAt in [nil,1,3] as [Int?] {
+            func drive(_ stop:Int?) async -> (kinds:[Wait],verdict:AgentPointer.MenuVerdict,closed:Int,after:Int) {
+                var kinds:[Wait] = [], stopped = false, closed = 0, after = 0, samples = 0
+                func hit(_ kind:Wait) {
+                    if stopped && kind == .sample { after += 1 }
+                    kinds.append(kind)
+                    if kinds.count == stop { stopped = true }
+                }
+                let verdict = await AgentPointer.verifyMenu(delays:[.zero,.zero,.zero,.zero],
+                    live:{ hit(.live); return !stopped },sleep:{ _ in hit(.sleep); return !stopped },
+                    sample:{ hit(.sample); samples += 1; return samples == openAt ? true : (samples % 2 == 0 ? nil : false) },
+                    close:{ closed += 1 })
+                return (kinds,verdict,closed,after)
+            }
+            let base = await drive(nil)
+            expect(base.verdict == (openAt == nil ? .none : .opened),"menu wait baseline \(String(describing:openAt))")
+            expect(base.closed == (openAt == nil ? 1 : 0),"menu wait baseline closes once unless it opened")
+            for seq in 1...base.kinds.count {
+                let run = await drive(seq)
+                count += 1
+                let tag = "menu wait open \(String(describing:openAt)) stop at \(seq) \(base.kinds[seq-1])"
+                expect(run.verdict == .cancelled || run.verdict == .opened || run.verdict == .none,tag)
+                expect(run.after == 0,tag + ": sampled after Stop")
+                expect(run.closed == (run.verdict == .opened ? 0 : 1),tag + ": menu closed \(run.closed) times")
+            }
+        }
+        return count
+    }
+
+    /// Every way a pointer step can end releases what it holds exactly once: a drag's button at its origin, an
+    /// open context menu through the ledger. Stop, a failed check, the loop ending, another step and a changed
+    /// target each at every point of a drag.
+    /// A fake event poster that records every event with its coordinates.
+    final class Poster:AgentPointer.Poster {
+        enum Event:Equatable { case move(CGPoint),down(CGPoint),up(CGPoint) }
+        var events = [Event]()
+        func move(to point:CGPoint) { events.append(.move(point)) }
+        func down(at point:CGPoint,clicks:Int) { events.append(.down(point)) }
+        func up(at point:CGPoint,clicks:Int) { events.append(.up(point)) }
+    }
+
+    struct Boom:Error {}
+
+    /// Stop at every stage of a double click and a hover, and a thrown recheck at every call: the real
+    /// AgentPointer.runDoubleClick and runHover behind a recording poster. No button is ever held across a stage,
+    /// every up is at its own down, and no up is ever posted without one.
+    @MainActor static func clickStops() async -> Int {
+        var count = 0
+        let frame = CGRect(x:100,y:100,width:80,height:24)
+        let point = CGPoint(x:frame.midX,y:frame.midY)
+        let origin = CGPoint(x:4,y:4)
+        for stop in 0...12 {
+            for kind in 0..<3 {
+                var calls = 0
+                var thrown = 0
+                let poster = Poster()
+                func tick() -> Bool { calls += 1; return !(kind == 0 && calls == stop) }
+                let outcome = await AgentPointer.runDoubleClick(at:point,poster:poster,live:{ tick() },
+                    recheck:{ calls += 1; if kind == 1 && calls == stop { thrown += 1; throw Boom() }; return !(kind == 2 && calls == stop) },
+                    changed:{ false },sleep:{ _ in tick() })
+                var held = false, paired = true
+                for event in poster.events {
+                    switch event {
+                    case .down: if held { paired = false }; held = true
+                    case .up(let at): if !held || at != point { paired = false }; held = false
+                    case .move: break
+                    }
+                }
+                count += 1
+                let tag = "double click stop \(stop) kind \(kind)"
+                expect(paired && !held,tag + ": a button was left held or an up was stray")
+                expect(poster.events.allSatisfy { if case .down(let at) = $0 { return frame.contains(at) }; return true },tag + ": a click left the control")
+                let downs = poster.events.filter { if case .down = $0 { return true }; return false }.count
+                expect(downs <= 2 && (outcome == .done) == (downs == 2),tag + ": outcome and clicks disagree")
+                expect(outcome != .refused || downs == 0,tag + ": refused after a click")
+            }
+        }
+        for stop in 0...6 {
+            for kind in 0..<2 {
+                var calls = 0
+                let poster = Poster()
+                func tick() -> Bool { calls += 1; return !(kind == 0 && calls == stop) }
+                _ = await AgentPointer.runHover(name:"Save",at:point,original:origin,poster:poster,live:{ tick() },
+                    recheck:{ calls += 1; if kind == 1 && calls == stop { throw Boom() }; return true },help:{ nil },sleep:{ _ in tick() })
+                count += 1
+                let tag = "hover stop \(stop) kind \(kind)"
+                let presses = poster.events.filter { if case .move = $0 { return false }; return true }
+                expect(presses.isEmpty,tag + ": a hover pressed a button")
+                if let first = poster.events.first, first == .move(point) { expect(poster.events.last == .move(origin),tag + ": the pointer was not put back") }
+            }
+        }
+        // The menu close: a menu that ignores everything is bounded and reported, one that closes is left alone after.
+        for ignores in 0..<4 {
+            var open = true, cancels = 0, escapes = 0
+            let result = await AgentPointer.closeMenu(isOpen:{ open },cancel:{ cancels += 1; if ignores == 0 { open = false } },
+                                                      escape:{ escapes += 1; if ignores == 1 { open = false } },sleep:{ _ in true },tries:4)
+            count += 1
+            expect(result == (ignores < 2 ? .closed : .stuck),"menu close ignoring \(ignores)")
+            expect(cancels == 1 && escapes <= 4,"menu close ignoring \(ignores): cancels \(cancels) escapes \(escapes)")
+        }
+        return count
+    }
+
+    static func releases() -> Int {
+        var count = 0
+        let frame = CGRect(x:10,y:10,width:100,height:20)
+        let items = [S.Element(role:.row,label:"",enabled:true,focused:false,frame:frame,source:.ax,path:[0])]
+        guard let shot = S(app:"Editor",bundle:"test.editor",pid:37,window:window,candidates:items,partial:false) else {
+            expect(false,"ledger fixture")
+            return count
+        }
+        let now = ContinuousClock.now
+        let hold = AgentPointer.Hold(bundle:"test.editor",pid:37,window:9,path:[0],frame:frame,role:.row,name:"x",titles:["Open"],openedAt:now)
+        for why in [AgentPointer.MenuLedger.Why.stop,.loopEnded,.otherStep,.targetChanged,.expired,.chosen] {
+            var ledger = AgentPointer.MenuLedger()
+            _ = ledger.open(hold)
+            let first = ledger.release(why), second = ledger.release(why)
+            count += 1
+            expect(first == hold && second == nil && ledger.released == [why],"menu ledger \(why) released once")
+        }
+        // Any step but a choose on the same control closes it, at every moment of its life.
+        for ageSeconds in [0,10,19,21,60] {
+            for op in ["press","hover","choose","done"] {
+                var ledger = AgentPointer.MenuLedger()
+                _ = ledger.open(hold)
+                let data = try! JSONSerialization.data(withJSONObject:op == "done" ? [shot.generation.uuidString,op,"ok"] :
+                                                        (op == "choose" ? [shot.generation.uuidString,op,0,"Open"] : [shot.generation.uuidString,op,0]))
+                let step = try! AgentStep.decode(data)
+                let admitted = ledger.admit(step,in:shot,now:now + .seconds(ageSeconds))
+                count += 1
+                let keeps = op == "choose" && ageSeconds <= 20
+                if keeps { expect(admitted == .choose(hold) && ledger.hold != nil,"ledger keeps for a choose at \(ageSeconds)") }
+                else { expect(ledger.hold == nil && ledger.released.count == 1,"ledger closes for \(op) at \(ageSeconds)") }
+            }
+        }
         return count
     }
 
     @MainActor static func main() async {
         var cases = 0
         let waitCases = await waits()
+        let releaseCases = releases() + (await clickStops())
         var stageCases:[String:Int] = [:]
         for sc in scenarios {
             // The clock scenario needs a fixed base so the undisturbed run repeats exactly.
@@ -315,8 +468,9 @@ import Foundation
         }
         expect(cases >= 200,"at least 200 cases (\(cases))")
         expect(waitCases >= 30,"at least 30 verification wait cases (\(waitCases))")
+        expect(releaseCases >= 30,"at least 30 release cases (\(releaseCases))")
         if failures.isEmpty {
-            print("Stop matrix: \(cases) cases across \(scenarios.count) scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and \(waitCases) verification wait cases, each cancelled with no later sample and any open menu closed")
+            print("Stop matrix: \(cases) cases across \(scenarios.count) scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and \(waitCases) verification wait cases, each cancelled with no later sample and any open menu closed, and \(releaseCases) pointer release cases, each leaving no button held and every open menu closed or reported")
         } else {
             for f in failures.prefix(40) { print("FAIL " + f) }
             print("Stop matrix: \(failures.count) failures")

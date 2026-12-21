@@ -297,7 +297,7 @@ func checkDriveSentences() {
         check(FileVoice.parse(phrase) == nil, "file near miss: " + phrase)
     }
     for phrase in DefaultCommand.catalogue {
-        if phrase.owner == .files || phrase.text.hasSuffix("desktop") {
+        if phrase.owner == .files || phrase.owner == .pointerSteps || phrase.text.hasSuffix("desktop") {
             check(DefaultCommand.parses(phrase), "listed and parses: " + phrase.text)
         }
     }

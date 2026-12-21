@@ -247,10 +247,14 @@ enum AgentWide {
         /// The focused element, and whether it is inside the bound window.
         var focus: Int?
         var focusInside: Bool?
+        /// The target's frame, as text, for a drag, a move or a nudge. Never a content value.
+        var moved: String?
+        /// Which rows are selected, as a process-local hash. Never a name.
+        var picked: String?
     }
 
     enum Effect: String, Sendable {
-        case gone, value, label, enabled, mark, closed, windows, sheet, popover, focus, menu
+        case gone, value, label, enabled, mark, closed, windows, sheet, popover, focus, menu, moved, selection
     }
 
     private static func changed<T: Equatable>(_ a: T?, _ b: T?) -> Bool {
@@ -275,6 +279,10 @@ enum AgentWide {
         if let a = before.windows, let b = after.windows, b > a { return .windows }
         if changed(before.sheets, after.sheets) { return .sheet }
         if changed(before.popovers, after.popovers) { return .popover }
+        if before.present != false, after.present != false {
+            if changed(before.moved, after.moved) { return .moved }
+            if changed(before.picked, after.picked) { return .selection }
+        }
         if after.focusInside == true, before.focus != nil, changed(before.focus, after.focus) { return .focus }
         return nil
     }
@@ -657,6 +665,13 @@ enum AgentWide {
             guard s.host == nil else { return .blocked }
             return max(base, .consequential)
         case .menu: return max(base, .consequential)
+        case .doublePress, .secondaryPress, .hover, .drag, .selectObject, .resizeObject, .nudge, .moveObject:
+            // Native, labelled targets only: a web page or a vision guess is never pointed at.
+            for index in [step.target, step.destination].compactMap({ $0 }) {
+                guard let item = s.element(s.id(index)), item.source == .ax, s.host == nil else { return .blocked }
+            }
+            // Arrow keys are keys: they are reviewed like a shortcut.
+            return step.op == .nudge || step.op == .moveObject ? max(base, .consequential) : base
         default: return base
         }
     }
@@ -723,7 +738,8 @@ enum AgentWide {
     /// from the snapshot and the same live inputs native reads. Stand-ins use
     /// it so they follow the executor's order: prepare, assess, review, permit.
     static func dispatchable(_ step: AgentStep, in s: ScreenSnapshot, wide: Bool, pack: AppPack? = nil,
-                             appleSigned: Bool = false, live: Live = Live()) -> Bool {
+                             appleSigned: Bool = false, live: Live = Live(), hold: AgentPointer.Hold? = nil,
+                             pointer: AgentPointer.Live = AgentPointer.Live()) -> Bool {
         let item = step.target.flatMap { s.element(s.id($0)) }
         let open = wide && live.english
         switch step.op {
@@ -767,7 +783,12 @@ enum AgentWide {
             case nil: return false
             }
         case .choose:
-            guard open, let item, item.source == .ax, item.role == .popup, let wanted = step.text else { return false }
+            guard open, let item, item.source == .ax, let wanted = step.text else { return false }
+            if item.role != .popup {
+                // The control whose context menu was just opened and held, and nothing else.
+                guard let hold, hold.matches(item, in: s) else { return false }
+                return AgentPointer.contextChoose(hold, wanted: wanted, live: nil).allowed
+            }
             let c = control(role: axRole(item.role), item: item, in: s, live: live)
             guard case .review = AgentReach.choose(c, wanted: wanted, current: live.popupValue) else { return false }
             return true
@@ -777,8 +798,11 @@ enum AgentWide {
             return true
         case .read, .readSelection, .describeScreen:
             return !DirectControl.isProtected(s.bundle) && !live.secure
-        case .doublePress, .secondaryPress, .hover, .drag, .pageZoom, .moveObject, .resizeObject, .nudge, .selectObject,
-             .missionControl, .readPage, .lookupManual, .recallRoutine:
+        case .doublePress, .secondaryPress, .hover, .drag, .moveObject, .resizeObject, .nudge, .selectObject:
+            // Each goes through core/AgentPointer.swift. Resize is always refused there with its reason.
+            guard open, !refusedApp(s.bundle) else { return false }
+            return AgentPointer.dispatchable(step, in: s, pack: pack, hold: nil, live: pointer)
+        case .pageZoom, .missionControl, .readPage, .lookupManual, .recallRoutine:
             // No guarded agent path exists for these, so the executor refuses them, key on or off.
             return false
         default:

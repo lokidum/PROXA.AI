@@ -93,7 +93,9 @@ import Carbon
                 if records, case .verified = result { capture.record(step, in: screen) }
                 switch result {
                 case .verified(let detail): return .verified(detail)
-                case .refused: return .refused
+                case .refused:
+                    if let why = app.agentExecutor.refusal { app.bubble.showRetryCue(why, duration: .seconds(4)) }
+                    return .refused
                 case .uncertain: return .uncertain
                 case .cancelled: return .cancelled
                 case .unverified(let note): return .unverified(note)
@@ -105,6 +107,8 @@ import Carbon
             // Stop, task cancellation or the original authorisation failing. Any rebuilt live check must keep both.
             cancelled: { !valid() || Task.isCancelled })
         let result = await AgentPlanLoop.run(goal: goal, answer: answer, shown: shown, effects: effects)
+        // A context menu a right click opened is closed when the loop ends, whatever ended it.
+        app.agentExecutor.loopEnded()
         // A cloud planner that ended without an answer says so plainly, so the task never ends silently.
         if let cloudStop, result.reason == .refused || result.reason == .cancelled, valid() { app.bubble.showRetryCue(cloudStop.message, duration: .seconds(4)) }
         // Bound to the context current when the loop ended, which is where any question was asked.

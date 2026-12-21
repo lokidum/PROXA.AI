@@ -1220,11 +1220,36 @@ import Foundation
                  reply:{ wire($0,"openURL",["https://example.org"]) },expect:.refused),
             Goal(name:"open a file address is not a step",goal:"Proxa open example org",
                  reply:{ wire($0,"openURL",["file:///etc/passwd"]) },expect:.abstained,check:{ w,r in w.performed.isEmpty && w.prompts.count == 2 }),
-            // No guarded agent path exists for these. They stay refused, key on or off.
-            Goal(name:"double press stays refused",goal:"Proxa double click the list",reply:step("doublePress") { [at($0,"List")] },expect:.refused),
-            Goal(name:"secondary press stays refused",goal:"Proxa right click the list",reply:step("secondaryPress") { [at($0,"List")] },expect:.refused),
-            Goal(name:"hover stays refused",goal:"Proxa hover over back",reply:step("hover") { [at($0,"Back")] },expect:.refused),
-            Goal(name:"drag stays refused",goal:"Proxa drag it",reply:step("drag") { [at($0,"Back"),at($0,"List")] },expect:.refused)
+            // The pointer steps (core/AgentPointer.swift). A list is not a control they act on, so those stay refused.
+            Goal(name:"double press on a list stays refused",goal:"Proxa double click the list",reply:step("doublePress") { [at($0,"List")] },expect:.refused),
+            Goal(name:"secondary press on a list stays refused",goal:"Proxa right click the list",reply:step("secondaryPress") { [at($0,"List")] },expect:.refused),
+            Goal(name:"double press on a button stays refused",goal:"Proxa double click back",reply:step("doublePress") { [at($0,"Back")] },
+                 expect:.refused,op:.doublePress),
+            Goal(name:"double press on a link is reviewed",goal:"Proxa double click home",items:[(.link,"Home"),(.button,"Back")],
+                 reply:step("doublePress") { [at($0,"Home")] },expect:.reviewed,op:.doublePress,target:"Home"),
+            Goal(name:"double press with the key off is refused",goal:"Proxa double click back",wide:false,
+                 reply:step("doublePress") { [at($0,"Back")] },expect:.refused,op:.doublePress),
+            Goal(name:"right click on a button opens its menu",goal:"Proxa right click back",reply:step("secondaryPress") { [at($0,"Back")] },
+                 expect:.ran,op:.secondaryPress,target:"Back"),
+            Goal(name:"hover over a button reads",goal:"Proxa hover over back",reply:step("hover") { [at($0,"Back")] },
+                 expect:.ran,op:.hover,target:"Back"),
+            Goal(name:"hover with the key off is refused",goal:"Proxa hover over back",wide:false,
+                 reply:step("hover") { [at($0,"Back")] },expect:.refused,op:.hover),
+            Goal(name:"drag a button onto a list stays refused",goal:"Proxa drag it",reply:step("drag") { [at($0,"Back"),at($0,"List")] },expect:.refused),
+            Goal(name:"drag a button onto a button stays refused",goal:"Proxa drag it",items:[(.button,"Inbox"),(.button,"Drafts")],
+                 reply:step("drag") { [at($0,"Inbox"),at($0,"Drafts")] },expect:.refused,op:.drag),
+            Goal(name:"drag a tab onto a tab stays refused",goal:"Proxa drag it",items:[(.tab,"Inbox"),(.tab,"Drafts")],
+                 reply:step("drag") { [at($0,"Inbox"),at($0,"Drafts")] },expect:.refused,op:.drag),
+            Goal(name:"drag onto the Bin is refused",goal:"Proxa drag it",items:[(.button,"Inbox"),(.button,"Bin")],
+                 reply:step("drag") { [at($0,"Inbox"),at($0,"Bin")] },expect:.refused,op:.drag),
+            Goal(name:"drag a slider along its track",goal:"Proxa lower the volume",items:[(.slider,"Volume"),(.button,"Back")],
+                 reply:{ wire($0,"drag",[at($0,"Volume"),"offset",40,0]) },expect:.ran,op:.drag,target:"Volume"),
+            Goal(name:"drag a slider off its track is reviewed or refused",goal:"Proxa lower the volume",items:[(.slider,"Volume"),(.button,"Back")],
+                 reply:{ wire($0,"drag",[at($0,"Volume"),"offset",0,40]) },expect:.refused,op:.drag),
+            Goal(name:"resize is refused",goal:"Proxa resize it",items:[(.row,""),(.button,"Back")],
+                 reply:{ wire($0,"resizeObject",[0,"right",20]) },expect:.refused,op:.resizeObject),
+            Goal(name:"nudge with no pack flag is refused",goal:"Proxa nudge it",items:[(.row,""),(.button,"Back")],
+                 reply:{ wire($0,"nudge",[0,"left",2]) },expect:.refused,op:.nudge)
         ]
         for g in goals {
             let first = screen(g.items,focused:g.items.firstIndex { $0.0 == .field })

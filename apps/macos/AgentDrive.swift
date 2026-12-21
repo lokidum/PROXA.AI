@@ -44,6 +44,22 @@ import AppKit
                 request = (step.op,step.arguments)
             }
         }
+        // "Double click budget", "right click budget" and "pick two" (after a right click). The person named the
+        // control themselves, so these work with every switch off. Double click always shows a card.
+        var pointerSaid:PointerVoice.Request?
+        var pickNumber:Int?
+        if request == nil {
+            if let said = PointerVoice.parse(command) {
+                pointerSaid = said
+                source = .spoken
+                request = (said.kind == .doubleClick ? .doublePress : .secondaryPress,[])
+            } else if let number = PointerVoice.pick(command), agentExecutor.pointerMac.holding?.spoken == true {
+                pickNumber = number
+                source = .spoken
+                request = (.choose,[])
+            }
+        }
+        let pointerFixed = pointerSaid != nil || pickNumber != nil
         #if DEBUG
         if lower.hasPrefix("run step ") {
             let suffix = String(command.dropFirst(9))
@@ -64,13 +80,13 @@ import AppKit
             bubble.showRetryCue("Focus a supported window and repeat")
             return true
         }
-        if fixed != nil, DirectControl.isProtected(origin.bundle) {
+        if fixed != nil || pointerFixed, DirectControl.isProtected(origin.bundle) {
             // Said before any snapshot is read, so a protected app is never looked into to explain the refusal.
             waitForDrive()
             spokenCue(DefaultCommand.privateApp)
             return true
         }
-        if fixed != nil, origin.bundle.lowercased() == "com.apple.safari" {
+        if fixed != nil || pointerFixed, origin.bundle.lowercased() == "com.apple.safari" {
             waitForDrive()
             spokenCue(DefaultCommand.safariRefusal)
             return true
@@ -128,9 +144,28 @@ import AppKit
             }
             let viewOnly = fixed != nil && request.0 != .scroll && ScreenPrivacy.isViewOnly(request.0)
             guard valid(), let snapshot = await SnapshotReader.forAction(request.0,origin:origin,binding:binding,onset:onset,viewOnly:viewOnly),
-                  valid(), var step = try? AgentStep.local(request.0,request.1,in:snapshot) else {
+                  valid() else {
                 if !Task.isCancelled { self.bubble.showRetryCue("I couldn’t verify this window") }
                 return
+            }
+            var step:AgentStep
+            if pointerFixed {
+                // Bind the control first (by its live name, or the menu held), then build the step with its index.
+                if pointerSaid?.kind == .rightClick, let why = AgentPointer.appRefusal(.secondaryPress,bundle:snapshot.bundle) {
+                    return self.spokenCue(why)
+                }
+                let names = AgentPointerMac.liveNames(in:snapshot,origin:origin,onset:onset)
+                switch PointerVoice.plan(command,in:snapshot,names:names,hold:self.agentExecutor.pointerMac.holding) {
+                case .none: return self.spokenCue(PointerVoice.pickLost)
+                case .say(let text): return self.spokenCue(text)
+                case .step(let bound): step = bound
+                }
+            } else {
+                guard let bound = try? AgentStep.local(request.0,request.1,in:snapshot) else {
+                    if !Task.isCancelled { self.bubble.showRetryCue("I couldn’t verify this window") }
+                    return
+                }
+                step = bound
             }
             if request.0 == .scroll, fixed != nil {
                 // The one focused or only native scroll area, or nothing. Web pages have none to bind.
@@ -140,11 +175,15 @@ import AppKit
                 step = bound
             }
             let outcome = await AgentSearch.$spokenList.withValue(spoken) {
-                await self.agentExecutor.perform(step,screen:snapshot,origin:origin,binding:binding,
-                                                          onset:onset,app:self,authorised:valid,source:source)
+                await AgentPointerMac.$spokenName.withValue(pointerSaid?.name) {
+                    await self.agentExecutor.perform(step,screen:snapshot,origin:origin,binding:binding,
+                                                     onset:onset,app:self,authorised:valid,source:source)
+                }
             }
             guard valid(), outcome != .cancelled else { return }
-            if fixed != nil { self.spokenCue(outcome.message) } else { self.bubble.showRetryCue(outcome.message) }
+            var said = outcome.message
+            if outcome == .refused, let why = self.agentExecutor.refusal { said = why }
+            if fixed != nil || pointerFixed { self.spokenCue(said) } else { self.bubble.showRetryCue(said) }
         }
         return true
     }
