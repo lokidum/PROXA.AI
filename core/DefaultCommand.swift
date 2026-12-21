@@ -1,0 +1,240 @@
+import Foundation
+
+/// Fixed spoken commands that work in the default build, with every experimental switch off. The grammar is
+/// exact: lower case words after the wake name, nothing before, after or between them. A near miss is nil.
+/// Nothing here reads a screen or acts. Native code maps a command onto an existing guarded step, and the
+/// help list is generated from the same tables, so the list cannot drift from what parses.
+enum DefaultCommand: Equatable, Sendable {
+    enum Scroll: Equatable, Sendable { case top, bottom, left, right, pageUp, pageDown, upALot, downALot }
+    enum Zoom: String, Equatable, Sendable { case zoomIn = "in", zoomOut = "out", actualSize = "actual" }
+    enum Window: Equatable, Sendable { case minimise, fullScreen, exitFullScreen, close }
+
+    case scroll(Scroll), zoom(Zoom), switchTo(String), window(Window), help
+
+    /// A plain sideways nudge matches the wheel step of "scroll up". A lot is four of them.
+    static let plainPoints = 360
+    static let lotPoints = 1440
+
+    // MARK: Wording
+
+    static let noZoom = "This app has no zoom command I can find."
+    static let zoomSent = "Zoom command sent"
+    static let zoomUnseen = "I used the zoom command but cannot see whether the view changed"
+    static let noScrollArea = "I can’t find one scroll area to move. In a web page, say scroll up or scroll down."
+    static let privateApp = "Proxa does not act in this app for that, to keep what is in it private."
+    static let noSuchApp = "I can’t find that app."
+    static let guideSwitchOff = "Guided walkthroughs need the Guide loop switch in Settings, Experimental. I can teach the built-in lessons now."
+
+    static func notOpen(_ name: String) -> String { name + " is not open. Say “Proxa, open " + name + "”." }
+    static func alreadyFront(_ name: String) -> String { name + " is already in front." }
+
+    // MARK: Grammar
+
+    enum Topic: String, CaseIterable, Sendable {
+        case openAndSwitch = "Open and switch", windows = "Windows", click = "Click", scroll = "Scroll"
+        case zoom = "Zoom", search = "Search", dictation = "Dictation", guide = "Guide", meeting = "Meeting", stop = "Stop"
+    }
+
+    struct Entry: Sendable {
+        let text: String
+        let command: DefaultCommand
+        let topic: Topic
+        /// The one spelling the help list shows. Other spellings still parse.
+        let listed: Bool
+        init(_ text: String, _ command: DefaultCommand, _ topic: Topic, listed: Bool = false) {
+            self.text = text
+            self.command = command
+            self.topic = topic
+            self.listed = listed
+        }
+    }
+
+    static let fixed: [Entry] = [
+        Entry("scroll to top", .scroll(.top), .scroll, listed: true),
+        Entry("scroll to the top", .scroll(.top), .scroll),
+        Entry("scroll to bottom", .scroll(.bottom), .scroll, listed: true),
+        Entry("scroll to the bottom", .scroll(.bottom), .scroll),
+        Entry("scroll left", .scroll(.left), .scroll, listed: true),
+        Entry("scroll right", .scroll(.right), .scroll, listed: true),
+        Entry("page up", .scroll(.pageUp), .scroll, listed: true),
+        Entry("page down", .scroll(.pageDown), .scroll, listed: true),
+        Entry("scroll up a lot", .scroll(.upALot), .scroll, listed: true),
+        Entry("scroll down a lot", .scroll(.downALot), .scroll, listed: true),
+        Entry("zoom in", .zoom(.zoomIn), .zoom, listed: true),
+        Entry("zoom out", .zoom(.zoomOut), .zoom, listed: true),
+        Entry("actual size", .zoom(.actualSize), .zoom, listed: true),
+        Entry("minimise window", .window(.minimise), .windows, listed: true),
+        Entry("minimize window", .window(.minimise), .windows),
+        Entry("full screen", .window(.fullScreen), .windows, listed: true),
+        Entry("exit full screen", .window(.exitFullScreen), .windows, listed: true),
+        Entry("close window", .window(.close), .windows, listed: true)
+    ]
+
+    private static let helpPhrases = ["help", "what can i say", "show commands", "commands"]
+
+    /// True for the exact help phrases. Reading a list never acts, so the caller may allow it without a wake name.
+    static func helpRequest(_ raw: String) -> Bool {
+        guard let words = normal(raw) else { return false }
+        return helpPhrases.contains(words)
+    }
+
+    private static func normal(_ raw: String) -> String? {
+        guard raw.utf8.count <= 96, raw.utf8.allSatisfy({ (32...126).contains($0) }) else { return nil }
+        let words = Command.normal(raw)
+        return words.isEmpty ? nil : words
+    }
+
+    /// Words that start an app name this grammar must leave alone: the desktop commands and the two-step route.
+    private static let notAnApp: Set<String> = ["the", "next", "previous", "my", "other", "desktop", "desktops", "space", "spaces", "proxa"]
+
+    /// A spoken app name. Plain letters, digits and a few marks, up to four words, no compound request.
+    static func appName(_ raw: String) -> String? {
+        let name = raw.lowercased()
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " +&'-"))
+        guard (1...40).contains(name.utf8.count), name == name.trimmingCharacters(in: .whitespaces),
+              name.unicodeScalars.allSatisfy(allowed.contains), !name.contains("  ") else { return nil }
+        let words = name.split(separator: " ").map(String.init)
+        guard let first = words.first, words.count <= 4, !notAnApp.contains(first),
+              !words.contains("then"), !words.contains("and") else { return nil }
+        return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
+    static func parse(_ raw: String) -> DefaultCommand? {
+        guard let words = normal(raw) else { return nil }
+        if helpPhrases.contains(words) { return .help }
+        if let entry = fixed.first(where: { $0.text == words }) { return entry.command }
+        let prefix = "switch to "
+        guard words.hasPrefix(prefix), let name = appName(String(words.dropFirst(prefix.count))) else { return nil }
+        return .switchTo(name)
+    }
+
+    // MARK: Native steps
+
+    /// The agent step this command means, as an operation and its arguments (no generation yet). Help has none.
+    var step: (op: AgentStep.Op, arguments: [Any])? {
+        switch self {
+        case .scroll(let kind):
+            switch kind {
+            case .top: return (.scroll, ["up", "top"])
+            case .bottom: return (.scroll, ["down", "bottom"])
+            case .left: return (.scroll, ["left", Self.plainPoints])
+            case .right: return (.scroll, ["right", Self.plainPoints])
+            case .pageUp: return (.scroll, ["up", "page"])
+            case .pageDown: return (.scroll, ["down", "page"])
+            case .upALot: return (.scroll, ["up", Self.lotPoints])
+            case .downALot: return (.scroll, ["down", Self.lotPoints])
+            }
+        case .zoom(let kind): return (.zoom, [kind.rawValue])
+        case .switchTo(let name): return (.switchTo, [name])
+        case .window(let kind):
+            switch kind {
+            case .minimise: return (.minimise, [])
+            case .fullScreen: return (.fullScreen, [])
+            case .exitFullScreen: return (.fullScreen, ["exit"])
+            case .close: return (.closeWindow, [])
+            }
+        case .help: return nil
+        }
+    }
+
+    /// A menu or shortcut step that is exactly one of the zoom routes for this app's pack. Only a zoom command
+    /// said by the person may take these two operations without a card, and only on these routes.
+    static func isZoomRoute(_ step: AgentStep, pack: AppPack?) -> Bool {
+        for word in ["in", "out", "actual"] {
+            if step.op == .menu, AgentReach.zoomPaths(word, pack: pack).contains(step.path) { return true }
+            if step.op == .key, let text = step.text, AgentReach.zoomShortcut(word, pack: pack) == text { return true }
+        }
+        return false
+    }
+
+    // MARK: The help list
+
+    /// Which grammar owns a listed phrase, so a test can check it with that grammar.
+    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop }
+
+    struct Phrase: Sendable {
+        let text: String
+        let owner: Owner
+        let topic: Topic
+    }
+
+    /// Listed phrases that other grammars own. Each one works in Self drive with every switch off.
+    private static let others: [Phrase] = [
+        Phrase(text: "open Mail", owner: .navigation, topic: .openAndSwitch),
+        Phrase(text: "switch to Mail", owner: .fixed, topic: .openAndSwitch),
+        Phrase(text: "move window left", owner: .window, topic: .windows),
+        Phrase(text: "next window", owner: .window, topic: .windows),
+        Phrase(text: "click", owner: .direct, topic: .click),
+        Phrase(text: "click the back button", owner: .direct, topic: .click),
+        Phrase(text: "show grid", owner: .pointer, topic: .click),
+        Phrase(text: "scroll up", owner: .direct, topic: .scroll),
+        Phrase(text: "scroll down", owner: .direct, topic: .scroll),
+        Phrase(text: "search for coastal walks", owner: .navigation, topic: .search),
+        Phrase(text: "write an email the meeting starts at nine", owner: .writing, topic: .dictation),
+        Phrase(text: "make a note meeting on Tuesday", owner: .draft, topic: .dictation),
+        Phrase(text: "guide me through Chrome", owner: .guide, topic: .guide),
+        Phrase(text: "stop", owner: .stop, topic: .stop)
+    ]
+
+    /// Every listed phrase, in the order of `Topic.allCases`, fixed ones first inside each topic.
+    static var catalogue: [Phrase] {
+        var found = [Phrase]()
+        for topic in Topic.allCases {
+            found += fixed.filter { $0.topic == topic && $0.listed }.map { Phrase(text: $0.text, owner: .fixed, topic: topic) }
+            found += others.filter { $0.topic == topic }
+        }
+        return found
+    }
+
+    /// The topic's note for a topic with no spoken phrase in this build.
+    static func note(_ topic: Topic) -> String? {
+        topic == .meeting ? "Choose Meeting in the panel to start captions. Speech from a call never runs a command." : nil
+    }
+
+    /// Whether the phrase's own grammar accepts it. The help list is only ever made of phrases that do.
+    static func parses(_ phrase: Phrase) -> Bool {
+        switch phrase.owner {
+        case .fixed: return parse(phrase.text) != nil
+        case .window: return AgentCommand.window(phrase.text) != nil
+        case .direct: return DirectControl.parse(phrase.text) != nil
+        case .pointer: return PointerCommand.parse(phrase.text) != nil
+        case .navigation: return ActionPolicy.navigation(phrase.text) != nil
+        case .writing: return DriveWriting.parse(phrase.text, bundle: nil) != nil
+        case .draft:
+            guard let edit = DriveDraftEdit.parse(phrase.text) else { return false }
+            return edit != .invalid
+        case .guide: return GuideGoal.goal(from: phrase.text) != nil
+        case .stop: return Command.parse(phrase.text) == .stop
+        }
+    }
+
+    /// Phrases per topic for the on-screen list.
+    static func lines() -> [(title: String, text: String)] {
+        let all = catalogue.filter(parses)
+        return Topic.allCases.compactMap { topic in
+            let phrases = all.filter { $0.topic == topic }.map(\.text)
+            if !phrases.isEmpty { return (topic.rawValue, phrases.joined(separator: " · ")) }
+            return note(topic).map { (topic.rawValue, $0) }
+        }
+    }
+
+    /// One short sentence for the result line and the announcement: the first phrase of each topic.
+    static func shortHelp() -> String {
+        let all = catalogue.filter(parses)
+        let firsts = Topic.allCases.compactMap { topic in all.first(where: { $0.topic == topic })?.text }
+        return "You can say: " + firsts.joined(separator: ", ") + "."
+    }
+}
+
+/// The start of a guide request. Shared by the app and the help list so the two cannot disagree.
+enum GuideGoal {
+    static let starters = ["guide me to ", "guide me through ", "guide me ", "walk me through "]
+
+    /// The goal in a spoken request, or nil when the phrase is not a guide request.
+    static func goal(from addressed: String) -> String? {
+        let key = Command.normal(addressed)
+        guard let prefix = starters.first(where: key.hasPrefix) else { return nil }
+        let rest = String(addressed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? nil : rest
+    }
+}

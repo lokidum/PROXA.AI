@@ -137,9 +137,12 @@ struct AgentStep: Codable, Equatable, Sendable {
 
         let directions = ["up","down","left","right"]
         switch op {
-        case .listApps, .minimise, .zoomWindow, .fullScreen, .closeWindow, .nextWindow,
+        case .listApps, .minimise, .zoomWindow, .closeWindow, .nextWindow,
              .missionControl, .pageZoom, .revealInFinder, .readPage, .describeScreen, .readSelection, .undo:
             break
+        case .fullScreen:
+            // Entering takes no argument. "exit" leaves full screen.
+            if !tuple.isAtEnd { _ = try word(["exit"]) }
         case .open, .quit, .hide, .switchTo:
             let app = try string(128)
             guard !app.contains(where:{ "/\\:".contains($0) }), app != ".", app != ".." else { throw Failure.invalid }

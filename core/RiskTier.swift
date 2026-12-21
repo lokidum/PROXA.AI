@@ -73,6 +73,8 @@ struct AgentEvidence {
     var fieldRisk:RiskTier?
     var verifiedWindowRestore = false
     var resolvedResource = false
+    /// Set only for a fixed spoken command that needs the window and nothing inside it (a zoom, a switch of app).
+    var windowOnlyOK = false
 }
 
 extension RiskTier {
@@ -80,7 +82,7 @@ extension RiskTier {
     /// where applicable, a separate, expiring human decision.
     static func assess(_ step:AgentStep, in snapshot:ScreenSnapshot, evidence e:AgentEvidence,
                        now:ContinuousClock.Instant = .now) -> Self {
-        guard !snapshot.windowOnly || step.op.usesWindowFrame,
+        guard !snapshot.windowOnly || step.op.usesWindowFrame || e.windowOnlyOK,
               e.proposal == step, step.generation == snapshot.generation,
               e.pid == snapshot.pid, e.bundle == snapshot.bundle, e.window == snapshot.window,
               !e.secureInput, e.context != .blocked, e.gate.accepts(e.token),

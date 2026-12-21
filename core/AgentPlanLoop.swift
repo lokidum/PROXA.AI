@@ -15,6 +15,8 @@ enum AgentOutcome: Equatable, Sendable {
 /// `RoutineReplay` at that step can make its ticket.
 enum AgentStepSource: Equatable, Sendable {
     case person
+    /// A fixed command phrase the person said (core/DefaultCommand.swift). Never a model, a screen or a saved routine.
+    case spoken
     case planner(grounded: Bool, until: ContinuousClock.Instant)
     case routine(RoutineReplay.Ticket)
 }

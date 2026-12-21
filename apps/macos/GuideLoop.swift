@@ -35,15 +35,10 @@ import Carbon
 
     var active: Bool { lessonID != nil && session?.active == true }
 
-    static let starters = ["guide me to ", "guide me through ", "guide me ", "walk me through "]
+    static let starters = GuideGoal.starters
 
     /// The goal in a spoken request, or nil when the phrase is not a guide request.
-    static func goal(from addressed: String) -> String? {
-        let key = Command.normal(addressed)
-        guard let prefix = starters.first(where: key.hasPrefix) else { return nil }
-        let rest = String(addressed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return rest.isEmpty ? nil : rest
-    }
+    static func goal(from addressed: String) -> String? { GuideGoal.goal(from: addressed) }
 
     /// End the lesson now and forget any parked one. Stop, sleep and leaving Drive come here.
     func cancel() {

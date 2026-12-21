@@ -3,7 +3,8 @@ import Foundation
 extension AgentStep.Op {
     var usesWindowFrame:Bool {
         switch self {
-        case .closeWindow,.nextWindow,.chooseWindow,.moveWindow,.resizeWindow,.zoomWindow,.moveToDisplay,.undo: return true
+        case .closeWindow,.nextWindow,.chooseWindow,.moveWindow,.resizeWindow,.zoomWindow,.moveToDisplay,.undo,
+             .minimise,.fullScreen: return true
         default: return false
         }
     }
