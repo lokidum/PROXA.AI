@@ -2,6 +2,8 @@
 
 21 December 2026 · Local founder build
 
+**Status.** This is a local founder build and is not ready for public download. Almost every feature below was checked by `./test.sh`, generated fixtures or reading code, not by a person using a real Mac. What has and has not been run, and what is still missing, is in [docs/Readiness.md](docs/Readiness.md). The hands-on checks a person needs to run are in [docs/ManualTests.md](docs/ManualTests.md). Every experimental switch is off by default.
+
 Try **Proxa, move this window left** in Self-drive, then **Proxa, undo window change**. [Supported windows and local file search](docs/Drive.md#move-and-restore-a-window)
 
 Try **Proxa, describe this window** in Drive for a read-only control summary. [How it works](docs/Drive.md#describe-this-window)

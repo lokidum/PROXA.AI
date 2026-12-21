@@ -100,6 +100,8 @@ Said in a protected app, every fixed command answers “Proxa does not act in th
 
 **Meetings, Automated.** Captions use the microphone plus one call app you choose, need local English speech on macOS 26 or later, stop at 15 minutes or 7,500 units, and save no audio. No live meeting, call app or call audio has been tested (`docs/Meetings.md`, `docs/ManualTests.md` Meetings). The "Live captions" panel is separate and uses a private Core Audio tap of Mac audio excluding Proxa. The same applies to every row.
 
+**Meeting record by voice, Experimental in part.** The Record view has a “Listen for a command” button in every build (no switch, nothing listens until you click it). “Proxa, delete this meeting” only shows Keep and Delete now, and a click deletes. “Proxa, draft the follow-up email” and “Proxa, add those actions to Reminders” need Act on a finished meeting (`proxa.meeting.followup`), which needs Agent and Meeting commands, and they also say so in words unless Carry on after a switch and Wider actions are on (`docs/Meetings.md`). Automated only. Never run with a microphone or a real meeting. The goal tells the agent not to send, and a press on a Send control needs a review card. Composing an email end to end is not proven.
+
 ## What Proxa will not do
 
 From the code, not from intent.

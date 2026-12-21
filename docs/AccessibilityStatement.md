@@ -17,6 +17,8 @@ Supported today:
 - **The X button.** Stops pending work.
 - **Switch scanning, in one place.** Scanning of the numbered app and window choosers uses a single bare Space key as the switch, only while the Proxa panel is in front (`apps/macos/SwitchInput.swift`). A press selects the highlighted row. Only simulated key events have been tested. No physical switch has been used.
 - **Reduce Motion and contrast.** Layouts have previews for increased contrast, reduced motion and the largest text sizes. These were not checked with real assistive use.
+- **Fixed default commands and a help list.** With every experimental switch off, Drive takes scroll, page, zoom, switch to an app, minimise, full screen and close window (with a card), and “Proxa, help” shows and announces a short list. Not run on a real Mac or with VoiceOver.
+- **A click-opened listener on the meeting Record view.** “Listen for a command” in the Record view opens one short capture when clicked. Its listening state is a word and a symbol. Not run with a real microphone.
 - **State shown without colour.** The experimental "Show state in words" switch shows each state as a word and a shape.
 
 Not yet supported:
@@ -24,7 +26,7 @@ Not yet supported:
 - Gaze or eye tracking.
 - A head pointer.
 - Custom push-to-talk keys. The shortcuts are fixed.
-- Always-listening wake. The switch ("Always listen for Proxa") now listens with an on-device armer, but it has not been tested with a real microphone, VoiceOver or Voice Control running at the same time.
+- Always-listening wake as something tested. The experimental switch ("Always listen for Proxa") now listens with an on-device armer, but it has not been tested with a real microphone, VoiceOver or Voice Control running at the same time.
 - Speaker identification in meetings.
 
 ## Known barriers
