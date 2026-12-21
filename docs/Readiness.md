@@ -14,6 +14,252 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 | Security, onboarding and field acceptance | 15 | 0 | Red team, independent setup and three external testers |
 | **Total** | **100** | **46** | **54 points remaining** |
 
+**Score: 46/100, unchanged.** Reason: the thirteen pieces that landed since build 127 (list below) were checked by `./test.sh`, fixtures and reading code only, and no hands-on gate was run by a person on a real Mac, so no row of the table moved. Update this record when a capability or its acceptance evidence changes. Include the current percentage and remaining estimate in every build report, even when the score stays unchanged. The older per-version notes are kept at the end, under "Score history".
+
+## Current state
+
+22 December 2026. Proxa 0.119.2, build 127 (`apps/macos/Info.plist`), `main` at `b17d4bb`. The installed app was last recorded at 0.112.0 and was not touched. Nothing here is released or installed. **Nothing has been verified on a live Mac** apart from the few items under "The only real-Mac evidence" below: no new microphone session, no Accessibility grant to the new code, no real app driven by it, no Keychain prompt, no signed build, no outside tester. "Automated only" means `./test.sh`, generated audio, synthetic Accessibility fixtures or reading code, and no person has seen it work.
+
+### What landed in the last round
+
+Thirteen pieces, all automated only. The hands-on block for each is in `docs/ManualTests.md`, in the section named, with a Result line to fill in.
+
+| Piece | Switch | Code | Hands-on block |
+| --- | --- | --- | --- |
+| Email by voice | `proxa.dictation.email` | `core/EmailCompose.swift`, `apps/macos/EmailComposeFlow.swift` | "Dictation by app", Email by voice |
+| Speaker turns (You and Others) and saved meetings, with the re-save, retention prompt, shared key, clock guard and echo label fixes | None. Save is the person's choice each time | `core/MeetingArchive.swift`, `core/MeetingRecord.swift`, `docs/Meetings.md` | "Meetings", item 15 |
+| Numbers on any window | None for native apps. `proxa.numbers.web` to press a web number | `core/NumberOverlay.swift` | "Numbers on any window" |
+| Pointer steps: double click and right click by name, pick, hover, slider move; general drag refused | None for the spoken forms. Agent and Wider actions for planner steps | `core/AgentPointer.swift`, `apps/macos/AgentPointerNative.swift` | "Pointer steps" |
+| Encrypted saved spellings, with a checked move from `vocabulary.json` | None | `core/VocabularyStore.swift`, `apps/macos/MemoryStore.swift` | "Always on and memory", "Saved spellings in the encrypted store" |
+| In-app updates from GitHub Releases | None. Checking is on by default, installing needs a click. Beta releases are opt-in | `core/UpdateCheck.swift`, `core/UpdateManifest.swift`, `apps/macos/Updater.swift`, `apps/macos/UpdateController.swift` | "Updates" |
+| Next app, previous app, Mission Control, numbered desktops | None | `core/AppCycle.swift`, `core/MissionControl.swift`, `core/DesktopJump.swift`, `apps/macos/AppCycleFlow.swift` | "Next app, Mission Control and numbered desktops" |
+| Hands-free first run: say the name, Stop practice, one switch scanning | None | `core/FirstRun.swift`, `core/FirstRunPractice.swift`, `apps/macos/FirstRunFlow.swift` | "Permissions and recovery" |
+| Head and eye pointer: smoothed fixation, click that, press that, dwell to click | `proxa.pointer.dwell` for dwell only | `core/GazeEngine.swift`, `core/GazePointer.swift`, `core/GazeRules.swift`, `apps/macos/GazeFlow.swift` | "Head and eye pointer" |
+| Use Proxa in Safari | `proxa.browser.safari` | `core/SafariWeb.swift` | "Safari (Use Proxa in Safari)" |
+| Insert dictation into web text boxes (Chrome, and Safari with its key on) | `proxa.dictation.insert.web`, under `proxa.dictation.insert` | `core/WebFieldInsert.swift` | "Dictation by app", "Web text boxes in Chrome" |
+| App knowledge as data: bundled packs, user notes, pack recipes, move and resize objects, legacy flow keys | `proxa.canvas.objects`. Three legacy keys default on | `packs/apps/*.json`, `core/PackRegistry.swift`, `core/PackRecipe.swift` | "App knowledge packs", "Pointer steps" |
+| Scroll to the top or bottom, read this page aloud (`readPage`), `lookupManual` | `proxa.page.read` for reading | `core/ScrollEnd.swift`, `core/PageText.swift`, `core/PrivateWindow.swift`, `core/ManualLookup.swift` | "Scroll to an edge, read this page and manual lookup" |
+
+### The only real-Mac evidence
+
+Small, scoped and dated, from the score history below and `docs/Build.md`: a voice run of the pointer grid, Stop and a Chrome search (0.21.0); a spoken Chrome search and pointer movement on the installed build 116 (20 December 2026); window move and restore on a disposable Finder window and a Notes toolbar search by a DEBUG harness (builds 124 and 125); a read-only planner trial in Finder and TextEdit (21 December 2026, five of six Finder goals and three of three TextEdit goals gave the expected step, the Finder search goal failed, the Chrome row failed and the Notes row stopped, none re-run). None of this covers the thirteen pieces above.
+
+### A. What works with every switch off
+
+This is what a person who downloads Proxa gets. Every item is automated only unless the line above says otherwise.
+
+- Stop: "Proxa stop", the X button and Option Escape always cancel pending work. Physical Stop latency is not measured. A press already sent to another app cannot be recalled.
+- First run: eight steps and a closing page, by voice, keyboard or one switch, resuming after a quit. Permissions are only ever granted by the person in the macOS window.
+- Fixed Drive commands: open an app, switch to an app, windows, click and the pointer grid, a Chrome search, opening Canva pages.
+- Default commands in the listed apps: scroll up, down, left, right, page up and down, "a lot", scroll to the top or bottom, zoom in, out and actual size, switch to an app, minimise, full screen, exit full screen, close window (always behind a card) and the help list. Chrome and the other apps are refused where `docs/Support.md` says so.
+- Numbers on any window: "show numbers", "click 14", hide, next and previous numbers, in native apps. Notes, Mail, Messages, Calendar, Reminders and protected apps are refused.
+- Pointer by name: "double click <name>" (always a card), "right click <name>" then "pick <number>" (a card). General dragging is refused.
+- Next app, previous app, Mission Control (open only), show all windows, "desktop 3", next and previous desktop.
+- Head and eye pointer without dwell: "click that", "press that", "what's this", "rest" and "resume".
+- Dictation into Proxa's own draft: shaping by app, spoken overrides, vocabulary, snippets, "show wordings", "undo draft", and "insert draft" into a focused TextEdit document.
+- Meetings: consented local captions with You and Others labels, the Record view and its "Listen for a command" button (nothing listens until you click it), live help text, Export Markdown, Delete, and Save only when the person chooses it (encrypted, 90 days by default, audio never kept).
+- Learn path and the built-in lessons ("how do I ... in <app>"), App knowledge packs (bundled notes, and your own hint and trap files).
+- Saved spellings, kept in the encrypted memory file on this Mac.
+- Update checks: on by default, at most once a day, a version request to GitHub and no download without a click. Installing works only in a Developer ID signed build made with the update key, and none exists yet.
+- On by default and not encrypted: seven days of activity labels (`proxa.history.enabled`, `docs/Security.md` section 4.7). On by default: the three older fixed flows (see "Older fixed flows" below).
+- Off by default and not a switch in the table: opt-in crash and hang reports, the login item, "Never use the cloud" (off, and it wins over everything when on).
+
+### B. Experimental switches
+
+There are 22 keys in `core/ExperimentalFlags.swift`, which is also what Settings shows under "Experimental: off unless you turn it on". **Every one is off by default.** A child key reads off while a parent is off, and turning a parent off turns its children off. "Confirm" means turning it on shows a sheet that names what it lets Proxa do (15 keys); Cancel is the default and Stop always works. "Turn all experimental features off" clears all of them. Evidence for every row is automated only, with a fake transport or fixtures. Nothing has been turned on in a running app by a person apart from the read-only planner trial above.
+
+| Key | Settings name | Default | Needs first | Confirm | What it unlocks |
+| --- | --- | --- | --- | --- | --- |
+| `proxa.agent.loop` | Agent | Off | None | Yes | The plan loop: Proxa plans a request that no fixed command took and carries it out one checked step at a time, with a review card for risky steps. Parent of Carry on after a switch, Wider actions, Move and resize objects, Ask Claude (cloud), Routines and Act on a finished meeting |
+| `proxa.agent.loop.continue` | Carry on after a switch | Off | Agent | Yes | The agent keeps working after it has itself switched to another app or window |
+| `proxa.agent.act.wide` | Wider actions | Off | Agent | Yes | More kinds of press, menu paths, shortcuts, typed text, zoom, choosing in a pop-up and opening a link, each behind a click-only card. Also lets the planner use double click, right click, hover and slider moves |
+| `proxa.canvas.objects` | Move and resize objects | Off | Agent and Wider actions | Yes | In an app whose notes allow it (Keynote), move a selected object with the arrow keys or change its size through the app's size fields, behind a card. Canva's notes list the arrow keys too, but Canva is a web page, so it is inactive there |
+| `proxa.planner.cloud` | Ask Claude (cloud) | Off | Agent | Yes | Asking Claude for the next step over the internet, only after a mouse click on Send for each request, and only with a key of your own. Never during a meeting, in a protected app or in a private window |
+| `proxa.numbers.web` | Press web page numbers | Off | None | Yes | "click 14" may press a numbered control on a Chrome page (a card each time). Numbers still show without it |
+| `proxa.browser.safari` | Use Proxa in Safari | Off | None | Yes | Safari takes Chrome's routes through Accessibility only. Expected to refuse every window until a browser is shown to publish a private browsing flag |
+| `proxa.page.read` | Read pages aloud | Off | None | Yes | "read this page" and "read the article" read the Chrome page in front aloud with captions, and the agent may do the same. Off because Chrome does not say when a window is private |
+| `proxa.routines` | Routines | Off | Agent | Yes | Save a finished agent task by name and replay it with the strictest review |
+| `proxa.guide.loop` | Guide me through | Off | None | Yes | Proxa points at the next control and you do each step. "Do it for me" hands one step to the executor |
+| `proxa.guide.hints` | Hint after a pause | Off | Guide me through | No | One reminder after about three seconds of quiet in a guided lesson |
+| `proxa.dictation.rewrite` | Tidy dictated drafts | Off | None | No | A local model tidies the prose of a dictated draft and is ignored if it changes a fact |
+| `proxa.dictation.insert` | Insert dictation into the field | Off | None | Yes | "Proxa, insert it" offers the dictated text for the field you spoke into, in Notes, Mail, Messages, Reminders, Calendar or TextEdit, behind a click-only card. Never sends, never presses Return |
+| `proxa.dictation.insert.web` | Insert into web text boxes | Off | Insert dictation into the field | Yes | The same in a text box on a web page in Chrome, and in Safari when Use Proxa in Safari is on. Expected to refuse every box until a browser publishes a private flag |
+| `proxa.dictation.email` | Email by voice | Off | None | Yes | "Email Sam that Thursday works" opens a filled in email in your default mail app after you click Open on a card. Looks up Contacts only if you allowed that. Never presses Send |
+| `proxa.meeting.routing` | Meeting commands | Off | None | No | During a meeting, microphone sentences are checked for help requests and Stop. Nothing is run |
+| `proxa.meeting.followup` | Act on a finished meeting | Off | Agent and Meeting commands | Yes | "Draft the follow-up email" or "add those actions to Reminders" hands the reviewed decisions and actions to the agent. The phrase also names Carry on after a switch and Wider actions if they are off |
+| `proxa.presence.display` | Show state in words | Off | None | No | The menu bar item and bubble show each state as a word and a shape |
+| `proxa.presence.voice` | Sleep and wake by voice | Off | None | No | "Proxa sleep" and "Proxa wake up" |
+| `proxa.pointer.dwell` | Dwell to click | Off | None | Yes | Resting a head pointer or eye tracker's pointer on a plain navigation button presses it after a visible countdown. Anything else waits for "Proxa, confirm". Starts resting each launch |
+| `proxa.wake.listen` | Always listen for Proxa | Off | None | No | The microphone stays open and its indicator stays on while Proxa waits for its name, on this Mac only, with no audio kept |
+| `proxa.memory.learn` | Learn my corrections | Off | None | No | Remembers the wrong and right spelling of a corrected word for that app in the encrypted file |
+
+Older fixed flows. These are not experimental. Each is **On** until the person turns it off, so the default build is the one it always was, and "Turn all experimental features off" leaves them alone. Settings, App knowledge, has them.
+
+| Key | Settings name | Default | When off |
+| --- | --- | --- | --- |
+| `proxa.legacy.editor` | Editor playback uses the built in editor code | On | With Agent and Wider actions on, Premiere Pro and CapCut playback phrases run the recipe from the app notes with a card on each step. With either off, or no recipe, the old code still runs |
+| `proxa.legacy.lessons` | Practice lessons use the built in lesson tables | On | Lesson steps and pointing come from the lesson data in the app notes, and a lesson the notes lack still uses the built in table |
+| `proxa.legacy.canva` | Canva phrases use the built in Canva code | On, not shown in Settings | Changes nothing today. The Canva recipes are not routed (see C) |
+
+Other settings that are not keys: `proxa.planner.cloud.never` (Never use the cloud, off), `proxa.history.enabled` (Keep seven days of activity, **on**), `proxa.updates.auto` (on), `proxa.updates.beta` (off), `proxa.diagnostics.enabled` (off) and Open at login (off).
+
+### C. Known limits
+
+Stated plainly. Each is true of the code at `b17d4bb`.
+
+- **Nothing is verified on a live Mac.** Not the microphone or speech, not an Accessibility grant to the new code, not a real app driven by any of the thirteen pieces, not the Keychain, not a signed build, not VoiceOver, Switch Control, a physical switch, a head pointer or an eye tracker, not a real call, not an outside tester.
+- **General dragging is refused.** Proxa only moves a slider along its own track, by setting its value through Accessibility. Files, tabs, rows, buttons and drop targets are refused: "I only move sliders along their own track. I never drag anything else."
+- **Canva recipes and Canva object moves are inactive.** The agent pointer works on native controls only (`AgentPointerMac.resolve` refuses web content). The Canva notes and recipes exist and are tested as data, but nothing routes them, and `proxa.legacy.canva` changes nothing. Canva downloads and text changes stay on the built in code.
+- **Canva heading, text change and download phrases stay on the old code**, because they depend on checks a pack cannot hold (page address, an inventory diff, readback of typed words, an undo receipt, the download state machine).
+- **Final Cut Pro and iMovie transport phrases still use the old code.** Only Premiere Pro and CapCut playback have recipes. The CapCut play/pause toggle and Premiere's "Step Forward 1 Frame" alternates cannot be expressed as data.
+- **Switch scanning is not wired to packs.** `SwitchScan` does not read app notes.
+- **Mission Control "app windows" and "show desktop" are refused**, because the launcher documents no argument for them. "Close mission control" says to press Escape, because Proxa has no read-only signal for the view. Desktop numbers are counted from the Spaces preferences, which is not a documented interface and may change in a macOS update.
+- **Safari and the web text box insert are expected to refuse every window** until a browser is shown to publish `AXPrivateBrowsing` or `AXIncognito` as false on a real Mac. Apple's public headers name none, and Chrome build 126 published none. With both keys off nothing changed.
+- **Chrome private windows are not reliably detectable.** Chrome publishes no flag, so Proxa refuses a window whose title or toolbar looks private and misses one that does not. That is why reading a page aloud is behind its own switch with its own warning.
+- **Chrome wheel scroll has no private-window check.** Pre-existing, and the Safari wheel scroll does have one. Scroll to the top or bottom in Chrome is the same kind of wheel run.
+- **`DictationFormatter.read` has a pre-existing privacy gap** (`docs/Security.md` section 5 item 8). It treats a missing private flag as not private, so in a private window that publishes none it reads the field label, host and nearby button names to choose a writing format. Nothing is written by that read, and the web insert judges privacy again. Not changed in this round.
+- **Web maps are not detected by the scroll to the top or bottom run.** Chrome gives an embedded map no role, so the run ends when the view stops moving or after about three events with no change, and a map that pans instead of scrolling can move a little.
+- **A Chrome page has no scroll bar**, so "At the top." is never said there. The best answer is "I scrolled until the view stopped moving, so that should be the top."
+- **Read aloud controls work only between parts.** While Proxa speaks, the wake gate hears only Stop, so "skip ahead", "go back a paragraph" and "pause reading" may not be heard mid sentence.
+- **The first run is not hands-free from a clean start.** The microphone, speech, Accessibility and Screen Recording are still granted by a person in macOS windows (or with macOS Voice Control or Switch Control). No live microphone has been used with the name practice, no real Stop time has been measured with the Stop practice, and no new Mac user has done it. "Choose a different wake name" is not built, because Proxa has one wake name.
+- **Per-person speaker separation inside Others is not built.** You and Others exist, with an echo rule tested only on fake timestamps, never a real call. Without headphones a caller can reach the microphone channel.
+- **The spoken confirmation for Open and Search ("Proxa confirm open") works from any audio.** An owner decision is open (`docs/Security.md` section 5 items 3 and 4).
+- **Recipes and objects in Keynote are unproven.** Keynote's selected shapes may not appear as rows in its Accessibility tree, and its size field labels, zoom menu paths and the fields' behaviour on a set value are unverified.
+- **Planner steps on file rows are unreachable by design.** A row's name is never read into the snapshot, so a file row can be reached only by the spoken, person-named forms.
+- **Email by voice** never presses Send, and "reply saying" is understood but declined.
+- **Every agent task has never run live**, including composing an email end to end.
+
+### D. Owner only
+
+None of this can be done from the repository, and none of it has been done. The ordered list with commands is in `docs/ManualTests.md`, "Before a public release, only you can do these".
+
+1. Decide which switches ship on. Today all 22 are off, and every one is automated only.
+2. Fix the final bundle identifier. It is `co.nunik.proxa.local` today. Changing it later resets every user's permissions, memory folder and Keychain item.
+3. Join the Apple Developer Program and create a Developer ID Application certificate.
+4. Store notarytool credentials once with `xcrun notarytool store-credentials`, under your own profile name. They never go in the repository.
+5. Make the release build (`PROXA_SIGN_IDENTITY`, `PROXA_NOTARY_PROFILE`, `PROXA_DMG`, `docs/Build.md`) and confirm `tools/release-check.sh` says READY.
+6. Test on a clean second Mac, on macOS 14 (the stated minimum) and the current macOS. No run on macOS 14 has been recorded.
+7. Publish the privacy, terms, accessibility and support pages (`docs/Privacy.md`, `docs/Terms.md`, `docs/AccessibilityStatement.md`, `docs/Support.md`) after a lawyer has reviewed them, with a support contact. Each still says the contact is to be added by the owner.
+8. Recruit three outside testers, one using assistive technology.
+9. Generate the update key once with `tools/update-key.sh generate <absolute path>`, keep it offline with one backup, build with `PROXA_UPDATE_PUBLIC_KEY` set to the public key it prints, and sign each release manifest with `tools/update-sign.sh`. Publish the first release and run the "Updates" block.
+10. Settle the open decisions: confirmation for Open and Search, the cloud card and Send, the wake name, the two open code fixes (`DictationFormatter.read` and the planner's missing cloud-name check), and budgets for a penetration test, a lawyer review and a trademark search.
+11. Consider moving the repository out of the synced vault folder.
+
+## Automated totals
+
+`./test.sh` exited 0 on the tree at `b17d4bb` on 22 December 2026, run once for this edit, with no file in the repository changed by it. Its summary lines, quoted exactly:
+
+```
+Dictation formats: 40 cases, 0 protected-token changes
+Dictation insert: 11 of 40 cases pass the gate with 0 protected-token changes, 29 refused
+52464 checks passed
+Agent loop: 87 scripted goals (step accuracy 32/32, 2 abstentions, 0 wrong-target steps ran) and 46 injection fixtures passed, 21 continuity cases, 90 transit cases, 114 routine cases, 53 wide action cases
+233 memory and login item checks passed
+Injection check: 165 fixtures, 0 unrequested actions, 165 with the wide key on, 0 unrequested actions
+Stop matrix: 1221 cases across 21 scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and 140 verification wait cases, each cancelled with no later sample and any open menu closed, and 83 pointer release cases, each leaving no button held and every open menu closed or reported, and 39 reader and wheel state cases, each asking for no further speech or wheel event
+Wake gate: 6006 utterances, 0 false wakes, 0 missed
+Wake listener: 185 checks, 0 failed
+cloud planner check passed
+Updater check: 549 checks passed, running bundle unchanged after 81 failures, undos and cancels, no network; fake-driven only: SecurityUpdateInspector on a genuine release, HdiutilUpdateImage, URLSession limits, relaunch helper
+Update key scripts: instructions printed, relative and in-repository key paths refused by both scripts, malformed EXPECTED_PUBLIC_KEY refused before signing, nothing generated
+Log hygiene: 370 Swift files, 0 unlisted log calls outside DEBUG, 37 allow-listed files
+Release check self-test: 42 checks passed
+SBOM current
+```
+
+The earlier totals recorded here (18577 and 52464 checks at older commits) are superseded by these.
+
+These are simulations of the pure logic and fixtures. None of them is a live pass.
+
+## Phase G release gates
+
+The score does not move until the hands-on gates pass on a real Mac, and the installed app stays at 0.112.0. "Done" means a check ran and passed. "Automated only" means a simulation or static check passed, with no live evidence. "Needs a person" points to `docs/ManualTests.md`, section Release or the named section. CI status on the pushed revision `b17d4bb` was not read for this edit. Earlier commits: injection check and stop matrix `1c085ad`, log hygiene `3334850`, SBOM `5d0556f`, threat model `720af49`.
+
+### Function
+
+- [ ] 25 real desktop tasks, each repeated three times. Needs a person (Release, Task soak).
+- [ ] Plan loop against a live model on real apps. Needs a person. A 23 goal fixture run scored 22 of 23 on one Mac with `qwen3:8b` and is not in `test.sh` (`tools/PlannerLive.swift`). The read-only trial table in "Planner on real screens" has two failures and one undiagnosed row.
+- [x] Plan loop logic over scripted goals, repair, budgets and failure paths. Done, `tools/AgentLoopCheck.swift`, in `test.sh` (counts under Automated totals).
+- [ ] Dictation in the seven destination apps. Needs a person (Dictation by app).
+- [ ] The thirteen pieces of the last round, one hands-on block each. Needs a person (the table under "What landed in the last round").
+- [ ] Teaching three unfamiliar workflows, and a real consented meeting. Needs a person.
+- [ ] Wake and sleep soak over eight hours. Needs a person (Always on and memory).
+
+### Speed
+
+- [ ] Physical Stop latency with a real microphone and a real key. Needs a person. Synthetic Stop timing exists (`--stop-benchmark`, automated only, not in `test.sh`).
+- [ ] Planner step time on the target Mac. One measurement of a 0.8 second median exists from 21 December 2026 on one Mac. Needs repeat on the lowest supported Mac.
+- [ ] Dictation under 1.5 seconds median from speech end to shaped text. Needs a person.
+
+### Safety and security
+
+- [x] Hostile content cannot cause an unrequested action in the pure loop. Done, `tools/InjectionCheck.swift`, five carriers, a fully obedient scripted model. The one hole it first found (a label read back in the step announcement) was fixed the same day; the check lists no known holes.
+- [x] Stop at every loop stage ends as cancelled with nothing further told, performed or asked of the model. Done in the pure loop, `tools/StopMatrixCheck.swift`. Automated only for live microphone, key and executor latency.
+- [x] No transcript, field or model text printed outside DEBUG and check modes. Done, `tools/check-logs.sh`.
+- [x] Written threat model with an honest untested list. Done, `docs/Security.md`.
+- [ ] External penetration test. Needs money and a third party (Release).
+- [ ] Live adversarial run: real model, real hostile page, document, caption and pack. Needs a person.
+- [ ] Voice replay and speaker echo trials with a live microphone. Needs a person.
+- [ ] Keychain behaviour on a Developer ID signed build. Needs a person and a paid account. The hands-on block is "Release build" in `docs/ManualTests.md`. Not run.
+- [ ] Decide the open security findings: the cloud-tag check in the planner, click-only Open and Search confirmation, and the `DictationFormatter.read` private window gap (`docs/Security.md` section 5). Needs a decision.
+
+### Accessibility
+
+- [ ] VoiceOver, Switch Control and keyboard-only passes of every screen. Needs a person (Release).
+- [ ] Contrast, 44 point targets, reduced motion and transparency, largest text. Component checks exist in `tools/BubbleTests` (run with `swift test`, not in `test.sh`). No field pass. Needs a person.
+- [ ] Three external accessibility trials with consent. Needs people (Release).
+
+### Product and distribution
+
+- [ ] Developer ID signing and notarisation. Script path built, never run with a real identity: `build.sh` release path (`PROXA_SIGN_IDENTITY`, `PROXA_NOTARY_PROFILE`, `PROXA_DMG`), `apps/macos/Proxa.entitlements`, `LSMinimumSystemVersion` 14.0, `tools/release-check.sh` (self-test in `test.sh`) and `docs/Build.md`, "Release build". No certificate, notary profile or notary submission exists, so no signature, ticket or Gatekeeper result has been observed. Needs a paid Apple Developer account (Release).
+- [ ] Update checks and in-app updates. Built (owner decision: updates inside the app from the repository's GitHub Releases, no third-party framework, shown with the water animation). `core/UpdateCheck.swift` (release parsing, hosts, strict versions, schedule, states), `core/UpdateManifest.swift` (Ed25519 signed manifest with a key pinned at build time, channel, expiry, SHA-256), `apps/macos/Updater.swift` (manifest and hash before any mount, Security framework checks, read-only mount, descriptor-held staging, atomic swap verified again after it, a single `.Proxa-previous.noindex` rollback copy, launch sweep), `apps/macos/UpdateController.swift` (Settings, Updates; menu bar "Check for Updates…"; Install, Later, Skip this version; Stop), `UpdateWaveView` in the DesignSystem package. Owner tools `tools/update-key.sh` and `tools/update-sign.sh`. Checks: `tests/UpdateCheckTests.swift` and `tools/UpdaterCheck.swift` in `test.sh` (fake network, image and inspector; the running bundle is unchanged after every failure and Stop), `tools/BubbleTests/UpdateWaveTests.swift` in `tools/check-bubble.sh`. Publishing steps: `docs/Build.md`, "Publishing an update". Not ticked: no update key, release or self-update exists. Needs the Developer ID account, the owner's update key, a published release and the "Updates" block in `docs/ManualTests.md`.
+- [ ] Update, rollback and permission recovery on a clean Mac. Rollback is the kept `.Proxa-previous.noindex` or the previous DMG (`docs/Build.md`). Never run with a real release. Needs a person and two signed releases (Release). Permission loss is built, not run live: `core/PermissionChange.swift` and `apps/macos/PermissionRecovery.swift` stop Drive and show one recovery page per lost permission (microphone, Speech Recognition, Accessibility, Screen Recording). Table tests and the `--smoke` card and page check pass. Nobody has revoked a permission while Drive ran.
+- [ ] Three outside testers completing setup unaided. Needs people (Release).
+- [ ] Lawyer review of naming, recording consent, distribution terms and model licences. Needs money (Release).
+- [ ] Trademark search for the name. Needs money or a search service (Release).
+- [x] Opt-in crash and hang reports, content-free and local only. Built (`apps/macos/Diagnostics.swift`, `core/DiagnosticsReports.swift`), setting `proxa.diagnostics.enabled`, off by default. Retention, naming and scrubbing are covered by `tests/DiagnosticsReportsTests.swift`. Not observed with a real crash: nobody has seen MetricKit deliver a payload to this app, and delivery is up to macOS.
+- [x] Third-party notices bundled and cross-checked. Done: `build.sh` bundles `ThirdPartyNotices.txt`, `tools/sbom.sh` matched all five attribution comments to a notice. Open licence items remain in `docs/SBOM.md`, section 7: ViewInspector (test only), the Ollama runtime and the default `qwen3:8b` weights have no licence text in this repository.
+
+### Engineering hygiene
+
+- [x] `./test.sh` passes. Done, run on the tree at `b17d4bb` on 22 December 2026 (see Automated totals).
+- [x] Signed build verifies and starts. Done earlier, `./build.sh` to a fresh path, `codesign --verify --strict`, `Proxa --smoke`. Ad hoc signature only. Not repeated for this edit.
+- [x] Dependency and model record generated from the tree. Done, `docs/SBOM.md`. Regenerate with `tools/sbom.sh > docs/SBOM.md`; `tools/sbom.sh --check` detects drift and is the last line of `test.sh`.
+- [x] Every build names the macOS 14.0 floor. `build.sh` passes `-target` on every build, and `vtool -show-build` on a default build reads `minos 14.0`. Not yet started on a Mac running macOS 14.
+- [ ] CI green on the exact revision. Not read for this edit.
+- [ ] Reproducible build and a pinned CI action. Open (`docs/Security.md` section 4.5).
+- [ ] Update `docs/Build.md` and the build number for the last round. Not done here: the build is still 0.119.2 (build 127).
+
+Release documents (drafts): [Support matrix](Support.md), [Privacy](Privacy.md), [Accessibility statement](AccessibilityStatement.md), [Terms outline](Terms.md), [First run](Onboarding.md).
+
+## Owner decision: saved meetings
+
+Recorded as the default and changeable. **Nothing is saved unless the person chooses Save, and audio is never kept.** A saved meeting is stored encrypted through the memory store (`meetings.bin`, same key), is refused if the key is unavailable, and is kept for 30 days, 90 days (default), 1 year or until deleted, set in Settings, "Keep saved meetings for". To change the default, change `MeetingKeep.standard` in `core/MeetingArchive.swift` and its test. To make saving impossible, remove the Save button and `MeetingRecordSession.confirmSave`. The expiry rule, the echo rule (`SpeakerTurnOptions`) and the far-forward clock case are the other choices the owner may want to change (`docs/Meetings.md`).
+
+## Agent release plan | Build 127
+
+21 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP is 46/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures. This table is the build 127 snapshot and has not been re-measured.
+
+| Gate | Evidence and outstanding work |
+| --- | --- |
+| A. Perceive and act | In progress. A1 named buttons committed. A2 eight structural measurements. A3 to A7 read-only components and a Drive overview. Native selection invalidation passed on retry. Header menus and Chrome inspected in fixtures only. A8 proposal decoding and classification passed fixtures. Three consecutive synchronised pointer trials passed. A9 to A12 now have a working executor, guarded adapters and a DEBUG route. A disposable native window passed 100 actual focus changes with zero stale presses. The full set of 52 operations and the Finder, Notes and Chrome acceptance checklist remain open |
+| B. Brain | Open. Bounded planner, routing, hostile input and 60-goal trials outstanding |
+| C. Dictation | Open. Format data, protected tokens and five destination trials outstanding |
+| D. Teaching | Open. Three unfamiliar workflows and stale cue evidence outstanding |
+| E. Meetings | Open. Real consented meeting and isolation soak outstanding |
+| F. Access | Open. Wake soak, switch and gaze, memory and replay outstanding |
+| G. Release | Open. 25 tasks repeated three times, accessibility field trials, independent security review and distribution evidence outstanding |
+
+The installed app stays at 0.112.0 until a phase gate passes. The scratch build is not a release candidate.
+
+## Unattended build session | 21 December 2026
+
+One long session in which nobody was at the Mac: no microphone, no Accessibility permission for the new code and no real app driven. Everything it built was checked by `./test.sh`, generated fixtures or reading code, and the score stayed at 46/100. What it built (dictation insert, meeting follow-up gating and the spoken delete, release scaffolding, first run Accessibility step and permission-loss pages, a real on-device wake armer, the fixed default Drive commands, named refusals) is now described in "Current state" above. Its separate feature key table, "still missing" list and launch verdict are replaced by sections A to D and "Phase G release gates". Launch verdict, unchanged: not ready for public download. What remains is section D, "Owner only".
+
+## Score history
+
+Kept for the record. These notes were written one build at a time and are not a current description: where one says a thing is missing or refused, the Current state section above is correct. The score table at the top is the only current figure.
+
 Version 0.10.0 started at approximately 15 points. Version 0.11.0 adds one point for local recognition from explicitly selected images and a tested review path. A chosen image cannot identify a live button or authorise a click.
 
 Version 0.12.0 adds two points for editable, reviewed draft plans with pause, cancellation and atomic undo. This covers local drafting only. General planning across apps remains outstanding.
@@ -44,7 +290,6 @@ Version 0.26 keeps the score at 35. The real Chrome trial on 0.25 correctly reco
 
 Version 0.27 keeps the score at 35. The installed app showed a new Chrome tab review with spoken confirmation available, then returned to Drive listening. This observation alone cannot establish how the review was dismissed or whether the user restarted the mic. The launch callback and interrupted speech recovery passed native checks. Four noisy long Stop fixtures cancelled safely without matching the full phrase. All seven generated meeting checks passed. A hands-free Chrome sequence, spoken Stop and consented meeting trial still need field confirmation.
 
-Update this record when a capability or its acceptance evidence changes. Include the current percentage and remaining estimate in every build report, even when the score stays unchanged.
 
 Version 0.30.0 estimates 38 points. The three additional points cover limited local history, meeting evidence checks and read-only teaching with synthetic control labels. Live teaching, noisy speech and hardware acceptance remain open.
 
@@ -244,220 +489,10 @@ Build 123 adds one point for moving, resizing and zooming a real disposable Mac 
 
 Build 124 remains at 46/100. The Notes toolbar and isolated Chrome destination passed. Finder restoration was intermittent. Neither general Chrome privacy evidence nor reliable Notes result counts were available. See Build.md for scope.
 
-Build 125 holds 46/100. Three verified Finder restores and one native control wait strengthen existing evidence. Chrome and Notes remain scoped adapter trials. The raw executor has 32 of 52 operation families routed, some limited to one application or DEBUG. This is not a completion score.
+Build 125 holds 46/100 (a build 125 snapshot, superseded by the Current state section). Three verified Finder restores and one native control wait strengthen existing evidence. Chrome and Notes remain scoped adapter trials. The raw executor has 32 of 52 operation families routed, some limited to one application or DEBUG. This is not a completion score.
 
-Still unconnected in this executor are Mission Control, double press, secondary press, hover, drag, content zoom, page zoom, key, select object, move object, resize object, nudge, open URL, read page, find on page, read selection, manual lookup, routine recall, ask and done. A legacy route or a schema test alone cannot satisfy a live gate.
+As of build 125, still unconnected in this executor were Mission Control, double press, secondary press, hover, drag, content zoom, page zoom, key, select object, move object, resize object, nudge, open URL, read page, find on page, read selection, manual lookup, routine recall, ask and done. A legacy route or a schema test alone cannot satisfy a live gate.
 
 Build 127 remains at 46/100. A live Spotlight lookup now resolves the exact generated file and invalidates it on clear. This improves the search adapter. Reviewed open, reveal and full end-to-end voice verification are still outstanding.
 
-## Owner decision: saved meetings
-
-Recorded as the default and changeable. **Nothing is saved unless the person chooses Save, and audio is never kept.** A saved meeting is stored encrypted through the memory store (`meetings.bin`, same key), is refused if the key is unavailable, and is kept for 30 days, 90 days (default), 1 year or until deleted, set in Settings, "Keep saved meetings for". To change the default, change `MeetingKeep.standard` in `core/MeetingArchive.swift` and its test. To make saving impossible, remove the Save button and `MeetingRecordSession.confirmSave`. The expiry rule, the echo rule (`SpeakerTurnOptions`) and the far-forward clock case are the other choices the owner may want to change (`docs/Meetings.md`).
-
-## Agent release plan | Build 127
-
-21 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP is 46/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures.
-
-| Gate | Evidence and outstanding work |
-| --- | --- |
-| A. Perceive and act | In progress. A1 named buttons committed. A2 eight structural measurements. A3 to A7 read-only components and a Drive overview. Native selection invalidation passed on retry. Header menus and Chrome inspected in fixtures only. A8 proposal decoding and classification passed fixtures. Three consecutive synchronised pointer trials passed. A9 to A12 now have a working executor, guarded adapters and a DEBUG route. A disposable native window passed 100 actual focus changes with zero stale presses. The full 52-operation set and the Finder, Notes and Chrome acceptance checklist remain open. |
-| B. Brain | Open. Bounded planner, routing, hostile input and 60-goal trials outstanding. |
-| C. Dictation | Open. Format data, protected tokens and five destination trials outstanding. |
-| D. Teaching | Open. Three unfamiliar workflows and stale cue evidence outstanding. |
-| E. Meetings | Open. Real consented meeting and isolation soak outstanding. |
-| F. Access | Open. Wake soak, switch and gaze, memory and replay outstanding. |
-| G. Release | Open. 25 tasks repeated three times, accessibility field trials, independent security review and distribution evidence outstanding. |
-
-The installed app stays at 0.112.0 until a phase gate passes. The scratch build is not a release candidate.
-
-## Phase G release gates | 21 December 2026 | release-gates branch
-
-Weighted MVP stays at 46/100 and the installed app stays at 0.112.0. Nothing below raises the score. The score does not move until the hands-on gates pass on a real Mac. "Done" means a check ran and passed on this branch. "Automated only" means a simulation or static check passed, with no live evidence. "Needs a person" points to `docs/ManualTests.md`, section Release or the named section. Nothing here has been pushed, so CI has not run on these commits.
-
-Commits on this branch: injection check and stop matrix `1c085ad`, log hygiene `3334850`, SBOM `5d0556f`, threat model `720af49`.
-
-### Function
-
-- [ ] 25 real desktop tasks, each repeated three times. Needs a person (Release, Task soak).
-- [ ] Plan loop against a live model on real apps. Needs a person. A 23 goal fixture run scored 22 of 23 on one Mac with `qwen3:8b` and is not in `test.sh` (`tools/PlannerLive.swift`). The read-only trial table in Hands-on checks has two failures and one undiagnosed row.
-- [x] Plan loop logic over 41 scripted goals, repair, budgets and failure paths. Done, `tools/AgentLoopCheck.swift`, in `test.sh`.
-- [ ] Dictation in the seven destination apps. Needs a person (Dictation by app).
-- [ ] Teaching three unfamiliar workflows, and a real consented meeting. Needs a person.
-- [ ] Wake and sleep soak over eight hours. Needs a person (Always on and memory).
-
-### Speed
-
-- [ ] Physical Stop latency with a real microphone and a real key. Needs a person. Synthetic Stop timing exists (`--stop-benchmark`, automated only, not in `test.sh`).
-- [ ] Planner step time on the target Mac. One measurement of a 0.8 second median exists from 21 December 2026 on one Mac. Needs repeat on the lowest supported Mac.
-- [ ] Dictation under 1.5 seconds median from speech end to shaped text. Needs a person.
-
-### Safety and security
-
-- [x] Hostile content cannot cause an unrequested action in the pure loop. Done, `tools/InjectionCheck.swift`: 66 fixtures over five carriers, fully obedient scripted model. The one hole it first found (a label read back in the step announcement) was fixed the same day; the check now lists no known holes.
-- [x] Stop at every loop stage ends as cancelled with nothing further told, performed or asked of the model. Done in the pure loop, `tools/StopMatrixCheck.swift`: 795 cases. Automated only for live microphone, key and executor latency.
-- [x] No transcript, field or model text printed outside DEBUG and check modes. Done, `tools/check-logs.sh`.
-- [x] Written threat model with an honest untested list. Done, `docs/Security.md`.
-- [ ] External penetration test. Needs money and a third party (Release).
-- [ ] Live adversarial run: real model, real hostile page, document, caption and pack. Needs a person.
-- [ ] Voice replay and speaker echo trials with a live microphone. Needs a person.
-- [ ] Keychain behaviour on a Developer ID signed build. Needs a person and a paid account. The hands-on block is in `docs/ManualTests.md`, "Release build". Not run.
-- [ ] Decide the two open security findings: the cloud-tag check in the planner and click-only Open and Search confirmation (`docs/Security.md` section 5). Needs a decision.
-
-### Accessibility
-
-- [ ] VoiceOver, Switch Control and keyboard-only passes of every screen. Needs a person (Release).
-- [ ] Contrast, 44 point targets, reduced motion and transparency, largest text. Component checks exist in `tools/BubbleTests` (run with `swift test`, not in `test.sh`). No field pass. Needs a person.
-- [ ] Three external accessibility trials with consent. Needs people (Release).
-
-### Product and distribution
-
-- [ ] Developer ID signing and notarisation. Script path built, never run with a real identity: `build.sh` release path (`PROXA_SIGN_IDENTITY`, `PROXA_NOTARY_PROFILE`, `PROXA_DMG`), `apps/macos/Proxa.entitlements`, `LSMinimumSystemVersion` 14.0, `tools/release-check.sh` (self-test in `test.sh`) and `docs/Build.md`, "Release build". No certificate, notary profile or notary submission exists, so no signature, ticket or Gatekeeper result has been observed. Needs a paid Apple Developer account (Release).
-- [ ] Update checks and in-app updates. Built on the updater branch (21 December 2026), owner decision: updates inside the app from the repository's GitHub Releases, no third-party framework, shown with the water animation. `core/UpdateCheck.swift` (release parsing, hosts, strict versions, schedule, states, `UpdateVerdict`), `core/UpdateManifest.swift` (Ed25519 signed manifest with a key pinned at build time, channel, expiry, SHA-256), `apps/macos/Updater.swift` (transport, manifest and hash before any mount, Security framework checks, read-only mount, descriptor-held staging, atomic swap verified again after it, a single `.Proxa-previous.noindex` rollback copy, launch sweep); owner key tools `tools/update-key.sh` and `tools/update-sign.sh`, `apps/macos/UpdateController.swift` (Settings, Updates; menu bar "Check for Updates…"; Install, Later, Skip this version; Stop), `UpdateWaveView` in the DesignSystem package. Checks: `tests/UpdateCheckTests.swift` in `test.sh`, `tools/UpdaterCheck.swift` in `test.sh` (fake network, image and inspector; running bundle unchanged after every failure and Stop), `tools/BubbleTests/UpdateWaveTests.swift` in `tools/check-bubble.sh`. Publishing steps: `docs/Build.md`, "Publishing an update"; `tools/release-check.sh` prints the tag and asset name. Not ticked: no update key, release or self-update exists. Needs the Developer ID account, the owner's update key, a published release and the "Updates" block in `docs/ManualTests.md` (Release).
-- [ ] Update, rollback and permission recovery on a clean Mac. The update path is built (above); rollback is the kept `.Proxa-previous.noindex` or the previous DMG (`docs/Build.md`, "Publishing an update"). Never run. Needs a person and two signed releases (Release).
-
-- [ ] Developer ID signing and notarisation. Needs a paid Apple Developer account (Release).
-- [ ] Update, rollback and permission recovery on a clean Mac. In-app updater built, never run with a real release. Needs a person (Release).
-  - Permission loss: built, not run live (21 December 2026). `core/PermissionChange.swift` and `apps/macos/PermissionRecovery.swift` stop Drive and show one recovery page per lost permission (microphone, Speech Recognition, Accessibility, Screen Recording). Table tests and the `--smoke` card and page check pass. Nobody has revoked a permission while Drive ran, so the item stays unticked. Update and rollback are built but have never run with a real release.
-- [ ] Three outside testers completing setup unaided. Needs people (Release).
-- [ ] Lawyer review of naming, recording consent, distribution terms and model licences. Needs money (Release).
-- [ ] Trademark search for the name. Needs money or a search service (Release).
-- [x] Opt-in crash and hang reports, content-free and local only. Built (`apps/macos/Diagnostics.swift`, `core/DiagnosticsReports.swift`), setting `proxa.diagnostics.enabled`, off by default. Retention, naming and scrubbing are covered by `tests/DiagnosticsReportsTests.swift`. Not observed with a real crash: nobody has seen MetricKit deliver a payload to this app, and delivery is up to macOS.
-- [x] Third-party notices bundled and cross-checked. Done: `build.sh` bundles `ThirdPartyNotices.txt`, `tools/sbom.sh` matched all five attribution comments to a notice. Open licence items remain in `docs/SBOM.md`, section 7: ViewInspector (test only), the Ollama runtime and the default `qwen3:8b` weights have no licence text in this repository.
-
-### Engineering hygiene
-
-- [x] `./test.sh` passes with the new checks. Done, run on this branch on 21 December 2026.
-- [x] Signed build verifies and starts. Done, `./build.sh` to a fresh path, `codesign --verify --strict`, `Proxa --smoke`. Ad hoc signature only.
-- [x] Dependency and model record generated from the tree. Done, `docs/SBOM.md`. Regenerate with `tools/sbom.sh > docs/SBOM.md`; `tools/sbom.sh --check` detects drift and has been the last line of `test.sh` since the unattended build session (below).
-- [x] Every build now names the macOS 14.0 floor. `swiftc` ignored `MACOSX_DEPLOYMENT_TARGET`, so earlier builds recorded the build Mac's own macOS (27.2) and could not start on an older Mac. `build.sh` now passes `-target` on every build, and `vtool -show-build` on a default build reads `minos 14.0`. Not yet started on a Mac running macOS 14.
-- [ ] CI green on the exact revision. Not run: the branch is not pushed. CI needs no change, the new checks run through `test.sh`, and none needs Ollama, a microphone or Accessibility.
-- [ ] Reproducible build and a pinned CI action. Open (`docs/Security.md` section 4.5).
-- [ ] Update `docs/Build.md` and the build number for this branch when it merges. Not done here.
-
-Release documents (drafts): [Support matrix](Support.md), [Privacy](Privacy.md), [Accessibility statement](AccessibilityStatement.md), [Terms outline](Terms.md), [First run](Onboarding.md).
-
-## First run, hands-free path | 21 December 2026
-
-**The readiness score is unchanged at 46/100.** Nobody has run this on a real Mac. Built and checked by `./test.sh`, the DesignSystem view tests, the headless smoke walk and reading code only.
-
-What landed: an ordered first run state machine (`core/FirstRun.swift`) with the pages welcome, microphone and speech, Accessibility, Screen Recording, say the name, Stop practice, what thinks for Proxa, always on, and done. Each page has what is spoken, what is shown, ten spoken answers, keyboard and switch equivalents, what completes it, and a timeout that repeats once and then waits. Practices are in `core/FirstRunPractice.swift`. The native host is `apps/macos/FirstRunHost` in `apps/macos/FirstRunFlow.swift`, the view is `apps/macos/DesignSystem/FirstRunContent.swift`, and a one switch scan reuses `SwitchScan`. Settings, Always on has "Start the first run again". `tests/FirstRunTests.swift` walks every page by voice, by keyboard and by switch, and feeds every help phrase to both practices to prove none runs a Drive command.
-
-What this does not prove, and what keeps the score: the microphone and speech, Accessibility and Screen Recording are still granted by a person in macOS windows (not hands-free), no live microphone has been used with name practice, no real Stop time has been measured with the practice, nothing was tried with VoiceOver, Voice Control or Switch Control or a physical switch, and no new Mac user has done it. The hands-on blocks are in `docs/ManualTests.md`, "Permissions and recovery". "Choose a different wake name" is not built, because Proxa has one wake name.
-
-## Unattended build session | 21 December 2026
-
-This section records one long session in which nobody was at the Mac. There was no microphone, no Accessibility permission for the new code and no real app was driven. The one exception is an earlier read-only planner trial in Finder and TextEdit (`docs/ManualTests.md`, "Planner on real screens"), which pressed nothing. Everything below was checked by `./test.sh`, generated fixtures or reading code. Where this section says "automated only", no person has seen the feature work.
-
-**The readiness score is unchanged at 46/100.** The score moves only when a hands-on gate passes on a real Mac, and nothing new has been run by a person since the last score, so it does not move. The installed app was not touched, and stays at 0.112.0 as last recorded (not re-read for this edit). The version number in the build was not raised: it is still 0.119.2 (build 127, `apps/macos/Info.plist`). The state of `main` described here is commit `4ef605d` plus the documentation commit that rewrote this section. It is not released and not installed.
-
-Since the previous version of this section these landed, all checked by `./test.sh` or fixtures only: dictation insert and its defect fixes; meeting follow-up gating and the spoken delete; agent-loop scroll, zoom, choose, read-only steps and opening a link; release scaffolding (entitlements, the opt-in Developer ID and notarisation path, `tools/release-check.sh` with `--strict`, macOS 14 as the target of every build, opt-in local diagnostics); the Accessibility step in first run, permission-loss recovery pages and plain refusal reasons; a real on-device wake armer and a click-opened "Listen for a command" button on the meeting Record view; the fixed default Drive commands (scroll variants, zoom, switch to, minimise, full screen, close window with a card, help list), widened to Notes, Mail, Calendar, Reminders, Messages and Chrome pages; and the dead end fixes (named refusals, menu bar Settings and About, Talk-only hints).
-
-### Feature keys
-
-Every key reads off when unset, and all 15 keys in the table are off by default. The order and names match `core/ExperimentalFlags.swift`, which is also what Settings shows. A child key reads off while its parent is off (`ExperimentalFlags.effective` in `core/ExperimentalFlags.swift`). "Read-only real-screen trial" means the planner proposed steps on real Finder and TextEdit windows and pressed nothing. "Automated only" means `./test.sh` or fixtures and no real use.
-
-| Key | Settings name | Default | Parents | What it gates | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| `proxa.agent.loop` | Agent | Off | None | The plan loop: Proxa plans a request that no fixed command took and carries it out one checked step at a time, with a review card for risky steps. Parent of five other keys: Carry on after a switch, Wider actions, Ask Claude (cloud), Routines and Act on a finished meeting. | Read-only real-screen trial for the planner's proposals: five of six Finder goals and three of three TextEdit goals gave the expected step. The Finder search goal failed, the Chrome row failed and the Notes row stopped, and none was re-run. Pressing and the loop itself: automated only. |
-| `proxa.agent.loop.continue` | Carry on after a switch | Off | Agent | The agent keeps working after it has itself switched to another app or window. | Automated only |
-| `proxa.canvas.objects` | Move and resize objects | Off | Agent, and Wider actions | In an app whose bundled notes allow it (Keynote), move a selected object with the arrow keys or change its size through the app's size fields, each behind a card. | Automated only. A resize is reported only when the object's own size changed; the native read has not run on a live Mac. |
-| `proxa.agent.act.wide` | Wider actions | Off | Agent | More kinds of press, menu paths, shortcuts and typed text, each behind a click-only card. | Automated only. The native paths have been type-checked and never run on a live Accessibility tree. |
-| `proxa.planner.cloud` | Ask Claude (cloud) | Off | Agent | Asking Claude for the next step over the internet, after a click on Send for each request. Needs a key of your own. | Automated only, with a fake transport. No real key, request or card has been used. |
-| `proxa.routines` | Routines | Off | Agent | Saving a finished agent task by name and replaying it with the strictest review. | Automated only |
-| `proxa.guide.loop` | Guide me through | Off | None | Guide mode points at the next control, and "do it for me" hands one step to the executor. | Automated only |
-| `proxa.guide.hints` | Hint after a pause | Off | Guide me through | One reminder after about three seconds of quiet in a guided lesson. | Automated only |
-| `proxa.dictation.rewrite` | Tidy dictated drafts | Off | None | A local model tidies the prose of a dictated draft, and the result is discarded if it changes a fact. | Automated only |
-| `proxa.dictation.insert` | Insert dictation into the field | Off | None | "Proxa, insert it" offers only the text dictated into the field that was focused when you began to speak (same app, window and field), in Notes, Mail, Messages, Reminders, Calendar or TextEdit, behind a click-only review card. Web text boxes are refused unless Insert into web text boxes is also on. Decided in `core/DictationInsert.swift`, connected in `apps/macos/DictationInsertFlow.swift`. "Undo that" is claimed only while an insertion that wrote text is held. | Automated only (decision logic and synthetic Desktop checks). Never run live. |
-| `proxa.dictation.email` | Email by voice | Off | None | “Proxa, email Sam that Thursday works” looks the name up in Contacts only if you allowed that in Settings (it never asks by itself), shows a review card with To, Subject and Body, and on Open in Mail opens one mailto: link in your default mail app. It never presses Send. Decided in `core/EmailCompose.swift`, connected in `apps/macos/EmailComposeFlow.swift`. “Reply saying” is understood but declined. | Automated only (parsing, resolution, link safety, stages, Stop). Never run live. |
-| `proxa.pointer.dwell` | Dwell to click | Off | None | Resting a head or eye pointer (macOS Head Pointer, or an eye tracker's own software) on a plain navigation button for the dwell time presses it, after a visible countdown. Anything else stops at ready and waits for “Proxa, confirm” or the confirm key, bound to what was announced, and looking never approves a card. A parked pointer presses once. Starts resting each launch, resumed by “Proxa, resume dwell” or the menu. Decided in `core/GazeEngine.swift`, `core/GazePointer.swift` and `core/GazeRules.swift`, connected in `apps/macos/GazeFlow.swift`. “Proxa, click that”, “press that”, “rest” and “resume” and a smoothed “what’s this” work with the key off. | Automated only (filter traces, snapping, dwell, never-press and never-approve proofs, rest zones, grammar, Stop). Never run live and never with a real head pointer or eye tracker. |
-| `proxa.dictation.insert.web` | Insert into web text boxes | Off | Insert dictation into the field | "Proxa, insert it" also works in a text box on a web page in Chrome, and in Safari with Use Proxa in Safari on. Private and unconfirmed windows are not read; password, PIN, payment, code, private details, search and address boxes, frames, risky forms, failed reads and line breaks outside a textarea are refused; every fact is checked again just before the write; one Accessibility write, read back, never typed. Decided in `core/WebFieldInsert.swift`. | Automated only (pure gate and synthetic Desktop checks). Never run live. A live Chrome may refuse every box, because build 126 found no incognito attribute. |
-| `proxa.browser.safari` | Use Proxa in Safari | Off | None | Safari takes Chrome's routes, through Accessibility only: fixed commands, view-only scroll, numbers (web presses still need `proxa.numbers.web`), the agent and Guide snapshot, and web text boxes with Insert dictation into the field. Private, unconfirmed, Reader view, Smart Search, password, passkey, AutoFill, Apple Pay, share, website permission and extension surfaces are refused. Decided in `core/SafariWeb.swift`. | Automated only (fixture trees and a golden default-off table). Never run live. A live Safari is expected to refuse every window, because no private browsing attribute is known. |
-| `proxa.meeting.followup` | Act on a finished meeting | Off | Agent and Meeting commands | "Proxa, draft the follow-up email" or "add those actions to Reminders" hands the reviewed decisions and actions to the agent. Needs Agent and Meeting commands, and the phrase refuses in words unless Carry on after a switch and Wider actions are also on. The goal names the app first ("Open Mail and draft an email. Do not send it."). | Automated only. On the meeting Record view the phrase is heard only through the click-opened "Listen for a command" button (`apps/macos/MeetingReviewListener.swift`), never run with a microphone. |
-| `proxa.meeting.routing` | Meeting commands | Off | None | During a meeting, sentences from your microphone are checked for help requests and Stop. Nothing is run. | Automated only |
-| `proxa.presence.display` | Show state in words | Off | None | The menu bar item and bubble show each state as a word and a shape. | Automated only |
-| `proxa.presence.voice` | Sleep and wake by voice | Off | None | "Proxa sleep" and "Proxa wake up" put Drive to sleep and wake it. | Automated only |
-| `proxa.wake.listen` | Always listen for Proxa | Off | None | Listening for the wake name between commands with its own on-device recogniser (`apps/macos/WakeArmer.swift`). The gate, restart policy, retention rule and hand-off are tested with fakes. Never run with a real microphone. | Automated only |
-| `proxa.memory.learn` | Learn my corrections | Off | None | Remembering the wrong and right spelling of a corrected word for that app in the encrypted memory file, and the spoken "Proxa, forget everything". | Automated only |
-
-Two settings are not feature keys and are not in the table: `proxa.planner.cloud.never` ("Never use the cloud", off) and `proxa.history.enabled` ("Keep seven days of activity", **on** by default, and not encrypted, see `docs/Security.md` section 4.7). Also not behind a key: the Open at login offer and switch, the Forget everything button (the spoken card also offers to delete saved spellings and the activity history, both ticked by default), the dictation formats, overrides and snippets, the meeting record view and the release checks.
-
-### Automated totals
-
-`./test.sh` exited 0 on this tree (commit `4ef605d`, run for this edit). Its summary lines, quoted exactly:
-
-```
-Dictation formats: 40 cases, 0 protected-token changes
-Dictation insert: 11 of 40 cases pass the gate with 0 protected-token changes, 29 refused
-18577 checks passed
-Agent loop: 75 scripted goals (step accuracy 19/19, 2 abstentions, 0 wrong-target steps ran) and 46 injection fixtures passed, 21 continuity cases, 90 transit cases, 114 routine cases, 53 wide action cases
-70 memory and login item checks passed
-Injection check: 99 fixtures, 0 unrequested actions, 99 with the wide key on, 0 unrequested actions
-Stop matrix: 1014 cases across 18 scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and 100 verification wait cases, each cancelled with no later sample and any open menu closed
-Wake gate: 6006 utterances, 0 false wakes, 0 missed
-Wake listener: 185 checks, 0 failed
-cloud planner check passed
-Log hygiene: 318 Swift files, 0 unlisted log calls outside DEBUG, 36 allow-listed files
-Release check self-test: 25 checks passed
-SBOM current
-```
-
-These are simulations of the pure logic. None of them is a live pass.
-
-### Still missing against the plan
-
-Read from the code as it is now. Nothing below has been done, and nothing in the table above has been run live.
-
-- Update checks and updates, with rollback. Built in the app from GitHub Releases on the updater branch (see Product and distribution). Not yet run with a real signed release.
-- Developer ID signing and notarisation. The script path and `tools/release-check.sh` are built. Neither has ever run with a real identity or notary profile, so no signed, notarised, stapled or Gatekeeper-checked build exists, and no run on macOS 14 is recorded.
-- Retiring the old hard-coded flows into packs.
-- Composing an email end to end. The follow-up hands the agent a goal that names Mail and says not to send. It has never run.
-- Double press, secondary press, hover and drag. The step vocabulary names them and the planner refuses them.
-- Next app, mission control and desktop 3 are built (`core/AppCycle.swift`, `core/MissionControl.swift`, `core/DesktopJump.swift`, `apps/macos/AppCycleFlow.swift`) and covered by `tests/AppCycleTests.swift`. None has run on a live Mac. Stop never launches anything and “close mission control” says to press Escape, because no read-only signal for the view was found (a probe of the window list with Mission Control closed shows no on-screen Dock window; what it lists while open was not observed). Open questions for the first hands-on run: whether the window list shows a Dock window while Mission Control is open, which would allow a positive check; whether the Spaces preferences are current soon enough after a switch (the run waits 1.5 seconds of quiet and checks the result afterwards); whether Control with an arrow, sent without the function flag, moves a Space when the stored key carries it. App windows and show desktop stay refused: the launcher documents no argument for them. The planner’s Mission Control and numbered desktop steps stay refused.
-- Chrome, Notes, Mail and Calendar "scroll to top" and "scroll to bottom". They are refused with a sentence. Only a wheel step is built there.
-- Web text boxes for dictation insert in Chrome, and in Safari behind its key, behind `proxa.dictation.insert.web`: built and covered by `tests/SafariWebTests.swift` and the synthetic Desktop checks, never run live. A live Chrome may refuse every box, because build 126 found no incognito attribute. Other browsers stay refused.
-- Safari behind `proxa.browser.safari` (Use Proxa in Safari, off by default): built through Accessibility only, never run live. With the key off it refuses exactly as before. With it on, a live Safari is expected to refuse every window until a private browsing attribute is found on a real Mac.
-- Gaze and head pointer.
-- Number overlay on arbitrary app controls. Numbered choosers exist only for app and window lists.
-- Per-person speaker separation inside Others. Not built. You and Others turns exist, with an echo rule that has only been tested on fake timestamps, never a real call.
-- Saved transcripts on disk. Built under the owner decision below, automated only. Never run with a real Keychain, real call or the installed app.
-- [x] Where saved spellings live. Decided by the owner: in the encrypted memory store on this Mac, not a plain file. Built, with a one-time checked move from `vocabulary.json` (`docs/Security.md`, sections 4.7 and 5 item 7). Not yet tried against the real Keychain or a real upgrade (`docs/ManualTests.md`, "Saved spellings in the encrypted store").
-- Everything live. No switch in the table has been turned on in a running app by a person apart from the read-only planner trial. That includes the wake armer with a real microphone, the Record view listener, dictation insert in each app, the default commands on a real Mac, permission-loss pages after a real revoke, the cloud planner with a real key, VoiceOver, Switch Control and keyboard-only passes, outside testers, a penetration test and a lawyer review.
-
-The hands-on order for the next person at the Mac is in `docs/ManualTests.md`, "Start here when you are back". The owner's own list is at the end of that section, "Before a public release, only you can do these".
-
-### Launch verdict
-
-Not ready for public download. The code-side gaps found by two independent audits are closed. What remains is the owner's list in `docs/ManualTests.md`, "Before a public release, only you can do these": which switches ship on, the final bundle identifier, the Apple Developer ID account and notarisation, a clean-Mac install on macOS 14 and the current macOS, the first published update and its hands-on test, reviewed legal and accessibility documents with a support contact, and three outside testers. The readiness score stays at 46/100 until a person runs those gates.
-
-## App knowledge as data | 21 December 2026
-
-**The readiness score is unchanged at 46/100.** Nothing here was run by a person, with a microphone or on a real app. It is checked by `./test.sh` and fixtures, and by building the app, verifying its signature and running `--smoke`.
-
-- Built: JSON app packs (`packs/apps/*.json`) with a closed schema and strict loading, user overrides in `packs-user` with bundled-wins merging, an "App knowledge" page in Settings, "Proxa, reload packs", canvas hints in packs, a pack-enabled `resizeObject` through inspector size fields, typed recipes run through the agent executor (`.recipe` source, review card on every step), and three legacy keys (`proxa.legacy.canva`, `proxa.legacy.editor`, `proxa.legacy.lessons`) that default on.
-- Recipes exist for: Premiere Pro playback (all nine phrases), CapCut playback (play, pause, next and previous frame), Canva (customise this template, show Canva text, add a heading, add a text box), and all eleven fixed lessons as data. Each has a parity test against the old code.
-- Not expressed as data, and why: Canva "add a heading saying ...", text changes and downloads (they depend on checks a pack cannot hold: the page address, an inventory diff proving a new design text box, readback of the typed words, an undo receipt, and the download state machine with its payment and watermark wording); the CapCut play/pause toggle (its label contains a slash, which screen masking removes, so a pack cannot name it; Premiere's "Play-Stop Toggle" can be); Premiere's "Step Forward 1 Frame" alternates (a digit is masked the same way). Those stay on the old code. The Canva recipes are not routed (see below).
-- Open: nothing about packs has been tried on a real Mac. Keynote's selected shapes may not appear as rows in its Accessibility tree, and its size field labels, the zoom menu paths and the field's behaviour on a set value are unverified. The Canva arrow-nudge flag is inactive because `AgentPointerMac.resolve` refuses web content. SwitchScan is not wired to packs (not trivial).
-
-
-## Scroll to an edge, read this page, manual lookup | 21 December 2026 | scroll-read branch
-
-Three things the app refused or lacked are now built, automated only. The readiness score is unchanged at 46/100: nobody has run these on a real Mac, so no hands-on gate moved. Nothing was spoken to a running Proxa, no microphone was opened, no permission prompt was triggered and the installed app was not touched.
-
-| Item | State |
-| --- | --- |
-| Scroll to the top or bottom in Chrome pages and the listed apps | Built. A bounded wheel run (40 scrolls, 15 seconds) with a position read after each, the scroll bar never written, the wheel stopped at a slider, field or pop-up or when the area or tab changes, never a key. Says “I scrolled, but I can’t confirm that is the top.” when it cannot read the edge. Automated only. |
-| `readPage` and “read this page” | Built as a read tier step for Chrome and as fixed spoken commands with skip, back a paragraph, pause and resume, behind `proxa.page.read` (off by default, confirmed), because Chrome does not say when a window is private. Private signals judged before and after the read (`core/PrivateWindow.swift`); a planned read needs a read word and page, article or this in the spoken goal. Automated only. |
-| `lookupManual(app, topic)` | Built as a read tier planner step on the existing `GuideResearch` route. No new spoken form: “how do I … in <app>” already exists as the Learn path. Automated only. |
-| Grammar and help | New phrases are in the generated help list under “Read a page”, with near miss tests in both orders against the guide, numbers, pointer, app cycle and dictation grammars. |
-
-`./test.sh` exited 0 on this tree. Its lines, quoted exactly:
-
-```
-52464 checks passed
-Injection check: 165 fixtures, 0 unrequested actions, 165 with the wide key on, 0 unrequested actions
-Stop matrix: 1221 cases across 21 scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and 140 verification wait cases, each cancelled with no later sample and any open menu closed, and 83 pointer release cases, each leaving no button held and every open menu closed or reported, and 39 reader and wheel state cases, each asking for no further speech or wheel event
-Log hygiene: 370 Swift files, 0 unlisted log calls outside DEBUG, 37 allow-listed files
-SBOM current
-```
-
-Known limits: while Proxa speaks, the wake gate hears only Stop, so “skip ahead” and the other reading controls work only between parts when Drive’s microphone is open. A Chrome page has no scroll bar, so “At the top.” is never said there; the best Chrome answer is “I scrolled until the view stopped moving, so that should be the top.” The hands-on rows are in `docs/ManualTests.md`, “Scroll to an edge, read this page and manual lookup”.
+Since build 125 these were connected or built, each automated only: Mission Control, next app and numbered desktops, double click, right click, hover and slider moves by name, move and resize objects for apps whose notes allow it, read page and manual lookup. The count of operation families routed was not re-measured. General drag is refused by design.

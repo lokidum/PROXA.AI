@@ -1,6 +1,6 @@
 # Proxa support matrix
 
-21 December 2026, Proxa 0.119.2 (build 127). Written from the code and the existing docs in this tree. Nothing here was run by the writer.
+22 December 2026, Proxa 0.119.2 (build 127), `main` at `b17d4bb`. Written from the code and the existing docs in this tree. Nothing here was run by the writer. The switch list, defaults and limits agree with `docs/Readiness.md`, "Current state", and the hands-on blocks are in `docs/ManualTests.md`.
 
 ## What the four labels mean
 
@@ -9,24 +9,30 @@
 | Verified on a real Mac | A document in this repository records a real run of that feature in that app, and the cell or note below cites it. A run by typed command or a debug harness is said so. |
 | Automated checks only | The feature is built and covered by `./test.sh`, generated audio or synthetic Accessibility fixtures. No real run is recorded. |
 | Experimental | Off by default. Settings, section "Experimental: off unless you turn it on", has a switch with the name shown. Turning on a switch that lets Proxa act shows a confirmation sheet. |
-| Not supported | The code refuses it, or has no path for it. |
+| Not supported | The code refuses it, or has no path for it. This page's "refused" means this label. |
 
 Short forms in the table: **Verified**, **Automated**, **Experimental**, **Not supported**. Most records say the microphone was not used. Readiness 0.21.0 records one live voice run (grid, Stop, a Chrome search). Everything else marked Verified below was typed or run by a debug harness.
 
 ## Switches named in the table
 
-| Settings name | Key |
-| --- | --- |
-| Agent | `proxa.agent.loop` |
-| Wider actions (needs Agent) | `proxa.agent.act.wide` |
-| Ask Claude (cloud) (needs Agent) | `proxa.planner.cloud` |
-| Guide me through | `proxa.guide.loop` |
-| Email by voice | `proxa.dictation.email` |
-| Dwell to click | `proxa.pointer.dwell` |
+All 22 switches are off by default (`core/ExperimentalFlags.swift`, listed with their needs in `docs/Readiness.md`, "Experimental switches"). The ones this page names:
 
-| Press web page numbers | `proxa.numbers.web` |
+| Settings name | Key | Needs first |
+| --- | --- | --- |
+| Agent | `proxa.agent.loop` | None |
+| Wider actions | `proxa.agent.act.wide` | Agent |
+| Move and resize objects | `proxa.canvas.objects` | Agent and Wider actions |
+| Ask Claude (cloud) | `proxa.planner.cloud` | Agent |
+| Guide me through | `proxa.guide.loop` | None |
+| Email by voice | `proxa.dictation.email` | None |
+| Insert dictation into the field | `proxa.dictation.insert` | None |
+| Insert into web text boxes | `proxa.dictation.insert.web` | Insert dictation into the field |
+| Press web page numbers | `proxa.numbers.web` | None |
+| Use Proxa in Safari | `proxa.browser.safari` | None |
+| Read pages aloud | `proxa.page.read` | None |
+| Dwell to click | `proxa.pointer.dwell` | None |
 
-Other switches (Carry on after a switch, Routines, Hint after a pause, Tidy dictated drafts, Meeting commands, Show state in words, Sleep and wake by voice, Always listen for Proxa, Learn my corrections) are listed in `docs/Drive.md`. "Wider actions" is read by the executor (`AgentWideMac.enabled` in `apps/macos/AgentWideNative.swift`, through `ExperimentalFlags.effective`), so it is off whenever Agent is off. "Ask Claude (cloud)" is read by the planner router (`core/CloudGate.swift`, `apps/macos/ClaudePlanner.swift`). Neither has been turned on in a running app. Every row below that says Experimental is automated only unless a note says otherwise.
+Other switches (Carry on after a switch, Routines, Hint after a pause, Tidy dictated drafts, Meeting commands, Act on a finished meeting, Show state in words, Sleep and wake by voice, Always listen for Proxa, Learn my corrections) are listed in `docs/Readiness.md` and `docs/Drive.md`. "Wider actions" is read by the executor (`AgentWideMac.enabled` in `apps/macos/AgentWideNative.swift`, through `ExperimentalFlags.effective`), so it is off whenever Agent is off. "Ask Claude (cloud)" is read by the planner router (`core/CloudGate.swift`, `apps/macos/ClaudePlanner.swift`). Neither has been turned on in a running app. Every row below that says Experimental is automated only unless a note says otherwise.
 
 ## Matrix
 
@@ -37,20 +43,20 @@ Columns: **Fixed** is fixed voice commands, **Agent** is the agent loop (Agent s
 | Finder | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
 | Notes | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | TextEdit | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Automated | Automated |
-| Safari | Automated, refused unless Use Proxa in Safari is on | Experimental (Use Proxa in Safari) | Not supported | Experimental (Use Proxa in Safari) | Automated | Experimental (Insert, Insert into web text boxes and Use Proxa in Safari) | Automated |
-| Chrome | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert and Insert into web text boxes) | Automated |
+| Safari | Automated, refused unless Use Proxa in Safari is on (and expected to refuse every window even then, until a private browsing flag is found on a real Mac) | Experimental (Use Proxa in Safari) | Not supported | Experimental (Use Proxa in Safari) | Automated | Experimental (Insert, Insert into web text boxes and Use Proxa in Safari) | Automated |
+| Chrome | Verified | Experimental (Agent) | Experimental (Wider actions), browser menus and toolbar only, never page content | Experimental (Guide me through) | Automated | Experimental (Insert and Insert into web text boxes) | Automated |
 | Mail | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | Messages | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | Calendar | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | Reminders | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | Preview | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
-| Canva in Chrome, opening pages and searching | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
-| Canva in Chrome, template list, text, download | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
+| Canva in Chrome, opening pages and searching | Verified | Experimental (Agent) | Not supported (web page content) | Experimental (Guide me through) | Automated | Not supported | Automated |
+| Canva in Chrome, template list, text, download | Automated | Experimental (Agent) | Not supported (web page content; Canva recipes and object moves are inactive) | Experimental (Guide me through) | Automated | Not supported | Automated |
 | Premiere Pro | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
 | CapCut | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
 | Any other app | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Not supported | Automated |
 
-Protected apps (listed below) are Not supported for everything except Stop.
+Protected apps (listed below) are Not supported for everything except Stop. Canva recipes and Canva object moves are inactive because the agent pointer works on native controls only, and the Canva older fixed flow switch changes nothing. Final Cut Pro and iMovie transport phrases still use the old code, and switch scanning is not wired to app notes.
 
 ## Notes behind each cell
 
@@ -64,16 +70,16 @@ Protected apps (listed below) are Not supported for everything except Stop.
 
 **Fixed, Automated.** `docs/Drive.md` says the Canva template list, text boxes, replace and undo, and download "still need live testing". The README calls the download experimental, but it has no Settings switch and is not off by default, so it is labelled Automated here. Premiere cuts and marks and CapCut or Premiere playback need visible English controls exposed to Accessibility. The installed Premiere and CapCut were found and checked read-only on the development Mac, and no control was driven (`docs/Build.md`). Safari, Mail, Messages, Calendar, Reminders and TextEdit have no recorded real run of a fixed command. A read-only check resolved 12 system apps and Chrome (`docs/Build.md`).
 
-**Scroll to an edge, read this page, manual lookup (Automated only).** “Scroll to top” and “scroll to bottom” (and “go to the top”, “bottom of the page” and the other listed forms) now work in Chrome pages and the listed apps by a bounded wheel run with a position read after each, ending with “At the top.” only when the scroll bar reads the edge, and “I scrolled, but I can’t confirm that is the top.” when it cannot. With Read pages aloud on (off by default, Settings, Experimental, with its own confirmation, because Chrome does not say when a window is private), “read this page” and “read the article” read the front Chrome page aloud from its accessibility web area, with “skip ahead”, “go back a paragraph”, “pause reading” and “resume reading”. The planner has `readPage` (Chrome only) and `lookupManual` as read tier steps. No row of the matrix changes. Safari, private browser windows and protected apps are still refused. Checked by `./test.sh` only: no wheel event, web area, speech or manual has been driven on a real Mac. See `docs/Drive.md`, “Scroll to an edge, read this page and look in a manual”.
+**Scroll to an edge, read this page, manual lookup (Automated only).** “Scroll to top” and “scroll to bottom” (and “go to the top”, “bottom of the page” and the other listed forms) now work in Chrome pages and the listed apps by a bounded wheel run with a position read after each, ending with “At the top.” only when the scroll bar reads the edge, and “I scrolled, but I can’t confirm that is the top.” when it cannot. With Read pages aloud on (off by default, Settings, Experimental, with its own confirmation, because Chrome does not say when a window is private), “read this page” and “read the article” read the front Chrome page aloud from its accessibility web area, with “skip ahead”, “go back a paragraph”, “pause reading” and “resume reading”. The planner has `readPage` (Chrome only) and `lookupManual` as read tier steps. No row of the matrix changes. Safari, private browser windows and protected apps are still refused. Chrome does not publish a private window flag, so a private window is refused only when its title or toolbar looks private, and reading a page aloud sits behind its own switch for that reason. A web map is not detected by the wheel run, and Chrome's wheel scroll has no private window check of its own (pre-existing). Checked by `./test.sh` only: no wheel event, web area, speech or manual has been driven on a real Mac. See `docs/Drive.md`, “Scroll to an edge, read this page and look in a manual”.
 
 **Default commands (Fixed, Automated only).** With every experimental switch off, these exact phrases now work after “Proxa,” in Self Drive: scroll to top or bottom, scroll left or right, page up, page down, scroll up or down a lot, zoom in, zoom out, actual size, switch to an app, minimise window, full screen, exit full screen, close window (with its card) and help. The grammar and tests are in `core/DefaultCommand.swift` and `tests/DefaultCommandTests.swift`; the paths they use are described in `docs/Drive.md`, "Default commands". Everything here is Automated at most: the grammar, the near misses, the step each phrase becomes and the generated help list are tested in `./test.sh`, and the app builds and passes `--smoke`. No phrase has been spoken to a running Proxa, and no window, scroll bar or View menu has been driven.
 
 | App | Scroll | Zoom | Switch to | Minimise, full screen, exit | Close window |
 | --- | --- | --- | --- | --- | --- |
 | Finder | Automated | Refused: no View zoom item and no pack shortcut | Automated | Automated | Automated, with card |
-| Chrome | Wheel step for page up and down, left, right and a lot. Top and bottom refused | Automated through the View menu, not live (the shortcut route is refused on web pages) | Automated | Automated | Automated, with card |
+| Chrome | Wheel step for page up and down, left, right and a lot. Top and bottom by the bounded wheel run, which never says “At the top.” because a page has no scroll bar | Automated through the View menu, not live (the shortcut route is refused on web pages) | Automated | Automated | Automated, with card |
 | Preview | Automated | Automated through the View menu or pack shortcut | Automated | Automated | Automated, with card |
-| Notes, Mail, Calendar | Wheel step, same as Chrome | Refused: no zoom item | Automated (window frame only) | Automated (window frame only) | Refused |
+| Notes, Mail, Calendar | Wheel step, same as Chrome, top and bottom by the bounded wheel run | Refused: no zoom item | Automated (window frame only) | Automated (window frame only) | Refused |
 | Messages, Reminders | Automated | Refused: no zoom item | Automated | Automated | Automated, with card |
 | Safari | Off (default): refused, "I cannot act in Safari yet. Chrome works." With Use Proxa in Safari on: wheel step, same as Chrome | Off: refused. On: same as Chrome | Off: refused. On: Automated | Off: refused. On: Automated | Off: refused. On: Automated, with card |
 | Protected apps | Refused | Refused | Refused | Refused | Refused |
@@ -96,7 +102,7 @@ Said in a protected app, every fixed command answers “Proxa does not act in th
 - Evidence: the pure decisions are checked in `./test.sh` (`tests/AgentWideTests.swift`, `tools/AgentLoopCheck.swift`, `tools/InjectionCheck.swift`, `tools/StopMatrixCheck.swift`). The native paths (finding the control again, walking menus, posting keys, reading the selection, reading text back) have been type-checked only. They have not run against a live Accessibility tree. The hands-on list is `docs/ManualTests.md`, Planner, item 10.
 - Choosing in a pop-up list. Proxa can now choose one item by its exact title (`choose`), after a card that names the pop-up and the item. It opens the list, presses the one matching enabled item, reads the pop-up's value and closes the list on any other outcome. It needs an English app and has not been tried on a live pop-up.
 - Zoom in the plan loop, with the app's own View menu item or the pack's shortcut, and opening an http or https link in the default browser, are also behind this switch and always show a card. The card for a link names the site and says whether you said the address. Proxa cannot check the page it opened.
-- Scroll, describing the screen, reading a value or the selected text, and finding a name among the controls on screen need only the Agent switch and show no card. Reading never reaches a secure field, a web page or a protected app. Double click, right click, hover and slider moves now work in a narrow form: say “Proxa, double click <name>” or “right click <name>” (any switch state), or let the planner use them with the agent and wide switches both on. Double click always shows a card, a right click shows its menu and a pick shows a card, and a menu is closed if you stop or do anything else. Proxa never drags files, rows, tabs or buttons: it only moves a slider along its own track. It will not right click or select in Mail or Messages. Nudging and moving objects need an app pack that says arrow keys move the selected object, and no built-in pack does. See `docs/Drive.md` for each step. None of this has been run against a live Accessibility tree.
+- Scroll, describing the screen, reading a value or the selected text, and finding a name among the controls on screen need only the Agent switch and show no card. Reading never reaches a secure field, a web page or a protected app. Double click, right click, hover and slider moves now work in a narrow form: say “Proxa, double click <name>” or “right click <name>” (any switch state), or let the planner use them with the agent and wide switches both on. Double click always shows a card, a right click shows its menu and a pick shows a card, and a menu is closed if you stop or do anything else. Proxa never drags files, rows, tabs or buttons: it only moves a slider along its own track. It will not right click or select in Mail or Messages. Moving and resizing a selected object needs Agent, Wider actions and Move and resize objects all on, and an app whose notes allow it: the Keynote notes name the arrow keys and the size fields, and the Canva notes list the arrow keys but Canva is web content, so it is inactive there (the older text here and in `docs/Drive.md` said no built-in pack allows it: the code and `packs/apps/keynote.json` win). See `docs/Drive.md` for each step. None of this has been run against a live Accessibility tree.
 
 **Cloud, Experimental, optional.** The cloud planner is in this tree (`core/CloudGate.swift`, `core/CloudRequest.swift`, `apps/macos/ClaudePlanner.swift`, `apps/macos/CloudPreviewCard.swift`, `apps/macos/CloudSettings.swift`) and is off by default. It needs the Agent switch, "Ask Claude (cloud)" on after a confirmation sheet, and your own Anthropic API key in the Keychain. It is asked only when no local planner is ready, or when you say "Proxa, use Claude for this". "Never use the cloud" wins over everything. It is never used for dictation, live meetings or Guide, nor during a meeting, in a protected app or in a private browser window. A meeting follow-up ("draft the follow-up email", "add those actions to Reminders") puts a finished meeting's decisions and actions in the goal; if Claude plans it, email addresses and phone numbers are removed, but names, owners, deadlines and the decision and action text are sent once you approve the preview. Every request first shows a card with the exact redacted text, and only a real mouse click on Send sends it, which means keyboard, voice and switch users cannot approve it. The first run with a real key has not been done, so it is Automated only. Details: `docs/Privacy.md` and `docs/Security.md` section 4.11.
 
@@ -125,6 +131,19 @@ Said in a protected app, every fixed command answers “Proxa does not act in th
 | Notes, Mail, Messages, Calendar, Reminders | Refused (never read) | Refused |
 | Safari | Refused. With Use Proxa in Safari on: as Chrome, ordinary windows only | Refused. With Use Proxa in Safari on: needs `proxa.numbers.web`, always a card |
 | Xcode and protected apps | Refused | Refused |
+
+## Pointer steps and objects
+
+Automated only. Nothing has run on a live Accessibility tree (`docs/Drive.md`, "Pointer steps"). General dragging is refused everywhere: only a named slider moves, along its own track.
+
+| App | Double click, right click, pick (spoken, no switch) | Hover and slider move (planner, Agent and Wider actions) | Move and resize objects |
+| --- | --- | --- | --- |
+| Finder and other native apps | Automated, a card for double click and for each pick | Experimental | Not supported unless the app's notes allow it |
+| Keynote | Automated | Experimental | Experimental (Move and resize objects), notes name the arrow keys and size fields, unverified |
+| Mail and Messages | Refused: “I don’t right click, select or hover in Mail or Messages.” | Refused | Not supported |
+| Chrome, Canva and other web content | Not supported | Not supported | Not supported (inactive) |
+| Safari | Refused unless Use Proxa in Safari is on, then an ordinary page only | Not supported | Not supported |
+| Protected apps | Refused | Refused | Refused |
 
 ## Updates
 
@@ -167,7 +186,6 @@ From the code, not from intent.
 
 - `docs/Security.md` section 4.7 now lists what is stored: the encrypted memory file (which now also holds saved spellings), the legacy plain `vocabulary.json` that the first launch of the new build moves and removes, and seven days of activity labels in preferences. Earlier wording said the encrypted file was the only thing stored. The Forget everything card removes saved spellings only when its box is ticked.
 - `docs/ManualTests.md` still names Safari in several agent trials (Planner items 1, 3, 8, 9 and the Press line of item 10). The code refuses Safari for the agent unless Use Proxa in Safari is on, so use Finder or TextEdit for those, or follow the Safari block in `docs/ManualTests.md`.
-- `proxa.dictation.insert` is connected (`apps/macos/DictationInsertFlow.swift`) and is Experimental. It has never been run live.
 - `proxa.dictation.email` (“Email by voice”) is connected (`apps/macos/EmailComposeFlow.swift`) and is Experimental. “Proxa, email Sam that Thursday works” opens a filled in email in your default mail app (Mail, or Gmail in Chrome only if Chrome handles mailto: links) after you click Open in Mail on a review card, and never sends. Contacts is read only if you click Allow Contacts access in Settings. “Reply saying” is understood but not carried out. It has never been run live.
 - `proxa.pointer.dwell` (“Dwell to click”) is connected (`apps/macos/GazeFlow.swift`) and is Experimental. It starts resting each launch: say “Proxa, resume dwell” or use Resume dwell in the menu bar. The pause key is Control Shift P and the confirm key Control Shift Return by default, both changeable in Settings and neither using Control with Option, which VoiceOver uses. A parked pointer presses once, and not again until it has left and a second has passed. It presses only a plain navigation button after a visible countdown, and everything else waits for “Proxa, confirm” or the confirm key. Settings has a Head and eye pointer page that opens the macOS pointer settings (it never changes them) and a corner check that only reports whether the pointer reaches each corner. Proxa uses no camera and reads no eye data. If it will not count down, the ring is absent or a press is refused, the first thing to check is the reason it gives, which is shown in the Settings page. It has never been run live, and never with a real eye tracker.
 - "Always listen for Proxa" has a switch, tested decision logic and a native armer (`apps/macos/WakeArmer.swift`) that has only been checked with fakes. If Settings says "Not listening", the microphone or recogniser kept failing. It tries again by itself once after 5 minutes and again when the screen unlocks or a capture ends; turn the switch off and on to try at once. With the switch on, Stop and "Proxa sleep" leave the microphone indicator on: only the switch closes it.
@@ -180,5 +198,5 @@ From the code, not from intent.
 - **What they are.** What Proxa knows about an app's menus, shortcuts and controls is in small files, one per app (`docs/Packs.md`). Settings, "App knowledge" lists them, with Open the folder, Reload and Export template, and lists any of your own files that were skipped and why.
 - **Your own files.** Put a `.json` file in the folder that Open the folder shows, then say “Proxa, reload packs” or press Reload. A file can add hints and traps to an app Proxa already knows, or describe a new app (hints, traps, recipes you run by name, lessons). It cannot change what a bundled pack says, and menu paths, shortcuts and object settings in a file are ignored and listed as ignored, because only the notes shipped inside Proxa can carry a route Proxa trusts. A file for a protected app, Proxa itself or an id with a wildcard is refused. A bad file is skipped whole and the first problem is shown by file name.
 - **Premiere Pro and CapCut playback, Canva, lessons.** Each has an "older fixed flows" switch in the same page, on by default, so nothing changes until you turn one off. Turning off the editor one makes Proxa run Premiere Pro and CapCut playback phrases through the agent from the app notes, with a review card for every step. It needs the Agent and Wider actions on, or the old code still runs. The Canva switch changes nothing today (Canva is web content). The lessons switch makes the fixed lessons read their words and targets from the lesson data.
-- **Object moves.** The Keynote notes enable moving and resizing a selected object, and the Canva notes enable moving. Neither has been run on a real app, and the web object path is inactive because the pointer path only works on native controls. Say plainly: "I can only resize objects in apps whose notes name the size fields."
+- **Object moves.** Behind Move and resize objects (Agent and Wider actions on too). The Keynote notes enable moving and resizing a selected object, and the Canva notes enable moving. Neither has been run on a real app, and the web object path is inactive because the pointer path only works on native controls. Say plainly: "I can only resize objects in apps whose notes name the size fields."
 
