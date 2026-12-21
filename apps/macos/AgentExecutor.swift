@@ -26,8 +26,13 @@ import Carbon
     private let review = AgentReview()
 
     private var checking = false
-    /// The inverse of the last verified wide step, if any. Cleared by every other step.
-    private var lastWide:(undo:AgentWide.Undo,toggle:AgentWideMac.ToggleUndo?)?
+    /// Which undo “undo” reaches after wide steps (AgentWide.UndoLedger). It
+    /// only ever holds an entry once a wide step reached dispatch, so with the
+    /// key off it stays empty and undo is exactly as before.
+    private var ledger = AgentWide.UndoLedger()
+    private var wideToggle:AgentWideMac.ToggleUndo?
+    /// Set when this step's wide action reached dispatch, whatever its outcome.
+    private var wideDispatched = false
     /// The process an open or switchTo step verified in front, from the last
     /// call to `perform` only. Nil for every other step and every other result.
     private(set) var arrived:AppIdentity?
@@ -100,10 +105,28 @@ import Carbon
                  onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                  beforeRecheck:(@MainActor () async -> Void)? = nil,
                  source:AgentStepSource = .person) async -> Result {
-        if running == nil { arrived = nil }
         // Read once per step. Off, every branch below is the original one.
         let wide = AgentWideMac.enabled
-        if step.op != .undo { lastWide = nil }
+        // Wide presses, menu paths, shortcuts and typing need an English app.
+        let english = wide && [.press,.menu,.key,.type].contains(step.op) && running == nil ? AgentWideMac.english(origin) : true
+        if running == nil { wideDispatched = false }
+        let result = await run(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
+                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && english)
+        if case .refused = result, wide, !english { return .unverified(AgentWide.englishOnly) }
+        var verified = false
+        if case .verified = result { verified = true }
+        ledger.finished(op:step.op,wide:wideDispatched,verified:verified)
+        wideDispatched = false
+        return result
+    }
+
+    /// `wide` is the key; `act` is the key in an English app, which the wide
+    /// press, menu, shortcut and typing paths need.
+    private func run(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,
+                     onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
+                     beforeRecheck:(@MainActor () async -> Void)?,source:AgentStepSource,
+                     wide:Bool,act:Bool) async -> Result {
+        if running == nil { arrived = nil }
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
         else { return .refused }
@@ -150,7 +173,7 @@ import Carbon
             choice = AgentWindowChoice.prepare(step,origin:origin,binding:binding,onset:onset)
             guard choice != nil else { return .refused }
         case .menu:
-            guard let proof = await AgentMenu.prepare(step,origin:origin,binding:binding,onset:onset,wide:wide),
+            guard let proof = await AgentMenu.prepare(step,origin:origin,binding:binding,onset:onset,wide:act),
                   current() else { return .refused }
             menu = proof
             evidence.resolvedResource = true
@@ -165,7 +188,7 @@ import Carbon
             detail = proof.detail
         case .type,.select,.clear:
             guard pinned != nil, let proof = await AgentField.prepare(step,screen:screen,origin:origin,binding:binding,
-                                                                     onset:onset,wide:wide),
+                                                                     onset:onset,wide:act),
                   current() else { return .refused }
             field = proof
             evidence.fieldRisk = proof.risk
@@ -176,25 +199,28 @@ import Carbon
             if step.op == .press {
                 if let match = ControlLookup.describe(pinned), DirectControl.canPress(role:match.role,labels:match.labels) {
                     evidence.verifiedNavigation = true
-                } else if wide, let proof = AgentWideMac.pressProof(pinned,item:item,screen:screen,origin:origin) {
+                } else if act, let proof = AgentWideMac.pressProof(pinned,item:item,screen:screen,origin:origin,
+                                                                   window:onset.focus.window) {
                     widePress = proof
                     detail = proof.detail
                 } else { return .refused }
             }
-        case .key where wide:
-            guard let proof = AgentWideMac.shortcutProof(step,screen:screen,origin:origin), current() else { return .refused }
+        case .key where act:
+            guard let proof = AgentWideMac.shortcutProof(step,screen:screen,origin:origin,window:onset.focus.window),
+                  current() else { return .refused }
             keyProof = proof
             evidence.shortcuts = AgentWide.shortcuts(AppPacks.builtIn.pack(bundle:origin.bundle,host:nil),bundle:origin.bundle)
             detail = proof.detail
         case .undo:
-            if wide, let entry = lastWide {
-                // The last step was a wide one. Undo only a true inverse, and say so otherwise.
-                switch entry.undo {
+            if case .wide(let entry) = ledger.route {
+                // The newest step was a wide one. Undo only a true inverse, and say so otherwise.
+                switch entry {
                 case .none: return .unverified(AgentWide.noUndo)
                 case .typed: return .unverified(AgentWide.typedUndoUnavailable)
                 case .toggle:
-                    guard let toggle = entry.toggle, AgentWideMac.valid(toggle,origin:origin,binding:binding,onset:onset),
-                          let text = AgentWide.undoDetail(entry.undo,app:origin.name ?? screen.app) else { return .refused }
+                    guard let toggle = wideToggle, toggle.record.undo == entry,
+                          AgentWideMac.valid(toggle,origin:origin,binding:binding,onset:onset),
+                          let text = AgentWide.undoDetail(entry,app:origin.name ?? screen.app) else { return .refused }
                     wideUndo = toggle
                     detail = text
                 }
@@ -265,6 +291,7 @@ import Carbon
         case .menu:
             guard let menu else { return .refused }
             if menu.wide {
+                dispatching()
                 let verdict = await AgentMenu.performWide(menu,reviewed:reviewed,current:current)
                 return wideResult(verdict,undo:.none,toggle:nil,noChange:AgentWide.chosenNoChange,done:"Menu item chosen",
                                   token:token,authorised:authorised)
@@ -283,11 +310,12 @@ import Carbon
         case .type,.select,.clear:
             guard let field else { return .refused }
             if field.wide {
+                dispatching()
                 let landed = await AgentField.perform(field,reviewed:reviewed,current:current)
                 guard gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
                 guard let landed else { return .refused }
                 guard landed else { return .unverified(AgentWide.typedNoChange) }
-                lastWide = (field.undo,nil)
+                ledger.verified(field.undo)
                 return .verified("Text inserted")
             }
             result = await AgentField.perform(field,reviewed:reviewed,current:current)
@@ -306,14 +334,16 @@ import Carbon
                   target(item,origin:origin,onset:onset,binding:binding,wide:wide) == pinned, current() else { return .refused }
             if step.op == .point { return .verified("Pointed to " + item.label) }
             if let widePress {
-                let outcome = await AgentWideMac.press(widePress,origin:origin,current:current)
+                dispatching()
+                let outcome = await AgentWideMac.press(widePress,origin:origin,screen:screen,window:onset.focus.window,
+                                                       current:current)
                 var toggle:AgentWideMac.ToggleUndo?
                 if let undo = outcome?.undo, case .toggle = undo {
-                    toggle = AgentWideMac.ToggleUndo(node:pinned,label:item.label,frame:item.frame,
-                                                     window:binding.window.id,undo:undo)
+                    toggle = AgentWideMac.ToggleUndo(node:pinned,record:.init(window:binding.window.id,label:item.label,
+                                                                              frame:item.frame,undo:undo))
                 }
                 return wideResult(outcome?.verdict,undo:outcome?.undo ?? .none,toggle:toggle,
-                                  noChange:AgentWide.pressedNoChange,done:"Pressed " + item.label,
+                                  noChange:outcome?.note ?? AgentWide.pressedNoChange,done:"Pressed " + item.label,
                                   token:token,authorised:authorised)
             }
             guard let match = ControlLookup.describe(pinned),
@@ -354,13 +384,16 @@ import Carbon
             result = await AgentSpace.perform(step,origin:origin,binding:binding,onset:onset,current:current)
         case .key:
             guard let keyProof else { return .refused }
-            let verdict = await AgentWideMac.post(keyProof,origin:origin,current:current)
+            dispatching()
+            let verdict = await AgentWideMac.post(keyProof,origin:origin,window:onset.focus.window,current:current)
             return wideResult(verdict,undo:.none,toggle:nil,noChange:AgentWide.shortcutNoChange,done:"Shortcut used",
                               token:token,authorised:authorised)
         case .undo where wideUndo != nil:
             guard let wideUndo else { return .refused }
+            dispatching()
             let verdict = await AgentWideMac.undoToggle(wideUndo,origin:origin,binding:binding,onset:onset,current:current)
-            lastWide = nil
+            ledger.undone()
+            wideToggle = nil
             guard gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
             switch verdict {
             case .effect?: return .verified("Undone")
@@ -377,6 +410,14 @@ import Carbon
         return .verified(step.op == .undo ? "Window restored" : "Change verified")
     }
 
+    /// A wide action is about to be dispatched: from here “undo” can never
+    /// reach past it to an older window move, whatever the outcome.
+    private func dispatching() {
+        wideDispatched = true
+        ledger.dispatched()
+        wideToggle = nil
+    }
+
     /// Maps a wide step's observation to a result. Nil means nothing was
     /// dispatched. An unseen effect is told as it is and never retried here.
     private func wideResult(_ verdict:AgentWide.Verdict?,undo:AgentWide.Undo,toggle:AgentWideMac.ToggleUndo?,
@@ -384,7 +425,8 @@ import Carbon
         guard gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
         switch verdict {
         case .effect?:
-            lastWide = (undo,toggle)
+            ledger.verified(undo)
+            wideToggle = toggle
             return .verified(done)
         case .none?: return .unverified(noChange)
         case .cancelled?, nil: return .uncertain

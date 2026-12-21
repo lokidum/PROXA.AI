@@ -20,6 +20,8 @@ import Carbon
         let detail:String
         /// Set only for a path that `proxa.agent.act.wide` allowed. Empty inverse.
         let wide:Bool
+        /// The selection the wide card showed, compared again before the press.
+        fileprivate var selection:AgentWide.Selection?
         fileprivate let inverse:[String]
         fileprivate let branch:Branch
         fileprivate let deadline:ContinuousClock.Instant
@@ -75,7 +77,7 @@ import Carbon
         guard (2...6).contains(path.count), try tree.owned(item), try tree.text(item,"AXRole") == "AXMenuItem",
               try tree.text(item,"AXTitle") == path[path.count-1], try tree.flag(item,"AXEnabled"),
               try !tree.flag(item,"AXHidden"), try !tree.flag(item,"AXBusy"), try tree.childCount(item) == 0,
-              let first = try tree.parent(item) else { return nil }
+              leaf(item,title:path[path.count-1]), let first = try tree.parent(item) else { return nil }
         var node = item
         for level in stride(from:path.count-2,through:0,by:-1) {
             let role = level == 0 ? "AXMenuBarItem" : "AXMenuItem"
@@ -89,6 +91,13 @@ import Carbon
               try tree.sheetFree(onset.focus.window), try tree.frame(onset.focus.window)?.integral == bounds.integral,
               try onset.matches(tree), !Task.isCancelled, ContinuousClock.now < tree.deadline else { return nil }
         return Branch(item:item,menu:first,heading:node,bar:bar)
+    }
+
+    /// A lazily built submenu or a disclosure indicator means it is not a leaf.
+    private nonisolated static func leaf(_ item:AXUIElement,title:String) -> Bool {
+        var names:CFArray?
+        guard AXUIElementCopyAttributeNames(item,&names) == .success, let list = names as? [String] else { return false }
+        return AgentWide.menuLeaf(attributes:list,children:0,title:title)
     }
 
     private static func resolve(_ path:[String],origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
@@ -124,13 +133,18 @@ import Carbon
     private static func widePrepare(_ step:AgentStep,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
                                     until expiry:ContinuousClock.Instant) async -> Proof? {
         let packed = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil) != nil
+        guard !AgentWide.refusedApp(origin.bundle) else { return nil }
         let signed = await Task.detached(priority:.userInitiated) { EditorControls.signedSystemApp(origin) }.value
+        let selected = AgentWideMac.selection(origin,window:onset.focus.window)
         guard case .review(let consequential) = AgentWide.menu(step.path,appleSigned:signed,builtInPack:packed),
-              let detail = AgentWide.menuDetail(app:origin.name ?? "Current app",path:step.path,consequential:consequential),
+              let detail = AgentWide.menuDetail(app:origin.name ?? "Current app",path:step.path,selection:selected.line,
+                                                consequential:consequential),
               let branch = await resolve(step.path,origin:origin,binding:binding,onset:onset,until:expiry,
                                          wide:true,packed:packed) else { return nil }
-        return Proof(step:step,origin:origin,binding:binding,onset:onset,inverse:[],branch:branch,deadline:expiry,
-                     wideDetail:detail)
+        let proof = Proof(step:step,origin:origin,binding:binding,onset:onset,inverse:[],branch:branch,deadline:expiry,
+                          wideDetail:detail)
+        proof.selection = selected
+        return proof
     }
 
     /// Closes any menu the press left open. Never opens one.
@@ -159,18 +173,18 @@ import Carbon
         let tree = BrowserManual.LiveTree(pid:origin.pid,
             deadline:min(proof.deadline,ContinuousClock.now.advanced(by:.milliseconds(40))),timeout:0.005)
         let item = proof.branch.item
+        let window = onset.focus.window
         guard (try? wideBranch(tree,item:item,onset:onset,bounds:binding.window.bounds,path:proof.step.path)) == proof.branch,
-              active(origin,binding,onset), current(), ContinuousClock.now < tree.deadline else { close(proof.branch); return nil }
-        let before = AgentWideMac.observe(origin,control:nil,mark:item)
-        let watch = EffectWatch()
-        guard before.front, watch.start(origin.pid) else { close(proof.branch); return nil }
-        defer { watch.stop() }
+              proof.selection.map({ AgentWide.selectionUnchanged($0,AgentWideMac.selection(origin,window:window)) }) ?? false,
+              active(origin,binding,onset), current(), ContinuousClock.now < tree.deadline,
+              let before = AgentWideMac.observe(origin,window:window,control:nil,mark:item), before.front
+        else { close(proof.branch); return nil }
         let status = AXUIElementPerformAction(item,kAXPressAction as CFString)
         guard status == .success || status == .cannotComplete else { close(proof.branch); return nil }
         let live:@MainActor () -> Bool = { current() && active(origin,binding,onset) }
         return await AgentWide.verify(before:before,live:live,sleep:AgentWideMac.sleep,
-                                      sample:{ AgentWideMac.observe(origin,control:nil,mark:item) },
-                                      events:{ watch.seen },close:{ close(proof.branch) })
+                                      sample:{ AgentWideMac.observe(origin,window:window,control:nil,mark:item) },
+                                      close:{ close(proof.branch) })
     }
 
     /// The caller retains the turn gate and binds approval to this proof.

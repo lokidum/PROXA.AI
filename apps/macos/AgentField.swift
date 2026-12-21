@@ -113,7 +113,7 @@ import CryptoKit
     }
 
     private static func ready(_ origin:AppIdentity,_ binding:ScreenBinding,wide:Bool = false) -> Bool {
-        !Task.isCancelled && (wide ? !DirectControl.isProtected(origin.bundle) : origin.name == "TextEdit") &&
+        !Task.isCancelled && (wide ? !AgentWide.refusedApp(origin.bundle) : origin.name == "TextEdit") &&
             origin.pid != getpid() &&
             AXIsProcessTrusted() && !IsSecureEventInputEnabled() && MacWorkspace().active == origin &&
             NSEvent.pressedMouseButtons == 0 &&
@@ -207,7 +207,9 @@ import CryptoKit
               onset.current(origin) else { return nil }
         let buttons = screen.elements.filter { [.button,.menuButton].contains($0.role) }.map { (label:$0.label,risk:$0.labelRisk) }
         let field = AgentWide.Field(role:onset.focus.role,focused:item.focused,enabled:item.enabled,
-                                    protectedApp:DirectControl.isProtected(origin.bundle),ownApp:origin.pid == getpid())
+                                    web:item.source != .ax || screen.host != nil || onset.focus.area != nil,
+                                    secure:IsSecureEventInputEnabled(),
+                                    protectedApp:AgentWide.refusedApp(origin.bundle),ownApp:origin.pid == getpid())
         guard case .review(let consequential) = AgentWide.field(field,text:step.text,buttons:buttons,bundle:origin.bundle),
               let text = step.text,
               let detail = AgentWide.typeDetail(app:origin.name ?? screen.app,text:text,consequential:consequential),
