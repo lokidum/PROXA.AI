@@ -17,6 +17,9 @@ struct ExperimentalFlag: Equatable {
     let acts: Bool
     /// What the confirmation names, for keys that act.
     let allows: String
+    /// Further keys that must also be on. A key with two parents reads on only when both chains are on.
+    var otherParents: [String] = []
+    var allParents: [String] { (parent.map { [$0] } ?? []) + otherParents }
 }
 
 enum ExperimentalFlags {
@@ -63,6 +66,12 @@ enum ExperimentalFlags {
             summary: "During a meeting, sentences from your microphone are checked for help requests and Stop.",
             risk: "Your spoken sentences are read for a wake word while the meeting is captured, though nothing is run.",
             parent: nil, acts: false, allows: ""),
+        ExperimentalFlag(key: "proxa.meeting.followup", title: "Act on a finished meeting",
+            summary: "After a meeting, “Proxa, draft the follow-up email” or “Proxa, add those actions to Reminders” hands the decisions and actions you reviewed to the agent.",
+            risk: "Words from a meeting become text the agent may type into an app, so read each review card, and nothing is sent, posted or saved without your click.",
+            parent: "proxa.agent.loop", acts: true,
+            allows: "hand the decisions and actions in a finished meeting record to the agent when you ask by voice, which may then type them into an app after you approve a review card, and never sends, posts or saves by itself",
+            otherParents: ["proxa.meeting.routing"]),
         ExperimentalFlag(key: "proxa.presence.display", title: "Show state in words",
             summary: "The menu bar item and bubble show what Proxa is doing as a word and a shape.",
             risk: "The state is visible to anyone looking at your screen.",
@@ -86,7 +95,7 @@ enum ExperimentalFlags {
     static var actingKeys: [String] { all.filter(\.acts).map(\.key) }
 
     static func flag(_ key: String) -> ExperimentalFlag? { all.first { $0.key == key } }
-    static func children(of key: String) -> [ExperimentalFlag] { all.filter { $0.parent == key } }
+    static func children(of key: String) -> [ExperimentalFlag] { all.filter { $0.allParents.contains(key) } }
 
     /// Every key below this one, nearest first.
     static func descendants(of key: String) -> [String] {
@@ -104,11 +113,11 @@ enum ExperimentalFlags {
     /// True when every parent names a real key and following parents from any key reaches a root.
     static var acyclic: Bool {
         for item in all {
-            var cursor = item.parent
+            var pending = item.allParents
             var steps = 0
-            while let current = cursor {
-                guard let up = flag(current), steps < all.count else { return false }
-                cursor = up.parent
+            while let current = pending.popLast() {
+                guard let up = flag(current), steps < all.count * all.count else { return false }
+                pending += up.allParents
                 steps += 1
             }
         }
@@ -119,8 +128,7 @@ enum ExperimentalFlags {
     static func effective(_ key: String, stored: (String) -> Bool) -> Bool {
         guard let item = flag(key) else { return false }
         guard stored(key) else { return false }
-        guard let parent = item.parent else { return true }
-        return effective(parent, stored: stored)
+        return item.allParents.allSatisfy { effective($0, stored: stored) }
     }
 
     static func effective(_ key: String, _ defaults: UserDefaults = .standard) -> Bool {
@@ -129,8 +137,12 @@ enum ExperimentalFlags {
 
     /// Why a switch cannot be changed, or nil when it can.
     static func disabledReason(_ key: String, stored: (String) -> Bool) -> String? {
-        guard let parent = flag(key)?.parent, let upper = flag(parent) else { return nil }
-        return effective(parent, stored: stored) ? nil : "Needs “\(upper.title)” to be on first."
+        guard let item = flag(key) else { return nil }
+        for parent in item.allParents where !effective(parent, stored: stored) {
+            guard let upper = flag(parent) else { continue }
+            return "Needs “\(upper.title)” to be on first."
+        }
+        return nil
     }
 
     /// The state as words, so it never relies on colour.

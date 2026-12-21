@@ -16,7 +16,7 @@ private func checkExperimentalTable() {
     let expected = ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide", "proxa.routines",
                     "proxa.guide.loop", "proxa.guide.hints", "proxa.dictation.rewrite", "proxa.meeting.routing",
                     "proxa.presence.display", "proxa.presence.voice",
-                    "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud"]
+                    "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud", "proxa.meeting.followup"]
     check(ExperimentalFlags.keys.count == Set(ExperimentalFlags.keys).count, "every experimental key appears once")
     check(Set(ExperimentalFlags.keys) == Set(expected), "the table holds exactly the known keys")
     check(ExperimentalFlags.acyclic, "dependencies are acyclic")
@@ -33,9 +33,12 @@ private func checkExperimentalTable() {
                                        "proxa.meeting.routing": nil, "proxa.presence.display": nil, "proxa.presence.voice": nil]
     for (key, parent) in parents { check(ExperimentalFlags.flag(key)?.parent == parent, "dependency of \(key)") }
     let acting = Set(ExperimentalFlags.actingKeys)
-    check(acting == ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide", "proxa.routines", "proxa.guide.loop", "proxa.planner.cloud"],
-          "keys that let Proxa act need a confirmation")
-    check(ExperimentalFlags.descendants(of: "proxa.agent.loop").count == 4, "agent has four dependants")
+    var actingExpected: Set<String> = ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide"]
+    actingExpected.formUnion(["proxa.routines", "proxa.guide.loop", "proxa.planner.cloud", "proxa.meeting.followup"])
+    check(acting == actingExpected, "keys that let Proxa act need a confirmation")
+    check(ExperimentalFlags.flag("proxa.meeting.followup")?.parent == "proxa.agent.loop", "follow-up is a child of the agent")
+    check(ExperimentalFlags.flag("proxa.meeting.followup")?.otherParents == ["proxa.meeting.routing"], "and of meeting commands")
+    check(ExperimentalFlags.descendants(of: "proxa.agent.loop").count == 5, "agent has five dependants")
     check(ExperimentalFlags.descendants(of: "proxa.guide.loop") == ["proxa.guide.hints"], "guide has hints as a dependant")
 }
 

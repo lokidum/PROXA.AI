@@ -65,9 +65,13 @@ enum AgentPlanLoop {
     /// `answer` is the person's spoken answer to the question that ended the
     /// last loop. It is a separate field so that only the goal and the answer,
     /// never the marker words, count as what the person said.
-    @MainActor static func run(goal: String, answer: String? = nil, effects e: AgentLoopEffects) async -> AgentLoopResult {
+    /// `shown`, when set, is what the planner is shown as the goal in place of `goal`. It can carry reviewed
+    /// meeting items framed as data. Grounding and twin choice still use only `goal` and `answer`, so a word
+    /// that appears only in `shown` is ungrounded and any typing of it needs a review card.
+    @MainActor static func run(goal: String, answer: String? = nil, shown: String? = nil,
+                               effects e: AgentLoopEffects) async -> AgentLoopResult {
         let spokenGoal = answer.map { goal + " " + $0 } ?? goal
-        let shownGoal = answer.map { AgentFollowUp.Joined(goal: goal, answer: $0).prompt } ?? goal
+        let shownGoal = shown ?? answer.map { AgentFollowUp.Joined(goal: goal, answer: $0).prompt } ?? goal
         var halted = false
         func stopped() -> Bool {
             if e.cancelled() { halted = true }
