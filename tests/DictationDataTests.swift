@@ -27,6 +27,8 @@ func checkDictationData() {
     checkWritingRulesFile()
     checkSnippets()
     checkInsertDecision()
+    checkInsertScope()
+    checkInsertClaims()
     checkInsertGateTable()
     checkInsertGateRules()
 }
@@ -205,7 +207,7 @@ private func checkInsertDecision() {
     let onset = target(mail)
     let result = DictationPipeline.run("um hi Sam the total is $50", context:mail)
     check(result.shaped == "Hi Sam the total is $50", "shaped for the insert tests")
-    let draftText = "Earlier phrase. " + result.shaped
+    let draftText = result.shaped
     guard var item = DictationInsertion(draft:draftText, result:result, onset:onset) else { check(false, "insertion is created"); return }
 
     check(DictationInsert.pressesReturn == false, "insertion never presses Return")
@@ -218,7 +220,7 @@ private func checkInsertDecision() {
     check(item.plan(.insert, enabled:false, now:onset, draft:draftText) == .refuse("Dictation insert is off"), "off by default")
     // On, same field, same draft: the shaped whole draft goes through the existing insertion.
     check(item.plan(.insert, enabled:true, now:onset, draft:draftText) == .insert(draftText), "the shaped draft is the text to insert")
-    check(item.shaped == draftText && item.raw == "Earlier phrase. um hi Sam the total is $50", "both versions are kept")
+    check(item.shaped == draftText && item.raw == "um hi Sam the total is $50", "both versions are kept")
     // Target checks.
     check(item.plan(.insert, enabled:true, now:nil, draft:draftText) == .refuse("The field changed. Click back into it and ask again"), "an unreadable field refuses")
     let otherApp = target(WritingContext(bundle:"com.apple.Notes", fieldRole:"AXTextArea"))
@@ -250,13 +252,19 @@ private func checkInsertDecision() {
     // Never a line break that could send, never a secret field.
     let chat = WritingContext(bundle:"com.apple.MobileSMS", fieldRole:"AXTextArea")
     let said = DictationPipeline.run("um see you at 6", context:chat)
-    if let lines = DictationInsertion(draft:"First line\nSecond line " + said.shaped, result:said, onset:target(chat)) {
+    let firstChat = DictationResult(format:.message, transcript:"first", spoken:"First line\nSecond line", body:"First line\nSecond line",
+                                    shaped:"First line\nSecond line", sensitive:false)
+    let heldChat = DictationInsertion(draft:firstChat.shaped, result:firstChat, onset:target(chat))
+    if let lines = DictationInsertion(draft:"First line\nSecond line " + said.shaped, result:said, onset:target(chat), previous:heldChat) {
         check(lines.plan(.insert, enabled:true, now:target(chat), draft:lines.shaped) == .refuse("A line break could send this. Insert it yourself"),
               "a multi-line draft is not inserted into a message field")
     } else { check(false, "multi-line insertion") }
     let note = WritingContext(bundle:"com.apple.Notes", fieldRole:"AXTextArea")
     let noteSaid = DictationPipeline.run("um the plan", context:note)
-    if let lines = DictationInsertion(draft:"First line\n" + noteSaid.shaped, result:noteSaid, onset:target(note)) {
+    let firstNote = DictationResult(format:.document, transcript:"first", spoken:"First line", body:"First line",
+                                    shaped:"First line", sensitive:false)
+    let heldNote = DictationInsertion(draft:firstNote.shaped, result:firstNote, onset:target(note))
+    if let lines = DictationInsertion(draft:"First line\n" + noteSaid.shaped, result:noteSaid, onset:target(note), previous:heldNote) {
         check(lines.plan(.insert, enabled:true, now:target(note), draft:lines.shaped) == .insert(lines.shaped), "a document field takes line breaks")
     } else { check(false, "document insertion") }
     let secret = DictationPipeline.run("um hunter2", context:WritingContext(bundle:"com.example", fieldRole:"AXSecureTextField"))
@@ -444,10 +452,10 @@ private func checkInsertGateRules() {
     let context = WritingContext(bundle:"com.apple.Notes", fieldRole:"AXTextArea")
     let said = DictationResult(format:.document, transcript:"the plan", spoken:"the plan", body:"the plan",
                                shaped:"The plan is to launch on 12 May\n", sensitive:false)
-    guard var item = DictationInsertion(draft:"Earlier. " + said.shaped, result:said, onset:InsertTarget(pid:100, context:context)) else {
+    guard var item = DictationInsertion(draft:said.shaped, result:said, onset:InsertTarget(pid:100, context:context)) else {
         check(false, "a draft with a trailing line break is held"); return
     }
-    let clean = "Earlier. The plan is to launch on 12 May"
+    let clean = "The plan is to launch on 12 May"
     let now = InsertField(pid:100, context:context, role:"AXTextArea")
     check(item.decide(.insert, enabled:false, now:now, draft:item.shaped) == .refuse("Dictation insert is off"), "off by default, so nothing is decided")
     check(item.decide(.insert, enabled:true, now:now, draft:item.shaped) == .insert(clean), "decide drops the trailing line break")
@@ -458,4 +466,111 @@ private func checkInsertGateRules() {
     check(item.decide(.insert, enabled:true, now:now, draft:item.shaped) == .refuse("Already inserted. Say undo that first"), "no second insert")
     item.didUndo()
     check(item.decide(.useWhatISaid, enabled:true, now:now, draft:item.shaped) == .insert(item.raw), "after undo the heard words can go in")
+}
+
+// MARK: Only text dictated into this field goes in
+
+private func phrase(_ spoken:String, _ context:WritingContext) -> DictationResult {
+    DictationResult(format:.message, transcript:spoken, spoken:spoken, body:spoken, shaped:spoken.capitalized, sensitive:false)
+}
+
+/// The text a decision would put in, whether it goes straight in or behind the send warning.
+private func offered(_ decision:DictationInsert.Decision) -> String? {
+    switch decision {
+    case .insert(let text): return text
+    case .ask(let text, _): return text
+    case .undo, .refuse: return nil
+    }
+}
+
+private func checkInsertScope() {
+    let messages = WritingContext(bundle:"com.apple.MobileSMS", fieldRole:"AXTextField", fieldLabel:"Message", singleLine:true)
+    let notes = WritingContext(bundle:"com.apple.Notes", fieldRole:"AXTextArea")
+    let late = phrase("running late", messages)
+    let secret = "Board notes: salary review for Sam is confidential. "
+    let messagesOnset = target(messages, pid:42)
+    var now = InsertField(pid:42, context:messages, role:"AXTextField")
+    now.length = 0
+
+    // An earlier phrase dictated for another app is never offered, raw or shaped.
+    let mixed = secret + late.shaped
+    guard let other = DictationInsertion(draft:mixed, result:late, onset:messagesOnset) else { check(false, "held"); return }
+    check(other.shaped == late.shaped && other.raw == late.spoken, "an earlier phrase from another app is left out of both versions")
+    check(offered(other.decide(.insert, enabled:true, now:now, draft:mixed)) == late.shaped, "only the new phrase is offered")
+    check(!other.shaped.contains("salary") && !other.raw.contains("salary"), "nothing from the other app is held")
+    check(other.decide(.insert, enabled:true, now:now, draft:secret) == .refuse("The draft changed. Nothing inserted"), "a changed draft refuses")
+
+    // An earlier phrase from a different field of the same app is not carried either.
+    let subject = WritingContext(bundle:"com.apple.MobileSMS", fieldRole:"AXTextField", fieldLabel:"Subject", singleLine:true)
+    let earlier = phrase("hello there", subject)
+    let first = DictationInsertion(draft:earlier.shaped, result:earlier, onset:target(subject, pid:42))
+    let joined = earlier.shaped + " " + late.shaped
+    let elsewhere = DictationInsertion(draft:joined, result:late, onset:messagesOnset, previous:first)
+    check(elsewhere?.shaped == late.shaped, "a phrase from another field of the same app is left out")
+
+    // An empty head holds the phrase alone.
+    let alone = DictationInsertion(draft:late.shaped, result:late, onset:messagesOnset)
+    check(alone?.shaped == late.shaped && alone?.excluded == "" && alone?.refusal == nil, "an empty head holds the phrase alone")
+
+    // Two phrases dictated into one field are both held, raw and shaped.
+    let one = phrase("see you at six", messages)
+    let two = phrase("bring the keys", messages)
+    let first1 = DictationInsertion(draft:one.shaped, result:one, onset:messagesOnset)
+    let both = one.shaped + " " + two.shaped
+    let second = DictationInsertion(draft:both, result:two, onset:messagesOnset, previous:first1)
+    check(second?.shaped == both, "two phrases in one field are held together")
+    check(second?.raw == one.spoken + " " + two.spoken, "the heard words follow the same rule")
+    let third = phrase("thanks", messages)
+    let more = both + " " + third.shaped
+    let chain = second.flatMap { DictationInsertion(draft:more, result:third, onset:messagesOnset, previous:$0) }
+    check(chain?.shaped == more, "a third phrase in the same field joins the held text")
+
+    // A phrase after another app's text, then one in this field: the other app's text stays out.
+    let notesFirst = phrase("budget numbers", notes)
+    let notesHeld = DictationInsertion(draft:notesFirst.shaped, result:notesFirst, onset:target(notes, pid:42))
+    let mixedDraft = notesFirst.shaped + " " + one.shaped
+    let afterNotes = DictationInsertion(draft:mixedDraft, result:one, onset:messagesOnset, previous:notesHeld)
+    let mixedTwo = mixedDraft + " " + two.shaped
+    let carried = afterNotes.flatMap { DictationInsertion(draft:mixedTwo, result:two, onset:messagesOnset, previous:$0) }
+    check(carried?.shaped == one.shaped + " " + two.shaped, "only the phrases dictated here are held")
+    check(carried?.excluded == notesFirst.shaped + " ", "the other text is remembered only to check the draft")
+
+    // The start cannot be established when the draft was edited under a held phrase: refuse in words.
+    let edited = "Changed. " + one.shaped + " " + two.shaped
+    let unclear = DictationInsertion(draft:edited, result:two, onset:messagesOnset, previous:first1)
+    check(unclear?.refusal == DictationInsertion.boundaryRefusal, "an edited draft has no clear start")
+    if let unclear {
+        let outcome = unclear.decide(.insert, enabled:true, now:now, draft:edited)
+        check(outcome == .refuse(DictationInsertion.boundaryRefusal), "it refuses with a plain sentence")
+        check(unclear.decide(.useWhatISaid, enabled:true, now:now, draft:edited) == .refuse(DictationInsertion.boundaryRefusal), "use what I said refuses too")
+    }
+
+    // Text already inserted is not offered again with the next phrase.
+    var done = first1
+    done?.didInsert(.shaped)
+    let afterDone = done.flatMap { DictationInsertion(draft:both, result:two, onset:messagesOnset, previous:$0) }
+    check(afterDone?.shaped == two.shaped, "text already inserted stays out")
+
+    // A rewrite of the latest phrase keeps the held text and the excluded head.
+    let rewritten = phrase("bring the keys please", messages)
+    let refreshed = second?.refreshed(draft:one.shaped + " " + rewritten.shaped, result:rewritten)
+    check(refreshed?.shaped == one.shaped + " " + rewritten.shaped, "a rewrite follows the latest phrase only")
+    check(second?.refreshed(draft:"other", result:rewritten) == nil, "a rewrite for a different draft is refused")
+    let rewrittenOther = other.refreshed(draft:secret + rewritten.shaped, result:rewritten)
+    check(rewrittenOther?.shaped == rewritten.shaped && rewrittenOther?.excluded == secret, "the excluded head survives a rewrite")
+}
+
+private func checkInsertClaims() {
+    let mail = WritingContext(bundle:"com.apple.mail", fieldRole:"AXTextArea")
+    let said = phrase("hello", mail)
+    var held = DictationInsertion(draft:said.shaped, result:said, onset:target(mail))
+    check(DictationInsert.claims(.insert, held:nil), "insert it is always claimed, so the person hears why nothing went in")
+    check(!DictationInsert.claims(.undo, held:nil), "undo that falls through with nothing held")
+    check(!DictationInsert.claims(.useWhatISaid, held:nil), "use what I said falls through with nothing held")
+    check(!DictationInsert.claims(.undo, held:held), "undo that falls through when the held text was not inserted")
+    check(DictationInsert.claims(.useWhatISaid, held:held), "use what I said is claimed while a phrase is held")
+    held?.didInsert(.shaped)
+    check(DictationInsert.claims(.undo, held:held), "undo that is claimed once text was inserted")
+    held?.didUndo()
+    check(!DictationInsert.claims(.undo, held:held), "undo that falls through again after the undo")
 }

@@ -12,7 +12,8 @@ import Cocoa
         let taken = dictationCapture.consumeTaken()
         guard dictationInsertOn, let result, !result.sensitive, let taken, voiceTarget > 0,
               let held = DictationInsertion(draft: draft.text, result: result,
-                                            onset: InsertTarget(pid: voiceTarget, context: taken.context)) else {
+                                            onset: InsertTarget(pid: voiceTarget, context: taken.context),
+                                            previous: sameField(taken.binding) ? dictationInsertion : nil) else {
             dictationInsertion = nil
             dictationBinding = nil
             dictationPending = nil
@@ -23,16 +24,22 @@ import Cocoa
         dictationPending = nil
     }
 
+    /// True when the new binding is the very window and field of the held insertion. No binding, no match.
+    private func sameField(_ next: Desktop.DictationBinding?) -> Bool {
+        guard let next, let last = dictationBinding else { return false }
+        return CFEqual(next.window, last.window) && CFEqual(next.field, last.field)
+    }
+
     /// A model rewrite changed the latest phrase. The held insertion follows it, still bound to the same field.
     func refreshDictationInsertion(_ result: DictationResult) {
         guard dictationInsertOn, let held = dictationInsertion, held.inserted == nil,
-              let next = DictationInsertion(draft: draft.text, result: result, onset: held.onset) else { return }
+              let next = held.refreshed(draft: draft.text, result: result) else { return }
         dictationInsertion = next
     }
 
     /// A shaped draft goes in as it is. The heard words go in only when this is the unchanged draft they came from.
     func rawDictationMatches(_ transfer: DraftTransfer) -> Bool {
-        guard dictationInsertOn, let held = dictationInsertion, draft.text == held.shaped,
+        guard dictationInsertOn, let held = dictationInsertion, draft.text == held.fullDraft,
               transfer.revision == model.revision else { return false }
         return transfer.matches(text: held.raw, revision: model.revision)
     }

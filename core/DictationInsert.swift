@@ -44,6 +44,18 @@ enum DictationInsert {
         }
     }
 
+    /// Whether Drive takes this phrase for dictation insert, or lets it fall through to the agent and the rest.
+    /// "Undo that" is ours only while an insertion that actually wrote text is held, so the agent's own undo can run
+    /// otherwise. "Use what I said" is ours only while an insertion is held. "Insert it" is always ours, so the
+    /// person hears why nothing went in.
+    static func claims(_ phrase:Phrase, held:DictationInsertion?) -> Bool {
+        switch phrase {
+        case .insert: return true
+        case .useWhatISaid: return held != nil
+        case .undo: return held?.inserted != nil
+        }
+    }
+
     enum Decision: Equatable {
         /// This whole text goes to the existing reviewed insertion for the field that was focused at onset.
         case insert(String)
@@ -205,27 +217,74 @@ extension DictationInsert {
     }
 }
 
-/// One dictated phrase that can be inserted, with both versions kept so "use what I said" and "undo that" work.
+/// The text dictated since speech onset into one bound field, with both versions kept so "use what I said" and
+/// "undo that" work. Only text dictated into this same field (same app, window and field) is ever held. Earlier
+/// text in the draft that came from another app or field is left out, and `excluded` remembers it so the draft
+/// can still be checked for changes.
 struct DictationInsertion: Equatable {
     enum Version: Equatable { case shaped, raw }
 
     let onset: InsertTarget
     let format: WritingFormat
-    /// The whole draft with the latest phrase as shaped.
-    let shaped: String
-    /// The same draft with the latest phrase as heard, override and style words included.
-    let raw: String
+    /// What goes in: the phrases dictated into this field, latest phrase as shaped.
+    private(set) var shaped: String
+    /// The same text with the latest phrase as heard, override and style words included.
+    private(set) var raw: String
     private(set) var inserted: Version?
+    /// The draft before the held text, which belongs elsewhere and is never inserted.
+    let excluded: String
+    /// Held text before the latest phrase, with the join, as shaped and as heard.
+    private let lead: String
+    private let leadRaw: String
+    /// Set when the start of the held text could not be established. Every request then refuses.
+    let refusal: String?
+
+    static let boundaryRefusal = "Could not tell which words belong to this field. Nothing inserted"
+
+    /// The whole draft this insertion was made from.
+    var fullDraft: String { excluded + shaped }
 
     /// nil for a secret field, for an empty or unplain draft, and when the draft no longer ends with the shaped phrase.
-    init?(draft:String, result:DictationResult, onset:InsertTarget) {
+    /// `previous` is the insertion held before this phrase joined the draft. Its text is carried only when it was
+    /// bound to this same field and has not been inserted already. Any other earlier text is left out.
+    init?(draft:String, result:DictationResult, onset:InsertTarget, previous:DictationInsertion? = nil) {
         guard !result.sensitive, !result.shaped.isEmpty, draft.hasSuffix(result.shaped), DraftTransfer.accepts(draft) else { return nil }
-        let head = draft.dropLast(result.shaped.count)
+        let head = String(draft.dropLast(result.shaped.count))
         self.onset = onset
         format = result.format
-        shaped = draft
-        raw = String(head) + result.spoken
         inserted = nil
+        var excluded = head
+        var lead = ""
+        var leadRaw = ""
+        var refusal: String?
+        if head.isEmpty {
+            excluded = ""
+        } else if let last = previous, last.onset == onset, last.inserted == nil {
+            let join = head.hasPrefix(last.fullDraft) ? String(head.dropFirst(last.fullDraft.count)) : nil
+            if let join, join.count <= 2, join.allSatisfy({ $0.isWhitespace }) {
+                excluded = last.excluded
+                lead = last.shaped + join
+                leadRaw = last.raw + join
+            } else {
+                refusal = DictationInsertion.boundaryRefusal
+            }
+        }
+        self.excluded = excluded
+        self.lead = lead
+        self.leadRaw = leadRaw
+        self.refusal = refusal
+        shaped = lead + result.shaped
+        raw = leadRaw + result.spoken
+    }
+
+    /// The same insertion after a rewrite changed the latest phrase. Nil once inserted or when the draft no longer fits.
+    func refreshed(draft:String, result:DictationResult) -> DictationInsertion? {
+        guard inserted == nil, !result.sensitive, !result.shaped.isEmpty, draft.hasPrefix(excluded + lead),
+              draft.dropFirst((excluded + lead).count) == Substring(result.shaped), DraftTransfer.accepts(draft) else { return nil }
+        var next = self
+        next.shaped = lead + result.shaped
+        next.raw = leadRaw + result.spoken
+        return next
     }
 
     /// Whether a line break could send or submit in this kind of field.
@@ -234,15 +293,16 @@ struct DictationInsertion: Equatable {
     func text(_ version:Version) -> String { version == .shaped ? shaped : raw }
 
     /// What to do for a spoken phrase. `now` is the field reading at the moment of the request, nil when it
-    /// could not be read. `draft` is the current draft text and must still equal the shaped draft.
+    /// could not be read. `draft` is the current draft text and must still equal the draft this was made from.
     func plan(_ phrase:DictationInsert.Phrase, enabled:Bool, now:InsertTarget?, draft:String) -> DictationInsert.Decision {
         guard enabled else { return .refuse("Dictation insert is off") }
         if phrase == .undo {
             return inserted == nil ? .refuse("Nothing inserted to undo") : .undo
         }
         guard inserted == nil else { return .refuse("Already inserted. Say undo that first") }
+        if let refusal { return .refuse(refusal) }
         guard let now, now == onset else { return .refuse("The field changed. Click back into it and ask again") }
-        guard draft == shaped else { return .refuse("The draft changed. Nothing inserted") }
+        guard draft == fullDraft else { return .refuse("The draft changed. Nothing inserted") }
         let version: Version = phrase == .insert ? .shaped : .raw
         if version == .raw, raw == shaped { return .refuse("What you said is the same text") }
         let text = self.text(version)
