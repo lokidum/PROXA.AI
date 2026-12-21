@@ -86,6 +86,16 @@ import UniformTypeIdentifiers
         confirmingDelete = false
     }
 
+    /// The spoken delete phrase. It only shows the same click-only confirmation the Delete button shows
+    /// (Keep or Delete now). Nothing is deleted by speech. False when there is no record to delete.
+    @discardableResult
+    func askDelete() -> Bool {
+        guard record != nil else { return false }
+        confirmingDelete = true
+        notice = "Heard “delete this meeting”. Nothing is deleted until you choose Delete now. Keep leaves it as it is."
+        return true
+    }
+
     /// A text-only answer from the numbered lines held now. Never spoken.
     func runHelp(_ kind: MeetingIsolation.Help, text: String) {
         let excerpts = MeetingTranscript.excerpts(text, tags: tags(for: text))
@@ -109,6 +119,49 @@ import UniformTypeIdentifiers
 }
 
 @MainActor extension App {
+    /// What Delete now runs, from the button and from nowhere else: clear the record, any saved copy and the
+    /// review. The spoken phrase never calls this.
+    func deleteMeetingRecord() {
+        meetingRecords.discard()
+        stop()
+    }
+
+    /// The record the person can see, or nil. Both the review page and its Record view must be showing.
+    var meetingRecordOnScreen: MeetingRecord? {
+        island.page == .writing && model.viewingMeetingRecord ? meetingRecords.record : nil
+    }
+
+    /// Speech heard in Drive while the meeting record may be on screen. True when it was handled here.
+    /// False means "not ours": the caller carries on as before. Only microphone speech reaches Drive, so the
+    /// channel is the microphone. Meeting and call audio never come through this path.
+    /// A follow-up goes to the existing agent loop with its normal gates and review cards. Nothing here sends.
+    func handleMeetingVoice(_ raw: String, channel: MeetingChannel = .microphone) -> Bool {
+        let decision = MeetingVoice.decide(raw, channel: channel, meetingLive: model.meetingLive,
+                                           record: meetingRecordOnScreen, followUpEnabled: MeetingVoice.followUpEnabled)
+        switch decision {
+        case .ignore:
+            return false
+        case .confirmDelete:
+            meetingRecords.askDelete()
+            rearmDrive()
+            return true
+        case .refuse(let reason):
+            if let message = reason.message { bubble.showRetryCue(message) }
+            rearmDrive()
+            return true
+        case .followUp(let goal):
+            guard startAgentLoop(goal.task, raw: raw, shown: goal.text) else {
+                bubble.showRetryCue("I can’t start that here")
+                rearmDrive()
+                return true
+            }
+            // Starting a loop returns Drive to its idle card. Keep the record on screen.
+            present(.idle, page: .writing)
+            if goal.omitted > 0 { bubble.showRetryCue("\(goal.omitted) items left out. Check the record", duration: .seconds(4)) }
+            return true
+        }
+    }
+
     /// Build the record for the text under review and show it in the review panel.
     func showMeetingRecord() {
         guard island.page == .writing, model.meetingDraft, !model.practice, !model.guided else { return }

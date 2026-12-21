@@ -436,6 +436,29 @@ import AppKit
         precondition(session.help?.citations == [1] && session.help?.speakAloud == false)
         session.discard()
         precondition(session.record == nil && session.help == nil && session.source == nil && !session.retention.saved)
+        // Spoken meeting phrases decide from the record held by a real session. No audio is opened.
+        // Delete only asks for the click-only confirmation. Nothing is deleted by speech.
+        session.begin(consented:true)
+        session.prepare(source:"We agreed to move the launch to next Tuesday. Mia will send the invoice by Monday.")
+        let spoken = session.record
+        precondition(spoken != nil && session.askDelete() && session.confirmingDelete && session.record != nil)
+        let askDelete = MeetingVoice.decide("Proxa, delete this meeting",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:false)
+        precondition(askDelete == .confirmDelete)
+        let appDelete = MeetingVoice.decide("Proxa, delete this meeting",channel:.appAudio,meetingLive:false,record:spoken,followUpEnabled:true)
+        precondition(appDelete == .ignore)
+        let liveDelete = MeetingVoice.decide("Proxa, delete this meeting",channel:.microphone,meetingLive:true,record:spoken,followUpEnabled:true)
+        precondition(liveDelete == .ignore)
+        let keyOff = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:false)
+        precondition(keyOff == .ignore)
+        let appAudio = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.appAudio,meetingLive:false,record:spoken,followUpEnabled:true)
+        precondition(appAudio == .refuse(.notFromMicrophone))
+        if case .followUp(let goal) = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:true) {
+            precondition(goal.task == "draft a follow-up email" && goal.text.hasPrefix("Draft an email. Do not send it.") && goal.included >= 1)
+        } else { preconditionFailure("a reviewed record should give a follow-up goal") }
+        // No record is on screen here, so the delete phrase is not ours and the caller carries on as before.
+        precondition(meetingRecordOnScreen == nil && !handleMeetingVoice("Proxa, delete this meeting"))
+        session.discard()
+        precondition(session.record == nil && !session.confirmingDelete)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")
     }
 }

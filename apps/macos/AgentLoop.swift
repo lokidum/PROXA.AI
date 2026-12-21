@@ -19,13 +19,16 @@ import Carbon
     /// reviews, acts and verifies. Nothing here can authorise a step.
     /// `joined` is set when the utterance answers a question taken from `held`.
     /// The answer applies only if the screen is still on the same web host.
-    func run(goal: String, joined: AgentFollowUp.Joined? = nil, held: AgentFollowUp.Pending? = nil,
+    /// `shown` is set only by a meeting follow-up (`proxa.meeting.followup`). It is reviewed meeting text framed
+    /// as data. It goes to the local planner as the goal wording and nowhere else: grounding uses `goal`, the
+    /// cloud planner is never consulted, no routine is offered and no question is remembered for it.
+    func run(goal: String, shown: String? = nil, joined: AgentFollowUp.Joined? = nil, held: AgentFollowUp.Pending? = nil,
              origin: AppIdentity, binding: ScreenBinding, onset: GuideOnset, app: App,
              valid: @escaping @MainActor () -> Bool) async {
         // Read once per loop. Off: the context is never replaced and no transit
         // is ever set, so every check below is the original one.
         let continues = AgentContinuity.enabled
-        let records = RoutineFlow.enabled
+        let records = RoutineFlow.enabled && shown == nil
         let context = AgentLoopContext(origin: origin, binding: binding, onset: onset)
         let live: @MainActor () -> Bool = {
             let origin = context.origin, binding = context.binding, onset = context.onset
@@ -40,14 +43,14 @@ import Carbon
         // "Use Claude for this" only lets the cloud be considered. It never approves anything: each request
         // still waits for a click on its own preview card.
         // Only when the cloud switch is effectively on and Never is off; otherwise the goal is left exactly as spoken.
-        let considering = cloud.map { CloudGate.mayConsiderCloud(switchOn: $0.switches.on, never: $0.switches.never) } ?? false
+        let considering = shown != nil ? false : cloud.map { CloudGate.mayConsiderCloud(switchOn: $0.switches.on, never: $0.switches.never) } ?? false
         let asked = considering ? CloudGate.explicitRequest(in: goal) : (goal: goal, explicit: false)
         let cloudContext = CloudContext(explicit: asked.explicit, purpose: .agentPlan, live: {
             // A private window never yields a snapshot (SnapshotReader refuses it), so none can reach the cloud.
             CloudLive(meetingLive: app.model.meetingLive, protectedApp: DirectControl.isProtected(context.origin.bundle),
                       privateWindow: false, authorised: live(), originFront: MacWorkspace().active == context.origin)
         })
-        guard live(), let planner = await router.resolve(cloud: cloud, context: cloudContext), live() else {
+        guard live(), let planner = await router.resolve(cloud: shown == nil ? cloud : nil, context: cloudContext), live() else {
             if valid() { app.bubble.showRetryCue("No local planner is ready. Try a Drive command") }
             return
         }
@@ -98,14 +101,14 @@ import Carbon
             rebind: { _ in continues ? await AgentContinuity.rebind(context, valid: allowed) : false },
             // Stop, task cancellation or the original authorisation failing. Any rebuilt live check must keep both.
             cancelled: { !valid() || Task.isCancelled })
-        let result = await AgentPlanLoop.run(goal: goal, answer: answer, effects: effects)
+        let result = await AgentPlanLoop.run(goal: goal, answer: answer, shown: shown, effects: effects)
         // A cloud planner that ended without an answer says so plainly, so the task never ends silently.
         if let cloudStop, result.reason == .refused || result.reason == .cancelled, valid() { app.bubble.showRetryCue(cloudStop.message, duration: .seconds(4)) }
         // Bound to the context current when the loop ended, which is where any question was asked.
         let ended = AgentFollowUp.Binding(bundle: context.origin.bundle, pid: context.origin.pid,
                                           window: context.binding.window.id, mode: app.model.mode.rawValue)
         // Only a question that was shown, in a loop still wanted, is remembered.
-        if result.reason == .done, let question = result.question, valid() {
+        if result.reason == .done, let question = result.question, valid(), shown == nil {
             followUp.ask(goal: answer.map { goal + " " + $0 } ?? goal, question: question, binding: ended, host: host)
         }
         if records, result.reason == .done, result.question == nil, valid(), live() {
@@ -125,7 +128,7 @@ import Carbon
 
     /// `held` is the question taken at the start of this utterance. It is used
     /// here or not at all.
-    func startAgentLoop(_ goal: String, raw: String, held: AgentFollowUp.Pending? = nil) -> Bool {
+    func startAgentLoop(_ goal: String, raw: String, held: AgentFollowUp.Pending? = nil, shown: String? = nil) -> Bool {
         guard AgentLoop.enabled, AgentPlan.startsGoal(raw), agentLoopAllowed, let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
               speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed,
               !DirectControl.isProtected(origin.bundle), !IsSecureEventInputEnabled() else { return false }
@@ -152,7 +155,7 @@ import Carbon
                 do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
             }
             guard valid() else { return }
-            await self.agentLoop.run(goal: goal, joined: joined, held: held, origin: origin, binding: binding, onset: onset, app: self, valid: valid)
+            await self.agentLoop.run(goal: goal, shown: shown, joined: joined, held: held, origin: origin, binding: binding, onset: onset, app: self, valid: valid)
         }
         return true
     }

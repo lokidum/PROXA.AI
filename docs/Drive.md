@@ -677,10 +677,11 @@ Settings has a section called "Experimental: off unless you turn it on". It hold
 | `proxa.guide.hints` | One hint after a pause in a lesson | guide |
 | `proxa.dictation.rewrite` | A local model tidies dictated drafts | none |
 | `proxa.meeting.routing` | Meeting microphone sentences are routed for help and Stop | none |
+| `proxa.meeting.followup` | "Proxa, draft the follow-up email" and "add those actions to Reminders" hand the reviewed meeting items to the agent | the agent and meeting commands |
 | `proxa.presence.display` | The state as a word and a shape in the menu bar and bubble | none |
 | `proxa.presence.voice` | "Proxa sleep" and "Proxa wake up" | none |
 
-A switch that needs another is disabled, with the reason shown, while the other is off. Turning a switch off also turns off everything that needs it, so a dependent cannot come back on by itself when its parent is turned on again. Turning on any switch that lets Proxa act (the agent, carry on, wider actions, routines and guide) shows a confirmation sheet naming what it allows. Cancel is the default button, so pressing Return or Escape leaves the feature off. The sheet shows each time such a switch is turned on, not once ever. "Turn all experimental features off" clears every key in the table.
+A switch that needs another is disabled, with the reason shown, while the other is off. Turning a switch off also turns off everything that needs it, so a dependent cannot come back on by itself when its parent is turned on again. Turning on any switch that lets Proxa act (the agent, carry on, wider actions, routines, the cloud planner, meeting follow-up and guide) shows a confirmation sheet naming what it allows. Cancel is the default button, so pressing Return or Escape leaves the feature off. The sheet shows each time such a switch is turned on, not once ever. "Turn all experimental features off" clears every key in the table.
 
 `ExperimentalFlags.effective(key)` is the check: a key is on only when it and every parent above it are on. These check sites use it: `AgentLoop.enabled`, `AgentContinuity.enabled` (`apps/macos/AgentLoopContinuity.swift`), `RoutineFlow.enabled`, `GuideLoop.enabled` and `GuideHint.enabled` (`core/GuideVoice.swift`). `proxa.agent.act.wide` is read through `ExperimentalFlags.effective` in `AgentWideMac.enabled` (`apps/macos/AgentWideNative.swift`) and in `SnapshotReader`, never as the raw preference. `proxa.dictation.rewrite` is read in `apps/macos/DictationFormatter.swift` and has no parent, so the raw read there is equal to `effective`.
 

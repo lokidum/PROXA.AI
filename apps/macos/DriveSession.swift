@@ -219,6 +219,10 @@ import Cocoa
         driveRecovery = DriveRecovery()
         let capture = draftCapture
         draftCapture = nil
+        // The meeting record sits on the exclusive review page, so this must come before the guard below.
+        // It answers only the exact meeting phrases. Anything else falls through unchanged.
+        if model.continuous, !model.practice, !model.guided, !model.recovered, island.request == nil,
+           handleMeetingVoice(raw) { return }
         guard model.continuous, !model.practice, !model.guided, !model.recovered,
               island.request == nil, !island.exclusive else { return }
         bubble.clearRetryCue()

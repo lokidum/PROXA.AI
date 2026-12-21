@@ -166,8 +166,10 @@ import SwiftUI
                 if session.confirmingDelete {
                     Button { session.confirmingDelete = false } label: {
                         Text("Keep").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
-                    }.buttonStyle(PanelActionStyle(.secondary))
-                    Button { session.discard(); owner.stop() } label: {
+                    }
+                    .buttonStyle(PanelActionStyle(.secondary))
+                    .keyboardShortcut(.defaultAction)
+                    Button { owner.deleteMeetingRecord() } label: {
                         Text("Delete now").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(PanelActionStyle(.destructive))
