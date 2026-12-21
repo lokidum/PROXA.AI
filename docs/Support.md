@@ -109,5 +109,5 @@ From the code, not from intent.
 - `docs/Security.md` section 4.7 now lists what is stored: the encrypted memory file, plain `vocabulary.json` for saved spellings, and seven days of activity labels in preferences. Earlier wording said the encrypted file was the only thing stored. Saved spellings are not encrypted, and the spoken Forget everything card removes them only when its box is ticked (open storage item in `docs/Security.md` section 5).
 - `docs/ManualTests.md` still names Safari in several agent trials (Planner items 1, 3, 8, 9 and the Press line of item 10). The code refuses Safari for the agent (`SnapshotReader.privateBundles`), so use Finder or TextEdit for those.
 - `proxa.dictation.insert` is connected (`apps/macos/DictationInsertFlow.swift`) and is Experimental. It has never been run live.
-- "Always listen for Proxa" has a switch and tested decision logic, and the part that holds the microphone is a stub (`apps/macos/WakeListener.swift`, `UnavailableWakeArmer`).
+- "Always listen for Proxa" has a switch, tested decision logic and a native armer (`apps/macos/WakeArmer.swift`) that has only been checked with fakes. If Settings says "Not listening", the microphone or recogniser kept failing: turn the switch off and on.
 - No test with a person using VoiceOver, Switch Control, a physical switch or an outside tester has been run.

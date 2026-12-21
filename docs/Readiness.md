@@ -357,7 +357,7 @@ Every key reads off when unset. A child key reads off while its parent is off (`
 | `proxa.meeting.routing` | Meeting commands | Off | During a meeting, sentences from your microphone are checked for help requests and Stop. Nothing is run. | Automated only |
 | `proxa.presence.display` | Show state in words | Off | The menu bar item and bubble show each state as a word and a shape. | Automated only |
 | `proxa.presence.voice` | Sleep and wake by voice | Off | "Proxa sleep" and "Proxa wake up" put Drive to sleep and wake it. | Automated only |
-| `proxa.wake.listen` | Always listen for Proxa | Off | Listening for the wake name between commands. The decision logic is tested. The native listener is a stub (`UnavailableWakeArmer`), so the switch cannot open the microphone. | Automated only |
+| `proxa.wake.listen` | Always listen for Proxa | Off | Listening for the wake name between commands with its own on-device recogniser (`apps/macos/WakeArmer.swift`). The gate, restart policy, retention rule and hand-off are tested with fakes. Never run with a real microphone. | Automated only |
 | `proxa.memory.learn` | Learn my corrections | Off | Remembering the wrong and right spelling of a corrected word for that app in the encrypted memory file, and the spoken "Proxa, forget everything". | Automated only |
 
 Two settings are not feature keys and are not in the table: `proxa.planner.cloud.never` ("Never use the cloud", off) and `proxa.history.enabled` ("Keep seven days of activity", **on** by default, and not encrypted, see `docs/Security.md` section 4.7). Also not behind a key: the Open at login offer and switch, the Forget everything button (the spoken card also offers to delete saved spellings and the activity history, both ticked by default), the dictation formats, overrides and snippets, the meeting record view and the release checks.
@@ -385,7 +385,7 @@ These are simulations of the pure logic. None of them is a live pass.
 
 ### Still missing against the plan
 
-- A real background wake listener. The native part is a stub.
+- A background wake listener tested with a real microphone. The armer is built but only checked with fakes.
 - Retiring the old hard-coded flows into packs.
 - Composing an email end to end.
 - Live acceptance of dictation insert in Notes, Mail, Messages, Reminders and Calendar. It is connected behind its switch but has never run live.

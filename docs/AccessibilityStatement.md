@@ -24,7 +24,7 @@ Not yet supported:
 - Gaze or eye tracking.
 - A head pointer.
 - Custom push-to-talk keys. The shortcuts are fixed.
-- Always-listening wake. The switch exists ("Always listen for Proxa") but the native part that holds the microphone is a stub in this build, so it cannot work yet.
+- Always-listening wake. The switch ("Always listen for Proxa") now listens with an on-device armer, but it has not been tested with a real microphone, VoiceOver or Voice Control running at the same time.
 - Speaker identification in meetings.
 
 ## Known barriers

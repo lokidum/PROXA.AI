@@ -283,19 +283,20 @@ Drive, the microphone check and Mac captions use the matching local dictation mo
 
 ## Always listen for Proxa (experimental, off by default)
 
-The switch “Always listen for Proxa” (`proxa.wake.listen`, in Settings, Experimental) is for people who want Proxa to hear its name between commands without a key press. The risk is stated on the switch: the microphone stays open while Proxa is awake. Audio never leaves the Mac and is never stored, and no text is logged or kept.
+The switch “Always listen for Proxa” (`proxa.wake.listen`, in Settings, Experimental) is for people who want Proxa to hear its name between commands without a key press. The risk is stated on the switch: the microphone stays open and the Mac's microphone indicator stays on while Proxa waits, and anyone's voice or a recording that says Proxa can start listening. Audio never leaves the Mac and is never stored, and no text is logged or kept.
 
 What it does when the switch is on and the microphone and speech permissions were already granted:
 
 - It listens on the Mac only (`requiresOnDeviceRecognition`). It never asks for a permission. If one is missing it stays off and Settings says which.
 - Only the exact name as the first word of what you say wakes Proxa, the same rule that starts a goal. “Proxa open Safari” wakes it. “I told Proxa to open Safari” does not, and neither does “Proxy open Safari”. The looser spellings Drive tolerates once Drive is open do not start a listener that runs all day.
-- A wake starts listening exactly as pressing the key does. The rest of the sentence you said while waking is not kept, so say your command after Proxa starts listening.
+- A wake starts listening exactly as pressing the key does. Say “Proxa”, wait for Listening, then say the command. The rest of a sentence you said while waking is not kept. If you run on (“Proxa open Safari”), Proxa waits for you to pause before it starts listening, so it never runs half a sentence.
 - One utterance wakes once, and a second wake is ignored for three seconds.
 - Proxa’s own voice never wakes it. Anything heard while it reads aloud, and for one second afterwards, is ignored. “Stop” and “Proxa stop” still stop.
 - Asleep by your choice (“Proxa sleep”, with Sleep and wake by voice on), only “Proxa wake up” and Stop get through. Asleep while the screen is locked or a password field has the keyboard, nothing gets through but Stop.
-- It releases the microphone when the screen locks, the Mac sleeps, a password field has the keyboard, a meeting is live, another capture starts, or the switch goes off.
+- It releases the microphone when the screen locks, the Mac sleeps, a password field has the keyboard, a meeting is live, another capture starts, a card is showing, or the switch goes off. It comes back about half a second after the capture or card has closed.
+- If the microphone or recogniser keeps failing (five failures in a row, or a microphone that keeps changing), it stops and Settings says “Not listening”. Turn the switch off and on to try again.
 
-Status in this build: the listener, its gate and its checks are complete, but the native armer that would hold the microphone is a documented stub that reports “Not available in this build”. The existing recogniser path (`Voice.begin`) is a capture session that sends its text to command handling and the capture screen, so it cannot be left armed in the background without a second audio engine, which this change does not add. Turning the switch on is safe: Settings shows the reason and the microphone is not opened.
+How it is built. The armer (`apps/macos/WakeArmer.swift`) has its own audio engine and its own on-device recognition request, separate from the command capture, and its text goes only to the wake gate. The decisions are pure and tested in `core/WakeArmerPolicy.swift` (restart and backoff, the retention rule and the hand-off to the command capture), and `tools/WakeListenerCheck.swift` drives the whole owner with a fake recogniser. None of it has been run with a real microphone: see `docs/Security.md` section 4.9 for the residual risks and `docs/ManualTests.md`, Always on and memory, for the hands-on checks.
 
 ## Learn my corrections (experimental, off by default)
 
