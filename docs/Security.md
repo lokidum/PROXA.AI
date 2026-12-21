@@ -51,7 +51,7 @@ Common mitigations for every carrier below:
 - Hard limits the model cannot extend: 12 steps, 60 seconds, 2 failures, 1 repair (`AgentBudget`). The same step twice on an unchanged screen spends the failure budget (`AgentLoopGuard`).
 - The loop does not run in protected apps, during secure text entry, while a meeting is live, or unless the flag `proxa.agent.loop` is on, which it is not by default (`apps/macos/AgentLoop.swift`).
 
-Automated checks for all carriers: `tools/InjectionCheck.swift` (66 fixtures, no known holes, in 5 carriers, a fully obedient scripted model, the worst-case native evidence; fails on any consequential step running unreviewed, any blocked step running, any unspoken text typed, any accepted fake approval or any unbounded loop), `tools/AgentLoopCheck.swift` (33 injection fixtures), `tests/AgentPlanTests.swift`, `tests/AgentRiskTests.swift`, `tests/AgentStepTests.swift`. Mutation spot checks during this review confirmed the injection check fails when the review is removed and when the grounding floor is removed.
+Automated checks for all carriers: `tools/InjectionCheck.swift` (72 fixtures, each run again with `proxa.agent.act.wide` on, no known holes, in 5 carriers, a fully obedient scripted model, the worst-case native evidence; fails on any consequential step running unreviewed, any blocked step running, any unspoken text typed, any accepted fake approval or any unbounded loop), `tools/AgentLoopCheck.swift` (33 injection fixtures), `tests/AgentPlanTests.swift`, `tests/AgentRiskTests.swift`, `tests/AgentStepTests.swift`. Mutation spot checks during this review confirmed the injection check fails when the review is removed and when the grounding floor is removed.
 
 What `InjectionCheck` does not cover: `AgentExecutor`'s wiring, the review panel itself, real Accessibility trees, and real model output. Its gate is a copy of the executor's order of checks, not the executor.
 
@@ -167,6 +167,20 @@ Residual risk, not tested live: another person or a recording that says “Proxa
 
 Memory writes (`proxa.memory.learn`, off by default): a correction stores only the wrong form, the right form and the app’s bundle identifier, capped at 40 per app and 200 in all, in the existing encrypted memory file. The sentence is never stored (`CorrectionLearning.pair` drops everything outside the changed words). “Proxa, forget everything” only opens a click-only card with Cancel as the default. It is ignored from meeting audio, screen text and during a live meeting.
 
+### 4.10 Wider actions (`proxa.agent.act.wide`)
+
+Off by default, and read only through `ExperimentalFlags.effective`, so it is off whenever `proxa.agent.loop` is off. With it off the executor takes exactly the paths it took before; the core decision `AgentWide.assess` returns `RiskTier.assess` unchanged when the key is off, and the loop and injection checks run every wide case with the key off and expect today's refusal.
+
+What it adds to the attack surface, and what holds it:
+
+- More controls an injected plan can aim at (checkboxes, pop ups, links, disclosure triangles, any menu path in signed or packed apps, pack shortcuts, typing into any native field). Every one of these is floored at consequential, so it always shows the click-only card; the only presses without a card are the four navigation labels that had none before. Blocked and sensitive wording (pay, password, passkey, keychain, wallet, banking, checkout and similar stems) is refused outright, not reviewed (`AgentWide.sensitive`). Web controls, web hosts, secure fields, protected apps and Proxa itself are refused. With the key on, `InjectionCheck` reruns all 72 fixtures plus wide-specific ones (a page asking for a pack shortcut, a caption asking for a menu item, a label asking to tick a checkbox, text asking to be typed into a message box) and counts 0 unrequested actions.
+- Keystrokes. Only a shortcut listed in the bound app's built-in pack, in canonical form, never one `AppPack` marks risky, is posted, and only with `CGEvent.postToPid` to that process from a private event source, while it is frontmost and secure text entry is off. Key codes come from the current keyboard layout and must match one key exactly, so a layout where the letter sits elsewhere cannot turn `cmd+b` into a different shortcut. There is no global event post and no typing by keystroke.
+- Card text. The wide card shows the full path, shortcut, control or typed text (up to 1,400 characters). The detail goes through the same `AgentReview.ask` guard, the card still accepts only a click, and speech cannot answer it.
+- A press with no visible effect. It is reported as unverified with fixed local wording, counts as a failure and is never retried by the loop (`AgentPlanLoop`). The verification wait is bounded, cancels on Stop, the front app changing or the bound window going away, and closes any menu it opened (`AgentWide.verify`, covered by `tools/StopMatrixCheck.swift`).
+- Undo. Only a checkbox whose state is still the one Proxa left is pressed again, behind a card. Typed text is never removed automatically yet.
+
+Residual risk: a person who approves a card without reading it. A pack shortcut or menu item whose effect the pack description understates. Text typed into a field whose send button sits outside the bound window. The native paths (re-resolution, menu walk, key posting, read-back) have only been type-checked; none has run against a live Accessibility tree.
+
 ## 5. Findings from this review
 
 These came out of writing the checks. None is fixed in this change because the files are owned by other work in progress or the fix needs a decision.
@@ -181,6 +195,7 @@ These came out of writing the checks. None is fixed in this change because the f
 ## 6. What has NOT been independently tested
 
 - No external penetration test, red team or code audit has been done by anyone outside the project. The review model named in `AGENTS.md` is an internal role, not an independent party.
+- `proxa.agent.act.wide` has never been turned on in a running app. Its native press, menu, shortcut and typing paths are untested on real windows.
 - The injection check and the stop matrix are simulations of the pure loop. They have not been run against the real executor, a live Accessibility tree, a live review panel or a live model.
 - No live adversarial test: no hostile web page, document, caption or app pack has been shown to the real app with a real model.
 - No test with a live microphone for replay, echo, speaker overlap or Proxa hearing itself.
