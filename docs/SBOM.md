@@ -43,11 +43,11 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 
 | Framework | Files importing it |
 | --- | ---: |
-| AVFoundation | 25 |
+| AVFoundation | 26 |
 | AVKit | 1 |
 | Accelerate | 1 |
-| AppKit | 86 |
-| Carbon | 48 |
+| AppKit | 88 |
+| Carbon | 49 |
 | Cocoa | 23 |
 | Combine | 2 |
 | CoreAudio | 1 |
@@ -55,7 +55,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreImage | 1 |
 | CryptoKit | 3 |
 | Darwin | 7 |
-| Foundation | 146 |
+| Foundation | 148 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
 | MetricKit | 1 |
@@ -66,8 +66,8 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | ScreenCaptureKit | 1 |
 | Security | 8 |
 | ServiceManagement | 1 |
-| Speech | 7 |
-| SwiftUI | 56 |
+| Speech | 8 |
+| SwiftUI | 58 |
 | UniformTypeIdentifiers | 5 |
 | Vision | 2 |
 | os | 1 |
@@ -83,7 +83,7 @@ No model weight is stored in this repository or bundled in the app. Each row is 
 | Ollama `qwen3.5:4b` (named in a developer comparison tool only, never loaded by the app) | `tools/ModelComparison.swift:69`, `tools/QwenProbe.swift:105`, `tools/QwenProbe.swift:114`, `tools/QwenProbe.swift:5` and 2 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | Apache 2.0 for the 4B card per `docs/Intelligence.md`; the distributed artefact is not reviewed |
 | Ollama `qwen3:8b` (the default plan loop planner, `OllamaPlanner.fallback`) | `apps/macos/Planner.swift:96`, `core/LocalModels.swift:44`, `core/LocalModels.swift:46`, `tests/ExperimentalTests.swift:107` and 21 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Apple on-device language model (`FoundationModels`, `SystemLanguageModel.default`) | `apps/macos/DictationFormatter.swift`, `apps/macos/LocalTutor.swift`, `apps/macos/MeetingAssistant.swift`, `apps/macos/Planner.swift` and 3 more | part of macOS 26 and later, used when available | Apple's macOS terms, not redistributed |
-| Apple speech recognition, on-device only (`SFSpeechRecognizer`, `SpeechTranscriber`, `DictationTranscriber`) | `apps/macos/Console.swift`, `apps/macos/LocalTranscriber.swift`, `apps/macos/SpeechFixture.swift`, `apps/macos/Voice.swift` and 2 more | system models, no download requested by Proxa | Apple's macOS terms |
+| Apple speech recognition, on-device only (`SFSpeechRecognizer`, `SpeechTranscriber`, `DictationTranscriber`) | `apps/macos/Console.swift`, `apps/macos/LocalTranscriber.swift`, `apps/macos/PermissionRecovery.swift`, `apps/macos/SpeechFixture.swift` and 3 more | system models, no download requested by Proxa | Apple's macOS terms |
 | Apple Vision text recognition (`VNRecognizeTextRequest`) | `apps/macos/ImageReader.swift`, `apps/macos/LearningScreen.swift` | part of macOS | Apple's macOS terms |
 | macOS system voices `Karen`, `Samantha` (`say`, build time only) | `build.sh` | already on the build Mac, used to render three short check phrases into the bundle | Apple's macOS terms |
 
