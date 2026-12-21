@@ -45,63 +45,49 @@ import Carbon
         let until = ContinuousClock.now + AgentBudget.wallClock
         let review = AgentReview()
         defer { review.dismiss() }
+        // The sequencing and every gate are in `RoutineReplay.action`.
         while true {
-            if case .stopped = replay.next {
-                if let message = replay.message, valid() { app.bubble.showRetryCue(message,duration:.seconds(4)) }
+            switch replay.action(live:live(),timedOut:ContinuousClock.now >= until) {
+            case .end(let message):
+                if let message, valid() { app.bubble.showRetryCue(message,duration:.seconds(4)) }
                 return
-            }
-            guard live() else { replay.cancel(); continue }
-            guard ContinuousClock.now < until else {
-                replay.cancel()
-                app.bubble.showRetryCue(AgentStopReason.timeLimit.message,duration:.seconds(4))
-                continue
-            }
-            switch replay.next {
-            case .review:
-                guard let text = RoutineReplay.summary(routine) else {
-                    replay.reviewed(false)
-                    app.bubble.showRetryCue("That routine is too long to show, so I didn’t run it",duration:.seconds(4))
-                    continue
-                }
-                let accepted = await review.askRoutine(detail:text,deadline:min(until,.now + .seconds(30)))
-                guard live() else { replay.cancel(); continue }
-                replay.reviewed(accepted)
-            case .step(let index):
+            case .review(let text):
+                replay.reviewed(await review.askRoutine(detail:text,deadline:min(until,.now + .seconds(30))))
+            case .perform(let index):
                 let stored = routine.steps[index]
                 guard let op = AgentStep.Op(rawValue:stored.op),
-                      let screen = await SnapshotReader.forAction(op,origin:origin,binding:binding,onset:onset) else {
+                      let screen = await SnapshotReader.forAction(op,origin:origin,binding:binding,onset:onset), live() else {
                     if live() { replay.unbound() } else { replay.cancel() }
                     continue
                 }
-                guard live() else { replay.cancel(); continue }
-                guard let step = RoutineMatch.step(stored,of:routine,in:screen) else { replay.unbound(); continue }
+                guard let step = RoutineMatch.step(stored,of:routine,in:screen),
+                      let source = replay.source(until:until) else { replay.unbound(); continue }
                 app.bubble.showRetryCue("Routine step \(index + 1): " + RoutineReplay.line(stored),duration:.seconds(4))
                 let result = await app.agentExecutor.perform(step,screen:screen,origin:origin,binding:binding,onset:onset,
-                                                             app:app,authorised:live,source:.planner(grounded:false,until:until))
-                guard live() else { replay.cancel(); continue }
+                                                             app:app,authorised:live,source:source)
                 replay.performed(outcome(result))
-            case .finished:
-                guard replay.completed, live() else { replay.cancel(); continue }
+            case .markReplayed:
                 // Counted only after a complete, verified replay of exactly this routine.
                 _ = try? store.markReplayed(routine)
-                app.bubble.showRetryCue(replay.message ?? "Routine finished",duration:.seconds(4))
-                return
-            case .stopped: continue
             }
         }
     }
 }
 
 @MainActor extension App {
-    /// The final wake-addressed Drive fallback. With routines on, “save as”
-    /// and “run” are handled here; everything else goes to the plan loop
-    /// exactly as before. `save` is the offer taken at the start of this utterance.
+    /// The final wake-addressed Drive fallback. With routines on, only the
+    /// exact routine phrases (`RoutineSpeech.route`) are handled here; everything
+    /// else, with any held question, goes to the plan loop exactly as before. `save` is the offer taken at the start of this utterance.
     func startAgentRequest(_ command:String,raw:String,held:AgentFollowUp.Pending?,save:RoutineSaveHold.Pending?) -> Bool {
-        if RoutineFlow.enabled, AgentPlan.startsGoal(raw) {
-            if RoutineSpeech.saveName(command) != nil { return saveRoutine(command,offer:save) }
-            if let name = RoutineSpeech.runName(command) { return replayRoutine(name) }
+        switch RoutineSpeech.route(command,raw:raw,enabled:RoutineFlow.enabled) {
+        case .goal: return startAgentLoop(command,raw:raw,held:held)
+        case .save: return saveRoutine(command,offer:save)
+        case .run(let name): return replayRoutine(name)
+        case .badName:
+            waitForDrive()
+            bubble.showRetryCue("Routine names use letters, numbers and spaces")
+            return true
         }
-        return startAgentLoop(command,raw:raw,held:held)
     }
 
     private func saveRoutine(_ command:String,offer:RoutineSaveHold.Pending?) -> Bool {
@@ -110,7 +96,7 @@ import Carbon
         waitForDrive()
         let here = AgentFollowUp.Binding(bundle:origin.bundle,pid:origin.pid,window:binding.window.id,mode:model.mode.rawValue)
         guard let routine = offer?.routine(command,binding:here,at:.now) else {
-            bubble.showRetryCue("Finish a task first, then say “Proxa, save as” and a name")
+            bubble.showRetryCue("Finish a task first, then say “Proxa, save routine as” and a name")
             return true
         }
         guard let store = RoutineFlow.store else {

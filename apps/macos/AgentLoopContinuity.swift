@@ -22,7 +22,11 @@ import Carbon
     }
 
     func begin(_ target:LoopTransit.Target?) { transit = target; verified = nil }
-    func end(verified ok:Bool) { verified = ok ? transit : nil; transit = nil }
+    /// `arrived` is the process the executor verified for open or switchTo.
+    func end(verified ok:Bool,arrived:AppIdentity?) {
+        verified = ok ? LoopTransit.pin(transit,arrived:arrived,origin:origin) : nil
+        transit = nil
+    }
     func takeVerified() -> LoopTransit.Target? { defer { verified = nil }; return verified }
 
     fileprivate func replace(origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset) {
@@ -55,15 +59,17 @@ import Carbon
 
     /// The narrow allowance: true only while a front-changing step is in
     /// flight and the front is exactly the app or window that step targeted.
-    static func transitAllows(_ context:AgentLoopContext,valid:@MainActor () -> Bool) -> Bool {
-        guard let target = context.transit else { return false }
+    /// `original` is the loop's own live check.
+    static func authorised(_ context:AgentLoopContext,original:Bool,valid:@MainActor () -> Bool) -> Bool {
+        if original { return true }
         let front = front()
-        return LoopTransit.allows(target,origin:context.origin,front:front,
-                                  guards:guards(origin:context.origin,front:front,valid:valid)) &&
-            ScreenBinding.currentDisplays() == context.binding.displays
+        return LoopTransit.authorise(original:false,target:context.transit,origin:context.origin,front:front,
+                                     guards:guards(origin:context.origin,front:front,valid:valid),
+                                     displaysUnchanged:ScreenBinding.currentDisplays() == context.binding.displays)
     }
 
     /// Worked out before the step runs, from the same sources the executor uses.
+    /// A desktop step has no target, so the loop ends after it as it always did.
     static func target(_ step:AgentStep,context:AgentLoopContext) async -> LoopTransit.Target? {
         let origin = context.origin, binding = context.binding
         switch step.op {
@@ -74,36 +80,42 @@ import Carbon
         case .nextWindow,.chooseWindow:
             let chosen = AgentWindowChoice.expected(step,origin:origin,binding:binding)
             return LoopTransit.target(step.op,origin:origin,window:binding.window.id,chosen:chosen?.id)
-        case .desktop:
-            return LoopTransit.target(step.op,origin:origin,window:binding.window.id)
         default: return nil
         }
     }
 
-    /// Re-capture origin, binding and onset for the new front. Every check is
-    /// made again here; anything uncertain leaves the context unchanged and
-    /// returns false, which ends the loop as it always did.
+    /// Re-capture origin, binding and onset for the new front. The facts are
+    /// read here and the decision is `LoopTransit.rebind`; anything uncertain
+    /// leaves the context unchanged and returns false, which ends the loop.
     static func rebind(_ context:AgentLoopContext,valid:@MainActor () -> Bool) async -> Bool {
         guard enabled, let target = context.takeVerified() else { return false }
         let old = context.origin
-        let first = front()
-        let firstGuards = guards(origin:old,front:first,valid:valid)
+        func sample() -> LoopTransit.Sample {
+            let front = front()
+            return LoopTransit.Sample(front:front,guards:guards(origin:old,front:front,valid:valid))
+        }
+        let first = sample()
         do { try await Task.sleep(for:.milliseconds(150)) } catch { return false }
-        let second = front()
-        guard LoopTransit.rebind(target,origin:old,first:first,firstGuards:firstGuards,
-                                 second:second,secondGuards:guards(origin:old,front:second,valid:valid)),
-              let next = second, AXIsProcessTrusted(), LearningScreen.allowed(next.app),
-              let window = ScreenBinding.frontWindow(next.app.pid), window.id == next.window,
-              ScreenBinding.currentDisplays() == context.binding.displays,
-              let binding = ScreenBinding(window:window,displays:ScreenBinding.currentDisplays(),
-                                          pointer:context.binding.pointer,visible:false),
-              let onset = GuideOnset.capture(next.app,deadline:.now.advanced(by:.milliseconds(40))),
-              onset.pid == next.app.pid else { return false }
-        // Sample once more after the captures: still the target, still every guard.
-        let last = front()
-        guard last == next, LoopTransit.allows(target,origin:old,front:last,guards:guards(origin:old,front:last,valid:valid)),
-              binding.isCurrent(for:next.app.pid), onset.current(next.app), MacWorkspace().active == next.app,
-              !Task.isCancelled, valid() else { return false }
+        let second = sample()
+        guard let next = second.front, AXIsProcessTrusted(), LearningScreen.allowed(next.app) else { return false }
+        let window = ScreenBinding.frontWindow(next.app.pid)
+        let binding = window.flatMap {
+            ScreenBinding(window:$0,displays:ScreenBinding.currentDisplays(),pointer:context.binding.pointer,visible:false)
+        }
+        let onset = GuideOnset.capture(next.app,deadline:.now.advanced(by:.milliseconds(40)))
+        var focusFrame:CGRect?
+        if let onset {
+            let tree = BrowserManual.LiveTree(pid:onset.pid,deadline:.now.advanced(by:.milliseconds(40)),timeout:0.006)
+            focusFrame = (try? tree.frame(onset.focus.window)) ?? nil
+        }
+        let capture = LoopTransit.Capture(window:binding?.window.id,bounds:binding?.window.bounds,
+                                          focusPID:onset?.pid,focusFrame:focusFrame,
+                                          displaysUnchanged:ScreenBinding.currentDisplays() == context.binding.displays,
+                                          bindingCurrent:binding?.isCurrent(for:next.app.pid) ?? false,
+                                          onsetCurrent:onset?.current(next.app) ?? false)
+        let third = sample()
+        guard LoopTransit.rebind(target,origin:old,samples:[first,second,third],capture:capture),
+              let binding, let onset, !Task.isCancelled, valid() else { return false }
         context.replace(origin:next.app,binding:binding,onset:onset)
         return true
     }

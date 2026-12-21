@@ -21,7 +21,7 @@ import SwiftUI
         answer?.resume(returning:accepted)
     }
 
-    /// `replay` is set only for a step of a saved routine (`proxa.routines`).
+    /// `replay` is set only for a step whose source is `.routine`.
     /// It adds a card for a press, which a planned or spoken step never shows.
     func ask(_ op:AgentStep.Op,detail:String,deadline:ContinuousClock.Instant,replay:Bool = false) async -> Bool {
         guard pending == nil, !Task.isCancelled, ContinuousClock.now < deadline,

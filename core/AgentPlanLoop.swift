@@ -7,9 +7,12 @@ enum AgentOutcome: Equatable, Sendable {
 
 /// Who proposed a step. A person's own command keeps the existing rules.
 /// A planned step carries its grounding and the loop's hard end time.
+/// A saved routine's step is never grounded and is always reviewed; only a
+/// `RoutineReplay` at that step can make its ticket.
 enum AgentStepSource: Equatable, Sendable {
     case person
     case planner(grounded: Bool, until: ContinuousClock.Instant)
+    case routine(RoutineReplay.Ticket)
 }
 
 /// Everything the loop touches is injected. The perform closure is the only

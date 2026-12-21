@@ -22,6 +22,9 @@ import Carbon
     private let review = AgentReview()
 
     private var checking = false
+    /// The process an open or switchTo step verified in front, from the last
+    /// call to `perform` only. Nil for every other step and every other result.
+    private(set) var arrived:AppIdentity?
     func contextChanged() {
         if checking { cancel() }
     }
@@ -90,6 +93,7 @@ import Carbon
                  onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                  beforeRecheck:(@MainActor () async -> Void)? = nil,
                  source:AgentStepSource = .person) async -> Result {
+        if running == nil { arrived = nil }
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
         else { return .refused }
@@ -100,6 +104,7 @@ import Carbon
         defer { watch.stop(); if running == token { running = nil; checking = false } }
         var deadline = screen.takenAt.advanced(by:.seconds(8))
         if case .planner(_,let until) = source { deadline = min(deadline,until) }
+        if case .routine(let ticket) = source { deadline = min(deadline,ticket.until) }
         let live:@MainActor () -> Bool = { [gate] in
             gate.accepts(token) && !Task.isCancelled && authorised() && ContinuousClock.now < deadline &&
             AXIsProcessTrusted() && !IsSecureEventInputEnabled() && NSEvent.pressedMouseButtons == 0 &&
@@ -180,6 +185,8 @@ import Carbon
         if case .planner(let grounded,_) = source {
             risk = AgentPlan.reviewTier(risk,grounded:grounded,step:step)
         }
+        // A saved routine's step is never grounded, so it is always reviewed.
+        if case .routine = source { risk = AgentPlan.reviewTier(risk,grounded:false,step:step) }
         var reviewed = false
         if risk == .consequential {
             guard var prompt = detail, !prompt.isEmpty, current() else { return .refused }
@@ -187,9 +194,12 @@ import Carbon
                 guard let marked = AgentPlan.reviewDetail(prompt) else { return .refused }
                 prompt = marked
             }
-            // Only a routine replay sends an ungrounded press: the plan loop always grounds one.
             var replay = false
-            if case .planner(false,_) = source, step.op == .press { replay = RoutineFlow.enabled }
+            if case .routine = source {
+                guard let marked = RoutineReplay.reviewDetail(prompt) else { return .refused }
+                prompt = marked
+                replay = true
+            }
             reviewed = await review.ask(step.op,detail:prompt,deadline:deadline,replay:replay)
             guard reviewed else { return .cancelled }
         }
@@ -208,7 +218,9 @@ import Carbon
             let outcome = await AgentApps.perform(appProof,origin:origin,reviewed:reviewed,current:{
                 current() && binding.isCurrent(for:origin.pid) && onset.current(origin) && current()
             },live:live)
-            return gate.accepts(token) && !Task.isCancelled && authorised() ? outcome : .cancelled
+            guard gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
+            if case .verified = outcome, step.op == .open || step.op == .switchTo { arrived = appProof.arrived }
+            return outcome
         case .nextWindow,.chooseWindow:
             guard let choice else { return .refused }
             result = await AgentWindowChoice.perform(choice,current:current)

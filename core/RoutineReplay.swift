@@ -64,12 +64,38 @@ enum RoutineSpeech {
         return nil
     }
 
-    /// “run Morning tidy” gives “Morning tidy”. Nil for anything else.
-    static func runName(_ command: String) -> String? { after(["run routine", "run"], in: command) }
+    /// “run routine Morning tidy” or “run my routine Morning tidy”. Nil for anything else,
+    /// so “run the numbers” stays an ordinary goal.
+    static func runName(_ command: String) -> String? { after(runPrefixes, in: command) }
 
-    /// “save as Morning tidy” or “save it as Morning tidy”. Nil for anything else.
-    static func saveName(_ command: String) -> String? {
-        after(["save this as", "save it as", "save as"], in: command)
+    /// “save routine as Morning tidy” or “save this routine as Morning tidy”.
+    /// Nil for anything else, so “save as PDF” stays an ordinary goal.
+    static func saveName(_ command: String) -> String? { after(savePrefixes, in: command) }
+
+    private static let runPrefixes = ["run my routine", "run routine"]
+    private static let savePrefixes = ["save this routine as", "save routine as"]
+
+    private static func starts(_ prefixes: [String], _ command: String) -> Bool {
+        let lower = tidy(command).lowercased()
+        return prefixes.contains { lower == $0 || lower.hasPrefix($0 + " ") }
+    }
+
+    enum Route: Equatable {
+        /// Not a routine phrase: the plan loop gets it exactly as before, with any held question.
+        case goal
+        case save(String)
+        case run(String)
+        /// A routine phrase with a name that cannot be a routine name.
+        case badName
+    }
+
+    /// Where a wake-addressed request goes. Only the exact routine phrases,
+    /// only with `proxa.routines` on and only after exactly “Proxa”.
+    static func route(_ command: String, raw: String, enabled: Bool) -> Route {
+        guard enabled, AgentPlan.startsGoal(raw) else { return .goal }
+        if starts(savePrefixes, command) { return saveName(command).map(Route.save) ?? .badName }
+        if starts(runPrefixes, command) { return runName(command).map(Route.run) ?? .badName }
+        return .goal
     }
 }
 
@@ -77,7 +103,7 @@ enum RoutineSpeech {
 /// it, so the very next wake-addressed utterance uses it or it is gone.
 struct RoutineSaveHold {
     static let window: Duration = .seconds(30)
-    static let prompt = "Save this as a routine? Say “Proxa, save as” and a name"
+    static let prompt = "Save this as a routine? Say “Proxa, save routine as” and a name"
 
     struct Pending: Equatable {
         let draft: Routine
@@ -137,10 +163,25 @@ enum RoutineMatch {
 /// One replay, a step at a time. Pure: the caller reads, binds and performs.
 struct RoutineReplay {
     enum Stop: Equatable {
-        case declined, unbound(Int), refused(Int), unverified(Int), cancelled
+        case declined, unbound(Int), refused(Int), unverified(Int), cancelled, timeLimit, unshowable
     }
     enum Next: Equatable {
-        case review, step(Int), finished, stopped(Stop)
+        /// `counted` follows `finished` once the caller was told to mark the replay.
+        case review, step(Int), finished, counted, stopped(Stop)
+    }
+    /// What the caller does next. The caller only reads, binds, performs and stores.
+    enum Action: Equatable {
+        case review(String), perform(Int), markReplayed, end(String?)
+    }
+
+    /// Proof that a step comes from this replay. Only `source(until:)` makes one.
+    struct Ticket: Equatable, Sendable {
+        let until: ContinuousClock.Instant
+        let step: Int
+        fileprivate init(until: ContinuousClock.Instant, step: Int) {
+            self.until = until
+            self.step = step
+        }
     }
 
     static let reviewLimit = 720
@@ -181,10 +222,51 @@ struct RoutineReplay {
         }
     }
 
-    /// Stop wins over everything, even a replay that has just finished.
+    /// Stop wins over everything, even a replay that has just finished,
+    /// unless it was already counted.
     mutating func cancel() {
-        if case .stopped = next { return }
-        next = .stopped(.cancelled)
+        switch next {
+        case .stopped, .counted: return
+        default: next = .stopped(.cancelled)
+        }
+    }
+
+    /// The source for the current step, or nil when no step is due.
+    func source(until: ContinuousClock.Instant) -> AgentStepSource? {
+        guard case .step(let i) = next else { return nil }
+        return .routine(Ticket(until: until, step: i))
+    }
+
+    /// The gate before every move. Not live ends it silently, a timeout ends it
+    /// with the time line, the review always comes before the first step, and
+    /// `markReplayed` is asked for once, only after a complete verified replay.
+    mutating func action(live: Bool, timedOut: Bool) -> Action {
+        switch next {
+        case .stopped: return .end(message)
+        case .counted: return .end(message)
+        default: break
+        }
+        guard live else { next = .stopped(.cancelled); return .end(nil) }
+        guard !timedOut else { next = .stopped(.timeLimit); return .end(message) }
+        switch next {
+        case .review:
+            guard let text = Self.summary(routine) else { next = .stopped(.unshowable); return .end(message) }
+            return .review(text)
+        case .step(let i):
+            return .perform(i)
+        case .finished:
+            guard completed else { next = .stopped(.cancelled); return .end(nil) }
+            next = .counted
+            return .markReplayed
+        case .counted, .stopped:
+            return .end(message)
+        }
+    }
+
+    /// The marker line on a review card for a routine step. Fake approvals refuse.
+    static func reviewDetail(_ detail: String) -> String? {
+        guard !AgentPlan.impersonates(detail), detail.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return "From your saved routine. Check before you continue.\n" + detail
     }
 
     /// Every step ran and was verified, and nothing stopped it.
@@ -193,8 +275,10 @@ struct RoutineReplay {
     /// What to tell the person when it ends. Stop is silent.
     var message: String? {
         switch next {
-        case .finished: return "Routine finished"
+        case .finished, .counted: return "Routine finished"
         case .stopped(.declined), .stopped(.cancelled): return nil
+        case .stopped(.timeLimit): return AgentStopReason.timeLimit.message
+        case .stopped(.unshowable): return "That routine is too long to show, so I didn’t run it"
         case .stopped(.unbound(let i)): return "I couldn’t find the control for step \(i + 1), so I stopped"
         case .stopped(.refused(let i)): return "Step \(i + 1) wasn’t allowed here, so I stopped"
         case .stopped(.unverified(let i)): return "I couldn’t confirm step \(i + 1), so I stopped"

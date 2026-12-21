@@ -13,6 +13,8 @@ import Security
         fileprivate let listed: [AppIdentity]
         fileprivate let expiry = ContinuousClock.now.advanced(by:.seconds(8))
         fileprivate var spent = false
+        /// The exact process verified in front after open or switchTo. Set only on success.
+        fileprivate(set) var arrived: AppIdentity?
         var bundle: String? { target?.bundle }
         var detail: String { target?.name ?? "" }
 
@@ -255,6 +257,7 @@ import Security
             if confirmed == identity, alive() {
                 guard signedGuest(identity,target:target), MacWorkspace.identity(app) == identity,
                       op == .hide ? app.isHidden : arrival(identity) == firstWindow, alive() else { return .uncertain }
+                if op != .hide { proof.arrived = identity }
                 return .verified(target.name + (op == .hide ? " is hidden" : " is in front"))
             }
             confirmed = identity

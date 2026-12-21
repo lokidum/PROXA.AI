@@ -34,7 +34,7 @@ import Carbon
         // The original authorisation, without the front checks, for the transit allowance only.
         let allowed: @MainActor () -> Bool = { valid() && app.agentLoopAllowed && Self.enabled && !Task.isCancelled }
         let authorised: @MainActor () -> Bool = continues ?
-            { live() || AgentContinuity.transitAllows(context, valid: allowed) } : live
+            { AgentContinuity.authorised(context, original: live(), valid: allowed) } : live
         guard live(), let planner = await router.resolve(), live() else {
             if valid() { app.bubble.showRetryCue("No local planner is ready. Try a Drive command") }
             return
@@ -66,7 +66,8 @@ import Carbon
                 context.begin(target)
                 let result = await app.agentExecutor.perform(step, screen: screen, origin: origin, binding: binding,
                                                              onset: onset, app: app, authorised: authorised, source: source)
-                if case .verified = result { context.end(verified: true) } else { context.end(verified: false) }
+                if case .verified = result { context.end(verified: true, arrived: app.agentExecutor.arrived) }
+                else { context.end(verified: false, arrived: nil) }
                 if records, case .verified = result { capture.record(step, in: screen) }
                 switch result {
                 case .verified(let detail): return .verified(detail)
