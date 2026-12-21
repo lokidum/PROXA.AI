@@ -142,12 +142,30 @@ Automated checks: `build.nosync/identity` and `tests/desktop/*` (identity), `--s
 | Permission | What it lets Proxa do | How it is requested and bounded | Residual risk |
 | --- | --- | --- | --- |
 | Accessibility | Read control names and act in any unprotected app. This is the permission that makes injection matter. | Never silently authorised. Checked live (`AXIsProcessTrusted`). Protected apps (terminals, password managers, System Settings, installers, banking and similar names) are refused (`DirectControl.isProtected` in `core/DirectControl.swift`). Secure event input stops the loop. Per step permit and fresh snapshot. | The protected list is a name list. An app not on it is reachable. Third-party apps with misleading names are not caught. Revoking mid-run has native tests for a few paths, not for all. |
-| Microphone | Listen for commands and meeting speech. | On-device recognition only. Mic open state is shown. Stop closes it. | Nothing stops the person leaving it open. Replay risk in 4.2. |
+| Microphone | Listen for commands and meeting speech. | On-device recognition only. Mic open state is shown. Stop closes it. | Nothing stops the person leaving it open. Replay risk in 4.2. With `proxa.wake.listen` on it can stay open while Proxa is awake (see 4.9). |
 | Screen Recording | Capture a window to recognise a toolbar locally. | Optional, separate preference, bounded crop, no frames kept (`LearningScreen.swift`, `ScreenAccess.swift`). Off means labels from Accessibility only. | Not used by the plan loop. If granted, the capture path has had synthetic tests only. |
 | Speech recognition | On-device models. | `requiresOnDeviceRecognition`. | Language coverage, not safety. |
 | Login item | Open at login. | Off by default, shows approval state (`LoginItem.swift`). | Needs a restart test, which is manual. |
 
 Automated checks: `tools/ChromeFocusCheck.swift` and `PointerOcclusionCheck` cover parts of focus and occlusion. `ScreenAccess.check()` covers permission state wording in the app's own check mode. No automated check proves a revoked permission mid-action across the whole executor.
+
+### 4.9 Always-listening wake (`proxa.wake.listen`, off by default)
+
+The risk: with the switch on, the microphone can stay open while Proxa is awake, so ordinary room speech and speaker audio reach the recogniser all day. That is a larger exposure than a held key.
+
+Mitigations, all in `core/WakeGate.swift` and `apps/macos/WakeListener.swift`:
+
+- Off by default and fail closed. It needs the key, microphone and speech permission already granted (it never requests them), and the on-device model. Anything missing leaves the microphone closed and Settings shows the reason.
+- On-device only (`requiresOnDeviceRecognition`). No audio and no text is stored, logged or sent. A reading is judged and dropped. `tools/WakeListenerCheck.swift` checks the owner holds no text, transcript or audio field.
+- Wake needs the exact name as the first word. The name mid-sentence and near-homophones never wake. Aliases do not wake. A partial must agree twice or become final, and one utterance acts once.
+- Echo guard: Proxa’s own speech, and one second after it, never wakes. Stop still passes.
+- Asleep by choice, only “Proxa wake up” and Stop pass. Asleep for a reason, only Stop passes.
+- The microphone is released on lock, sleep, secure input, a live meeting, another capture and when the key goes off.
+- A wake only starts listening, as pressing the key does. It acts on nothing, and every action still goes through the existing checks and review cards.
+
+Residual risk, not tested live: another person or a recording that says “Proxa” clearly as the first word can start listening. That cannot run an action by itself, but it can open the microphone for a command, so the replay risk in 4.2 applies. There is no speaker verification. The false wake rate on real talk radio and podcasts has not been measured. The status of the native armer is in `docs/Drive.md`: it is a stub in this build, so no background microphone use exists yet. `tools/WakeGateCheck.swift` is a synthetic soak of the decision logic only (6,000 utterances), not an acoustic test.
+
+Memory writes (`proxa.memory.learn`, off by default): a correction stores only the wrong form, the right form and the app’s bundle identifier, capped at 40 per app and 200 in all, in the existing encrypted memory file. The sentence is never stored (`CorrectionLearning.pair` drops everything outside the changed words). “Proxa, forget everything” only opens a click-only card with Cancel as the default. It is ignored from meeting audio, screen text and during a live meeting.
 
 ## 5. Findings from this review
 

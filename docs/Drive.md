@@ -281,6 +281,32 @@ Wait for the microphone to show Listening. You can speak while the reminder is s
 
 Drive, the microphone check and Mac captions use the matching local dictation model when available. No new model download is required. General commands and meeting captions keep the standard speech model. During a meeting, a standalone “Stop” from your microphone ends capture, even after a sentence without punctuation. A brief pause after “Stop” may end capture before you finish a longer sentence. The other app’s audio cannot issue commands.
 
+## Always listen for Proxa (experimental, off by default)
+
+The switch “Always listen for Proxa” (`proxa.wake.listen`, in Settings, Experimental) is for people who want Proxa to hear its name between commands without a key press. The risk is stated on the switch: the microphone stays open while Proxa is awake. Audio never leaves the Mac and is never stored, and no text is logged or kept.
+
+What it does when the switch is on and the microphone and speech permissions were already granted:
+
+- It listens on the Mac only (`requiresOnDeviceRecognition`). It never asks for a permission. If one is missing it stays off and Settings says which.
+- Only the exact name as the first word of what you say wakes Proxa, the same rule that starts a goal. “Proxa open Safari” wakes it. “I told Proxa to open Safari” does not, and neither does “Proxy open Safari”. The looser spellings Drive tolerates once Drive is open do not start a listener that runs all day.
+- A wake starts listening exactly as pressing the key does. The rest of the sentence you said while waking is not kept, so say your command after Proxa starts listening.
+- One utterance wakes once, and a second wake is ignored for three seconds.
+- Proxa’s own voice never wakes it. Anything heard while it reads aloud, and for one second afterwards, is ignored. “Stop” and “Proxa stop” still stop.
+- Asleep by your choice (“Proxa sleep”, with Sleep and wake by voice on), only “Proxa wake up” and Stop get through. Asleep while the screen is locked or a password field has the keyboard, nothing gets through but Stop.
+- It releases the microphone when the screen locks, the Mac sleeps, a password field has the keyboard, a meeting is live, another capture starts, or the switch goes off.
+
+Status in this build: the listener, its gate and its checks are complete, but the native armer that would hold the microphone is a documented stub that reports “Not available in this build”. The existing recogniser path (`Voice.begin`) is a capture session that sends its text to command handling and the capture screen, so it cannot be left armed in the background without a second audio engine, which this change does not add. Turning the switch on is safe: Settings shows the reason and the microphone is not opened.
+
+## Learn my corrections (experimental, off by default)
+
+The switch “Learn my corrections” (`proxa.memory.learn`) lets Proxa keep what you teach it by correcting a word. When you correct a dictated word with “Change X to Y”, it records the wrong form, the right form and the bundle identifier of the app in front, in the encrypted memory file. It never stores the sentence. At most 40 corrections are kept per app and 200 overall, and once a cap is reached new corrections are refused rather than removing old ones. It does not change the saved spellings in Dictionary.
+
+“Proxa, forget everything” (the exact name, then exactly those two words, with the switch on) shows a card. Click Forget to delete the memory file and its key. Cancel is the default and the card cannot be answered by voice. The phrase is ignored when it comes from meeting audio, from screen text or during a live meeting.
+
+## Open at login in first-run setup
+
+The first-run welcome card has one optional step explaining “Open Proxa at login”, with an Open at login button. Nothing is registered unless you press that button. Skipping, which is the default, leaves Proxa opening only when you start it. It uses the same login item as the Settings switch and shows macOS’s approval step if one is needed.
+
 ## General voice commands
 
 For a short general voice command, if Proxa hears “Open crime” but also recognises “Open Chrome” as a possibility, it checks the audio again locally after the Stop check clears. Only a clear second reading of “Open Chrome” can correct it. Conflicting readings stay in review. This does not rewrite typed commands or drafts. Monitored commands can temporarily hold up to five seconds or 2 MiB of audio in memory, whichever comes first. Longer commands lose the whole copy. No recording is saved.

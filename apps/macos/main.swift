@@ -15,6 +15,7 @@ final class Strip: NSPanel {
     let island = Island()
     let bubble = BubbleFeedback()
     let presence = PresenceController()
+    let wakeListener = WakeListener()
     let meetingRecords = MeetingRecordSession()
     let agentExecutor = AgentExecutor()
     let agentLoop = AgentLoop()
@@ -1037,8 +1038,11 @@ final class Strip: NSPanel {
     }
     @objc private func sessionBoundary(_ notification: Notification) {
         stop()
+        wakeListener.systemSleeping = notification.name == NSWorkspace.willSleepNotification ||
+            (wakeListener.systemSleeping && notification.name != NSWorkspace.didWakeNotification)
         if notification.name == NSWorkspace.sessionDidResignActiveNotification { presence.setLocked(true) }
         if notification.name == NSWorkspace.sessionDidBecomeActiveNotification { presence.setLocked(false) }
+        wakeListener.reconcile()
         pointer.hide()
         resetShortcutState()
         startedByKey = false
