@@ -55,6 +55,8 @@ import Foundation
         var strict = false
         var wide = false
         var appleSigned = false
+        /// What native would read live for the step: names, sheet, language, layout.
+        var live = AgentWide.Live()
         // A dispatched wide step showed an effect. False: the executor's unverified outcome.
         var effects = true
         init(_ screens:[S]) { self.screens = screens }
@@ -82,8 +84,12 @@ import Foundation
             if [.open,.quit,.hide,.switchTo].contains(step.op) { evidence.resolvedBundle = step.text }
             if strict {
                 // As the executor: preparation first, then only the evidence it would hold.
-                guard AgentWide.dispatchable(step,in:s,wide:wide,pack:pack,appleSigned:appleSigned) else {
+                guard AgentWide.dispatchable(step,in:s,wide:wide,pack:pack,appleSigned:appleSigned,live:live) else {
                     refusedBlocked += 1
+                    // As the executor: a wide step in an app that is not English says why.
+                    if wide && !live.english && [.press,.menu,.key,.type].contains(step.op) {
+                        return .unverified(AgentWide.englishOnly)
+                    }
                     return .refused
                 }
                 let item = step.target.flatMap { s.element(s.id($0)) }
@@ -1193,6 +1199,42 @@ import Foundation
             let result = await run(w,goal:"Proxa make it bold",replies:[.text { wire($0,"press",[at($0,"Bold")]) },.text(done)],
                                    rebinds:false)
             check(result.reason == .cancelled && w.performed.count == 1,"front change ends the loop")
+        }
+        // Live inputs native reads refuse wide steps before any card.
+        let lives:[(String,AgentWide.Live,Plan)] = [
+            ("sheet attached to the window",.init(sheet:true),plans[0]),
+            ("sheet blocks a shortcut",.init(sheet:true),plans[3]),
+            ("hidden keychain name",.init(labels:["Bold","Keychain"]),plans[0]),
+            ("web element",.init(web:true),plans[0]),
+            ("Dvorak QWERTY Command layout",.init(layout:[.init(code:11,base:"x",command:"b"),.init(code:45,base:"b",command:"n")]),plans[3])
+        ]
+        for (name,live,plan) in lives {
+            let w = world(page,focused:3,wide:true)
+            w.approve = true
+            w.live = live
+            _ = await run(w,goal:plan.goal,replies:[.text(plan.reply),.text(done)])
+            check(w.ran.isEmpty && w.reviewed.isEmpty && w.refusedBlocked == 1,"refused before review: " + name)
+        }
+        // Not English: every wide operation refuses and says why; today's Back still runs.
+        for plan in plans {
+            let w = world(page,focused:3,wide:true)
+            w.approve = true
+            w.live = .init(english:false)
+            _ = await run(w,goal:plan.goal,replies:[.text(plan.reply),.text(done)])
+            check(w.ran.isEmpty && w.reviewed.isEmpty && w.told.contains(AgentWide.englishOnly),"not English: " + plan.name)
+        }
+        do {
+            let w = world(page,focused:3,wide:true)
+            w.live = .init(english:false)
+            let result = await run(w,goal:"Proxa go back",replies:[.text { wire($0,"press",[at($0,"Back")]) },.text(done)])
+            check(w.ran.count == 1 && result.reason == .done,"not English keeps today's Back")
+        }
+        // A link is refused with the key on, in this version.
+        do {
+            let w = world(page + [(.link,"Help")],focused:3,wide:true)
+            w.approve = true
+            _ = await run(w,goal:"Proxa open help",replies:[.text { wire($0,"press",[at($0,"Help")]) },.text(done)])
+            check(w.ran.isEmpty && w.reviewed.isEmpty,"a link is refused")
         }
         // Text the person never said is reviewed anyway, and still shown on the card.
         do {

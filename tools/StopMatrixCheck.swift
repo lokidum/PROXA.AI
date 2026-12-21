@@ -26,6 +26,24 @@ import Foundation
                   frame:CGRect(x:10,y:10+i*20,width:120,height:16),source:.ax,path:[i])
         },partial:false)!
     }
+    /// A window with a plain checkbox, the target of a real wide press.
+    static let boldScreen = S(app:"Editor",bundle:"test.editor",pid:37,window:window,candidates:[
+        .init(role:.checkbox,label:"Bold",enabled:true,focused:false,frame:CGRect(x:10,y:10,width:60,height:16),source:.ax,path:[0]),
+        .init(role:.button,label:"Back",enabled:true,focused:false,frame:CGRect(x:10,y:30,width:60,height:16),source:.ax,path:[1])
+    ],partial:false)!
+
+    /// The executor's wide press, as values: the decision reviews it and the
+    /// observation finds no change, so the outcome is unverified.
+    static func wideOutcome() -> AgentOutcome {
+        guard let item = boldScreen.elements.first(where:{ $0.role == .checkbox }),
+              case .review = AgentWide.press(AgentWide.control(role:"AXCheckBox",item:item,in:boldScreen,live:.init())) else {
+            return .refused
+        }
+        let seen = AgentWide.Observation(present:true,label:"b",value:"0",enabled:true,bound:true,windows:1,sheets:0,popovers:0)
+        let verdict = AgentWide.pressOutcome(role:"AXCheckBox",verdict:AgentWide.effect(seen,seen).map { .effect($0) } ?? .none)
+        return verdict == .none ? .unverified(AgentWide.pressedNoChange) : .verified("ok")
+    }
+
     static func wire(_ s:S,_ op:String,_ args:[Any]) -> String {
         String(decoding:try! JSONSerialization.data(withJSONObject:[s.generation.uuidString,op] + args),as:UTF8.self)
     }
@@ -151,8 +169,9 @@ import Foundation
                      outcome:{ $0 == 1 ? .refused : .verified("ok") }),
             Scenario(name:"uncertain then done",screens:{ screen(labels($0)) },replies:[{ wire($0,"point",[0]) },done],
                      outcome:{ $0 == 1 ? .uncertain : .verified("ok") }),
-            Scenario(name:"unverified then done",screens:{ screen(labels($0)) },replies:[{ wire($0,"point",[0]) },done],
-                     outcome:{ $0 == 1 ? .unverified(AgentWide.pressedNoChange) : .verified("ok") }),
+            Scenario(name:"unverified then done",screens:{ _ in boldScreen },
+                     replies:[{ wire($0,"press",[$0.elements.firstIndex { $0.role == .checkbox } ?? 0]) },done],
+                     outcome:{ $0 == 1 ? wideOutcome() : .verified("ok") }),
         ]
     }()
 
@@ -164,8 +183,8 @@ import Foundation
     /// close its menu exactly once.
     @MainActor static func waits() async -> Int {
         var count = 0
-        let before = AgentWide.Observation(value:"0")
-        for effectAt in [nil,1,3] as [Int?] {
+        let before = AgentWide.Observation(present:true,label:"t",value:"0",enabled:true,bound:true,windows:1,sheets:0,popovers:0)
+        for effectAt in [nil,1,4] as [Int?] {
             for menu in [false,true] {
                 func drive(_ stop:Int?) async -> (kinds:[Wait],verdict:AgentWide.Verdict,closed:Int,after:Int) {
                     var kinds:[Wait] = [], stopped = false, closed = 0, after = 0, samples = 0
@@ -181,17 +200,19 @@ import Foundation
                         sample:{
                             hit(.sample)
                             samples += 1
+                            // Every other read fails, which is skipped and never evidence.
+                            if samples % 2 == 0 && samples != effectAt { return nil }
                             var o = before
                             if samples == effectAt { o.value = "1" }
                             return o
                         },
-                        events:{ [] },close:close)
+                        close:close)
                     return (kinds,verdict,closed,after)
                 }
                 let base = await drive(nil)
                 let expected:AgentWide.Verdict = effectAt == nil ? .none : .effect(.value)
                 expect(base.verdict == expected,"wait baseline \(String(describing:effectAt)) menu \(menu)")
-                expect(base.closed == (menu && effectAt == nil ? 1 : 0),"wait baseline closes only a failed menu")
+                expect(base.closed == (menu ? 1 : 0),"wait baseline closes the menu once on every outcome")
                 for seq in 1...base.kinds.count {
                     let run = await drive(seq)
                     count += 1
