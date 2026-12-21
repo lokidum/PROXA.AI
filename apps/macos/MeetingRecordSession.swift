@@ -2,9 +2,10 @@ import AppKit
 import Observation
 import UniformTypeIdentifiers
 
-/// The meeting record the review screen shows, and the buttons that act on it. Held in memory only. Nothing is
-/// written unless the person chooses Export Markdown and picks the place. There is no log call here and no
-/// speech output: help is text for the person and never goes into the call.
+/// The meeting record the review screen shows, and the buttons that act on it. Held in memory only until the
+/// person chooses Save and confirms, which stores it encrypted (see `MeetingVault`), or Export Markdown and picks
+/// the place. There is no log call here and no speech output: help is text for the person and never goes into
+/// the call.
 @MainActor @Observable final class MeetingRecordSession {
     private(set) var retention = MeetingRetention()
     private(set) var extraction = MeetingExtraction()
@@ -12,26 +13,52 @@ import UniformTypeIdentifiers
     private(set) var help: MeetingHelpAnswer?
     var notice = ""
     var confirmingDelete = false
+    /// The short confirmation before a save. Click only: no spoken word reaches it.
+    var confirmingSave = false
+    private(set) var saving = false
+    /// The side whose name is being typed, and the text typed so far.
+    var renamingChannel: MeetingChannel?
+    var typedName = ""
+    /// Names for the two sides of this meeting. Unlabelled unless app audio was captured too.
+    private(set) var labels = SpeakerLabels()
+    /// The turns shown while the meeting is live. Empty when unlabelled.
+    private(set) var liveTurns: [LabelledTurn] = []
+    /// The saved copy this review is tied to, if it was saved or opened from the saved list.
+    private(set) var savedID: UUID?
+    /// Where saved meetings go. Nil in a diagnostic launch, which saves nothing.
+    @ObservationIgnored var store: () -> MemoryStore? = { Memory.shared }
     /// The click-opened command listener is open. Shown in words and a symbol, never by colour alone.
     private(set) var listening = false
     @ObservationIgnored private(set) var capture: Voice?
     @ObservationIgnored private var tags: [MeetingChannel]?
+    @ObservationIgnored private var timings: [TimedLine]?
     @ObservationIgnored private var taggedText = ""
     @ObservationIgnored private var consented = false
+    @ObservationIgnored private var started = Date()
 
     var record: MeetingRecord? { retention.record }
 
     /// A new capture is starting. Forget anything held and note that the consent box was ticked to start it.
-    func begin(consented: Bool) {
+    func begin(consented: Bool, appAudio: Bool = false) {
         discard()
         self.consented = consented
+        labels = SpeakerLabels(labelled: appAudio)
+        started = Date()
     }
 
     /// The latest caption text and which input heard each line. Kept so the record can number lines the same way
     /// the Source view does. Replaced on every update, never appended.
-    func captured(_ text: String, tags: [MeetingChannel]?) {
+    func captured(_ text: String, tags: [MeetingChannel]?, timings: [TimedLine]? = nil) {
         taggedText = text
         self.tags = tags
+        self.timings = timings
+        liveTurns = []
+        guard labels.labelled, let timings else { return }
+        liveTurns = SpeakerTurns.turns(timings).map { turn in
+            LabelledTurn(label: labels.label(for: turn.speaker), channel: turn.speaker,
+                         symbol: MeetingTurnPresentation.symbol(for: turn.speaker), text: turn.text,
+                         numbers: turn.lineIDs, overlapped: turn.overlapped)
+        }
     }
 
     private func tags(for text: String) -> [MeetingChannel]? { taggedText == text ? tags : nil }
@@ -49,17 +76,127 @@ import UniformTypeIdentifiers
             retention.append(channel: line.channel, speaker: line.speaker, text: line.text)
         }
         source = text
+        let fit = timings.map { $0.count == retention.record?.excerpts.count } ?? false
+        let turned = (labels.labelled && fit) ? SpeakerTurns.turns(timings ?? []) : []
+        let names = labels
+        retention.edit { record in
+            record.labels = names
+            if !turned.isEmpty { record.setTurns(turned) }
+        }
         guard let held = retention.record else { notice = "Nothing to show yet."; return }
         extraction = MeetingExtractor.extract(held.excerpts)
         retention.adopt(extraction)
         if retention.limitReached { notice = "The record is full. Lines after the limit are not shown." }
     }
 
-    /// Hold a fixed copy. It is not written anywhere: the memory store has no field for transcripts by design.
-    func save() {
-        guard retention.record != nil else { return }
+    /// Save is two clicks. The first asks, in words that say what is kept and for how long. Nothing is written yet.
+    func askSave() {
+        guard record != nil else { notice = MeetingSaveRefusal.nothingToSave.message; return }
+        confirmingSave = true
+        confirmingDelete = false
+        notice = MeetingSaveWording.confirmation(keep: currentKeep, labelled: labels.labelled)
+    }
+
+    func cancelSave() {
+        confirmingSave = false
+        notice = "Not saved. Nothing was written."
+    }
+
+    private var currentKeep: MeetingKeep { MeetingKeep.stored(UserDefaults.standard.string(forKey: MeetingKeep.storageKey)) }
+
+    /// The second click. Builds the saved copy from what is on screen now and stores it encrypted. If the key or
+    /// folder is unavailable the save is refused with a plain line and nothing is written, never as plain text.
+    /// `edits` are the notes and email texts the person has edited. The write runs off the main thread.
+    func confirmSave(edits: [SavedEdit]) {
+        confirmingSave = false
+        guard !saving else { return }
+        switch prepareSave(edits: edits) {
+        case .refused(let refusal): notice = refusal.message
+        case .ready(let meeting, let memory):
+            saving = true
+            notice = "Saving…"
+            Task { [weak self] in
+                let refusal = await Task.detached(priority: .utility) { MeetingVault(memory: memory).save(meeting) }.value
+                self?.finishSave(meeting, refusal)
+            }
+        }
+    }
+
+    /// Synchronous form for the smoke check and tests. Same decisions, same store, no thread hop.
+    @discardableResult
+    func commitSave(edits: [SavedEdit]) -> MeetingSaveRefusal? {
+        confirmingSave = false
+        switch prepareSave(edits: edits) {
+        case .refused(let refusal): notice = refusal.message; return refusal
+        case .ready(let meeting, let memory):
+            let refusal = MeetingVault(memory: memory).save(meeting)
+            finishSave(meeting, refusal)
+            return refusal
+        }
+    }
+
+    private enum Prepared { case refused(MeetingSaveRefusal), ready(SavedMeeting, MemoryStore) }
+
+    private func prepareSave(edits: [SavedEdit]) -> Prepared {
+        guard let held = retention.record else { return .refused(.nothingToSave) }
+        guard let memory = store() else { return .refused(.storeOff) }
+        let now = Date()
+        guard let meeting = SavedMeeting(record: held, id: savedID ?? UUID(), start: started, end: now, saved: now,
+                                         informed: retention.informed, edits: edits) else { return .refused(.invalid) }
+        return .ready(meeting, memory)
+    }
+
+    private func finishSave(_ meeting: SavedMeeting, _ refusal: MeetingSaveRefusal?) {
+        saving = false
+        if let refusal { notice = refusal.message; return }
         retention.save()
-        notice = "Saved a fixed copy in Proxa. It is not written to disk and is cleared when you close this review or quit."
+        savedID = meeting.id
+        notice = MeetingSaveWording.saved(keep: currentKeep)
+        NotificationCenter.default.post(name: .proxaSavedMeetingsChanged, object: nil)
+    }
+
+    /// Show one saved meeting as the review. Nothing is read from audio or the screen. The record is the one
+    /// that was saved, with its labels, turns, summary and the person's edits.
+    func load(_ saved: SavedMeeting) -> Bool {
+        guard let held = saved.record() else { return false }
+        discard()
+        retention.begin(informed: saved.informed)
+        for line in held.excerpts { retention.append(channel: line.channel, speaker: line.speaker, text: line.text) }
+        var extraction = MeetingExtraction()
+        extraction.summary = held.summary
+        retention.adopt(extraction)
+        let names = held.labels
+        let turned = held.turns
+        retention.edit { record in
+            record.labels = names
+            if !turned.isEmpty { record.setTurns(turned) }
+        }
+        labels = held.labels
+        self.extraction = MeetingExtractor.extract(held.excerpts)
+        source = held.excerpts.map(\.text).joined(separator: "\n")
+        savedID = saved.id
+        started = saved.start
+        retention.save()
+        notice = "Opened from your saved meetings."
+        return true
+    }
+
+    /// Rename the two sides for this review. The labels are display only and never change which input a line came from.
+    @discardableResult
+    func rename(_ channel: MeetingChannel, to name: String) -> SpeakerLabels.Change {
+        let change = labels.rename(channel, to: name)
+        if case .refused(let reason) = change { notice = reason; return change }
+        let names = labels
+        retention.edit { record in record.labels = names }
+        captured(taggedText, tags: tags, timings: timings)
+        notice = "Names updated for this meeting. Save again to keep them."
+        return change
+    }
+
+    /// Names to offer for Others: presets, then owners already in the summary.
+    var nameSuggestions: [String] {
+        let owners = (record?.summary.actions ?? []).filter(\.ownerConfirmed).compactMap(\.owner)
+        return SpeakerLabels.suggestions(owners: owners, current: labels)
     }
 
     /// Explicit only. The person picks the place. The file is plain text and not encrypted.
@@ -76,7 +213,8 @@ import UniformTypeIdentifiers
             : "Exported. The file is plain text and is not encrypted."
     }
 
-    /// Clears the record, any saved copy, the help text and the capture tags. The caller closes the review.
+    /// Clears the record, the in-memory fixed copy, the help text and the capture tags. A copy the person saved to the
+    /// store stays there until they delete it (see `App.deleteMeetingRecord`). The caller closes the review.
     func discard() {
         endListening()
         retention.delete()
@@ -84,11 +222,19 @@ import UniformTypeIdentifiers
         source = nil
         help = nil
         tags = nil
+        timings = nil
         taggedText = ""
         consented = false
         notice = ""
         confirmingDelete = false
+        confirmingSave = false
+        liveTurns = []
+        labels = SpeakerLabels()
+        savedID = nil
     }
+
+    /// The saved copy is gone (Forget everything or a delete), so this review is no longer tied to it.
+    func discardSavedLink() { savedID = nil }
 
     /// The spoken delete phrase. It only shows the same click-only confirmation the Delete button shows
     /// (Keep or Delete now). Nothing is deleted by speech. False when there is no record to delete.
@@ -143,11 +289,13 @@ import UniformTypeIdentifiers
 }
 
 @MainActor extension App {
-    /// What Delete now runs, from the button and from nowhere else: clear the record, any saved copy and the
-    /// review. The spoken phrase never calls this.
+    /// What Delete now runs, from the button and from nowhere else: clear the record, its saved copy in the
+    /// encrypted store and the review. The spoken phrase never calls this.
     func deleteMeetingRecord() {
+        let saved = meetingRecords.savedID
         meetingRecords.discard()
         stop()
+        if let saved { removeSavedMeetings([saved]) }
     }
 
     /// The record the person can see, or nil. Both the review page and its Record view must be showing.

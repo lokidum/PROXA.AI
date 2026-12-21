@@ -131,6 +131,11 @@ import SwiftUI
             }.frame(minHeight: 44)
             Text(assistant.source == nil ? "Local captions only. No audio file is saved." : "All audio from this app may be heard. Use headphones to avoid echo.")
                 .font(.body).foregroundStyle(palette.textSecondary).fixedSize(horizontal:false,vertical:true)
+            Button { owner.openSavedMeetings() } label: {
+                Label("Saved meetings", systemImage: "tray.full").frame(minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(PanelActionStyle(.secondary))
+            .accessibilityHint("Opens meetings you chose to save. Nothing is saved unless you choose Save.")
             Text("Context").font(.headline)
             contextField
             Toggle(isOn: $model.meetingConsent) {

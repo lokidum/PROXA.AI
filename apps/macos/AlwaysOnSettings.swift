@@ -18,8 +18,25 @@ struct MemorySummary: Equatable {
             return .init(text: "Saved memory uses format \(version), written by a newer Proxa. It is left alone. Update Proxa to read it.")
         case .available:
             let m = store.load()
-            return .init(text: "\(m.snippets.count) snippets, \(m.routines.count) routines, \(m.corrections.count) app corrections and \(m.preferences.count) preferences, in one encrypted file on this Mac. Routines keep control names but never the text of rows, links or items. Drafts, dictation and transcripts are never stored.",
+            return .init(text: "\(m.snippets.count) snippets, \(m.routines.count) routines, \(m.corrections.count) app corrections and \(m.preferences.count) preferences, in one encrypted file on this Mac. Routines keep control names but never the text of rows, links or items. Drafts and dictation are never stored. \(meetingsLine(store))",
                          keyLocation: store.keyLocation, canForget: true)
+        }
+    }
+}
+
+extension MemorySummary {
+    /// Meeting transcripts are stored only when the person chooses Save, in a second encrypted file. This never asks
+    /// the Keychain unless a saved meetings file exists.
+    static func meetingsLine(_ store: MemoryStore) -> String {
+        let base = "Meeting transcripts are saved only when you choose Save in the record, in a separate encrypted file. Audio is never kept."
+        guard store.hasSavedMeetings else { return base + " No meetings are saved." }
+        switch store.meetingStatus {
+        case .available:
+            let count = store.loadMeetings().meetings.count
+            return base + (count == 1 ? " 1 meeting is saved." : " \(count) meetings are saved.")
+        case .newer: return base + " Saved meetings use a newer format and are left alone."
+        case .unreadable: return base + " Saved meetings cannot be read with this key."
+        case .unavailable: return base + " Saved meetings are locked because the key is unavailable."
         }
     }
 }
@@ -53,6 +70,7 @@ struct MemorySummary: Equatable {
     @Environment(\.colorScheme) private var scheme
     private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     @StateObject private var model = AlwaysOnModel()
+    @AppStorage(MeetingKeep.storageKey) private var keepMeetings = MeetingKeep.standard.rawValue
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -70,6 +88,12 @@ struct MemorySummary: Equatable {
             if let place = model.memory.keyLocation {
                 Text("Key held in the \(place).").font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
+            Picker(MeetingKeep.settingTitle, selection: $keepMeetings) {
+                ForEach(MeetingKeep.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+            }
+            .accessibilityHint("Saved meetings older than this are deleted when Proxa opens and once a day.")
+            Text("Applies only to meetings you choose to save. Changing it to a shorter time deletes older saved meetings at the next check.")
+                .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             Text("Saved spellings (Dictionary) and activity history are kept separately and are not changed by anything here.")
                 .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             Text("An export is plain text and not encrypted. Save it somewhere private.")

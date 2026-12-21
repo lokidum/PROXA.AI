@@ -86,6 +86,8 @@ struct MemoryCorrectionSink: CorrectionSink {
         report(model.wordNotice)
         island.phase = .idle
         NotificationCenter.default.post(name: .proxaMemoryForgotten, object: nil)
+        savedMeetings.refresh()
+        meetingRecords.discardSavedLink()
         openWords()
     }
 

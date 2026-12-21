@@ -258,6 +258,7 @@ import AppKit
         closeApprovalVoice()
         meetingRecords.discard()
         model.viewingMeetingRecord = false
+        model.viewingSavedMeetings = false
         model.writing = ""
         model.writingSource = ""
         writingRevision = nil

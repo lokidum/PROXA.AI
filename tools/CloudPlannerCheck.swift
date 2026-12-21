@@ -140,6 +140,7 @@ import Foundation
         parsing()
         approvalRule()
         flagTable()
+        savedMeetings()
         structure()
         guard failures == 0 else { print("cloud planner check FAILED: \(failures)"); exit(1) }
         print("cloud planner check passed")
@@ -811,6 +812,59 @@ import Foundation
         expect(ExperimentalFlags.effective(CloudKeys.enabled, defaults), "on only with both set")
         expect(!ExperimentalFlags.set(CloudKeys.enabled, true, UserDefaults(suiteName: suite + ".b")!), "cannot turn on while the loop is off")
         defaults.removePersistentDomain(forName: suite)
+    }
+
+    /// A saved meeting is stored text. If its words reach the planner at all, it is through the same follow-up goal,
+    /// the same redaction and the same preview as a meeting that was never saved. Nothing reads the archive for the cloud.
+    static func savedMeetings() {
+        guard var record = MeetingRecord(lines: [(.microphone, nil, "Who sends the invoice?"),
+                                                 (.appAudio, nil, "Mia will send the invoice to mia@example.com by Monday. Call 0412 345 678.")]) else {
+            expect(false, "a record is built"); return
+        }
+        record.labels = SpeakerLabels(labelled: true)
+        var extraction = MeetingExtraction()
+        extraction.summary.actions = [MeetingItem(text: "Send the invoice to mia@example.com or call 0412 345 678", owner: "Mia", deadline: "Monday", citations: [2])]
+        record.adopt(extraction)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        guard let saved = SavedMeeting(record: record, title: "Invoice call", start: now, end: now, saved: now, informed: nil) else {
+            expect(false, "a meeting is saved"); return
+        }
+        var archive = MeetingArchive()
+        _ = archive.add(saved)
+        guard let data = MeetingArchiveCodec.encode(archive), case .archive(let loaded) = MeetingArchiveCodec.decode(data),
+              let back = loaded.meetings.first?.record(),
+              let goal = MeetingFollowUpGoal.build(.email, record: back) else { expect(false, "a saved meeting loads and gives a goal"); return }
+        expect(goal.text.contains("mia@example.com"), "the goal carries what is on screen, before redaction")
+        let (prompt, _) = built(goal: goal.text, history: [])
+        guard let request = CloudRequest.make(prompt: prompt.text, model: CloudModels.defaultID) else { expect(false, "a request is built"); return }
+        let sent = request.preview.sentText
+        expect(!sent.contains("mia@example.com") && sent.contains("[email removed]"), "an email in a loaded meeting is removed before it is sent")
+        expect(!sent.contains("0412 345 678") && !sent.contains("0412345678"), "a phone number in a loaded meeting is removed before it is sent")
+        expect(!sent.contains("Invoice call") && !sent.contains("excerpts"), "the saved title and the stored fields are never part of the request")
+        expect(String(decoding: request.body, as: UTF8.self).contains("[email removed]"), "the body carries the redacted text")
+        let readers = ["MeetingArchive", "SavedMeeting", "MeetingVault", "loadMeetings", "meetings.bin", "SpeakerTurns"]
+        let network = ["apps/macos/ClaudePlanner.swift", "apps/macos/CloudKey.swift", "apps/macos/CloudTransport.swift", "apps/macos/CloudPreviewCard.swift",
+                       "apps/macos/CloudSettings.swift", "apps/macos/AgentLoop.swift", "apps/macos/Planner.swift", "core/CloudGate.swift", "core/CloudRequest.swift"]
+        for path in network {
+            let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+            expect(!text.isEmpty, "\(path) can be read")
+            for word in readers { expect(!text.contains(word), "\(path) never names \(word)") }
+        }
+        let meetingFiles = ["apps/macos/MeetingVault.swift", "apps/macos/SavedMeetings.swift", "apps/macos/TurnRow.swift", "apps/macos/MeetingRecordSession.swift",
+                            "core/MeetingArchive.swift", "core/SpeakerTurns.swift"]
+        for path in meetingFiles {
+            let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+            expect(!text.isEmpty, "\(path) can be read")
+            for word in ["Cloud", "Claude", "URLSession", "URLRequest", "http://", "https://", "print(", "NSLog", "os_log", "Logger"] {
+                expect(!text.contains(word), "\(path) never names \(word)")
+            }
+        }
+        // The purpose gate is untouched: a meeting is never an allowed cloud purpose.
+        var gate = CloudConditions()
+        gate.switchOn = true; gate.keyPresent = true; gate.explicit = true; gate.approved = true
+        expect(CloudGate.permits(gate), "the gate opens for the agent plan with everything in place")
+        gate.purpose = .meeting
+        expect(!CloudGate.mayAsk(gate) && !CloudGate.permits(gate), "the meeting purpose is still never allowed")
     }
 
     /// Only the plan loop may ask for the cloud. No other planner caller names it.

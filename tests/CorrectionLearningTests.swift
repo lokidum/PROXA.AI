@@ -137,13 +137,16 @@ private func checkForgetOptions() {
     check(ForgetEverything.detail(both).contains("saved spellings") && ForgetEverything.detail(both).contains("activity history"), "ticked boxes name both")
     check(ForgetEverything.spellingsLabel == "Also delete my saved spellings", "spellings label")
     check(ForgetEverything.historyLabel == "Also delete the seven-day activity history", "history label")
-    check(ForgetEverything.notice([(.memoryFile, true)]) == "Everything in the memory file was forgotten.", "memory only notice")
+    check(ForgetEverything.notice([(.memoryFile, true)]) == "Everything in the memory file and every saved meeting was forgotten.", "memory only notice names saved meetings")
+    for options in [both, .init(spellings: false, history: false)] {
+        check(ForgetEverything.detail(options).contains("saved meeting"), "the card says saved meetings go with the memory file")
+    }
     let all: [(target: ForgetEverything.Target, removed: Bool)] = [(.memoryFile, true), (.spellings, true), (.history, true)]
-    check(ForgetEverything.notice(all) == "Forgot the memory file, saved spellings and the activity history.", "all done notice")
+    check(ForgetEverything.notice(all) == "Forgot the memory file (with saved meetings), saved spellings and the activity history.", "all done notice")
     let partial: [(target: ForgetEverything.Target, removed: Bool)] = [(.memoryFile, true), (.spellings, false), (.history, true)]
     check(ForgetEverything.notice(partial) == "Some could not be removed: saved spellings.", "a failure is named")
     let none: [(target: ForgetEverything.Target, removed: Bool)] = [(.memoryFile, false), (.history, false)]
-    check(ForgetEverything.notice(none) == "Some could not be removed: the memory file and the activity history.", "two failures are named")
+    check(ForgetEverything.notice(none) == "Some could not be removed: the memory file (with saved meetings) and the activity history.", "two failures are named")
     // Forgetting is still only proposed by the exact spoken phrase, and meeting audio still cannot ask.
     check(!ForgetEverything.shouldAsk("Proxa, forget everything", enabled: true, source: .meeting, meetingLive: false), "meeting audio still cannot ask")
 }

@@ -250,6 +250,10 @@ Still unconnected in this executor are Mission Control, double press, secondary 
 
 Build 127 remains at 46/100. A live Spotlight lookup now resolves the exact generated file and invalidates it on clear. This improves the search adapter. Reviewed open, reveal and full end-to-end voice verification are still outstanding.
 
+## Owner decision: saved meetings
+
+Recorded as the default and changeable. **Nothing is saved unless the person chooses Save, and audio is never kept.** A saved meeting is stored encrypted through the memory store (`meetings.bin`, same key), is refused if the key is unavailable, and is kept for 30 days, 90 days (default), 1 year or until deleted, set in Settings, "Keep saved meetings for". To change the default, change `MeetingKeep.standard` in `core/MeetingArchive.swift` and its test. To make saving impossible, remove the Save button and `MeetingRecordSession.confirmSave`. The expiry rule, the echo rule (`SpeakerTurnOptions`) and the far-forward clock case are the other choices the owner may want to change (`docs/Meetings.md`).
+
 ## Agent release plan | Build 127
 
 21 December 2026, macOS 27.2 on Apple M4 Pro. Weighted MVP is 46/100. The agent release gates are separate. See Build.md for walk timings, simulated Stop distribution, hardware checks and failures.
@@ -403,8 +407,8 @@ Read from the code as it is now. Nothing below has been done, and nothing in the
 - Safari. The agent, Guide and the default commands refuse it.
 - Gaze and head pointer.
 - Number overlay on arbitrary app controls. Numbered choosers exist only for app and window lists.
-- Speaker turns in captions.
-- Saved transcripts on disk. This is an owner decision.
+- Per-person speaker separation inside Others. Not built. You and Others turns exist, with an echo rule that has only been tested on fake timestamps, never a real call.
+- Saved transcripts on disk. Built under the owner decision below, automated only. Never run with a real Keychain, real call or the installed app.
 - Everything live. No switch in the table has been turned on in a running app by a person apart from the read-only planner trial. That includes the wake armer with a real microphone, the Record view listener, dictation insert in each app, the default commands on a real Mac, permission-loss pages after a real revoke, the cloud planner with a real key, VoiceOver, Switch Control and keyboard-only passes, outside testers, a penetration test and a lawyer review.
 
 The hands-on order for the next person at the Mac is in `docs/ManualTests.md`, "Start here when you are back". The owner's own list is at the end of that section, "Before a public release, only you can do these".

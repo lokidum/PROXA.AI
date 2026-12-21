@@ -46,7 +46,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | AVFoundation | 26 |
 | AVKit | 1 |
 | Accelerate | 1 |
-| AppKit | 89 |
+| AppKit | 90 |
 | Carbon | 49 |
 | Cocoa | 24 |
 | Combine | 2 |
@@ -54,22 +54,22 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreAudio | 1 |
 | CoreGraphics | 5 |
 | CoreImage | 1 |
-| CryptoKit | 3 |
+| CryptoKit | 4 |
 | Darwin | 7 |
-| Foundation | 151 |
+| Foundation | 154 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
 | MetricKit | 1 |
 | Network | 1 |
-| Observation | 5 |
+| Observation | 6 |
 | PDFKit | 1 |
 | QuartzCore | 1 |
 | ScreenCaptureKit | 1 |
 | Security | 8 |
 | ServiceManagement | 1 |
 | Speech | 8 |
-| SwiftUI | 59 |
-| UniformTypeIdentifiers | 5 |
+| SwiftUI | 61 |
+| UniformTypeIdentifiers | 6 |
 | Vision | 2 |
 | os | 1 |
 

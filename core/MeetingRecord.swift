@@ -1,10 +1,10 @@
 import Foundation
 
 /// Which input heard the words. App audio is other people. It is never the person at the Mac.
-enum MeetingChannel: String, CaseIterable, Sendable { case microphone, appAudio }
+enum MeetingChannel: String, CaseIterable, Sendable, Codable { case microphone, appAudio }
 
 /// One numbered line of the transcript. The text is exactly what the recogniser produced.
-struct MeetingExcerpt: Equatable, Sendable {
+struct MeetingExcerpt: Equatable, Sendable, Codable {
     let number: Int
     let channel: MeetingChannel
     let speaker: String?
@@ -12,7 +12,7 @@ struct MeetingExcerpt: Equatable, Sendable {
 }
 
 /// A summary line. Every item must cite the numbered excerpts that support it.
-struct MeetingItem: Equatable, Sendable {
+struct MeetingItem: Equatable, Sendable, Codable {
     var text: String
     var owner: String?
     /// False when the name is a single word that is not a known speaker or attendee.
@@ -29,9 +29,9 @@ struct MeetingItem: Equatable, Sendable {
     }
 }
 
-enum MeetingSection: String, CaseIterable, Sendable { case decisions, actions, openQuestions, needsReview }
+enum MeetingSection: String, CaseIterable, Sendable, Codable { case decisions, actions, openQuestions, needsReview }
 
-struct MeetingSummary: Equatable, Sendable {
+struct MeetingSummary: Equatable, Sendable, Codable {
     var decisions: [MeetingItem] = []
     var actions: [MeetingItem] = []
     var openQuestions: [MeetingItem] = []
@@ -74,6 +74,10 @@ struct MeetingRecord: Equatable, Sendable {
 
     private(set) var excerpts: [MeetingExcerpt]
     private(set) var summary = MeetingSummary()
+    /// Names for the two sides. Held with this meeting only. Unlabelled unless app audio was captured too.
+    var labels = SpeakerLabels()
+    /// Turns from the capture timings. Empty when none were kept, and then the display groups by side.
+    private(set) var turns: [SpeakerTurn] = []
 
     /// Numbers run from 1 in the order given. Empty or oversize input gives nil.
     init?(lines: [(channel: MeetingChannel, speaker: String?, text: String)]) {
@@ -95,6 +99,35 @@ struct MeetingRecord: Equatable, Sendable {
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         excerpts.append(MeetingExcerpt(number: excerpts.count + 1, channel: channel, speaker: speaker, text: text))
         return true
+    }
+
+    /// Keep turns only when every line they name is a real excerpt, each line is used once and sits on the
+    /// turn's own channel. Anything else is refused and the display falls back to grouping by side.
+    @discardableResult
+    mutating func setTurns(_ found: [SpeakerTurn]) -> Bool {
+        var seen = Set<Int>()
+        for turn in found {
+            guard !turn.lineIDs.isEmpty else { return false }
+            for number in turn.lineIDs {
+                guard let line = excerpt(number), line.channel == turn.speaker, seen.insert(number).inserted else { return false }
+            }
+        }
+        turns = found
+        return true
+    }
+
+    /// The label of one numbered line, or nil when the meeting is one unlabelled stream.
+    func label(forLine number: Int) -> String? {
+        excerpt(number).flatMap { labels.label(for: $0.channel) }
+    }
+
+    /// The labels behind a list of citations, each once, in citation order. Empty when unlabelled.
+    func labels(forCitations numbers: [Int]) -> [String] {
+        var found: [String] = []
+        for number in numbers {
+            if let name = label(forLine: number), !found.contains(name) { found.append(name) }
+        }
+        return found
     }
 
     /// Split one caption into sentence excerpts that share a channel and speaker.

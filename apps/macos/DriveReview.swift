@@ -12,6 +12,7 @@ struct DrivePreference:View {
     func reformat(_ style:DriveWriting) {
         model.viewingMeetingSource = false
         model.viewingMeetingRecord = false
+        model.viewingSavedMeetings = false
         model.writingError = ""
         model.writingKind = style.rawValue
         let template = style.format(model.writingSource,signature:model.signature)

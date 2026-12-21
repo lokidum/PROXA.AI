@@ -1,3 +1,4 @@
+import CryptoKit
 import AVFoundation
 import AppKit
 
@@ -15,6 +16,9 @@ import AppKit
 
     /// Which input heard each line of the current captions, for numbering a record. Empty without a call app.
     var channelTags:[MeetingChannel]? { callStop == nil ? nil : channels.channelsInOrder }
+    /// When each of those lines was first heard and last revised, in the same order. Nil without a call app,
+    /// and then the meeting is one unlabelled stream.
+    var lineTimings:[TimedLine]? { callStop == nil ? nil : channels.shown }
     private var lastRouted = ""
     /// Off by default. When on, a final microphone sentence is routed for display and Stop only.
     static var routingEnabled:Bool { UserDefaults.standard.bool(forKey:"proxa.meeting.routing") }
@@ -36,7 +40,7 @@ import AppKit
                 do {
                     try call.start(source,locale:locale,firstSound:firstSound,caption:{ [weak self] text in
                         guard let self else { return }
-                        caption(self.channels.update(text,from:.call))
+                        caption(self.channels.update(text,from:.call,at:self.now))
                     },ended:ended)
                 } catch {
                     stop()
@@ -60,7 +64,7 @@ import AppKit
                         if heard.route == .stop { hardStop(); return }
                         if let self, self.lastRouted != heard.sentence { self.lastRouted = heard.sentence; routed(heard.route,heard.sentence) }
                     }
-                    if source != nil, let self { caption(self.channels.update(text,from:.mic)) }
+                    if source != nil, let self { caption(self.channels.update(text,from:.mic,at:self.now)) }
                     else { caption(text) }
                 }
             }
@@ -145,7 +149,7 @@ import AppKit
         let capture = MeetingCapture()
         meeting = capture
         model.meetingLive = true
-        meetingRecords.begin(consented:true)
+        meetingRecords.begin(consented:true,appAudio:meetingAssistant.source != nil)
         meetingAssistant.callSoundDetected = false
         model.meetingNotice = meetingAssistant.source.map { "Waiting for sound from " + ($0.localizedName ?? "call app") } ?? "Microphone only"
         item.button?.image = NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"Meeting microphone on")
@@ -190,8 +194,12 @@ import AppKit
             meetingAssistant.update(text, live:model.meetingLive)
         }
         model.meetingText = text
-        meetingRecords.captured(text,tags:meeting?.channelTags)
-        subtitles.mirror(MeetingVocabulary.display(text,with:model.vocabulary))
+        meetingRecords.captured(text,tags:meeting?.channelTags,timings:meeting?.lineTimings)
+        if let turn = meetingRecords.liveTurns.last {
+            subtitles.mirror(MeetingVocabulary.display(turn.text,with:model.vocabulary),turn:turn)
+        } else {
+            subtitles.mirror(MeetingVocabulary.display(text,with:model.vocabulary))
+        }
         guard meetingRefresh == nil else { return }
         let delay = 1.2 - (ProcessInfo.processInfo.systemUptime - meetingUpdated)
         guard delay > 0 else { refreshMeetingNotes(); return }
@@ -434,8 +442,29 @@ import AppKit
         session.prepare(source:"When is the proof due? Mia will send the invoice by Monday.")
         precondition(session.record?.excerpts.count == 2 && session.record?.summary.actions.count == 1)
         precondition(session.retention.informed != nil && !session.retention.saved && session.retention.persistable == nil)
-        session.save()
-        precondition(session.retention.saved)
+        // Saving goes to the encrypted store only. The smoke check uses a throwaway folder and a fake key, never the
+        // real Keychain or the real data folder.
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("proxa-smoke-" + UUID().uuidString, isDirectory:true)
+        let keys = SmokeKeys()
+        session.store = { nil }
+        precondition(session.commitSave(edits:[]) == .storeOff && !session.retention.saved)
+        keys.broken = true
+        session.store = { MemoryStore(directory:scratch,keys:keys) }
+        precondition(session.commitSave(edits:[]) == .keyUnavailable && !session.retention.saved)
+        precondition(!FileManager.default.fileExists(atPath:scratch.path))
+        keys.broken = false
+        session.askSave()
+        precondition(session.confirmingSave && !FileManager.default.fileExists(atPath:scratch.path))
+        precondition(session.commitSave(edits:[]) == nil && session.retention.saved && session.savedID != nil)
+        let kept = session.store().map { MeetingVault(memory:$0).archive() } ?? MeetingArchive()
+        precondition(kept.meetings.count == 1 && kept.meetings[0].excerpts.count == 2 && !kept.meetings[0].labels.labelled)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath:scratch.path)) ?? []
+        precondition(files == [MemoryStore.meetingsFilename])
+        let sealed = (try? Data(contentsOf:scratch.appendingPathComponent(MemoryStore.meetingsFilename))) ?? Data()
+        precondition(!sealed.isEmpty && sealed.range(of:Data("invoice".utf8)) == nil)
+        if let id = session.savedID, let memory = session.store() { precondition(MeetingVault(memory:memory).remove([id])) }
+        precondition(session.store().map { MeetingVault(memory:$0).archive().isEmpty } == true)
+        try? FileManager.default.removeItem(at:scratch)
         session.runHelp(.lastQuestion,text:"When is the proof due? Mia will send the invoice by Monday.")
         precondition(session.help?.citations == [1] && session.help?.speakAloud == false)
         session.discard()
@@ -479,4 +508,17 @@ import AppKit
         precondition(session.record == nil && !session.confirmingDelete)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")
     }
+}
+
+/// A key held in memory for the smoke check only. It never touches the Keychain.
+private final class SmokeKeys: MemoryKeyProvider, @unchecked Sendable {
+    var stored: SymmetricKey?
+    var broken = false
+    var location: String? { stored == nil ? nil : "smoke key" }
+    func key(create: Bool) throws -> SymmetricKey? {
+        if broken { throw MemoryKeyFailure.unavailable(-1) }
+        if stored == nil && create { stored = SymmetricKey(size:.bits256) }
+        return stored
+    }
+    func deleteKey() throws { stored = nil }
 }

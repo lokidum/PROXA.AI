@@ -108,19 +108,24 @@ enum MeetingExport {
         return out
     }
 
-    private static func line(_ item: MeetingItem, supported: Bool) -> String {
+    private static func line(_ item: MeetingItem, supported: Bool, said: [String] = []) -> String {
         var text = "- " + flat(item.text)
         var details: [String] = []
         if let owner = item.owner { details.append("owner: " + flat(owner) + (item.ownerConfirmed ? "" : " (unconfirmed)")) }
         if let deadline = item.deadline { details.append("deadline: " + flat(deadline)) }
+        if !said.isEmpty { details.append("said by: " + said.map(flat).joined(separator: " and ")) }
         if !details.isEmpty { text += " (" + details.joined(separator: "; ") + ")" }
         if !item.citations.isEmpty { text += " " + item.citations.map { "[\($0)]" }.joined() }
         if !supported { text += " (unsupported: check against the transcript)" }
         return text
     }
 
-    static func markdown(_ record: MeetingRecord, informed: String?) -> String {
-        var out = ["# Meeting record", ""]
+    static func markdown(_ record: MeetingRecord, informed: String?, title: String? = nil) -> String {
+        var out = ["# " + (title.map(flat) ?? "Meeting record"), ""]
+        if record.labels.labelled {
+            let you = flat(record.labels.you), others = flat(record.labels.others)
+            out += ["Speakers: " + you + " is the microphone. " + others + " is everyone on the app audio together. People inside " + others + " are not told apart.", ""]
+        }
         if let informed, !flat(informed).isEmpty {
             out.append("Who was told about the recording: " + flat(informed))
         } else {
@@ -132,14 +137,17 @@ enum MeetingExport {
             out += ["### " + title, ""]
             let items = record.summary[section]
             if items.isEmpty { out.append("None.") }
-            for (index, item) in items.enumerated() { out.append(line(item, supported: record.isSupported(section, index: index))) }
+            for (index, item) in items.enumerated() {
+                out.append(line(item, supported: record.isSupported(section, index: index), said: record.labels(forCitations: item.citations)))
+            }
             out.append("")
         }
         out += ["## Transcript", "", "Verbatim, as recognised on this Mac.", ""]
         for excerpt in record.excerpts {
             let who = excerpt.channel == .microphone ? "Microphone" : "App audio"
             let name = excerpt.speaker.map { ", " + flat($0) } ?? ""
-            out.append("\(excerpt.number). [\(who)\(name)] " + flat(excerpt.text))
+            let label = record.labels.label(for: excerpt.channel).map { flat($0) + ": " } ?? ""
+            out.append("\(excerpt.number). [\(who)\(name)] " + label + flat(excerpt.text))
         }
         return out.joined(separator: "\n") + "\n"
     }

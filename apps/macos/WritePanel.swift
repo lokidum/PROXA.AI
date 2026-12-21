@@ -13,14 +13,17 @@ import SwiftUI
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 WaveMark().frame(width: 36, height: 22).accessibilityHidden(true)
-                Text(model.viewingMeetingRecord ? "Meeting record" : model.viewingMeetingSource ? "Original wording" : model.writingKind.isEmpty ? "Review your draft" : model.writingKind)
+                Text(model.viewingSavedMeetings ? "Saved meetings" : model.viewingMeetingRecord ? "Meeting record" : model.viewingMeetingSource ? "Original wording" : model.writingKind.isEmpty ? "Review your draft" : model.writingKind)
                     .font(.system(size: 23, weight: .semibold)).tracking(-0.5)
                     .lineLimit(2).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Label("Local template", systemImage: "lock.fill")
+                Label(model.viewingSavedMeetings ? "Encrypted" : "Local template", systemImage: "lock.fill")
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(palette.textPrimary)
                     .fixedSize()
             }
+            if model.viewingSavedMeetings {
+                SavedMeetingsView(owner: owner)
+            } else {
             HStack(spacing: 8) {
                 if model.meetingDraft {
                     format("Meeting notes") { owner.reformat(.meeting) }
@@ -95,6 +98,8 @@ import SwiftUI
                      "Kept in Proxa until you quit. Nothing is sent.") : model.writingError)
                     .font(.system(size: 14)).foregroundStyle(palette.textPrimary)
             }
+            }
+            if !model.viewingSavedMeetings {
             HStack(spacing: 8) {
                 Button(action: owner.stop) {
                     Text("Cancel").frame(maxWidth: .infinity, minHeight: 48)
@@ -106,6 +111,7 @@ import SwiftUI
                 .buttonStyle(PanelActionStyle(.primary))
                 .disabled(model.viewingMeetingSource || model.viewingMeetingRecord || model.writing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.font(.system(size: 16, weight: .semibold))
+            }
         }
         .buttonStyle(.plain)
         .padding(20)
@@ -117,20 +123,27 @@ import SwiftUI
         let session = owner.meetingRecords
         let blocks = session.record.map { MeetingRecordPresentation.blocks($0, extraction: session.extraction) } ?? []
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Each item cites numbered lines from Source. Unsupported items are flagged, never hidden. Nothing is written until you choose Export Markdown.")
+            Text("Each item cites numbered lines from Source. Unsupported items are flagged, never hidden. Nothing is saved unless you choose Save or Export Markdown.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             if let note = MeetingRecordPresentation.note(session.extraction) {
                 Label(note, systemImage: "exclamationmark.triangle")
                     .font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
             }
+            if session.labels.labelled { namesRow(session) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
+                    if session.labels.labelled {
+                        turnsBlock(session)
+                    }
                     ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(block.title).font(.headline).accessibilityAddTraits(.isHeader)
                             if block.rows.isEmpty { Text(block.emptyNote).font(.callout).foregroundStyle(palette.textSecondary) }
                             ForEach(Array(block.rows.enumerated()), id: \.offset) { _, row in
                                 VStack(alignment: .leading, spacing: 2) {
+                                    if let speaker = row.speaker {
+                                        Text(verbatim: speaker + ":").font(.callout.weight(.semibold))
+                                    }
                                     Text(verbatim: row.text).font(.body)
                                     if !row.detail.isEmpty { Text(verbatim: row.detail).font(.callout) }
                                     Text(verbatim: row.numbers).font(.callout.monospacedDigit()).foregroundStyle(palette.accent)
@@ -139,6 +152,7 @@ import SwiftUI
                                             .font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                                     }
                                 }.accessibilityElement(children: .combine)
+                                .accessibilityLabel(row.spoken)
                             }
                         }
                     }
@@ -152,13 +166,30 @@ import SwiftUI
                     .accessibilityLabel("Record status. " + session.notice)
             }
             listenRow(session)
+            Button { owner.openSavedMeetings() } label: {
+                Label("Saved meetings", systemImage: "tray.full")
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(PanelActionStyle(.secondary))
+            .font(.system(size: 15, weight: .semibold))
+            .accessibilityHint("Opens the list of meetings you chose to save.")
             HStack(spacing: 8) {
-                Button { session.save() } label: {
-                    Text("Save").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                Button {
+                    if session.confirmingSave { session.cancelSave() } else { session.askSave() }
+                } label: {
+                    Text(session.confirmingSave ? MeetingSaveWording.declineButton : "Save").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                 }
                 .buttonStyle(PanelActionStyle(.secondary))
-                .disabled(session.record == nil)
-                .accessibilityHint("Keeps a fixed copy in Proxa only. Nothing is written to disk.")
+                .disabled(session.record == nil || session.saving)
+                .accessibilityHint(session.confirmingSave ? "Does not save. Nothing is written." : "Asks you to confirm before an encrypted copy is kept on this Mac.")
+                if session.confirmingSave {
+                    Button { session.confirmSave(edits: owner.meetingEdits.edits(current: owner.model.writing)) } label: {
+                        Text(MeetingSaveWording.confirmButton).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(PanelActionStyle(.primary))
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityHint("Keeps an encrypted copy on this Mac. Audio is never kept.")
+                }
                 Button { session.exportMarkdown() } label: {
                     Text("Export Markdown").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                 }
@@ -185,6 +216,59 @@ import SwiftUI
                     .accessibilityHint("Asks you to confirm before deleting the transcript, summary and any saved copy.")
                 }
             }.font(.system(size: 15, weight: .semibold))
+        }
+    }
+
+    /// Rename You and Others for this meeting. Typed or chosen. Stored with this meeting only.
+    @ViewBuilder private func namesRow(_ session: MeetingRecordSession) -> some View {
+        HStack(spacing: 8) {
+            nameMenu(session, channel: .microphone, title: "You")
+            nameMenu(session, channel: .appAudio, title: "Others")
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 14, weight: .semibold))
+        Text("Others is everyone heard on the call audio. Proxa does not tell them apart.")
+            .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func nameMenu(_ session: MeetingRecordSession, channel: MeetingChannel, title: String) -> some View {
+        Menu {
+            if channel == .appAudio {
+                ForEach(session.nameSuggestions, id: \.self) { name in
+                    Button(name) { session.rename(channel, to: name) }
+                }
+                Divider()
+            }
+            Button("Reset to " + title) { session.rename(channel, to: "") }
+            Button("Type a name…") { session.typedName = ""; session.renamingChannel = channel }
+        } label: {
+            Label(session.labels.name(for: channel), systemImage: MeetingTurnPresentation.symbol(for: channel))
+                .lineLimit(1).frame(minHeight: 36).contentShape(.rect)
+        }
+        .accessibilityLabel("Name for " + title.lowercased() + ", currently " + session.labels.name(for: channel))
+        .popover(isPresented: Binding(get: { session.renamingChannel == channel }, set: { if !$0 { session.renamingChannel = nil } })) {
+            @Bindable var typing = session
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Name for " + title.lowercased()).font(.headline)
+                TextField("Name", text: $typing.typedName).textFieldStyle(.roundedBorder).frame(width: 220)
+                    .accessibilityLabel("Name for " + title.lowercased())
+                    .onSubmit { session.rename(channel, to: session.typedName); session.renamingChannel = nil }
+                Button("Use this name") { session.rename(channel, to: session.typedName); session.renamingChannel = nil }
+                    .buttonStyle(PanelActionStyle(.primary))
+            }.padding(12)
+        }
+    }
+
+    /// The turns, each with a label, a shape and its numbered lines. VoiceOver reads the label first.
+    @ViewBuilder private func turnsBlock(_ session: MeetingRecordSession) -> some View {
+        let turns = session.record.map { MeetingTurnPresentation.turns($0) } ?? []
+        if !turns.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Who said what").font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
+                    TurnRow(turn: turn, size: 16)
+                }
+            }
         }
     }
 

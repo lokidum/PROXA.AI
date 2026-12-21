@@ -117,7 +117,7 @@ enum ForgetEverything {
 
     /// What the card says it will delete, matching `targets` exactly.
     static func detail(_ options: Options) -> String {
-        var text = "The encrypted memory file and its key are deleted: snippets, routines, app corrections and preferences."
+        var text = "The encrypted memory file, the encrypted saved meetings and their key are deleted: snippets, routines, app corrections, preferences and every saved meeting transcript and summary."
         switch (options.spellings, options.history) {
         case (true, true): text += " Your saved spellings and the activity history are deleted too."
         case (true, false): text += " Your saved spellings are deleted too. The activity history is kept."
@@ -129,7 +129,7 @@ enum ForgetEverything {
 
     static func name(_ target: Target) -> String {
         switch target {
-        case .memoryFile: return "the memory file"
+        case .memoryFile: return "the memory file (with saved meetings)"
         case .spellings: return "saved spellings"
         case .history: return "the activity history"
         }
@@ -145,7 +145,7 @@ enum ForgetEverything {
     static func notice(_ results: [(target: Target, removed: Bool)]) -> String {
         let failed = results.filter { !$0.removed }.map(\.target)
         if failed.isEmpty {
-            if results.count == 1 { return "Everything in the memory file was forgotten." }
+            if results.count == 1 { return "Everything in the memory file and every saved meeting was forgotten." }
             return "Forgot " + list(results.map(\.target)) + "."
         }
         return "Some could not be removed: " + list(failed) + "."

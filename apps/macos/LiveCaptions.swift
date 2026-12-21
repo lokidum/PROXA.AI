@@ -6,6 +6,8 @@ import AppKit
     enum Phase { case off, consent, starting, listening, meeting, failed }
     private(set) var phase = Phase.off
     private(set) var text = ""
+    /// Who is talking now, as a label and a shape, when the meeting has both sides. Never colour alone.
+    private(set) var turn:LabelledTurn?
     private(set) var status = ""
     private var generation = UUID()
     @ObservationIgnored private var work: Task<Void,Never>?
@@ -43,19 +45,21 @@ import AppKit
         if meeting { mirror(app.model.meetingText) }
     }
 
-    func mirror(_ transcript:String) {
+    func mirror(_ transcript:String, turn:LabelledTurn? = nil) {
         guard phase == .meeting else { return }
-        update(transcript, id:generation)
+        update(transcript, id:generation, turn:turn)
     }
 
-    private func update(_ transcript:String, id:UUID) {
+    private func update(_ transcript:String, id:UUID, turn:LabelledTurn? = nil) {
         guard generation == id, phase == .listening || phase == .meeting else { return }
         text = transcript.suffix(240).split(whereSeparator: \.isWhitespace).joined(separator:" ")
+        self.turn = turn.map { LabelledTurn(label:$0.label,channel:$0.channel,symbol:$0.symbol,text:text,numbers:[],overlapped:$0.overlapped) }
         clear?.cancel()
         clear = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(6)) } catch { return }
             guard self?.generation == id else { return }
             self?.text = ""
+            self?.turn = nil
         }
     }
 
@@ -109,6 +113,7 @@ import AppKit
         releaseAudio?()
         releaseAudio = nil
         text = ""
+        turn = nil
     }
 
     private func fail(_ reason:String) {
@@ -147,6 +152,31 @@ import AppKit
 private struct CaptionView:View {
     let session:LiveCaptions
     @AppStorage("captionReadingSize") private var size = 26
+
+    /// The words, with the label and shape of who is talking first when the meeting has both sides.
+    @ViewBuilder private var captionBody:some View {
+        let words = session.text.isEmpty ? "…" : session.text
+        if let turn = session.turn, let label = turn.label, !session.text.isEmpty {
+            VStack(spacing:4) {
+                Label(label,systemImage:turn.symbol)
+                    .font(.system(size:16,weight:.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal,10).padding(.vertical,3)
+                    .overlay { TurnShape(channel:turn.channel).stroke(.white,lineWidth:1.5) }
+                Text(words)
+                    .font(.system(size:CGFloat(size),weight:.medium))
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).truncationMode(.head)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel(turn.spoken)
+        } else {
+            Text(words)
+                .font(.system(size:CGFloat(size),weight:.medium))
+                .multilineTextAlignment(.center).lineLimit(2).truncationMode(.head)
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }
+    }
+
     var body:some View {
         VStack(spacing:8) {
             HStack(spacing:12) {
@@ -166,10 +196,7 @@ private struct CaptionView:View {
                     .font(.system(size:16)).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 Button("Start Mac audio captions",action:session.start).buttonStyle(.borderedProminent).controlSize(.large)
             } else {
-                Text(session.text.isEmpty ? "…" : session.text)
-                    .font(.system(size:CGFloat(size),weight:.medium))
-                    .multilineTextAlignment(.center).lineLimit(2).truncationMode(.head)
-                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                captionBody
             }
         }
         .padding(.horizontal,22).padding(.vertical,12)

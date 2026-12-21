@@ -13,6 +13,7 @@ import AVFoundation
     var meetingDraft = false
     var viewingMeetingSource = false
     var viewingMeetingRecord = false
+    var viewingSavedMeetings = false
     var compactMeeting = false
     var followCaptions = true
     var showMeetingCues = false

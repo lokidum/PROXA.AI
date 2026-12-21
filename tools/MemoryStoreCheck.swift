@@ -46,8 +46,101 @@ struct FakeLogin: LoginItemService {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: root) }
         store(root)
+        meetings(root)
         login()
         print("\(checks) memory and login item checks passed")
+    }
+
+    static func sampleMeeting(_ title: String) -> SavedMeeting? {
+        guard let record = MeetingRecord(lines: [(.microphone, nil, "We agreed to ship on TUESDAYWORD."), (.appAudio, nil, "Mia will send the invoice by Monday.")]) else { return nil }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        return SavedMeeting(record: record, title: title, start: now, end: now, saved: now, informed: nil)
+    }
+
+    static func meetings(_ root: URL) {
+        let folder = root.appendingPathComponent("meetings-kind", isDirectory: true)
+        let keys = FakeKeys()
+        let store = MemoryStore(directory: folder, keys: keys)
+        check(!store.hasSavedMeetings && store.loadMeetings().isEmpty, "no saved meetings at first")
+        check(store.meetingStatus == .available(exists: false) && keys.creates == 0 && !FileManager.default.fileExists(atPath: folder.path), "reading saved meetings creates nothing")
+        guard let one = sampleMeeting("Friday sync"), let two = sampleMeeting("Second") else { check(false, "sample"); return }
+        // Key unavailable: refused, and nothing at all is written.
+        keys.broken = true
+        do { try store.updateMeetings { _ = $0.add(one) }; check(false, "saved without a key") } catch { check(error as? MemoryStore.Failure == .unavailable, "no key refuses the save") }
+        check(!FileManager.default.fileExists(atPath: folder.path) && !store.hasSavedMeetings, "no key writes no folder and no file")
+        keys.broken = false
+        // Save.
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "save failed \(error)") }
+        let file = folder.appendingPathComponent(MemoryStore.meetingsFilename)
+        let bytes = (try? Data(contentsOf: file)) ?? Data()
+        check(!bytes.isEmpty && bytes.range(of: Data("TUESDAYWORD".utf8)) == nil && bytes.range(of: Data("Friday sync".utf8)) == nil && bytes.range(of: Data("excerpts".utf8)) == nil, "the meetings file holds no plain text")
+        check(bytes.prefix(6) == MeetingFileHeader.current, "the meetings file has its own header")
+        check(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []) == [MemoryStore.meetingsFilename], "only the meetings file is there, no memory file and no temporary file")
+        var info = stat()
+        check(stat(file.path, &info) == 0 && info.st_mode & 0o777 == 0o600, "meetings file mode 600")
+        check(store.hasSavedMeetings && store.meetingStatus == .available(exists: true) && store.loadMeetings().meetings.count == 1, "reads back")
+        check(store.load().isEmpty, "the memory snapshot never holds a transcript")
+        check(!((try? store.exportJSON()).flatMap { String(data: $0, encoding: .utf8) } ?? "").contains("TUESDAYWORD"), "the memory export never holds a meeting")
+        do { try store.updateMeetings { _ = $0.add(two) } } catch { check(false, "second save failed") }
+        check(store.loadMeetings().meetings.count == 2, "a second meeting is added to the same file")
+        // The memory file and the meetings file are separate kinds under one key.
+        do { try store.update { _ = $0.setPreference(.speechPace, "gentle") } } catch { check(false, "memory update failed") }
+        check(store.loadMeetings().meetings.count == 2 && store.load().preferences == ["speech.pace": "gentle"] && keys.creates == 1, "both kinds share one key and do not disturb each other")
+        let swapped = folder.appendingPathComponent("swap", isDirectory: true)
+        try? FileManager.default.createDirectory(at: swapped, withIntermediateDirectories: false)
+        try? Data(contentsOf: file).write(to: swapped.appendingPathComponent(MemoryStore.filename))
+        check(MemoryStore(directory: swapped, keys: keys).status != .available(exists: true), "a meetings file cannot stand in for the memory file")
+        // Tamper, wrong key, newer, junk.
+        var tampered = bytes
+        tampered[tampered.count - 3] ^= 0xFF
+        try? tampered.write(to: file)
+        check(store.meetingStatus == .unreadable && store.loadMeetings().isEmpty, "a tampered file is unreadable")
+        do { try store.updateMeetings { _ = $0.add(two) }; check(false, "overwrote a tampered file") } catch { check(error as? MemoryStore.Failure == .unreadable, "a save never overwrites an unreadable file") }
+        check((try? Data(contentsOf: file)) == tampered, "the unreadable file was left alone")
+        let other = FakeKeys(); other.stored = SymmetricKey(size: .bits256)
+        try? bytes.write(to: file)
+        check(MemoryStore(directory: folder, keys: other).meetingStatus == .unreadable, "the wrong key is unreadable")
+        var newer = Data(MeetingFileHeader.magic); newer.append(9); newer.append(Data(count: 40))
+        try? newer.write(to: file)
+        check(store.meetingStatus == .newer(9), "a newer format is recognised")
+        do { try store.updateMeetings { _ = $0.add(two) }; check(false, "overwrote a newer file") } catch { check(error as? MemoryStore.Failure == .newer, "a save never overwrites a newer file") }
+        try? Data("junk".utf8).write(to: file)
+        check(store.meetingStatus == .unreadable, "junk is unreadable")
+        try? bytes.write(to: file)
+        // A change that throws writes nothing.
+        struct Stop: Error {}
+        let before = (try? Data(contentsOf: file)) ?? Data()
+        do { try store.updateMeetings { _ in throw Stop() } } catch {}
+        check((try? Data(contentsOf: file)) == before, "a refused change writes nothing")
+        // Key lost while the file exists: read fails closed, nothing is rewritten.
+        keys.broken = true
+        check(store.meetingStatus != .available(exists: true) && store.loadMeetings().isEmpty, "with the key unavailable the list reads as empty")
+        do { try store.updateMeetings { $0.removeAll() }; check(false, "changed without a key") } catch { check(true, "no key refuses a delete too") }
+        keys.broken = false
+        // Delete paths.
+        do { try store.updateMeetings { _ = $0.add(two) } } catch { check(false, "add before delete failed") }
+        check(store.loadMeetings().meetings.count == 2, "two meetings before delete")
+        do { try store.updateMeetings { archive in if let id = archive.meetings.first?.id { archive.remove(id) } } } catch { check(false, "delete one failed") }
+        check(store.loadMeetings().meetings.count == 1, "delete one")
+        do { try store.updateMeetings { $0.removeAll() } } catch { check(false, "delete all failed") }
+        check(store.loadMeetings().isEmpty && store.hasSavedMeetings, "delete all leaves an empty encrypted file")
+        // Forget everything covers both kinds and the key.
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "resave failed") }
+        do { try store.forgetAll() } catch { check(false, "forget failed") }
+        check(!store.hasSavedMeetings && store.loadMeetings().isEmpty && !FileManager.default.fileExists(atPath: file.path), "forget everything removes the saved meetings")
+        check(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(MemoryStore.filename).path) && keys.stored == nil, "and the memory file and the key")
+        // Meetings only, with no memory file: forget still removes them.
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "save again failed") }
+        check(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(MemoryStore.filename).path), "saving a meeting makes no memory file")
+        do { try store.forgetAll() } catch { check(false, "forget meetings only failed") }
+        check(!store.hasSavedMeetings && keys.stored == nil, "forget removes a meetings only store")
+        // A symlink in place of the file is refused.
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let target = root.appendingPathComponent("elsewhere")
+        try? Data("x".utf8).write(to: target)
+        try? FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
+        check(store.meetingStatus == .unreadable || store.meetingStatus != .available(exists: true), "a symlink is not read")
+        try? FileManager.default.removeItem(at: file)
     }
 
     static func store(_ root: URL) {

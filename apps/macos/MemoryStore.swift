@@ -119,9 +119,13 @@ final class MemoryStore: @unchecked Sendable {
     private let keys: MemoryKeyProvider
     private let lock = NSLock()
     static let filename = "memory.bin"
+    /// Saved meetings are their own kind of record in the same store: a separate sealed file, the same key, its
+    /// own header and its own bound context, so neither file can be swapped for the other.
+    static let meetingsFilename = "meetings.bin"
     private static let temporaryPrefix = ".memory-"
     /// Bound into every record, with the header, so a file cannot be swapped for another kind of record.
     private static let context = Data("co.nunik.proxa.memory".utf8)
+    private static let meetingsContext = Data("co.nunik.proxa.meetings".utf8)
 
     init(directory: URL, keys: MemoryKeyProvider) {
         self.directory = directory
@@ -132,6 +136,7 @@ final class MemoryStore: @unchecked Sendable {
     var keyLocation: String? { keys.location }
 
     private var file: URL { directory.appendingPathComponent(Self.filename) }
+    private var meetingsFile: URL { directory.appendingPathComponent(Self.meetingsFilename) }
 
     private enum Read { case none, memory(MemorySnapshot), failed(Failure), newer(Int) }
 
@@ -235,6 +240,92 @@ final class MemoryStore: @unchecked Sendable {
         return snapshot
     }
 
+    // MARK: Saved meetings (their own kind, never plain files)
+
+    private enum MeetingsRead { case none, archive(MeetingArchive), failed(Failure), newer(Int) }
+
+    private func readMeetings() -> MeetingsRead {
+        var info = stat()
+        guard lstat(meetingsFile.path, &info) == 0 else { return errno == ENOENT ? .none : .failed(.io) }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_size <= MeetingFileHeader.maxFileBytes,
+              let data = try? Data(contentsOf: meetingsFile) else { return .failed(.io) }
+        let body: Data
+        switch MeetingFileHeader.parse(data) {
+        case .invalid: return .failed(.unreadable)
+        case .newer(let version): return .newer(version)
+        case .supported(let found): body = found
+        }
+        let key: SymmetricKey
+        do {
+            guard let found = try keys.key(create: false) else { return .failed(.unreadable) }
+            key = found
+        } catch { return .failed(.unavailable) }
+        guard let box = try? AES.GCM.SealedBox(combined: body),
+              let plain = try? AES.GCM.open(box, using: key, authenticating: MeetingFileHeader.current + Self.meetingsContext)
+        else { return .failed(.unreadable) }
+        switch MeetingArchiveCodec.decode(plain) {
+        case .archive(let archive): return .archive(archive)
+        case .newerVersion(let version): return .newer(version)
+        case .invalid: return .failed(.unreadable)
+        }
+    }
+
+    /// True when a saved meetings file is on disk. Looks at the folder only, so it never asks the Keychain.
+    var hasSavedMeetings: Bool {
+        lock.lock(); defer { lock.unlock() }
+        var info = stat()
+        return lstat(meetingsFile.path, &info) == 0
+    }
+
+    var meetingStatus: Status {
+        lock.lock(); defer { lock.unlock() }
+        if let problem = folderProblem() { return .unavailable(reason: problem) }
+        switch readMeetings() {
+        case .none:
+            do { _ = try keys.key(create: false); return .available(exists: false) }
+            catch { return .unavailable(reason: "The Keychain cannot be used.") }
+        case .archive: return .available(exists: true)
+        case .newer(let version): return .newer(version)
+        case .failed(.unavailable): return .unavailable(reason: "The Keychain cannot be used.")
+        case .failed: return .unreadable
+        }
+    }
+
+    /// The saved meetings. Empty when there are none or they cannot be read. Check `meetingStatus` to tell
+    /// those apart.
+    func loadMeetings() -> MeetingArchive {
+        lock.lock(); defer { lock.unlock() }
+        if folderProblem() == nil, case .archive(let archive) = readMeetings() { return archive }
+        return .empty
+    }
+
+    /// Read, change, write. The change may throw to stop without writing. Refuses rather than overwrite a
+    /// file it cannot read or one from a newer Proxa, and writes nothing at all when there is no key.
+    @discardableResult
+    func updateMeetings(_ change: (inout MeetingArchive) throws -> Void) throws -> MeetingArchive {
+        lock.lock(); defer { lock.unlock() }
+        guard folderProblem() == nil else { throw Failure.unavailable }
+        var archive: MeetingArchive
+        switch readMeetings() {
+        case .none: archive = .empty
+        case .archive(let found): archive = found
+        case .newer: throw Failure.newer
+        case .failed(let failure): throw failure
+        }
+        try change(&archive)
+        guard let plain = MeetingArchiveCodec.encode(archive) else { throw Failure.invalid }
+        let key: SymmetricKey
+        do {
+            guard let made = try keys.key(create: true) else { throw Failure.unavailable }
+            key = made
+        } catch { throw Failure.unavailable }
+        let header = MeetingFileHeader.current
+        guard let sealed = try? AES.GCM.seal(plain, using: key, authenticating: header + Self.meetingsContext).combined
+        else { throw Failure.io }
+        try write(header + sealed, to: meetingsFile)
+        return archive
+    }
+
     /// Readable JSON of everything remembered. Not encrypted. Never contains the key.
     func exportJSON() throws -> Data {
         lock.lock(); defer { lock.unlock() }
@@ -257,13 +348,13 @@ final class MemoryStore: @unchecked Sendable {
         do { try handle.write(contentsOf: data); try handle.synchronize() } catch { throw Failure.io }
     }
 
-    /// Forget everything in this file: deletes the file, any stale temporary files, then the key. Works even
+    /// Forget everything in this store: deletes the memory file and the saved meetings file, any stale temporary files, then the key. Works even
     /// when the file cannot be read. It does not touch saved spellings or activity history.
     func forgetAll() throws {
         lock.lock(); defer { lock.unlock() }
         let files = FileManager.default
-        if files.fileExists(atPath: file.path) {
-            do { try files.removeItem(at: file) } catch { throw Failure.io }
+        for target in [file, meetingsFile] where files.fileExists(atPath: target.path) {
+            do { try files.removeItem(at: target) } catch { throw Failure.io }
         }
         for name in (try? files.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasPrefix(Self.temporaryPrefix) {
             try? files.removeItem(at: directory.appendingPathComponent(name))
@@ -271,7 +362,9 @@ final class MemoryStore: @unchecked Sendable {
         do { try keys.deleteKey() } catch { throw Failure.unavailable }
     }
 
-    private func write(_ bytes: Data) throws {
+    private func write(_ bytes: Data) throws { try write(bytes, to: file) }
+
+    private func write(_ bytes: Data, to target: URL) throws {
         let files = FileManager.default
         guard directory.isFileURL, !directory.path.utf8.contains(0) else { throw Failure.io }
         var probe = stat()
@@ -289,7 +382,7 @@ final class MemoryStore: @unchecked Sendable {
         defer { close(out); unlink(temporary.path) }
         let handle = FileHandle(fileDescriptor: out, closeOnDealloc: false)
         do { try handle.write(contentsOf: bytes); try handle.synchronize() } catch { throw Failure.io }
-        guard rename(temporary.path, file.path) == 0 else { throw Failure.io }
+        guard rename(temporary.path, target.path) == 0 else { throw Failure.io }
     }
 }
 

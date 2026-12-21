@@ -32,6 +32,18 @@ struct MeetingRecordRow: Equatable {
     let numbers: String
     /// Set when the item is unsupported or cites a line that does not exist. Shown, never hidden.
     let flag: String?
+    /// Who said the cited lines, for example "You" or "Others". Nil when the meeting is one unlabelled stream.
+    var speaker: String? = nil
+
+    /// What VoiceOver reads for this row: the speaker first, then the words, owner and lines.
+    var spoken: String {
+        var parts: [String] = []
+        if let speaker { parts.append(speaker + ":") }
+        parts.append(text)
+        if !detail.isEmpty { parts.append(detail) }
+        parts.append(numbers)
+        return parts.joined(separator: " ")
+    }
 }
 
 struct MeetingRecordBlock: Equatable {
@@ -70,8 +82,10 @@ enum MeetingRecordPresentation {
                 } else if !record.isSupported(section, index: index) {
                     flag = unsupportedFlag
                 }
+                let who = record.labels(forCitations: item.citations)
                 rows.append(MeetingRecordRow(text: item.text, detail: detail.joined(separator: ". "),
-                                             numbers: numbers(item.citations), flag: flag))
+                                             numbers: numbers(item.citations), flag: flag,
+                                             speaker: who.isEmpty ? nil : who.joined(separator: " and ")))
             }
             result.append(MeetingRecordBlock(title: title, rows: rows, emptyNote: empty))
         }
@@ -79,7 +93,8 @@ enum MeetingRecordPresentation {
         for entry in extraction.withdrawn {
             withdrawn.append(MeetingRecordRow(text: record.excerpt(entry.line)?.text ?? "",
                                               detail: "Withdrawn or replaced by line \(entry.by)",
-                                              numbers: numbers([entry.line]), flag: nil))
+                                              numbers: numbers([entry.line]), flag: nil,
+                                              speaker: record.label(forLine: entry.line)))
         }
         result.append(MeetingRecordBlock(title: "Withdrawn", rows: withdrawn, emptyNote: "Nothing was withdrawn."))
         return result

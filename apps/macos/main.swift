@@ -39,6 +39,7 @@ final class Strip: NSPanel {
     var approvalOrigin:AppIdentity?
     var writingRevision:UUID?
     var meetingEdits = MeetingEdits()
+    let savedMeetings = SavedMeetingsModel()
     var driveTask:Task<Void,Never>?
     var driveRecovery = DriveRecovery()
     var draftCapture: (ticket:UUID, revision:UUID)?
@@ -626,8 +627,9 @@ final class Strip: NSPanel {
             model.historyEnabled = store.enabled
             model.activity = store.load()
             Timer.scheduledTimer(withTimeInterval:3600,repeats:true) { [weak self] _ in
-                Task { @MainActor in self?.persistActivity() }
+                Task { @MainActor in self?.persistActivity(); self?.expireSavedMeetings() }
             }
+            expireSavedMeetings(force:true)
         }
         if !diagnosticLaunch, let support = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first {
             let store = VocabularyStore(directory:support.appendingPathComponent("co.nunik.proxa.local",isDirectory:true))
