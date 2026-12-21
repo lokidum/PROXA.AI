@@ -9,7 +9,8 @@ enum DefaultCommand: Equatable, Sendable {
     enum Zoom: String, Equatable, Sendable { case zoomIn = "in", zoomOut = "out", actualSize = "actual" }
     enum Window: Equatable, Sendable { case minimise, fullScreen, exitFullScreen, close }
 
-    case scroll(Scroll), zoom(Zoom), switchTo(String), window(Window), help
+    /// Numbered controls (core/NumberOverlay.swift). Not an agent step: native code reads, draws and presses.
+    case scroll(Scroll), zoom(Zoom), switchTo(String), window(Window), help, numbers(NumberOverlay.Spoken)
 
     /// A plain sideways nudge matches the wheel step of "scroll up". A lot is four of them.
     static let plainPoints = 360
@@ -118,10 +119,13 @@ enum DefaultCommand: Equatable, Sendable {
         return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
-    static func parse(_ raw: String) -> DefaultCommand? {
+    /// `numbersShowing` is true only while the numbered overlay is on screen. A bare number, a number word and
+    /// "number 14" mean something only then.
+    static func parse(_ raw: String, numbersShowing: Bool = false) -> DefaultCommand? {
         guard let words = normal(raw) else { return nil }
         if helpPhrases.contains(words) { return .help }
         if let entry = fixed.first(where: { $0.text == words }) { return entry.command }
+        if let spoken = NumberOverlay.parse(raw, showing: numbersShowing) { return .numbers(spoken) }
         let prefix = "switch to "
         guard words.hasPrefix(prefix), let name = appName(String(words.dropFirst(prefix.count))) else { return nil }
         return .switchTo(name)
@@ -152,7 +156,7 @@ enum DefaultCommand: Equatable, Sendable {
             case .exitFullScreen: return (.fullScreen, ["exit"])
             case .close: return (.closeWindow, [])
             }
-        case .help: return nil
+        case .help, .numbers: return nil
         }
     }
 
@@ -169,7 +173,7 @@ enum DefaultCommand: Equatable, Sendable {
     // MARK: The help list
 
     /// Which grammar owns a listed phrase, so a test can check it with that grammar.
-    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop, files }
+    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop, files, numbers }
 
     struct Phrase: Sendable {
         let text: String
@@ -191,6 +195,10 @@ enum DefaultCommand: Equatable, Sendable {
         Phrase(text: "click", owner: .direct, topic: .click),
         Phrase(text: "click the back button", owner: .direct, topic: .click),
         Phrase(text: "show grid", owner: .pointer, topic: .click),
+        Phrase(text: "show numbers", owner: .numbers, topic: .click),
+        Phrase(text: "click 14", owner: .numbers, topic: .click),
+        Phrase(text: "next numbers", owner: .numbers, topic: .click),
+        Phrase(text: "hide numbers", owner: .numbers, topic: .click),
         Phrase(text: "scroll up", owner: .direct, topic: .scroll),
         Phrase(text: "scroll down", owner: .direct, topic: .scroll),
         Phrase(text: "search for coastal walks", owner: .navigation, topic: .search),
@@ -230,6 +238,7 @@ enum DefaultCommand: Equatable, Sendable {
         case .guide: return GuideGoal.goal(from: phrase.text) != nil
         case .stop: return Command.parse(phrase.text) == .stop
         case .files: return FileVoice.parse(phrase.text) != nil
+        case .numbers: return NumberOverlay.parse(phrase.text, showing: true) != nil
         }
     }
 

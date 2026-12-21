@@ -54,9 +54,10 @@ import Carbon
 
     /// Today's ControlLookup.describe, widened to the core press roles only.
     /// For today's four roles the result is identical.
-    static func describe(_ element:AXUIElement) -> ControlLookup.Match? {
+    static func describe(_ element:AXUIElement,numbered:Bool = false) -> ControlLookup.Match? {
         AXUIElementSetMessagingTimeout(element,0.025)
-        guard let role:String = attribute(element,"AXRole"), AgentWide.pressRoles.contains(role),
+        let roles = numbered ? AgentWide.numberedRoles : AgentWide.pressRoles
+        guard let role:String = attribute(element,"AXRole"), roles.contains(role),
               attribute(element,"AXEnabled") as Bool? == true,
               attribute(element,"AXHidden") as Bool? != true,
               let frame = ControlLookup.frame(element) else { return nil }
@@ -222,21 +223,30 @@ import Carbon
         let control:AgentWide.Control
         let selection:AgentWide.Selection?
         let detail:String
+        /// A press the person named by number (core/NumberOverlay.swift), and whether web content may be pressed.
+        let numbered:Bool
+        let web:Bool
+        /// The decision said a card is needed, whatever else is true.
+        let consequential:Bool
         fileprivate var consumed = false
         fileprivate init(node:AXUIElement,item:ScreenSnapshot.Element,control:AgentWide.Control,
-                         selection:AgentWide.Selection?,detail:String) {
+                         selection:AgentWide.Selection?,detail:String,numbered:Bool = false,web:Bool = false,
+                         consequential:Bool = true) {
             self.node = node
             self.item = item
             self.control = control
             self.selection = selection
             self.detail = detail
+            self.numbered = numbered
+            self.web = web
+            self.consequential = consequential
         }
     }
 
     /// The live Control for a node, built by the same core function the stand-ins use.
     private static func control(_ node:AXUIElement,item:ScreenSnapshot.Element,screen:ScreenSnapshot,
-                                origin:AppIdentity,window:AXUIElement) -> AgentWide.Control? {
-        guard let match = describe(node), match.frame == item.frame, let labels = names(node),
+                                origin:AppIdentity,window:AXUIElement,numbered:Bool = false) -> AgentWide.Control? {
+        guard let match = describe(node,numbered:numbered), match.frame == item.frame, let labels = names(node),
               let subrole = text(node,"AXSubrole"), let tag = text(node,"AXDOMTag"), let sheet = sheet(window) else { return nil }
         let live = AgentWide.Live(labels:labels,subrole:subrole,web:!tag.isEmpty,secure:IsSecureEventInputEnabled(),
                                   sheet:sheet,vision:item.source == .vision)
@@ -246,14 +256,19 @@ import Carbon
     /// `node` is the element the executor already re-resolved by slot, frame
     /// and hit test in the bound window. Only a reviewed decision qualifies.
     static func pressProof(_ node:AXUIElement,item:ScreenSnapshot.Element,screen:ScreenSnapshot,
-                           origin:AppIdentity,window:AXUIElement) -> PressProof? {
-        guard let control = control(node,item:item,screen:screen,origin:origin,window:window),
-              case .review(let consequential) = AgentWide.press(control) else { return nil }
+                           origin:AppIdentity,window:AXUIElement,number:Int? = nil,web:Bool = false,
+                           review:Bool = false) -> PressProof? {
+        let numbered = number != nil
+        guard let control = control(node,item:item,screen:screen,origin:origin,window:window,numbered:numbered),
+              case .review(let decided) = AgentWide.press(control,numbered:numbered,web:web) else { return nil }
+        // A language Proxa cannot read for risky words is always reviewed.
+        let consequential = decided || review
         let selection = selectionPress(node,bundle:origin.bundle) ? selection(origin,window:window) : nil
         guard let detail = AgentWide.pressDetail(app:origin.name ?? screen.app,role:control.role,label:item.label,
                                                  labels:control.labels,selection:selection?.line,
-                                                 consequential:consequential) else { return nil }
-        return PressProof(node:node,item:item,control:control,selection:selection,detail:detail)
+                                                 consequential:consequential,number:number) else { return nil }
+        return PressProof(node:node,item:item,control:control,selection:selection,detail:detail,
+                          numbered:numbered,web:web,consequential:consequential)
     }
 
     /// One AXPress after the card's decision holds again on a fresh read, then
@@ -263,8 +278,9 @@ import Carbon
                       current:@MainActor () -> Bool) async -> (verdict:AgentWide.Verdict,undo:AgentWide.Undo,note:String?)? {
         guard !proof.consumed else { return nil }
         proof.consumed = true
-        guard current(), let now = control(proof.node,item:proof.item,screen:screen,origin:origin,window:window),
-              AgentWide.pressUnchanged(card:proof.control,now:now),
+        guard current(), let now = control(proof.node,item:proof.item,screen:screen,origin:origin,window:window,
+                                           numbered:proof.numbered),
+              AgentWide.pressUnchanged(card:proof.control,now:now,numbered:proof.numbered,web:proof.web),
               proof.selection.map({ AgentWide.selectionUnchanged($0,selection(origin,window:window)) }) ?? true,
               let before = observe(origin,window:window,control:proof.node), before.front, before.present == true,
               current() else { return nil }

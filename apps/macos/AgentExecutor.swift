@@ -64,7 +64,8 @@ import Carbon
     /// Resolve child slots in the pinned window, never by searching for a similar name.
     /// `wide` widens only the roles a control may have (AgentWide.pressRoles).
     private func target(_ item:ScreenSnapshot.Element,origin:AppIdentity,onset:GuideOnset,
-                        binding:ScreenBinding,wide:Bool = false) -> AXUIElement? {
+                        binding:ScreenBinding,wide:Bool = false,numbered:Bool = false) -> AXUIElement? {
+        if numbered, item.source == .web { return webTarget(item,origin:origin,onset:onset,binding:binding) }
         guard item.source == .ax, item.enabled, onset.focus.area == nil else { return nil }
         let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(40)),timeout:0.004)
         var node = onset.focus.window
@@ -94,10 +95,63 @@ import Carbon
                 return nil
             }
             guard hit == node, ControlLookup.nativeContainer(node,window:onset.focus.window),
-                  let match = wide ? AgentWideMac.describe(node) : ControlLookup.describe(node), match.frame == item.frame,
+                  let match = wide ? AgentWideMac.describe(node,numbered:numbered) : ControlLookup.describe(node), match.frame == item.frame,
                   match.labels.contains(item.label), match.labels.allSatisfy({ RiskTier.label($0) <= item.labelRisk })
             else { return nil }
             return node
+        } catch { return nil }
+    }
+
+    /// Whether the bound window asks a question and waits (core/NumberOverlay.swift `isDialog`). Any attribute that
+    /// cannot be read for a reason other than "this window has none" counts as a dialog, so a failed read is
+    /// never the way past the review card.
+    private static func inDialog(_ window:AXUIElement) -> Bool {
+        AXUIElementSetMessagingTimeout(window,0.05)
+        func read(_ name:String) -> (value:CFTypeRef?,failed:Bool) {
+            var value:CFTypeRef?
+            let status = AXUIElementCopyAttributeValue(window,name as CFString,&value)
+            switch status {
+            case .success: return (value,false)
+            case .noValue,.attributeUnsupported: return (nil,false)
+            default: return (nil,true)
+            }
+        }
+        let subrole = read(kAXSubroleAttribute)
+        let modal = read(kAXModalAttribute)
+        let standard = read(kAXDefaultButtonAttribute)
+        let cancel = read(kAXCancelButtonAttribute)
+        if subrole.failed || modal.failed || standard.failed || cancel.failed { return true }
+        return NumberOverlay.isDialog(subrole:subrole.value as? String ?? "",modal:(modal.value as? Bool) ?? false,
+                                      defaultButton:standard.value != nil,cancelButton:cancel.value != nil)
+    }
+
+    /// A web page control, found again by its slots from the page's web area, and only for a press the person
+    /// named by number with web numbers allowed. Same frame, still enabled, still under the same window, and
+    /// the control or one of its own children is what the screen shows at its centre.
+    private func webTarget(_ item:ScreenSnapshot.Element,origin:AppIdentity,onset:GuideOnset,
+                           binding:ScreenBinding) -> AXUIElement? {
+        guard item.source == .web, item.enabled, let area = onset.focus.area else { return nil }
+        let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(60)),timeout:0.004)
+        var node = area
+        do {
+            for slot in item.path {
+                guard let next = try tree.page(node,offset:slot,count:1).first,
+                      try tree.owned(next), try tree.parent(next) == node,
+                      try !tree.flag(next,"AXHidden"), try !tree.flag(next,"AXBusy") else { return nil }
+                node = next
+            }
+            let p = CGPoint(x:item.frame.midX,y:item.frame.midY)
+            guard try tree.frame(node) == item.frame, try tree.flag(node,"AXEnabled"),
+                  binding.window.bounds.contains(p),
+                  PointerOcclusion.current().target(p,pid:origin.pid)?.id == binding.window.id,
+                  var hit = ControlLookup.hit(p,app:AXUIElementCreateApplication(origin.pid),window:onset.focus.window)
+            else { return nil }
+            for _ in 0..<6 {
+                if hit == node { return node }
+                guard let parent = try tree.parent(hit) else { return nil }
+                hit = parent
+            }
+            return nil
         } catch { return nil }
     }
 
@@ -110,10 +164,22 @@ import Carbon
         // Read once per step. Off, every branch below is the original one. A spoken zoom turns the wide
         // menu and shortcut routes on for that one step, and for nothing else.
         let fixedZoom = spokenZoom(step,origin:origin,source:source)
-        let wide = AgentWideMac.enabled || fixedZoom
+        // A press by number takes the wide press path for that one press, whatever the wide key says. A numbered
+        // source can be nothing else: any other step is refused.
+        var named:(number:Int,web:Bool,review:Bool)?
+        if case .numbered(let number,let clean) = source {
+            guard step.op == .press, running == nil else { return .refused }
+            // The web switch is read here, from the flag table, and never carried in from the caller. A number
+            // that was not a clean "click N", or a press in a dialog, is always reviewed.
+            let web = ExperimentalFlags.effective("proxa.numbers.web")
+            named = (number,web,!clean || Self.inDialog(onset.focus.window))
+        }
+        let wide = AgentWideMac.enabled || fixedZoom || named != nil
         let viewOnlyStep = Self.windowOnlySpoken(step,source:source,fixedZoom:fixedZoom)
         // Wide presses, menu paths, shortcuts and typing need an English app.
         let english = wide && [.press,.menu,.key,.type,.zoom,.choose].contains(step.op) && running == nil ? AgentWideMac.english(origin) : true
+        // Risky words are only known in English. In another language a numbered press is always reviewed.
+        if named != nil, !english { named?.review = true }
         if running == nil { wideDispatched = false }
         if step.op == .zoom, running == nil {
             // Zoom is only ever the app's own View menu item or a pack shortcut, through the menu and
@@ -124,8 +190,9 @@ import Carbon
                               beforeRecheck:beforeRecheck,source:source)
         }
         let result = await run(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
-                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && english,fixedZoom:fixedZoom,viewOnlyStep:viewOnlyStep)
-        if case .refused = result, wide, !english { return .unverified(AgentWide.englishOnly) }
+                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && (english || named != nil),
+                               fixedZoom:fixedZoom,viewOnlyStep:viewOnlyStep,named:named)
+        if case .refused = result, wide, !english, named == nil { return .unverified(AgentWide.englishOnly) }
         var verified = false
         if case .verified = result { verified = true }
         ledger.finished(op:step.op,wide:wideDispatched,verified:verified)
@@ -138,7 +205,8 @@ import Carbon
     private func run(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,
                      onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                      beforeRecheck:(@MainActor () async -> Void)?,source:AgentStepSource,
-                     wide:Bool,act:Bool,fixedZoom:Bool = false,viewOnlyStep:Bool = false) async -> Result {
+                     wide:Bool,act:Bool,fixedZoom:Bool = false,viewOnlyStep:Bool = false,
+                     named:(number:Int,web:Bool,review:Bool)? = nil) async -> Result {
         if running == nil { arrived = nil }
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
@@ -167,7 +235,8 @@ import Carbon
         AgentMenu.viewOnly = fixedZoom && step.op == .menu
         defer { AgentMenu.viewOnly = false }
         let item = step.target.flatMap { screen.element(screen.id($0)) }
-        let pinned = item.flatMap { target($0,origin:origin,onset:onset,binding:binding,wide:wide) }
+        let numberedPress = named != nil
+        let pinned = item.flatMap { target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedPress) }
         let fileProof = files.reviewResult(step)
         let resultProof = AgentSearch.reviewResult(step,app:app,origin:origin,binding:binding)
         var appProof:AgentApps.Proof?
@@ -217,12 +286,21 @@ import Carbon
             guard let pinned, let item else { return .refused }
             detail = item.label
             if step.op == .press {
-                if let match = ControlLookup.describe(pinned), DirectControl.canPress(role:match.role,labels:match.labels) {
+                if item.source == .web, !(named?.web ?? true) { return .refused }
+                if item.source == .ax, named?.review != true, let match = ControlLookup.describe(pinned),
+                   DirectControl.canPress(role:match.role,labels:match.labels) {
                     evidence.verifiedNavigation = true
                 } else if act, let proof = AgentWideMac.pressProof(pinned,item:item,screen:screen,origin:origin,
-                                                                   window:onset.focus.window) {
+                                                                   window:onset.focus.window,number:named?.number,
+                                                                   web:named?.web ?? false,review:named?.review ?? false) {
                     widePress = proof
                     detail = proof.detail
+                    // The one way a press by number skips the card: a named, native, plain control, with nothing in
+                    // the snapshot, the live names, the app or the language that asks for care.
+                    if let named, !proof.consequential, item.source == .ax, !named.review,
+                       NumberOverlay.tier(item,bundle:origin.bundle,dialog:false,clean:true) == .reversible {
+                        evidence.numberedPlain = true
+                    }
                 } else { return .refused }
             }
         case .key where act:
@@ -278,7 +356,8 @@ import Carbon
              .desktop,.describeScreen,.read,.findOnPage: break
         default: return .refused
         }
-        var risk = AgentWide.assess(step,in:screen,evidence:evidence,wide:wide)
+        var risk = numberedPress ? RiskTier.assess(step,in:screen,evidence:evidence) :
+            AgentWide.assess(step,in:screen,evidence:evidence,wide:wide)
         guard risk != .blocked else { return .refused }
         // A wide undo presses a control again, so it is reviewed like the press was.
         if wideUndo != nil { risk = max(risk,.consequential) }
@@ -316,7 +395,7 @@ import Carbon
         await beforeRecheck?()
         guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep),
               current(), !watch.dirty, binding.isCurrent(for:origin.pid), onset.current(origin),
-              item.map({ target($0,origin:origin,onset:onset,binding:binding,wide:wide) == pinned && pinned != nil }) ?? true,
+              item.map({ target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedPress) == pinned && pinned != nil }) ?? true,
               current(), permit.consume(fresh,active:MacWorkspace().active,evidence:evidence,reviewed:reviewed)
         else { return gate.accepts(token) ? .refused : .cancelled }
         checking = false
@@ -399,7 +478,8 @@ import Carbon
             app.model.pointerVisible = true
             guard app.pointer.settledTip == tip, current(), onset.current(origin),
                   binding.isCurrent(for:origin.pid),
-                  target(item,origin:origin,onset:onset,binding:binding,wide:wide) == pinned, current() else { return .refused }
+                  target(item,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedPress) == pinned,
+                  current() else { return .refused }
             if step.op == .point { return .verified("Pointed to " + item.label) }
             if let widePress {
                 dispatching()

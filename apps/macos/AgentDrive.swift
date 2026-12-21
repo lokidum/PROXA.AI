@@ -9,6 +9,10 @@ import AppKit
     }
 
     func handleAgentCommand(_ command:String) -> Bool {
+        // "Show numbers" and "click 14" for the front window of another app (core/NumberOverlay.swift).
+        if case .numbers(let spoken)? = DefaultCommand.parse(command,numbersShowing:numberOverlay.live) {
+            return handleNumbers(spoken,clean:NumberOverlay.isClean(command))
+        }
         var request = AgentCommand.window(command)
         var source = AgentStepSource.person
         var fixed:DefaultCommand?

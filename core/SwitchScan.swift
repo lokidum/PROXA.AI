@@ -5,6 +5,8 @@ enum SwitchTarget: Equatable {
     case app(Int)
     case panel(NumberChoice)
     case window(WindowChoice)
+    /// A numbered control of the front window, by its number on the page now showing (1 to 99).
+    case control(Int)
     case speed, pause, exit
 }
 
@@ -16,6 +18,7 @@ struct SwitchScan: Equatable {
     private static let speeds = [1, 2, 3, 5]
     let appID: UUID?
     let windowID: UUID?
+    let numbersID: UUID?
     let windowChoices: [WindowChoice]
     private let order: [SwitchTarget]
     private var index = 0
@@ -28,6 +31,7 @@ struct SwitchScan: Equatable {
     init(speed: Int = 2) {
         appID = nil
         windowID = nil
+        numbersID = nil
         windowChoices = []
         order = Self.panelOrder
         speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
@@ -36,6 +40,7 @@ struct SwitchScan: Equatable {
     init?(window: WindowNumbers, speed: Int = 2) {
         guard window.hasValidGeometry, window.pid > 0, window.deadline.isFinite, window.deadline > 0 else { return nil }
         appID = nil
+        numbersID = nil
         windowID = window.id
         windowChoices = WindowChoice.allCases.filter { window.frames[$0] != nil }
         order = windowChoices.map(SwitchTarget.window) + [.exit]
@@ -45,8 +50,21 @@ struct SwitchScan: Equatable {
     init(apps: RunningApps, speed: Int = 2) {
         appID = apps.id
         windowID = nil
+        numbersID = nil
         windowChoices = []
         order = apps.choices.indices.map(SwitchTarget.app) + [.exit]
+        speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
+    }
+
+    /// The numbered controls of the front window as an ordered scan list: number 1 first, in reading order,
+    /// then Exit. Choosing one only asks for that control. The press still takes the usual checks and card.
+    init?(numbers session: NumberOverlay.Session, speed: Int = 2) {
+        guard session.live, session.shown > 0 else { return nil }
+        appID = nil
+        windowID = nil
+        numbersID = session.id
+        windowChoices = []
+        order = NumberOverlay.scanList(session).map(SwitchTarget.control) + [.exit]
         speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
     }
 
@@ -56,13 +74,13 @@ struct SwitchScan: Equatable {
     }
 
     mutating func changeSpeed() {
-        guard windowID == nil, appID == nil else { return }
+        guard windowID == nil, appID == nil, numbersID == nil else { return }
         speedIndex = (speedIndex + 1) % Self.speeds.count
         index = 0
     }
 
     mutating func togglePause() {
-        guard windowID == nil, appID == nil else { return }
+        guard windowID == nil, appID == nil, numbersID == nil else { return }
         paused.toggle()
         if !paused { index = 0 }
     }

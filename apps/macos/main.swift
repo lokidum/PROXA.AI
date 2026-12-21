@@ -55,6 +55,7 @@ final class Strip: NSPanel {
     var guideAfterLaunch = false
     let marker = InsertionMarker()
     let windowBadges = WindowBadges()
+    let numberOverlay = NumberOverlayController()
     let rail = Strip(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     var wordStore: VocabularyStore?
     var historyStore: ActivityHistory?
@@ -1148,6 +1149,8 @@ final class Strip: NSPanel {
     }
     private func interrupt(_ message: String) {
         editorSession.cancel()
+        // Stop hides every number first, so nothing can be pressed by a number after it.
+        numberOverlay.end(.stop)
         // Invalidate queued work and release a held drag before any UI or history work.
         revokeWork()
         meetingRecords.endListening()

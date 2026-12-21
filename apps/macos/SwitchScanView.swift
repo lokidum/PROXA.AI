@@ -64,6 +64,7 @@ import SwiftUI
         case .app: return "Press Space to review the app."
         case .window(let choice): return "Press Space to review \(choice.title)."
         case .panel(let choice): return "Press Space to open \(choice.title)."
+        case .control(let number): return "Press Space to press number \(number)."
         case .speed: return "Press Space to change speed."
         case .pause: return "Press Space to pause scanning."
         case .exit: return "Press Space to exit scanning."

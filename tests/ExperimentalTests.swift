@@ -16,7 +16,8 @@ private func checkExperimentalTable() {
     let expected = ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide", "proxa.routines",
                     "proxa.guide.loop", "proxa.guide.hints", "proxa.dictation.rewrite", "proxa.dictation.insert", "proxa.meeting.routing",
                     "proxa.presence.display", "proxa.presence.voice",
-                    "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud", "proxa.meeting.followup", "proxa.dictation.email"]
+                    "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud", "proxa.meeting.followup", "proxa.dictation.email",
+                    "proxa.numbers.web"]
     check(ExperimentalFlags.keys.count == Set(ExperimentalFlags.keys).count, "every experimental key appears once")
     check(Set(ExperimentalFlags.keys) == Set(expected), "the table holds exactly the known keys")
     check(ExperimentalFlags.acyclic, "dependencies are acyclic")
@@ -37,6 +38,7 @@ private func checkExperimentalTable() {
     actingExpected.formUnion(["proxa.routines", "proxa.guide.loop", "proxa.planner.cloud", "proxa.meeting.followup"])
     actingExpected.insert("proxa.dictation.insert")
     actingExpected.insert("proxa.dictation.email")
+    actingExpected.insert("proxa.numbers.web")
     check(acting == actingExpected, "keys that let Proxa act need a confirmation")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.parent == "proxa.agent.loop", "follow-up is a child of the agent")
     let wakeRisk = ExperimentalFlags.flag("proxa.wake.listen")?.risk ?? ""

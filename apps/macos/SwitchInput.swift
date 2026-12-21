@@ -69,6 +69,7 @@ import Carbon
             label = "Review switch to " + name
         case .window(let choice): label = "Review \(choice.title) in TextEdit"
         case .panel(let panel): label = panel.title
+        case .control(let number): label = "Number \(number)"
         case .speed: label = "Change speed, \(scan.speed) seconds"
         case .pause: label = scan.paused ? "Resume scanning" : "Pause scanning"
         case .exit: label = "Exit switch scan"
@@ -105,6 +106,8 @@ import Carbon
             chooseWindow(choice,id:id)
             return
         case .panel(let choice): choose(choice,id:id); return
+        // A numbers scan is not started from here: a switch cannot press a control in another app.
+        case .control: return
         case .exit: dismissScan(); return
         case .speed: scan.changeSpeed(); scanSpeed = scan.speed
         case .pause: scan.togglePause()

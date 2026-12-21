@@ -75,6 +75,10 @@ struct AgentEvidence {
     var resolvedResource = false
     /// Set only for a fixed spoken view only step (core/ScreenPrivacy.swift). It lets a window frame stand for the screen and lifts the mail and messages review floor.
     var windowOnlyOK = false
+    /// Set only by the executor for a press the person named by number, after the native proof found a named,
+    /// plain, native control (core/NumberOverlay.swift). It is the one way a press is `.reversible`, not
+    /// `.consequential`. Every other press, and every risky or unnamed numbered press, still takes a card.
+    var numberedPlain = false
 }
 
 extension RiskTier {
@@ -109,12 +113,15 @@ extension RiskTier {
             case .press,.secondaryPress,.doublePress:
                 guard [.button,.menuButton,.checkbox,.radio,.tab,.popup,.link,.item,.row].contains(item.role)
                 else { return .blocked }
-                if item.source != .ax || !e.verifiedNavigation || step.op != .press ||
-                    ![.button,.radio,.tab].contains(item.role) ||
-                    !DirectControl.navigationLabels.contains(item.label.lowercased()) ||
-                    snapshot.elements.contains(where:{ $0.path != item.path && $0.label == item.label }) {
-                    tier = max(tier,.consequential)
-                }
+                let navigation = item.source == .ax && e.verifiedNavigation && step.op == .press &&
+                    [.button,.radio,.tab].contains(item.role) &&
+                    DirectControl.navigationLabels.contains(item.label.lowercased()) &&
+                    !snapshot.elements.contains(where:{ $0.path != item.path && $0.label == item.label })
+                // A numbered press of a control on NumberOverlay's allow-list is the one other way to stay below
+                // review. The flag is set by the executor only for a clean spoken number outside a dialog, and the
+                // allow-list is checked again here, so the flag alone is never enough.
+                let plain = e.numberedPlain && step.op == .press && NumberOverlay.tier(item,bundle:e.bundle) == .reversible
+                if !navigation && !plain { tier = max(tier,.consequential) }
             case .selectObject,.moveObject,.resizeObject,.nudge:
                 guard [.item,.row].contains(item.role) else { return .blocked }
             default: break

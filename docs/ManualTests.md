@@ -418,6 +418,39 @@ Unexplained refusals (needs `proxa.agent.loop`, and `proxa.guide.loop` for the l
 | Guide in the wrong mode | With `proxa.guide.loop` on, switch to Learning mode and say "Proxa, guide me through opening a file" | It says to switch to Self-drive mode and does not send it to the tutor. With the switch off, behaviour is as before |
 
 
+## Numbers on any window
+
+Hands-on with the Experimental switch “Press web page numbers” off first, Drive in Self drive, Accessibility allowed, a quiet room. Nothing here has been run. Record the build, Mac, macOS version and date. Say “Proxa stop” or press Option Escape at any time. Badges must never show in a screen recording: start a recording first and play it back.
+
+| App | Say | Pass |
+| --- | --- | --- |
+| Finder (a folder in list view with the sidebar and toolbar) | “Proxa, show numbers” | Badges 1 up to the last control, in reading order, none overlapping, none hiding a toolbar label. VoiceOver says how many numbers are showing |
+| Finder | “Proxa, click 3” (a plain toolbar button such as View) | That control is pressed with no card. The numbers vanish |
+| Finder | “show numbers”, then move the window by hand, then “click 3” | The badges disappear when the window moves. “click 3” says “Numbers are not showing. Say show numbers first.” |
+| Finder | “show numbers”, scroll the list, then “click 5” | Same: the scroll hides the numbers |
+| Finder | “show numbers”, wait 35 seconds, “click 2” | Hidden after 30 seconds. “click 2” does nothing but say the numbers are not showing |
+| Finder | “show numbers”, “Proxa, 4”, then “show numbers”, “Proxa, for” | A bare number and “for” both work only while numbers are showing, and “for” presses number 4 |
+| Finder | “show numbers”, “click 500” | “There is no number 500. Numbers go from 1 to N.” and the numbers stay |
+| Finder | “show numbers”, then in another app’s window, “click 2” | Out of date or not showing. Nothing is pressed in either app |
+| Finder | “show numbers”, “hide numbers”; “show numbers”, “Proxa stop” | Badges go in both cases |
+| Finder | “the numbers are wrong”, “show numbers and send” | Nothing happens |
+| Notes | “show numbers” | “Proxa does not act in this app for that, to keep what is in it private.” No badge, and no recording shows one |
+| Safari | “show numbers” | “I cannot act in Safari yet. Chrome works.” |
+| Preview (a PDF with the toolbar) | “show numbers”, “click” the Rotate button number | Pressed with no card. Pressing a control named Share, if present, shows a card that says “You chose number N.” and nothing is shared before you click |
+| Chrome (a normal page with many links) | “show numbers” | Badges on the page controls and links. Press a number with the switch off: “Pressing web page controls by number needs Web numbers in Settings, Experimental.” |
+| Chrome | Turn “Press web page numbers” on, “show numbers”, “click” a link number | A review card first. Only Continue presses it |
+| Chrome private window | “show numbers” | “I couldn’t verify this window”. No badge |
+| A dense app in Chrome (Canva’s editor) or a Finder window with a very full toolbar | “show numbers”, then “next numbers”, “previous numbers” | Badges on each page, never overlapping, start again at 1 on each page, nothing covers a control’s name when there is room |
+| Any app with Increase Contrast, Reduce Transparency and the largest text on | “show numbers” | Badges are legible, larger, opaque and outlined |
+| A window with a sheet or menu open over it | “show numbers” | Controls under the sheet or menu are not numbered |
+| Finder, then a dialog (Move to Trash on a file, or any alert with Cancel and OK) | “show numbers”, then “click” each button number | Every press shows the review card, including OK and Cancel. Nothing happens before you click Continue |
+| Finder | “show numbers”, “click 3” where 3 is a toolbar button named something not in the list (Share, Action, Tags) | The card shows first and says “You chose number 3.” |
+| Finder | “show numbers”, then say “Proxa, for” (should press number 4) | The card shows first, because a sound-alike is never a clean number |
+| Any app | “show numbers”, then scroll with the keyboard (Page Down or arrow keys) in a list | The badges disappear without a mouse wheel |
+| Any app with a list that reuses rows (Mail is refused, so use Finder with a long list) | “show numbers”, scroll or sort the list, “click 2” | “That number is out of date. Say show numbers again.” and nothing is pressed |
+| Any | “show numbers”, close the lid or put the Mac to sleep, wake it | The badges are gone |
+| Any, with a screen recording or QuickTime or the screenshot tool running | “show numbers” | Check whether the badges appear in the recording. They must not (`sharingType = .none`). This has not been checked against ScreenCaptureKit recordings, which may ignore it, so record and play back before you rely on it |
+
 ## Default commands
 
 Hands-on, with every experimental switch off (check Settings, Experimental). Drive in Self drive, Accessibility allowed, a quiet room. Nothing here has been run on a real Mac. Record the build, Mac, macOS version and date beside each row. Say “Proxa stop” or press Option Escape at any time. Each phrase starts with “Proxa,”.

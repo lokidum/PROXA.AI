@@ -9,9 +9,17 @@ enum ScreenPrivacy {
                                "whatsapp", "telegram", "signal", "slack", "teams", "zoom", "proton", "health", "finance",
                                "authenticator", "vault", "keeper", "notes", "journal"]
 
+    /// Mail and calendar clients whose bundle names carry none of the words above. Matched by prefix, because
+    /// some of them number their versions (Fantastical 2, BusyCal 3, Airmail 2).
+    static let privateBundlePrefixes = [
+        "com.microsoft.outlook", "com.readdle.smartemail", "it.bloop.airmail", "com.mimestream",
+        "com.flexibits.fantastical", "com.busymac.busycal", "org.mozilla.thunderbird", "com.superhuman",
+        "io.canarymail"
+    ]
+
     static func listed(_ bundle: String) -> Bool {
         let key = bundle.lowercased()
-        return privateWords.contains(where: key.contains)
+        return privateWords.contains(where: key.contains) || privateBundlePrefixes.contains(where: key.hasPrefix)
     }
 
     /// Protected apps (password managers, terminals, settings) are refused for everything, always.

@@ -17,6 +17,7 @@ Supported today:
 - **The X button.** Stops pending work.
 - **Switch scanning, in one place.** Scanning of the numbered app and window choosers uses a single bare Space key as the switch, only while the Proxa panel is in front (`apps/macos/SwitchInput.swift`). A press selects the highlighted row. Only simulated key events have been tested. No physical switch has been used.
 - **Reduce Motion and contrast.** Layouts have previews for increased contrast, reduced motion and the largest text sizes. These were not checked with real assistive use.
+- **Numbers on any window.** “Proxa, show numbers” puts a numbered badge on each control of the front window, and “Proxa, click 14” presses it, for people who cannot name a control or use a pointer. Badges are bold, at least 14 points, white on black with a white outline, larger with the system text size, with a thicker outline under Increase Contrast, and they are opaque so Reduce Transparency changes nothing. The count is announced once for VoiceOver and the badges are not in the accessibility tree. Anything risky still needs a click on a review card. Not seen on a real screen or used with VoiceOver, Voice Control or Switch Control. Switch scanning over these numbers is not built.
 - **Fixed default commands and a help list.** With every experimental switch off, Drive takes scroll, page, zoom, switch to an app, minimise, full screen and close window (with a card), and “Proxa, help” shows and announces a short list. Not run on a real Mac or with VoiceOver.
 - **A click-opened listener on the meeting Record view.** “Listen for a command” in the Record view opens one short capture when clicked. Its listening state is a word and a symbol. Not run with a real microphone.
 - **State shown without colour.** The experimental "Show state in words" switch shows each state as a word and a shape.
@@ -47,6 +48,7 @@ Not yet supported:
 
 ## What has not been tested
 
+- The numbered badges on a real screen, with VoiceOver, with Increase Contrast, Reduce Transparency and the largest text size.
 - VoiceOver on any screen, card or the review panel.
 - Switch Control, a physical switch or a switch interface.
 - Keyboard-only use with Full Keyboard Access.

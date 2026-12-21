@@ -120,21 +120,40 @@ enum AgentWide {
     static let navigationOpposite = ["back": "Forward", "forward": "Back",
                                      "show sidebar": "Hide Sidebar", "hide sidebar": "Show Sidebar"]
 
-    static func press(_ c: Control) -> Decision {
+    /// The roles a press by number may target: the wide ones, and a link or a menu button. A numbered press is
+    /// only ever for the control the person named by its badge (core/NumberOverlay.swift).
+    static let numberedRoles: Set<String> = pressRoles.union(["AXLink", "AXMenuButton"])
+
+    /// `numbered` is a press the person named by number. It allows the two extra roles, a control with no name
+    /// (always reviewed, since nothing says what it does) and twins (the badge, not the name, picked it). Web
+    /// content qualifies only with `web`, which the native code sets from its own switch. A numbered press
+    /// in web content is always reviewed.
+    static func press(_ c: Control, numbered: Bool = false, web: Bool = false) -> Decision {
         // Today's eligibility first, so the key never changes a press that runs today.
-        if DirectControl.canPress(role: c.role, labels: c.labels) { return .today }
-        guard pressRoles.contains(c.role), c.enabled, !c.web, !c.secure, !c.sheet, !c.ownApp, !c.protectedApp,
-              !c.subrole.contains("Secure"), c.context != .blocked, !c.label.isEmpty,
-              AgentPlan.clean(c.label, limit: 96) == c.label, c.labels.contains(c.label),
+        if !(numbered && c.web), DirectControl.canPress(role: c.role, labels: c.labels) { return .today }
+        let roles = numbered ? numberedRoles : pressRoles
+        let named = !c.label.isEmpty
+        guard roles.contains(c.role), c.enabled, !c.web || (numbered && web), !c.secure, !c.sheet, !c.ownApp,
+              !c.protectedApp, !c.subrole.contains("Secure"), c.context != .blocked, named || numbered,
+              !named || AgentPlan.clean(c.label, limit: 96) == c.label, !named || c.labels.contains(c.label),
               !c.labels.contains(where: sensitive) else { return .refuse }
         let wording = c.labels.contains(where: consequentialWording)
-        return .review(consequential: wording || c.context >= .consequential || c.twins > 0)
+        var careful = wording || c.context >= .consequential
+        if numbered {
+            // An allow-list, not a blocklist: only what NumberOverlay.plainAllowed names skips the card.
+            careful = careful || c.web || !NumberOverlay.plainAllowed(axRole: c.role, label: c.label)
+        } else {
+            careful = careful || c.twins > 0
+        }
+        return .review(consequential: careful)
     }
 
     static func roleName(_ role: String) -> String {
         switch role {
         case "AXRadioButton": return "option"
         case "AXCheckBox": return "checkbox"
+        case "AXLink": return "link"
+        case "AXMenuButton": return "menu button"
         case "AXTab": return "tab"
         case "AXPopUpButton": return "pop-up menu"
         case "AXDisclosureTriangle": return "disclosure triangle"
@@ -148,10 +167,17 @@ enum AgentWide {
     /// carries (description, help) and the selection line when there is one.
     /// Nil when anything cannot be shown safely.
     static func pressDetail(app: String, role: String, label: String, labels: [String] = [],
-                            selection: String? = nil, consequential: Bool) -> String? {
-        guard let name = AgentPlan.clean(label, limit: 60), name == label,
-              let owner = AgentPlan.clean(app, limit: 40) else { return nil }
-        var text = "Press the \(roleName(role)) “\(name)” in \(owner)."
+                            selection: String? = nil, consequential: Bool, number: Int? = nil) -> String? {
+        guard let owner = AgentPlan.clean(app, limit: 40) else { return nil }
+        var text: String
+        if label.isEmpty, let number {
+            // A control with no name: the card says so, and that the person chose it by its number.
+            text = "Press the unnamed \(roleName(role)) numbered \(number) in \(owner)."
+        } else {
+            guard let name = AgentPlan.clean(label, limit: 60), name == label else { return nil }
+            text = "Press the \(roleName(role)) “\(name)” in \(owner)."
+            if let number { text += " You chose number \(number)." }
+        }
         var others = [String]()
         for other in labels where other != label && !others.contains(other) {
             guard let clean = AgentPlan.clean(other, limit: 120), clean == other else { return nil }
@@ -189,8 +215,8 @@ enum AgentWide {
     static func selectionUnchanged(_ card: Selection, _ now: Selection) -> Bool { card == now }
 
     /// The card's decision again on a fresh read, just before the press.
-    static func pressUnchanged(card: Control, now: Control) -> Bool {
-        card == now && press(now) == press(card)
+    static func pressUnchanged(card: Control, now: Control, numbered: Bool = false, web: Bool = false) -> Bool {
+        card == now && press(now, numbered: numbered, web: web) == press(card, numbered: numbered, web: web)
     }
 
     // MARK: Observed effects
@@ -643,6 +669,7 @@ enum AgentWide {
         case .tab: return "AXTab"
         case .popup: return "AXPopUpButton"
         case .link: return "AXLink"
+        case .menuButton: return "AXMenuButton"
         case .field: return "AXTextArea"
         default: return "AX" + role.rawValue
         }

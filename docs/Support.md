@@ -23,6 +23,8 @@ Short forms in the table: **Verified**, **Automated**, **Experimental**, **Not s
 | Guide me through | `proxa.guide.loop` |
 | Email by voice | `proxa.dictation.email` |
 
+| Press web page numbers | `proxa.numbers.web` |
+
 Other switches (Carry on after a switch, Routines, Hint after a pause, Tidy dictated drafts, Meeting commands, Show state in words, Sleep and wake by voice, Always listen for Proxa, Learn my corrections) are listed in `docs/Drive.md`. "Wider actions" is read by the executor (`AgentWideMac.enabled` in `apps/macos/AgentWideNative.swift`, through `ExperimentalFlags.effective`), so it is off whenever Agent is off. "Ask Claude (cloud)" is read by the planner router (`core/CloudGate.swift`, `apps/macos/ClaudePlanner.swift`). Neither has been turned on in a running app. Every row below that says Experimental is automated only unless a note says otherwise.
 
 ## Matrix
@@ -102,6 +104,20 @@ Said in a protected app, every fixed command answers “Proxa does not act in th
 **Meetings, Automated.** Captions use the microphone plus one call app you choose, need local English speech on macOS 26 or later, stop at 15 minutes or 7,500 units, and save no audio. With a call app chosen, captions and the review label lines You (microphone) and Others (call audio, everyone mixed, never told apart). A meeting is stored, encrypted, only if you choose Save, for the time set in Settings (default 90 days), and a call line labelled Others can never run or confirm a command. Not tested with a real call. No live meeting, call app or call audio has been tested (`docs/Meetings.md`, `docs/ManualTests.md` Meetings). The "Live captions" panel is separate and uses a private Core Audio tap of Mac audio excluding Proxa. The same applies to every row.
 
 **Meeting record by voice, Experimental in part.** The Record view has a “Listen for a command” button in every build (no switch, nothing listens until you click it). “Proxa, delete this meeting” only shows Keep and Delete now, and a click deletes. “Proxa, draft the follow-up email” and “Proxa, add those actions to Reminders” need Act on a finished meeting (`proxa.meeting.followup`), which needs Agent and Meeting commands, and they also say so in words unless Carry on after a switch and Wider actions are on (`docs/Meetings.md`). Automated only. Never run with a microphone or a real meeting. The goal tells the agent not to send, and a press on a Send control needs a review card. Composing an email end to end is not proven.
+
+## Numbers on any window
+
+“Proxa, show numbers” and “Proxa, click 14” are fixed commands with no switch for native apps (`docs/Drive.md`, Numbers on any window). Automated only: the selection, order, badge placement, spoken number parsing, expiry, stale refusal and risk decisions are covered by `tests/NumberOverlayTests.swift`. Nothing has been run on a live Accessibility tree or with the badges on screen.
+
+| App | Show numbers | Click a number |
+| --- | --- | --- |
+| Finder | Automated | Automated. Only the short allow-list in `docs/Drive.md` is pressed with no card. Everything else shows a card |
+| Chrome | Automated | Needs `proxa.numbers.web`, always a card |
+| Preview | Automated | Automated |
+| TextEdit and other native apps | Automated | Automated |
+| Notes, Mail, Messages, Calendar, Reminders | Refused (never read) | Refused |
+| Safari | Refused | Refused |
+| Xcode and protected apps | Refused | Refused |
 
 ## What Proxa will not do
 

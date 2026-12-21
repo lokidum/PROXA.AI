@@ -17,6 +17,9 @@ enum AgentStepSource: Equatable, Sendable {
     case person
     /// A fixed command phrase the person said (core/DefaultCommand.swift). Never a model, a screen or a saved routine.
     case spoken
+    /// A press the person asked for by the number on a badge (core/NumberOverlay.swift). Only a press, and only
+    /// the control that number named. `clean` is a plain spoken "click N"; anything else is always reviewed.
+    case numbered(Int, clean: Bool)
     case planner(grounded: Bool, until: ContinuousClock.Instant)
     case routine(RoutineReplay.Ticket)
 }
