@@ -6,7 +6,7 @@
 
 ## The short version
 
-Proxa has no account, no server of its own, no analytics and no crash reporting in this build. A search of the Swift source and build scripts found no analytics, telemetry, crash-reporting or tracking code. Speech recognition is on the Mac. The only network calls the code makes are to a local Ollama model on your own Mac (127.0.0.1) and, when you ask for a manual lesson, a web request for a fixed public manual page.
+Proxa has no account, no server of its own, no analytics and no crash reporting in this build. A search of the Swift source and build scripts found no analytics, telemetry, crash-reporting or tracking code. Speech recognition is on the Mac. The network calls the code makes are to a local Ollama model on your own Mac (127.0.0.1), a web request for a fixed public manual page when you ask for a manual lesson, and, only if you turn on the optional Claude planner and add your own key, one request to Anthropic each time you click Send on a preview (see "The optional Claude feature" below). The Claude planner is off by default.
 
 macOS itself may send its own diagnostics and crash reports under your system settings. Proxa does not control that and nobody has reviewed it.
 
@@ -15,15 +15,16 @@ macOS itself may send its own diagnostics and crash reports under your system se
 - **Speech recognition.** The code requires on-device recognition (`requiresOnDeviceRecognition`). Audio is not sent to a speech service by Proxa.
 - **What you say.** Commands, dictated drafts and meeting speech are held in memory only. Quitting Proxa discards the draft. A short audio buffer may be held in memory, for example up to five seconds for a second reading of a command, and is never saved.
 - **Screen information.** Control names and page labels read through Accessibility are held in memory for the current step. Field contents are never collected. Labels containing digits, addresses, paths or very long text are blanked before the planner sees them.
+- **Wider actions.** With "Wider actions" on, text Proxa types into a field, a menu path or a shortcut is shown on a review card and written straight into the other app. Proxa keeps none of it, and if the Claude planner is used, text Proxa typed earlier is replaced by its length in what is sent (`core/CloudRequest.swift`). Typed text containing an at sign, a link, six digits in a row or words such as pin, password, secret or token is refused (`core/AgentWide.swift`).
 - **Meeting captions.** No audio file is saved. The transcript and summary exist only while the review is open. Stop discards the session. Nothing is saved to disk unless you choose Export Markdown, which writes a plain, unencrypted file where you choose. "Save" in the meeting record only holds a copy in memory.
-- **The local model.** Planning uses the Apple on-device model first, then Ollama on 127.0.0.1:11434. The loopback client accepts only that address. Ollama models marked remote, and any model name containing "cloud", are refused for planning and for tidying dictation. Ollama itself is not part of Proxa. What it logs is up to your Ollama install. If you choose "Tidy dictated drafts", your dictated words go to that local model.
+- **The local model.** Planning uses the Apple on-device model first, then Ollama on 127.0.0.1:11434. The loopback client accepts only that address. Ollama models marked remote, and any model name containing "cloud", are refused for planning and for tidying dictation (`OllamaPlanner.validName`, `apps/macos/DictationFormatter.swift`). Ollama itself is not part of Proxa. What it logs is up to your Ollama install. If you choose "Tidy dictated drafts", your dictated words go to that local model.
 
 ## What is stored, and where
 
 | What | Where | Notes |
 | --- | --- | --- |
 | Encrypted memory | `~/Library/Application Support/co.nunik.proxa.local/memory/memory.bin` | Holds only what you put there: snippets, saved routines, per-app corrections (wrong spelling, right spelling, app identifier, never the sentence) and five preferences (speech pace, lesson voice, dock side, caption size, coaching hints). AES-GCM, key in the Keychain, folder mode 0700, file mode 0600. Caps: 200 corrections, 100 snippets. |
-| Saved spellings (Dictionary) | `vocabulary.json` in the same folder | **Plain text, not encrypted.** The save screen says "Save as plain text on this Mac". Up to 100 entries. Spellings marked "This session" are not written. |
+| Saved spellings (Dictionary) | `vocabulary.json` in the `co.nunik.proxa.local` folder, beside the `memory` folder | **Plain text, not encrypted.** The save screen says "Save as plain text on this Mac". Up to 100 entries. Spellings marked "This session" are not written. |
 | Activity history | Proxa's preferences | On by default. Fixed action names and dates only (for example "Text added to draft"), up to 2,000 entries for seven days. Settings has a switch ("Keep seven days of activity"), individual removal and Clear history. |
 | Preferences | Proxa's preferences | Settings, experimental switches, window position. |
 | Exports | Where you save them | Plain text. Not encrypted. |
@@ -34,8 +35,8 @@ The key location depends on how the build is signed. An ad hoc build uses the le
 
 ## See, export and delete
 
-- **Memory.** Settings, Always on, "What Proxa remembers" shows counts. **Export…** writes readable JSON of the saved items, with no key or draft text. **Forget everything** deletes the memory file and its key after a confirmation, and cannot be undone. With "Learn my corrections" on you can also say "Proxa, forget everything", which opens a click-only card with Cancel as the default.
-- **Spellings.** The Dictionary page lists them, removes one or clears all. Forget everything does not touch them.
+- **Memory.** Settings, Always on, "What Proxa remembers" shows counts. **Export…** writes readable JSON of the saved items, with no key or draft text. **Forget everything** is a Settings button that needs no switch. It deletes the memory file and its key after a confirmation, and cannot be undone. Only when the experimental switch "Learn my corrections" (`proxa.memory.learn`) is on can you also say "Proxa, forget everything" to Drive, which opens a click-only card with Cancel as the default. A meeting, or text on screen, cannot ask for it.
+- **Spellings.** The Dictionary page lists them, removes one or clears all. Forget everything does not touch them. They are plain text, and moving them into the encrypted file is an open item (`docs/Security.md`, section 5).
 - **Activity history.** The History page lists, removes one or clears all. Turning the switch off clears it.
 - **Meetings.** The record view has Export Markdown and Delete (two clicks).
 - **Everything.** Deleting the folder `co.nunik.proxa.local` in Application Support and Proxa's preferences removes what Proxa stores. A secure erase is not done, and Time Machine or Spotlight copies were not reviewed.
@@ -49,7 +50,7 @@ The key location depends on how the build is signed. An ad hoc build uses the le
 | Accessibility | Read control names and act in other apps. It is the permission that lets Proxa press and type, so it is never silently granted. | Proxa cannot see or act in other apps. |
 | Screen Recording (optional) | Only for "Read creative app controls visually": a bounded crop of one supported toolbar, read locally, no image kept. Off by default. | Proxa uses Accessibility names only. |
 | System audio capture | The Info.plist text: "Transcribe the selected meeting app or, when you start live captions, all Mac audio including calls and notifications. Speech stays on this Mac." Used only when you start Meeting or Live captions. | No meeting or Mac-audio captions. |
-| Login item (optional) | "Open Proxa at login", off by default. | Proxa opens only when you start it. |
+| Login item (optional) | "Open Proxa at login", off by default. It is offered once on the Welcome card in first-run setup, with a Skip, and it has a switch in Settings, Always on. Neither needs an experimental switch. Nothing is registered until you press the button or the switch. | Proxa opens only when you start it. |
 
 ## Network use in this build
 
@@ -57,20 +58,20 @@ The key location depends on how the build is signed. An ad hoc build uses the le
 2. An HTTPS GET for a fixed public manual chapter (for example docs.blender.org, manual.audacityteam.org, help.libreoffice.org, code.visualstudio.com) when you ask Proxa to find a manual. It carries no cookie or text of yours, but the publisher can see the chapter requested and your IP address. The host list is in `docs/SBOM.md`.
 3. Links Proxa opens in Chrome on your request (a Google search, a Canva page). Google and Canva then apply their own policies. Do not include private information in a search.
 4. Links that open System Settings.
+5. Optional: an HTTPS POST to `api.anthropic.com` for the Claude planner, described below. Off by default.
 
-## The optional Claude feature (not in this build)
+## The optional Claude feature
 
-This tree has no cloud planner, no Claude code and no place to store a key. Everything below is conditional and describes the design on the separate `cloud-adapter` branch (`docs/Security.md` there, section 4.9). It must be checked again before it ships, and the first run with a real key has not been done.
+The Claude planner is in this build (`core/CloudGate.swift`, `core/CloudRequest.swift`, `apps/macos/ClaudePlanner.swift`, `apps/macos/CloudPreviewCard.swift`). It is off by default and does nothing until you turn it on, add your own key, and click Send on a preview. The first run with a real key has not been done, and nobody has watched its network traffic.
 
-**If the optional cloud planner is included in your build and you turn it on and add your own key:**
-
-- It is off by default, needs the Agent switch, and asks for confirmation when turned on. The key is kept in the Keychain.
-- Proxa asks Claude only when no local planner is ready, or when you say "use Claude for this". A separate "never" setting overrides everything. It is not used for dictation, meetings or Guide, and not in protected apps or during a meeting.
-- **What is sent, to whom:** to Anthropic at `api.anthropic.com`, per request: your spoken goal; for each control on screen its number, kind, enabled and focused state and its label if it has one; up to ten earlier steps and their outcomes; short menu and shortcut notes for the app; and Proxa's fixed instructions. Not sent: screenshots, audio, what is typed in fields, file contents.
-- **Preview:** every request first shows a card with the exact redacted text, with Send and Cancel (Cancel is the default). Send works only from a real mouse click. Speech, the keyboard and an Accessibility press do not send. Each step shows a new card.
-- **What masking catches:** email addresses, phone numbers and digit runs of 8 or more, key and token shapes, URL query strings, fragments and passwords, and file paths reduced to the file name.
-- **What masking does not catch:** it matches patterns, not meaning. A name, address, health detail, amount or any other free text in your goal or a label is sent as written. Short numbers, numbers written as words, and keys in unusual shapes can pass. A file name can itself be sensitive. Read the card.
-- Anthropic then handles the request under its own terms and retention, which Proxa cannot change.
+- **How it is turned on.** The Agent switch must be on. Then turn on "Ask Claude (cloud)" in Settings under Experimental (`proxa.planner.cloud`), which shows a confirmation sheet, and paste your own Anthropic API key into the Cloud planner section. The key goes straight into the Keychain and is never shown again. "Never use the cloud" (`proxa.planner.cloud.never`) beats everything, including a spoken "use Claude for this".
+- **When Proxa asks Claude.** Only for the agent's next step, and only when no local planner is ready or when you say "Proxa, use Claude for this". Not for dictation, meetings or Guide. Not during a meeting, not in a protected app, and a private browser window is never read, so none reaches it.
+- **What is sent, to whom.** To Anthropic at `api.anthropic.com`, per request: your spoken goal; for each control on screen its number, kind, enabled and focused state and its label if it has one; up to ten earlier steps and their outcomes, with text Proxa typed earlier replaced by its length; short menu and shortcut notes for the app; and Proxa's fixed instructions. Not sent: screenshots, audio, what is typed in fields, file contents. The key is sent in one header only.
+- **Preview.** Every request first shows a card, "Send to Claude?", with the exact redacted text and two buttons, Cancel (the default) and Send. The card is hidden from screen sharing. Send is disabled for the first 0.8 seconds and works only from a real mouse press and release on the button. Speech, the keyboard and an Accessibility press do not send. Each step shows a new card. This means a person who cannot use a mouse cannot use the Claude planner, which is a cost of the design and was not tested with real users.
+- **What masking catches.** Email addresses, phone numbers and other digit runs of 8 or more, key and token shapes, IP and MAC addresses, URL query strings, fragments and passwords, and file paths under your home folder, which are reduced to the file name.
+- **What masking does not catch.** It matches patterns, not meaning. A name, address, health detail, amount or any other free text in your goal or a label is sent as written, as are the names of the front app, window and files. Short numbers, numbers written as words, and keys in unusual shapes can pass. Read the card.
+- **Network behaviour.** One attempt, a 12 second limit, no retry. The request ignores system proxies. The User-Agent is the fixed word "Proxa". Anthropic also sees your IP address, as any web request does. If the model you named cannot answer, the service may answer with a different Claude model, and the card says so.
+- **After it leaves.** Anthropic then handles the request under its own terms and retention, which Proxa cannot change. Proxa logs nothing from the reply, and the reply can only propose one step from Proxa's fixed list, which still goes through the usual checks and review cards.
 
 ## Children, sharing and law
 

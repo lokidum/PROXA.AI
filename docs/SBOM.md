@@ -43,31 +43,31 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 
 | Framework | Files importing it |
 | --- | ---: |
-| AVFoundation | 22 |
+| AVFoundation | 23 |
 | AVKit | 1 |
 | Accelerate | 1 |
-| AppKit | 76 |
-| Carbon | 42 |
+| AppKit | 85 |
+| Carbon | 48 |
 | Cocoa | 22 |
-| Combine | 1 |
+| Combine | 2 |
 | CoreAudio | 1 |
 | CoreGraphics | 5 |
 | CoreImage | 1 |
 | CryptoKit | 3 |
 | Darwin | 7 |
-| Foundation | 109 |
+| Foundation | 141 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
 | Network | 1 |
-| Observation | 3 |
+| Observation | 5 |
 | PDFKit | 1 |
 | QuartzCore | 1 |
 | ScreenCaptureKit | 1 |
-| Security | 7 |
+| Security | 8 |
 | ServiceManagement | 1 |
-| Speech | 5 |
-| SwiftUI | 51 |
-| UniformTypeIdentifiers | 4 |
+| Speech | 6 |
+| SwiftUI | 54 |
+| UniformTypeIdentifiers | 5 |
 | Vision | 2 |
 | os | 1 |
 
@@ -77,11 +77,12 @@ No model weight is stored in this repository or bundled in the app. Each row is 
 
 | Model or engine | Where named | How it is obtained | Licence known from this repository |
 | --- | --- | --- | --- |
-| Ollama `llama3.2:3b` (a string in a name validation test, never loaded) | `tools/AgentLoopCheck.swift:357` | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
+| Ollama `llama3.2:3b` (named in a developer comparison tool only, never loaded by the app) | `tests/ExperimentalTests.swift:100`, `tests/ExperimentalTests.swift:112`, `tests/ExperimentalTests.swift:114`, `tools/AgentLoopCheck.swift:1085` | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
+| Ollama `mistral:7b` (named in a developer comparison tool only, never loaded by the app) | `tools/ModelPickerCheck.swift:19`, `tools/ModelPickerCheck.swift:23` | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Ollama `qwen3.5:4b` (named in a developer comparison tool only, never loaded by the app) | `tools/ModelComparison.swift:69`, `tools/QwenProbe.swift:105`, `tools/QwenProbe.swift:114`, `tools/QwenProbe.swift:5` and 2 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | Apache 2.0 for the 4B card per `docs/Intelligence.md`; the distributed artefact is not reviewed |
-| Ollama `qwen3:8b` (the default plan loop planner, `OllamaPlanner.fallback`) | `apps/macos/Planner.swift:96`, `tools/AgentLoopCheck.swift:356`, `tools/AgentLoopCheck.swift:358`, `tools/AgentLoopCheck.swift:362` and 5 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
+| Ollama `qwen3:8b` (the default plan loop planner, `OllamaPlanner.fallback`) | `apps/macos/Planner.swift:96`, `core/LocalModels.swift:44`, `core/LocalModels.swift:46`, `tests/ExperimentalTests.swift:105` and 19 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Apple on-device language model (`FoundationModels`, `SystemLanguageModel.default`) | `apps/macos/DictationFormatter.swift`, `apps/macos/LocalTutor.swift`, `apps/macos/MeetingAssistant.swift`, `apps/macos/Planner.swift` and 3 more | part of macOS 26 and later, used when available | Apple's macOS terms, not redistributed |
-| Apple speech recognition, on-device only (`SFSpeechRecognizer`, `SpeechTranscriber`, `DictationTranscriber`) | `apps/macos/Console.swift`, `apps/macos/LocalTranscriber.swift`, `apps/macos/SpeechFixture.swift`, `apps/macos/Voice.swift` | system models, no download requested by Proxa | Apple's macOS terms |
+| Apple speech recognition, on-device only (`SFSpeechRecognizer`, `SpeechTranscriber`, `DictationTranscriber`) | `apps/macos/Console.swift`, `apps/macos/LocalTranscriber.swift`, `apps/macos/SpeechFixture.swift`, `apps/macos/Voice.swift` and 1 more | system models, no download requested by Proxa | Apple's macOS terms |
 | Apple Vision text recognition (`VNRecognizeTextRequest`) | `apps/macos/ImageReader.swift`, `apps/macos/LearningScreen.swift` | part of macOS | Apple's macOS terms |
 | macOS system voices `Karen`, `Samantha` (`say`, build time only) | `build.sh` | already on the build Mac, used to render three short check phrases into the bundle | Apple's macOS terms |
 
@@ -94,8 +95,8 @@ Model references in `docs/Intelligence.md` that no code uses yet:
 
 | Item | Referenced in | Notes |
 | --- | --- | --- |
-| Ollama server | `apps/macos/LoopbackHTTP.swift`, `apps/macos/Planner.swift` | not bundled and not installed by Proxa. Reached only at `http://127.0.0.1:11434` through `LoopbackHTTP`. Its own licence is not stated in this repository |
-| Claude API (`api.anthropic.com`) | `apps/macos/ClaudePlanner.swift`, `apps/macos/CloudTransport.swift`, `core/CloudRequest.swift` | optional cloud planner, off by default. No SDK or package is used: one HTTPS POST to the fixed URL `https://api.anthropic.com/v1/messages` with `anthropic-version` 2026-10-21, only after a click on a preview card each time. The person supplies their own key, kept in the Keychain. Anthropic's terms and data handling apply to what is sent. See `docs/Security.md` 4.11 |
+| Ollama server | `apps/macos/ExperimentalSettings.swift`, `apps/macos/LoopbackHTTP.swift`, `apps/macos/Planner.swift` | not bundled and not installed by Proxa. Reached only at `http://127.0.0.1:11434` through `LoopbackHTTP`. Its own licence is not stated in this repository |
+| Claude API (`api.anthropic.com`) | `apps/macos/ClaudePlanner.swift`, `apps/macos/CloudSettings.swift`, `apps/macos/CloudTransport.swift`, `core/CloudRequest.swift` | optional cloud planner, off by default. No SDK or package is used: one HTTPS POST to a fixed URL, only after a click on a preview card each time. The person supplies their own key, kept in the Keychain. Anthropic's terms and data handling apply to what is sent. See `docs/Security.md` 4.11 |
 | `swiftc`, `codesign`, `iconutil`, `say`, `plutil`, `security` | `build.sh` | Xcode and macOS tools on the build Mac |
 | fontTools 4.69.1 | `ThirdPartyNotices.txt` | used once, outside this repository, to outline the wordmark. Not a dependency of any script here |
 | GitHub Actions `actions/checkout@v4`, `macos-15` runner | `.github/workflows/mac.yml` | CI only |
@@ -106,6 +107,7 @@ Public manuals and sites the app reads on request or opens in Chrome. Their cont
 
 | Host | Named in |
 | --- | --- |
+| api.anthropic.com | `core/CloudRequest.swift` |
 | code.visualstudio.com | `core/PublisherGuide.swift` |
 | docs.blender.org | `apps/macos/PublisherManual.swift`, `core/ChapterIndex.swift`, `core/PublisherChapter.swift`, `core/PublisherGuide.swift` |
 | help.libreoffice.org | `core/PublisherGuide.swift` |
@@ -120,6 +122,8 @@ Public manuals and sites the app reads on request or opens in Chrome. Their cont
 ## 7. Open items
 
 - viewinspector 0.10.5: test-only package with no licence text in this repository. Not shipped, so no bundle notice is required, but confirm its licence (upstream is believed to be MIT) before any source release.
+- Ollama model `llama3.2:3b`: licence of the weights is not stated in this repository. Record the publisher, licence and pinned digest before recommending it to anyone.
+- Ollama model `mistral:7b`: licence of the weights is not stated in this repository. Record the publisher, licence and pinned digest before recommending it to anyone.
 - Ollama model `qwen3.5:4b`: only the upstream 4B card is cited. Review the exact artefact and its digest before any pack is distributed.
 - Ollama model `qwen3:8b`: licence of the weights is not stated in this repository. Record the publisher, licence and pinned digest before recommending it to anyone.
 - Ollama (runtime the person installs): licence not stated in this repository. It is not distributed with Proxa.

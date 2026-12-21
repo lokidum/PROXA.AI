@@ -2,6 +2,18 @@
 
 21 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
+## Unattended session | main at a41f0a8 plus the wrap-up documents | not released, not installed
+
+21 December 2026. This entry records the state of `main` after one long session in which nobody was at the Mac. It is not a build that was released or installed. The installed app is untouched and the version constant is unchanged: `apps/macos/Info.plist` still says 0.119.2, build 127. The commit that adds this entry changes documents, `tools/sbom.sh` and one line of `test.sh`. It changes no Swift file.
+
+What landed on `main` in the session, each checked only by automated checks: app-aware dictation with a 40 case formats suite, overrides and snippets; planner packs, follow-up answers and risk wording; the always-on foundations, an encrypted memory store and a login item offer; the release checks (injection suite, Stop matrix, log hygiene, threat model, software bill of materials); the meetings core and meeting panel; the guide loop; presence states; loop continuity and routines; the Experimental Settings switches and the local model picker; the wake gate logic, where the native listener is a stub, and memory learning; wider actions (press, menus, shortcuts, typing) behind `proxa.agent.act.wide`; and the optional Claude planner behind `proxa.planner.cloud`. Every one of these switches is off by default.
+
+This commit also corrects `docs/Security.md` (saved spellings are plain text in `vocabulary.json` and seven days of activity labels sit in preferences, so the encrypted memory file is not the only store), brings the support, privacy, accessibility and first-run documents up to date with wider actions and the cloud planner, makes `tools/sbom.sh` regenerate the Claude API row so `docs/SBOM.md` can be rebuilt without losing it, adds `tools/sbom.sh --check` as the last line of `test.sh`, and puts a hands-on order at the top of `docs/ManualTests.md`.
+
+Checks on this tree: `./test.sh` exited 0 with 17014 core checks passed, 40 dictation format cases with 0 protected-token changes, 72 injection fixtures with 0 unrequested actions, 846 Stop matrix cases, 6006 wake gate utterances with 0 false wakes and 0 missed, the cloud planner check, log hygiene over 302 Swift files with 0 unlisted log calls, and "SBOM current". `./build.sh` to a new path exited 0. `codesign --verify --strict` reported the bundle valid and satisfying its designated requirement, and `Proxa --smoke` exited 0. The signature is ad hoc. The build was not launched as a user would, and the installed app was not run or replaced.
+
+Not done: no microphone, Accessibility, real app or network use was involved in any of this, so none of the features above has a live result. The score is unchanged (`docs/Readiness.md`, "Unattended build session"). The hands-on list is `docs/ManualTests.md`, "Start here when you are back".
+
 ## Build 127 | Spotlight path recovery
 
 A live file lookup exposed a gap in the synthetic checks. Spotlight found the generated file and its same-named folder, but the query-level accessor returned no paths for either result. Proxa now asks each NSMetadataItem for its path. An incomplete path set still fails closed. File ownership, path, viewer, alias, executable and on-disk identity checks are unchanged.
