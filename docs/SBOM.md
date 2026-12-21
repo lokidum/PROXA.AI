@@ -67,7 +67,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | Security | 8 |
 | ServiceManagement | 1 |
 | Speech | 6 |
-| SwiftUI | 55 |
+| SwiftUI | 56 |
 | UniformTypeIdentifiers | 5 |
 | Vision | 2 |
 | os | 1 |
