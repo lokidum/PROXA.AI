@@ -4,8 +4,17 @@ import Foundation
 /// Literal content never enters the command router again.
 enum DriveDraftEdit: Equatable {
     case add(String), replace(String), replaceWords(Int,String), change(Vocabulary.Entry), undo, redo, invalid
+    /// "Insert my signature" adds a saved snippet to the draft. "Save this as snippet name" saves the draft.
+    case insertSnippet(String), saveSnippet(String)
 
     static func parse(_ command: String) -> Self? {
+        if let snippet = SnippetCommand.parse(command) {
+            switch snippet {
+            case .insert(let name): return .insertSnippet(name)
+            case .save(let name): return .saveSnippet(name)
+            case .invalid: return .invalid
+            }
+        }
         let text = command.trimmingCharacters(in: .whitespaces)
         let lower = text.lowercased()
         let prefixes = ["add to draft", "make a note", "replace last phrase", "replace last", "replace the last", "change", "undo draft", "redo draft", "restore draft"]

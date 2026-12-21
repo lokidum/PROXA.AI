@@ -52,6 +52,16 @@ import Foundation
             }
             event = .edited
             message = "Draft corrected"
+        case .insertSnippet(let name):
+            let added = DraftSnippets.insert(name, into:updated, from:MemorySnippetSource.shared)
+            guard let next = added.draft else { feedback(added.message); return }
+            updated = next
+            event = .added
+            message = added.message
+        case .saveSnippet(let name):
+            let saved = DraftSnippets.save(name, draft:updated, to:MemorySnippetSource.shared)
+            feedback(saved.message, success:saved.saved)
+            return
         case .undo, .redo:
             let redo = edit == .redo
             guard let history = driveDraftHistory, history.revision == model.revision,

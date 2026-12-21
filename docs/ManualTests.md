@@ -52,6 +52,22 @@ Also try, in Mail: “as a message, um tell Sam it is fine” (message format), 
 
 A pass is the right shape for each row, every number, name, link and quote unchanged, “Proxa, show wordings” offering the spoken words, “Proxa, undo draft” removing the phrase, and a median of under 1.5 seconds from speech end to text. If the field label is not read (some web fields expose no label) the result falls back to clean prose, which is acceptable. Record any app where the format was wrong.
 
+Spoken overrides, in Mail then in Notes (each should be checked by reading the draft, then “Proxa, show wordings”):
+
+| Say | Pass |
+| --- | --- |
+| “Proxa, make a note, um we can’t make it on 5 May, more formal” | Draft reads “We cannot make it on 5 May”, the 5 May unchanged, and show wordings lists the full spoken words first |
+| “Proxa, make a note, basically I think we should go home, shorter” | Draft reads “We should go home” |
+| “Proxa, make a note, organize the color scheme for 3 centers, Australian spelling” | Draft reads “Organise the colour scheme for 3 centres” |
+| “Proxa, make a note, the days are getting shorter” | Words unchanged, no style applied |
+| In Terminal, “Proxa, make a note, ls dash la, shorter” | Words exactly as heard |
+
+Vocabulary: first say “Proxa, teach new nick as Nunik”. Then, in Notes, “Proxa, make a note, um ask new nick about order 4471”. Pass is “Ask Nunik about order 4471”, the number unchanged.
+
+Snippets (needs the memory file, so run a normal launch): in Notes, say “Proxa, make a note, Kind regards Alex” then “Proxa, save this as snippet signature”. Pass is “Saved as snippet”. Clear the draft, then say “Proxa, insert my signature”. Pass is “Kind regards Alex” added to the draft, and “Proxa, undo draft” removes it. Say “Proxa, insert my lunch order”. Pass is “I don’t have a snippet called that” and no change. Dictating, wordings and the rewrite must never save a snippet.
+
+Insert key (`defaults write <app id> proxa.dictation.insert -bool true`): the decision logic is covered by automated tests, but there is no native hook yet, so nothing can be tried by hand. When the verified insertion supports each app, check Mail, Messages, Notes, a Chrome text box (for example a Gmail compose body) and a Canva text box in turn. Say “Proxa, insert it”, expect the review and the shaped draft in the field that was focused when you began to speak, then say “Proxa, undo that” and expect it removed, and “Proxa, use what I said” and expect the heard words. Pass for each app: the field changed between speaking and asking refuses and writes nothing, and the Send button, Return key and Enter key are never pressed. Send is never pressed by Proxa in any of these apps, so in Mail and Messages confirm the message is still unsent afterwards. Switch the key off again with `defaults delete <app id> proxa.dictation.insert`.
+
 Optional: `defaults write <app id> proxa.dictation.rewrite -bool true`, then repeat the Mail row. Pass is a tidy rewrite within two seconds that keeps every number and name, or the plain shaped text when the model is off, slow or changes a fact. Switch it off again afterwards.
 
 ## Always on and memory
