@@ -11,20 +11,10 @@ import Carbon
         let extent:Double?
     }
 
+    /// The decision is core/AgentReach.scrollDestination: top, bottom, a line, a page or points.
     private static func destination(_ direction:String, _ amount:AgentStep.Argument,
-                                    value:Double, extent:Double?) -> Double? {
-        guard (0...1).contains(value), ["up","down","left","right"].contains(direction) else { return nil }
-        let target:Double
-        switch amount {
-        case .word("top") where direction == "up": target = 0
-        case .word("bottom") where direction == "down": target = 1
-        case .number(let points):
-            guard (1...4096).contains(points), let extent, extent.isFinite, extent > 0 else { return nil }
-            let sign = direction == "up" || direction == "left" ? -1.0 : 1.0
-            target = min(1,max(0,value + sign * Double(points) / extent))
-        default: return nil
-        }
-        return target == value ? nil : target
+                                    value:Double, extent:Double?, viewport:Double? = nil) -> Double? {
+        AgentReach.scrollDestination(direction,amount,value:value,extent:extent,viewport:viewport)
     }
 
     private static func sample(_ node:AXUIElement, origin:AppIdentity, onset:GuideOnset,
@@ -106,7 +96,8 @@ import Carbon
             try? sample(node,origin:origin,onset:onset,binding:binding,vertical:vertical,measure:measure)
         }
         guard live(), let before = read(),
-              let target = destination(direction,step.arguments[2],value:before.value,extent:before.extent),
+              let target = destination(direction,step.arguments[2],value:before.value,extent:before.extent,
+                                      viewport:vertical ? before.frame.height : before.frame.width),
               live() else { return nil }
         let status = AXUIElementSetAttributeValue(before.bar,"AXValue" as CFString,NSNumber(value:target))
         guard status == .success else { return false }
@@ -129,5 +120,8 @@ import Carbon
         precondition(destination("up",.word("top"),value:0,extent:nil) == nil)
         precondition(destination("left",.word("bottom"),value:0.3,extent:nil) == nil)
         precondition(destination("down",.number(20),value:.nan,extent:100) == nil)
+        precondition(abs((destination("down",.word("line"),value:0.5,extent:400) ?? 0) - 0.6) < 1e-9)
+        precondition(abs((destination("down",.word("page"),value:0,extent:1000,viewport:500) ?? 0) - 0.45) < 1e-9)
+        precondition(destination("down",.word("page"),value:0,extent:1000,viewport:nil) == nil)
     }
 }

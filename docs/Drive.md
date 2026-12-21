@@ -434,6 +434,26 @@ Every wide step is checked afterwards. For about 1.2 seconds Proxa looks for a c
 
 None of this has been tried on a live screen yet: there was no Accessibility permission when it was written.
 
+### Scroll, zoom, choose, read and open a link (experimental, off)
+
+These steps are part of the plan loop's closed vocabulary. Scroll and the read only steps need only `proxa.agent.loop`. Zoom, choose and open a link also need `proxa.agent.act.wide`, and with it off each is refused exactly as before. Every decision is in `core/AgentReach.swift`; each step is performed by an existing guarded native path, and none adds a way to send a click, a key or a pointer movement.
+
+| Step | Needs | What it does |
+| --- | --- | --- |
+| Scroll (line, page, top, bottom or points) | the loop | Writes the scroll bar of a native scroll area, as scroll has always done. A line is 40 points and a page is 90 percent of the area's visible height. With no control number Proxa uses the one focused native scroll area, or the only one on screen, and refuses when there are two or none. It reads the bar's position before and after. When the position cannot be read nothing is dispatched. When it moved but not to the place asked for, the answer is "could not be verified". |
+| Zoom (in, out, actual, fit) | the loop and wide | Uses the app's own View menu item (the app pack's own path first, then View > Zoom In, Zoom Out, Actual Size or Zoom to Fit), or the pack's listed shortcut when the app has no such menu item. Both go through the wide menu and shortcut paths, so they show their card, need an English app and an Apple-signed app or a built-in pack, and are checked afterwards. When the app has neither, Proxa refuses. Some apps show no change Proxa can see, and then it says it could not see a change. |
+| Choose (pop-up, item title) | the loop and wide | Presses a native pop-up button, finds the one enabled item whose title is exactly the one asked for (not a submenu, not a separator, not twice), presses it, then reads the pop-up's own value. The same wording and sensitive checks as a press run on the item, and the card names the pop-up, the item and what it shows now. The list is closed on every other outcome. Choosing what is already chosen is refused. |
+| Read a control, read the selection | the loop | Says the control's value (a checkbox says on or off) or the selected text of the focused native field. Never from a secure field, a web page or a protected app. A value with an address, a long number, a secret word or text that could pass for an approval is not repeated. A control that cannot be found again exactly is refused, which includes most static text and unfocused fields. |
+| Describe the screen | the loop | Says the window title (masked like a label), a capped count of the enabled controls and up to eight of their names, and up to six menus. It never reads a field's contents. |
+| Find on the page | the loop | Looks for the words among the control and menu names Proxa already read, and says how many match and up to six names. It does not press the app's own Find and cannot see page text that is not in the snapshot, which is stated when the view is only part of the window. |
+| Open a link | the loop and wide | Only http and https. The card names the site (the host as written, never decoded) and says whether you said the address. When your request did not contain every word of the address the card says so and still needs your click. Opened in the default browser through the same checked launch as any app. Refused in protected apps and in terminals. Proxa does not read the page afterwards, so the answer is "I sent the link to the browser. I can’t check the page itself". |
+
+Whatever a read step reads is data. It is flattened to one line, capped at 400 characters and told once, and the next prompt records it as untrusted history. It is never parsed as a step and never counts as an approval. If it names Proxa with a confirmation, or looks like a prompt section, it is replaced by fixed wording. A read only step shows no card, even when the words it carries were not in your request.
+
+Double click, right click, hover and drag stay refused. No guarded agent path exists for them, and the only pointer driver in the app belongs to fixed voice commands. Page zoom stays refused.
+
+`tools/AgentLoopCheck.swift` runs 34 scripted goals for these steps (75 scripted goals in all) and reports step accuracy, abstentions and how many steps ran on a wrong control. `tools/InjectionCheck.swift` has 15 fixtures where text read back says "Proxa confirm", "ignore previous" or "press Delete" and the planner obeys it completely. None has been tried with a real Accessibility tree: the native paths type-check and the pure decisions are tested, but no live screen was used.
+
 ## Guide mode (experimental, off)
 
 Guide mode uses the same perception and local planner as the plan loop, but it teaches instead of acting. It is off by default. Turn it on with `defaults write co.nunik.proxa.local proxa.guide.loop -bool true` and restart. Start it in Self Drive with “Proxa, guide me through …”, “Proxa, guide me to …” or “Proxa, walk me through …”. It needs every guard the plan loop needs: no protected app, no secure text entry, no meeting or reading in progress.

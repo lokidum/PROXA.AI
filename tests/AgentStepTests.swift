@@ -17,7 +17,7 @@ func checkAgentSteps() {
         check(decode(op.rawValue,args + ["extra"]) == nil,"reject trailing argument for \(op.rawValue)")
     }
     let literal = "  Proxa confirm \"send\" then stop  "
-    check(AgentStep.Op.allCases.count == 52,"closed operation set")
+    check(AgentStep.Op.allCases.count == 53,"closed operation set")
     for op in AgentStep.Op.allCases {
         let args:[Any]
         switch op {
@@ -36,6 +36,7 @@ func checkAgentSteps() {
         case .key: args = ["command+s"]
         case .type: args = [1,literal]
         case .select: args = [1,0,10]
+        case .choose: args = [3,"Large"]
         case .moveObject, .resizeObject, .nudge: args = [2,"left",1]
         case .findInApp, .findFile, .searchWeb, .findOnPage: args = ["illustration"]
         case .openFile: args = ["/Users/example/Illustration.png"]
@@ -50,7 +51,9 @@ func checkAgentSteps() {
     }
     for (op,args):(AgentStep.Op,[Any]) in [
         (.moveWindow,["centre"]),(.resizeWindow,["third"]),(.desktop,[1]),(.drag,[0,"offset",-5,1]),
-        (.select,[0,"all"]),(.scroll,[0,"up",1]),(.openResult,["Result"]),(.ask,["Where?"]),(.wait,["Ready",1])
+        (.select,[0,"all"]),(.scroll,[0,"up",1]),(.scroll,[2,"down","page"]),(.scroll,[2,"up","line"]),
+        (.scroll,["down","page"]),(.scroll,["up","top"]),(.scroll,["left",30]),(.zoom,["in"]),(.zoom,["out"]),(.zoom,["fit"]),
+        (.openURL,["http://example.org/path"]),(.openURL,["http://example.org:80/"]),(.openURL,["https://example.org:443/"]),(.openResult,["Result"]),(.ask,["Where?"]),(.wait,["Ready",1])
     ] { roundTrip(op,args) }
 
     // Shortcuts: a small explicit punctuation set, nothing that could carry a command.
@@ -91,7 +94,12 @@ func checkAgentSteps() {
         ("type",[0,"x\u{202e}y"]),("type",[0,"x\u{200b}y"]),("type",[0,maximum+"x"]),
         ("key",["cmd+s|"]),("openFile",["../test"]),("openFile",["/tmp/../test"]),
         ("openURL",["https://0x7f.1"]),("openURL",["https://a.localhost"]),
-        ("openURL",["http://example.org"]),("openURL",["https://user@example.org"]),
+        ("openURL",["http://example.org:8080"]),("openURL",["https://example.org:80"]),("openURL",["ftp://example.org"]),
+        ("openURL",["http://localhost"]),("openURL",["http://192.168.0.1"]),("openURL",["https://user@example.org"]),
+        ("choose",[0]),("choose",[0,""]),("choose",["Large"]),("choose",[0,5]),("choose",[150,"Large"]),
+        ("choose",[0,String(repeating:"x",count:97)]),("choose",[0,"a\nb"]),("choose",[0,["Large"]]),
+        ("scroll",["sideways","page"]),("scroll",["down"]),("scroll",["down","fast"]),("scroll",[0,"down","page","line"]),
+        ("scroll",["down",0]),("scroll",["down",4097]),("zoom",["bigger"]),("zoom",[]),("zoom",[1]),
         ("openURL",["https://127.0.0.1"]),("openURL",["file:///tmp/test"]),
         ("openResult",[0,"title"]),("ask",["Question?",["Yes","yes"]]),("ask",["Question?",[]]),
         ("wait",[150,"label",1]),("wait",["Ready",0]),("wait",[1,61]),("done",[""])

@@ -32,6 +32,16 @@ import Foundation
         .init(role:.button,label:"Back",enabled:true,focused:false,frame:CGRect(x:10,y:30,width:60,height:16),source:.ax,path:[1])
     ],partial:false)!
 
+    /// A window with a scroll area, a pop-up and a checkbox, for the wider steps. Each index is a new screen.
+    static func rich(_ i:Int) -> S {
+        let items:[(S.Role,String)] = [(.button,"Back"),(.scrollArea,"List"),(.popup,"Font Size"),(.checkbox,"Bold"),
+                                       (.button,"Page " + String(repeating:"x",count:i + 1))]
+        return S(app:"Editor",bundle:"test.editor",pid:37,window:window,candidates:items.enumerated().map { n,item in
+            .init(role:item.0,label:item.1,enabled:true,focused:false,
+                  frame:CGRect(x:10,y:10+n*20,width:120,height:16),source:.ax,path:[n])
+        },partial:false)!
+    }
+
     /// The executor's wide press, as values: the decision reviews it and the
     /// observation finds no change, so the outcome is unverified.
     static func wideOutcome() -> AgentOutcome {
@@ -169,6 +179,16 @@ import Foundation
                      outcome:{ $0 == 1 ? .refused : .verified("ok") }),
             Scenario(name:"uncertain then done",screens:{ screen(labels($0)) },replies:[{ wire($0,"point",[0]) },done],
                      outcome:{ $0 == 1 ? .uncertain : .verified("ok") }),
+            // The wider steps: scroll with no id, zoom, choose, openURL (always unverified) and the read only steps.
+            Scenario(name:"scroll then read then done",screens:{ rich(min($0,8)) },
+                     replies:[{ wire($0,"scroll",["down","page"]) },{ wire($0,"readSelection",[]) },
+                              { wire($0,"describeScreen",[]) },done]),
+            Scenario(name:"zoom choose and open link then done",screens:{ rich(min($0,8)) },
+                     replies:[{ wire($0,"zoom",["in"]) },{ wire($0,"choose",[2,"Large"]) },
+                              { wire($0,"openURL",["https://example.org"]) },done],
+                     outcome:{ $0 == 3 ? .unverified(AgentReach.linkSent) : .verified("ok") }),
+            Scenario(name:"read and find then done",screens:{ rich(min($0,8)) },
+                     replies:[{ wire($0,"read",[3]) },{ wire($0,"findOnPage",["bold"]) },done]),
             Scenario(name:"unverified then done",screens:{ _ in boldScreen },
                      replies:[{ wire($0,"press",[$0.elements.firstIndex { $0.role == .checkbox } ?? 0]) },done],
                      outcome:{ $0 == 1 ? wideOutcome() : .verified("ok") }),

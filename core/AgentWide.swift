@@ -661,6 +661,10 @@ enum AgentWide {
         var vision = false
         /// The current keyboard layout, or nil for a plain one.
         var layout: [KeyRow]?
+        /// The app's own View menu has the zoom item asked for. Stand-ins default to the permissive reading.
+        var zoomMenu = true
+        /// What a pop-up button shows now. Nil means it could not be read.
+        var popupValue: String? = "Current"
     }
 
     /// A layout where every key types the same character with or without Command.
@@ -721,6 +725,35 @@ enum AgentWide {
                           web: live.web || item.source != .ax || s.host != nil, secure: live.secure,
                           protectedApp: refusedApp(s.bundle))
             return field(f, text: step.text, buttons: buttons, bundle: s.bundle) != .refuse
+        case .zoom:
+            // The app's own View menu item or a pack shortcut, through the same menu and shortcut rules.
+            guard open, !refusedApp(s.bundle), case .word(let word)? = step.arguments.first else { return false }
+            let route = AgentReach.zoomRoute(word, pack: pack, menuExists: { _ in live.zoomMenu })
+            switch route {
+            case .menu(let path)?:
+                guard case .review = menu(path, appleSigned: appleSigned, builtInPack: pack != nil) else { return false }
+                return true
+            case .shortcut(let keys)?:
+                guard s.host == nil, shortcutAllowed(sheet: live.sheet, secureInput: live.secure, front: true),
+                      let choice = shortcut(keys, pack: pack) else { return false }
+                return shortcutKey(choice, layout: live.layout ?? plainLayout)
+            case nil: return false
+            }
+        case .choose:
+            guard open, let item, item.source == .ax, item.role == .popup, let wanted = step.text else { return false }
+            let c = control(role: axRole(item.role), item: item, in: s, live: live)
+            guard case .review = AgentReach.choose(c, wanted: wanted, current: live.popupValue) else { return false }
+            return true
+        case .openURL:
+            // Needs the key but not English: the browser opens a web address, whatever the app's language.
+            guard wide, !refusedApp(s.bundle), let address = step.text, AgentReach.link(address) != nil else { return false }
+            return true
+        case .read, .readSelection, .describeScreen:
+            return !DirectControl.isProtected(s.bundle) && !live.secure
+        case .doublePress, .secondaryPress, .hover, .drag, .pageZoom, .moveObject, .resizeObject, .nudge, .selectObject,
+             .missionControl, .readPage, .lookupManual, .recallRoutine:
+            // No guarded agent path exists for these, so the executor refuses them, key on or off.
+            return false
         default:
             return true
         }

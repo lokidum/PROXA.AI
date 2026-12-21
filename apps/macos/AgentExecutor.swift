@@ -108,8 +108,16 @@ import Carbon
         // Read once per step. Off, every branch below is the original one.
         let wide = AgentWideMac.enabled
         // Wide presses, menu paths, shortcuts and typing need an English app.
-        let english = wide && [.press,.menu,.key,.type].contains(step.op) && running == nil ? AgentWideMac.english(origin) : true
+        let english = wide && [.press,.menu,.key,.type,.zoom,.choose].contains(step.op) && running == nil ? AgentWideMac.english(origin) : true
         if running == nil { wideDispatched = false }
+        if step.op == .zoom, running == nil {
+            // Zoom is only ever the app's own View menu item or a pack shortcut, through the menu and
+            // shortcut paths with all of their checks. With the key off it is refused, as it always was.
+            guard wide else { return .refused }
+            guard english else { return .unverified(AgentWide.englishOnly) }
+            return await zoom(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
+                              beforeRecheck:beforeRecheck,source:source)
+        }
         let result = await run(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
                                beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && english)
         if case .refused = result, wide, !english { return .unverified(AgentWide.englishOnly) }
@@ -162,6 +170,8 @@ import Carbon
         var widePress:AgentWideMac.PressProof?
         var keyProof:AgentWideMac.ShortcutProof?
         var wideUndo:AgentWideMac.ToggleUndo?
+        var choiceProof:AgentWideMac.ChoiceProof?
+        var browser:LaunchTarget?
         var detail:String?
         switch step.op {
         case .open,.switchTo,.hide,.quit,.listApps:
@@ -211,6 +221,24 @@ import Carbon
             keyProof = proof
             evidence.shortcuts = AgentWide.shortcuts(AppPacks.builtIn.pack(bundle:origin.bundle,host:nil),bundle:origin.bundle)
             detail = proof.detail
+        case .choose:
+            guard act, let pinned, let item, let wanted = step.text,
+                  let proof = AgentWideMac.choiceProof(pinned,item:item,screen:screen,wanted:wanted,origin:origin,
+                                                       window:onset.focus.window) else { return .refused }
+            choiceProof = proof
+            detail = proof.detail
+        case .openURL:
+            // Needs the key, not English. The address must be one the step decoder accepted (http or https).
+            guard wide, !AgentWide.refusedApp(origin.bundle), let address = step.text, let url = URL(string:address),
+                  AgentReach.link(address) != nil, let target = AgentWideMac.defaultBrowser(for:url) else { return .refused }
+            var spoken = false
+            if case .planner(let grounded,_) = source { spoken = grounded }
+            guard let card = AgentReach.linkDetail(browser:target.name,url:address,grounded:spoken) else { return .refused }
+            browser = target
+            evidence.resolvedResource = true
+            detail = card
+        case .readSelection:
+            guard onset.focus.area == nil else { return .refused }
         case .undo:
             if case .wide(let entry) = ledger.route {
                 // The newest step was a wide one. Undo only a true inverse, and say so otherwise.
@@ -237,14 +265,15 @@ import Carbon
             guard evidence.resolvedResource else { return .refused }
             detail = resultProof?.1.absoluteString ?? step.text
         case .findFile,.moveWindow,.resizeWindow,.moveToDisplay,.zoomWindow,.minimise,.fullScreen,
-             .desktop,.describeScreen,.read: break
+             .desktop,.describeScreen,.read,.findOnPage: break
         default: return .refused
         }
         var risk = AgentWide.assess(step,in:screen,evidence:evidence,wide:wide)
         guard risk != .blocked else { return .refused }
         // A wide undo presses a control again, so it is reviewed like the press was.
         if wideUndo != nil { risk = max(risk,.consequential) }
-        let wideReview = widePress != nil || keyProof != nil || wideUndo != nil || menu?.wide == true || field?.wide == true
+        let wideReview = widePress != nil || keyProof != nil || wideUndo != nil || menu?.wide == true || field?.wide == true ||
+            choiceProof != nil || browser != nil
         // Planned text that the person never said can only run after review.
         if case .planner(let grounded,_) = source {
             risk = AgentPlan.reviewTier(risk,grounded:grounded,step:step)
@@ -319,10 +348,32 @@ import Carbon
                 return .verified("Text inserted")
             }
             result = await AgentField.perform(field,reviewed:reviewed,current:current)
-        case .describeScreen: return .verified(screen.overview.speech)
+        case .describeScreen:
+            // The window title (masked like a label) and a capped list of control names. Never field contents.
+            let title = AgentWideMac.windowTitle(onset.focus.window).map { ScreenSnapshot.mask($0) }
+            return .verified(AgentReach.describe(screen,title:title))
         case .read:
-            guard let item, !item.label.isEmpty else { return .refused }
-            return .verified(item.label)
+            guard let item, !item.label.isEmpty, let pinned, let value = AgentWideMac.valueText(pinned) else { return .refused }
+            return .verified(AgentReach.valueLine(label:item.label,role:item.role,raw:value.raw,secure:value.secure))
+        case .readSelection:
+            guard let value = AgentWideMac.selectedText(origin,window:onset.focus.window), current() else { return .refused }
+            return .verified(AgentReach.selectionLine(raw:value.raw,secure:value.secure))
+        case .findOnPage:
+            return .verified(AgentReach.find(step.text ?? "",in:screen))
+        case .choose:
+            guard let choiceProof else { return .refused }
+            dispatching()
+            let outcome = await AgentWideMac.choose(choiceProof,origin:origin,screen:screen,window:onset.focus.window,
+                                                    current:current)
+            guard let outcome else { return .refused }
+            return wideResult(outcome.verdict,undo:.none,toggle:nil,noChange:outcome.note,done:"Pop-up choice changed",
+                              token:token,authorised:authorised)
+        case .openURL:
+            guard let browser, let url = URL(string:step.text ?? ""), current(), AgentWideMac.open(url,in:browser) else {
+                return .refused
+            }
+            dispatching()
+            return .unverified(AgentReach.linkSent)
         case .point,.press:
             guard let item, let pinned, let top = binding.displays.first?.frame.maxY else { return .refused }
             let tip = CGPoint(x:item.frame.midX,y:top-item.frame.midY)
@@ -408,6 +459,27 @@ import Carbon
         guard result else { return .uncertain }
         if step.op == .findFile { return .verified(files.names.isEmpty ? "No supported local files found" : files.names.joined(separator:"\n")) }
         return .verified(step.op == .undo ? "Window restored" : "Change verified")
+    }
+
+    /// Zoom through the app's own View menu item (or the pack's own path), else a pack shortcut, else nothing.
+    /// Each route is the existing wide menu or shortcut step, so its card, checks and verification all apply.
+    private func zoom(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
+                      app:App,authorised:@escaping @MainActor () -> Bool,beforeRecheck:(@MainActor () async -> Void)?,
+                      source:AgentStepSource) async -> Result {
+        guard case .word(let word)? = step.arguments.first, screen.generation == step.generation else { return .refused }
+        let pack = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil)
+        for path in AgentReach.zoomPaths(word,pack:pack) {
+            guard let route = try? AgentStep.local(.menu,[path],in:screen),
+                  await AgentMenu.prepare(route,origin:origin,binding:binding,onset:onset,wide:true) != nil else { continue }
+            return await perform(route,screen:screen,origin:origin,binding:binding,onset:onset,app:app,
+                                 authorised:authorised,beforeRecheck:beforeRecheck,source:source)
+        }
+        if let keys = AgentReach.zoomShortcut(word,pack:pack), let route = try? AgentStep.local(.key,[keys],in:screen),
+           AgentWideMac.shortcutProof(route,screen:screen,origin:origin,window:onset.focus.window) != nil {
+            return await perform(route,screen:screen,origin:origin,binding:binding,onset:onset,app:app,
+                                 authorised:authorised,beforeRecheck:beforeRecheck,source:source)
+        }
+        return .refused
     }
 
     /// A wide action is about to be dispatched: from here “undo” can never

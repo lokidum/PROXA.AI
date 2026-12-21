@@ -10,7 +10,7 @@ struct AgentStep: Codable, Equatable, Sendable {
         case desktop, missionControl, moveToDisplay
         case press, doublePress, secondaryPress, hover, drag, point
         case menu, scroll, zoom, pageZoom
-        case key, type, select, clear
+        case key, type, select, clear, choose
         case selectObject, moveObject, resizeObject, nudge
         case findInApp, findFile, openFile, revealInFinder, searchWeb, openURL, openResult, readPage, findOnPage
         case read, describeScreen, readSelection
@@ -169,9 +169,11 @@ struct AgentStep: Codable, Equatable, Sendable {
             }
         case .menu: try list(2...6,limit:96,unique:false)
         case .scroll:
-            try index()
+            // No control id means the one scroll area the snapshot names. The
+            // parser binds it to a real id before anything else sees the step.
+            if nextIsInteger() { try index() }
             _ = try word(directions)
-            if nextIsInteger() { _ = try integer(1...4096) } else { _ = try word(["top","bottom"]) }
+            if nextIsInteger() { _ = try integer(1...4096) } else { _ = try word(["top","bottom","line","page"]) }
         case .zoom: _ = try word(["in","out","actual","fit"])
         case .key:
             guard Shortcut.parse(try string(64)) != nil else { throw Failure.invalid }
@@ -185,6 +187,9 @@ struct AgentStep: Codable, Equatable, Sendable {
                 let start = try integer(0...999_999)
                 _ = try integer(1...(1_000_000-start))
             }
+        case .choose:
+            try index()
+            _ = try string(96)
         case .moveObject, .resizeObject, .nudge:
             try index()
             _ = try word(directions)
@@ -233,8 +238,9 @@ struct AgentStep: Codable, Equatable, Sendable {
     private static func validURL(_ raw:String) -> Bool {
         guard !raw.contains("\\"), !raw.contains(where:\.isWhitespace),
               let parts = URLComponents(string:raw,encodingInvalidCharacters:false),
-              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
-              parts.port == nil || parts.port == 443, let host = parts.host, host.contains("."),
+              let scheme = parts.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == (scheme == "https" ? 443 : 80), let host = parts.host, host.contains("."),
               let suffix = host.split(separator:".").last, suffix.first?.isLetter == true,
               !["localhost","local","internal"].contains(suffix.lowercased()),
               !suffix.lowercased().hasPrefix("0x"), host.utf8.count <= 253, !host.allSatisfy({ $0.isNumber || $0 == "." }) else { return false }

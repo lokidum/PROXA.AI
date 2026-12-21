@@ -101,6 +101,9 @@ extension RiskTier {
                 tier = max(tier,form)
             case .scroll:
                 guard item.role == .scrollArea else { return .blocked }
+            case .choose:
+                // Only a pop-up button opens a list this step may choose from.
+                guard item.role == .popup, item.source == .ax else { return .blocked }
             case .press,.secondaryPress,.doublePress:
                 guard [.button,.menuButton,.checkbox,.radio,.tab,.popup,.link,.item,.row].contains(item.role)
                 else { return .blocked }
@@ -118,6 +121,10 @@ extension RiskTier {
         if tier == .blocked { return .blocked }
         switch step.op {
         case .read,.point,.describeScreen,.listApps,.wait,.ask,.done,.recallRoutine:
+            return tier
+        case .findOnPage,.readSelection:
+            // Read only: the snapshot's own labels, or the selected text of the one focused native field.
+            // Nothing is dispatched, so a partial view or Mail does not need a card for it.
             return tier
         default: break
         }
@@ -143,7 +150,9 @@ extension RiskTier {
             return .consequential
         case .closeWindow: return e.resolvedResource ? .consequential : .blocked
         case .drag,.clear,.searchWeb,.lookupManual: return .consequential
-        case .readSelection,.readPage,.findFile: return tier
+        // Always a card: a list choice, a View menu or pack shortcut for zoom, and a link opened in the browser.
+        case .choose,.zoom: return max(.consequential,tier)
+        case .readPage,.findFile: return tier
         default: break
         }
         return max(.reversible,tier)

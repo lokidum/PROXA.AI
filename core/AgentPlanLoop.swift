@@ -171,7 +171,13 @@ enum AgentPlanLoop {
                 if case .stop(.timeLimit) = budget.verdict(now: e.now()) { return end(.timeLimit) }
                 return end(.cancelled)
             case .verified(let detail):
-                let safe = step.op == .findFile ? AgentPlan.fileSummary(detail) : detail
+                var safe = step.op == .findFile ? AgentPlan.fileSummary(detail) : detail
+                if step.op.readsOnly {
+                    // What was read is data. It is said once, cleaned and capped, and recorded as data for the
+                    // next prompt. It is never parsed as a step and never counts as an approval.
+                    safe = AgentReach.shown(detail)
+                    e.tell(safe)
+                }
                 history.record(AgentTurn(step: line, outcome: "verified: " + safe))
             case .refused:
                 budget.recordFailure()

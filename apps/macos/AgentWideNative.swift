@@ -282,6 +282,155 @@ import Carbon
         return (verdict,undo,note)
     }
 
+    // MARK: Choosing in a pop-up
+
+    @MainActor final class ChoiceProof {
+        let node:AXUIElement
+        let item:ScreenSnapshot.Element
+        let control:AgentWide.Control
+        let wanted:String
+        let before:String
+        let detail:String
+        fileprivate var consumed = false
+        fileprivate init(node:AXUIElement,item:ScreenSnapshot.Element,control:AgentWide.Control,wanted:String,
+                         before:String,detail:String) {
+            self.node = node
+            self.item = item
+            self.control = control
+            self.wanted = wanted
+            self.before = before
+            self.detail = detail
+        }
+    }
+
+    /// What a pop-up button shows now (its AXValue), or nil when unreadable or empty.
+    private static func shown(_ node:AXUIElement) -> String? {
+        guard case .value(let v) = read(node,"AXValue"), let value = v as? String, !value.isEmpty else { return nil }
+        return value
+    }
+
+    /// The decision is AgentReach.choose, on the same Control the press path builds.
+    static func choiceProof(_ node:AXUIElement,item:ScreenSnapshot.Element,screen:ScreenSnapshot,wanted:String,
+                            origin:AppIdentity,window:AXUIElement) -> ChoiceProof? {
+        guard let control = control(node,item:item,screen:screen,origin:origin,window:window),
+              control.role == "AXPopUpButton", let before = shown(node),
+              case .review(let consequential) = AgentReach.choose(control,wanted:wanted,current:before),
+              let detail = AgentReach.chooseDetail(app:origin.name ?? screen.app,popup:item.label,item:wanted,
+                                                   current:before,consequential:consequential) else { return nil }
+        return ChoiceProof(node:node,item:item,control:control,wanted:wanted,before:before,detail:detail)
+    }
+
+    private static func flag(_ element:AXUIElement,_ key:String) -> Bool? {
+        if case .value(let v) = read(element,key) { return v as? Bool }
+        return nil
+    }
+
+    /// The items of the list the pop-up opened, with their nodes from the same single read, so the item
+    /// AgentReach.pickItem chose is the node that is pressed.
+    private static func listed(_ menu:AXUIElement) -> (items:[AgentReach.PopupItem],nodes:[AXUIElement])? {
+        guard let children = elements(menu,"AXChildren") else { return nil }
+        var items = [AgentReach.PopupItem]()
+        var nodes = [AXUIElement]()
+        for child in children.prefix(200) {
+            guard let role = text(child,"AXRole"), role == "AXMenuItem", let title = text(child,"AXTitle"),
+                  let kids = elements(child,"AXChildren") else { return nil }
+            var item = AgentReach.PopupItem(title:title)
+            item.enabled = flag(child,"AXEnabled") ?? false
+            item.hidden = flag(child,"AXHidden") ?? false
+            item.submenu = !kids.isEmpty
+            item.separator = title.isEmpty
+            items.append(item)
+            nodes.append(child)
+        }
+        return (items,nodes)
+    }
+
+    /// One press to open the list, one press on the single exact item, then a read of the pop-up's own
+    /// value. The list is closed on every outcome that leaves it open. Nil means nothing was pressed.
+    static func choose(_ proof:ChoiceProof,origin:AppIdentity,screen:ScreenSnapshot,window:AXUIElement,
+                       current:@MainActor () -> Bool) async -> (verdict:AgentWide.Verdict,note:String)? {
+        guard !proof.consumed else { return nil }
+        proof.consumed = true
+        guard current(), let now = control(proof.node,item:proof.item,screen:screen,origin:origin,window:window),
+              AgentWide.pressUnchanged(card:proof.control,now:now), shown(proof.node) == proof.before,
+              let start = observe(origin,window:window,control:proof.node), start.front, start.present == true,
+              start.menuOpen != true, current() else { return nil }
+        let opened = AXUIElementPerformAction(proof.node,kAXPressAction as CFString)
+        guard opened == .success || opened == .cannotComplete else { return nil }
+        defer { closeMenu(proof.node) }
+        var menu:AXUIElement?
+        for delay in [Duration.milliseconds(60),.milliseconds(90),.milliseconds(140),.milliseconds(200)] {
+            guard current(), await sleep(delay), current() else { return (.cancelled,AgentWide.pressedNoChange) }
+            if let found = openMenu(proof.node) { menu = found; break }
+        }
+        guard let menu, let list = listed(menu), let index = AgentReach.pickItem(proof.wanted,in:list.items),
+              text(list.nodes[index],"AXTitle") == proof.wanted, current() else { return (.none,AgentReach.choiceNotFound) }
+        let pressed = AXUIElementPerformAction(list.nodes[index],kAXPressAction as CFString)
+        guard pressed == .success || pressed == .cannotComplete else { return (.none,AgentWide.chosenNoChange) }
+        for delay in AgentWide.delays {
+            guard current(), await sleep(delay), current() else { return (.cancelled,AgentWide.chosenNoChange) }
+            if AgentReach.chosen(before:proof.before,after:shown(proof.node),wanted:proof.wanted) {
+                return (.effect(.value),AgentWide.chosenNoChange)
+            }
+        }
+        return (.none,AgentWide.chosenNoChange)
+    }
+
+    // MARK: Reading
+
+    /// The window title, for describeScreen. Masked by the caller's rule, never logged.
+    static func windowTitle(_ window:AXUIElement) -> String? {
+        guard let title = text(window,"AXTitle"), !title.isEmpty else { return nil }
+        return title
+    }
+
+    /// A pinned control's own AXValue as text. Nil for a secure field, a secure subrole or an unreadable value.
+    static func valueText(_ node:AXUIElement) -> (raw:String?,secure:Bool)? {
+        guard let role = text(node,"AXRole"), let subrole = text(node,"AXSubrole") else { return nil }
+        let secure = IsSecureEventInputEnabled() || subrole.contains("Secure") || role.contains("Secure")
+        guard !secure else { return (nil,true) }
+        switch read(node,"AXValue") {
+        case .value(let v):
+            if let t = v as? String { return (t,false) }
+            if let n = v as? NSNumber { return (n.stringValue,false) }
+            return (nil,false)
+        case .absent: return (nil,false)
+        case .gone,.failed: return nil
+        }
+    }
+
+    /// The selected text of the focused native field in the bound window. Never from a secure field.
+    static func selectedText(_ origin:AppIdentity,window:AXUIElement) -> (raw:String?,secure:Bool)? {
+        let app = AXUIElementCreateApplication(origin.pid)
+        guard case .value(let f) = read(app,"AXFocusedUIElement"), CFGetTypeID(f) == AXUIElementGetTypeID() else { return nil }
+        let focus = f as! AXUIElement
+        guard case .value(let w) = read(focus,"AXWindow"), CFGetTypeID(w) == AXUIElementGetTypeID(), CFEqual(w,window),
+              let role = text(focus,"AXRole"), let subrole = text(focus,"AXSubrole"), let tag = text(focus,"AXDOMTag"),
+              tag.isEmpty, ["AXTextArea","AXTextField","AXComboBox"].contains(role) else { return nil }
+        guard !IsSecureEventInputEnabled(), !subrole.contains("Secure") else { return (nil,true) }
+        guard case .value(let v) = read(focus,"AXSelectedText"), let selected = v as? String else { return ("",false) }
+        return (String(selected.prefix(AgentReach.readLimit * 2)),false)
+    }
+
+    // MARK: Opening a link
+
+    /// The default browser for this address through the same launch checks every app open uses: an
+    /// installed, signed, regular app that is not on the prohibited list. Nil means refuse.
+    static func defaultBrowser(for url:URL) -> LaunchTarget? {
+        guard let app = NSWorkspace.shared.urlForApplication(toOpen:url) else { return nil }
+        let name = app.deletingPathExtension().lastPathComponent
+        guard let target = LaunchTarget.resolve(name), target.url.path == app.path else { return nil }
+        return target
+    }
+
+    /// The one Launch Services handoff. The page is not inspected, so the caller reports it unverified.
+    static func open(_ url:URL,in browser:LaunchTarget) -> Bool {
+        guard browser.valid() else { return false }
+        NSWorkspace.shared.open([url],withApplicationAt:browser.url,configuration:NSWorkspace.OpenConfiguration(),
+                                completionHandler:nil)
+        return true
+    }
+
     // MARK: Undo a checkbox
 
     @MainActor final class ToggleUndo {

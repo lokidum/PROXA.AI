@@ -99,7 +99,7 @@ enum GuidePlan {
              .press, .doublePress, .secondaryPress, .drag, .menu, .scroll, .zoom, .pageZoom,
              .key, .type, .select, .clear, .selectObject, .moveObject, .resizeObject, .nudge,
              .findInApp, .findFile, .openFile, .revealInFinder, .searchWeb, .openURL, .openResult,
-             .findOnPage, .undo:
+             .findOnPage, .undo, .choose:
             return true
         case .listApps, .hover, .point, .readPage, .read, .describeScreen, .readSelection, .lookupManual,
              .recallRoutine, .ask, .wait, .done:
@@ -245,7 +245,7 @@ enum GuidePlan {
         case .quit, .hide, .listApps, .moveWindow, .resizeWindow, .minimise, .zoomWindow, .fullScreen, .closeWindow,
              .chooseWindow, .desktop, .missionControl, .moveToDisplay, .zoom, .pageZoom, .findFile, .openFile,
              .revealInFinder, .searchWeb, .openURL, .openResult, .readPage, .describeScreen, .readSelection,
-             .lookupManual, .recallRoutine:
+             .lookupManual, .recallRoutine, .choose:
             return .refused
         }
     }

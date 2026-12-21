@@ -36,6 +36,8 @@ import SwiftUI
         case .menu where wide: title = "Choose this menu item?"
         case .key where wide: title = "Use this shortcut?"
         case .undo where wide: title = "Undo the last step?"
+        case .choose where wide: title = "Choose this item in the pop-up menu?"
+        case .openURL where wide: title = "Open this site in your browser?"
         case .closeWindow: title = "Close this window?"
         case .type: title = "Insert this text?"
         case .clear: title = "Clear this selection?"

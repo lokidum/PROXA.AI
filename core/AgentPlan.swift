@@ -89,9 +89,10 @@ enum AgentPrompt {
         }
         switch op {
         case .listApps, .minimise, .fullScreen, .closeWindow, .nextWindow, .missionControl,
-             .pageZoom, .revealInFinder, .readPage, .readSelection, .undo: return line()
+             .pageZoom, .revealInFinder, .readPage, .undo: return line()
+        case .readSelection: return line("", "read aloud the text selected in the focused field")
         case .zoomWindow: return line("", "the window's green zoom button, not magnification")
-        case .describeScreen: return line("", "answers what is on the screen")
+        case .describeScreen: return line("", "says the window title and the names of the controls on the screen")
         case .open, .quit, .hide, .switchTo: return line("\"Safari\"", "an app name")
         case .moveWindow: return line("\"left\"", "left, right, top, bottom or centre")
         case .resizeWindow: return line("\"half\"", "half, third or full")
@@ -104,8 +105,9 @@ enum AgentPrompt {
             return line("3", "a control id")
         case .drag: return line("3,5", "from control id to control id")
         case .menu: return line("[\"File\",\"Export\"]", "menu bar path")
-        case .scroll: return line("3,\"down\",3", "control id, then up, down, left or right, then an amount or \"top\" or \"bottom\"")
-        case .zoom: return line("\"in\"", "magnify the content: in, out, actual or fit")
+        case .scroll: return line("3,\"down\",\"page\"", "scroll area id (leave it out for the one scroll area), then up, down, left or right, then \"line\", \"page\", \"top\", \"bottom\" or points")
+        case .zoom: return line("\"in\"", "magnify the content through the app's own View menu: in, out, actual or fit")
+        case .choose: return line("3,\"Large\"", "pop-up menu id, then the exact title of the one item to pick")
         case .key: return line("\"cmd+s\"", "a keyboard shortcut")
         case .type: return line("3,\"hello world\"", "control id, then the exact text")
         case .select: return line("3,\"all\"", "control id")
@@ -113,9 +115,9 @@ enum AgentPrompt {
         case .findInApp: return line("\"words to find\"", "search inside the front app")
         case .findFile: return line("\"words to find\"", "find a file on this Mac by name")
         case .searchWeb: return line("\"words to find\"", "search the internet, only when the goal says web, internet or online")
-        case .findOnPage: return line("\"words to find\"", "find text on the open web page")
+        case .findOnPage: return line("\"words to find\"", "looks for a name among the controls and menus on the screen")
         case .openFile: return line("\"/absolute/path\"")
-        case .openURL: return line("\"https://host/path\"")
+        case .openURL: return line("\"https://host/path\"", "http or https only, opens in the browser, only an address the goal says")
         case .openResult: return line("2", "the result's number, first is 1")
         case .lookupManual: return line("\"app\",\"topic\"")
         case .recallRoutine: return line("\"name\"")
@@ -281,8 +283,13 @@ enum AgentPlan {
         if let range = wire.range(of: #"^\[\s*"G""#, options: .regularExpression) {
             wire.replaceSubrange(range, with: "[\"" + snapshot.generation.uuidString + "\"")
         }
-        guard let step = try? AgentStep.decode(Data(wire.utf8)) else { return .failure(.shape) }
+        guard var step = try? AgentStep.decode(Data(wire.utf8)) else { return .failure(.shape) }
         guard step.generation == snapshot.generation else { return .failure(.generation) }
+        // A scroll with no control id means the one scroll area on screen. Two or none is no answer.
+        if step.op == .scroll, step.target == nil {
+            guard let bound = AgentReach.bindScroll(step, in: snapshot) else { return .failure(.index) }
+            step = bound
+        }
         let shown = min(visible, snapshot.elements.count)
         for argument in step.arguments {
             if case .element(let i) = argument, !(0..<shown).contains(i) { return .failure(.index) }
@@ -418,7 +425,9 @@ extension AgentPlan {
         }
         for argument in step.arguments {
             switch argument {
-            case .text(let t): if !covered(t) { return false }
+            case .text(let t):
+                if step.op == .openURL { if !AgentReach.linkSpoken(t, spoken: spoken) { return false } }
+                else if !covered(t) { return false }
             case .list(let titles):
                 for title in titles where !covered(title) {
                     guard step.op == .menu, snapshot.elements.contains(where: {
@@ -438,6 +447,8 @@ extension AgentPlan {
     /// this is a second, independent check and changes no live tier.
     static func reviewTier(_ risk: RiskTier, grounded: Bool, step: AgentStep? = nil) -> RiskTier {
         guard risk != .blocked else { return risk }
+        // A read only step shows no card whatever words it carries. What it reads is data (AgentReach.shown).
+        if let step, step.op.readsOnly, risk <= .read { return risk }
         var tier = grounded ? risk : max(risk, .consequential)
         if let step, packRisky(step) { tier = max(tier, .consequential) }
         return tier
