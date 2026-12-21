@@ -252,6 +252,15 @@ struct ProtectedTokens {
         return words(text).filter { plain.contains($0) || $0.hasSuffix("n't") || $0.hasSuffix("n’t") }.count
     }
 
+    /// True when the hard facts match exactly: links, addresses, handles, tags, numbers, number words, quoted text
+    /// and the count of negations. Names are not compared, so a spelling or style change may use it.
+    static func sameFacts(_ a:String, _ b:String) -> Bool {
+        let before = facts(a)
+        let after = facts(b)
+        for kind in factKinds + [.quote] where (before[kind] ?? []) != (after[kind] ?? []) { return false }
+        return negations(a) == negations(b)
+    }
+
     /// True only when every fact survived exactly. Any doubt returns false so the caller keeps the tidy text.
     static func preserved(raw:String, shaped:String) -> Bool {
         let before = facts(raw)

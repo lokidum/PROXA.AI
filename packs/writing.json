@@ -1,0 +1,157 @@
+{
+  "rules" : [
+    {
+      "format" : "query",
+      "roles" : [
+        "AXSearchField"
+      ]
+    },
+    {
+      "bundles" : [
+        "com.apple.Terminal",
+        "com.googlecode.iterm2",
+        "com.apple.dt.Xcode",
+        "com.microsoft.VSCode",
+        "com.todesktop.230313mzl4w4u92",
+        "com.mitchellh.ghostty",
+        "dev.warp.Warp-Stable",
+        "dev.zed.Zed",
+        "com.sublimetext.4",
+        "com.exafunction.windsurf"
+      ],
+      "format" : "literal"
+    },
+    {
+      "bundlePrefixes" : [
+        "com.jetbrains."
+      ],
+      "format" : "literal"
+    },
+    {
+      "bundles" : [
+        "com.apple.Spotlight"
+      ],
+      "format" : "query"
+    },
+    {
+      "format" : "prompt",
+      "labelWords" : [
+        "message chatgpt",
+        "ask anything",
+        "describe your idea",
+        "prompt"
+      ]
+    },
+    {
+      "buttonWords" : [
+        "Generate"
+      ],
+      "format" : "prompt"
+    },
+    {
+      "format" : "query",
+      "labelWords" : [
+        "search",
+        "url",
+        "address bar",
+        "search or enter address",
+        "address and search bar"
+      ],
+      "singleLine" : true
+    },
+    {
+      "format" : "prompt",
+      "hosts" : [
+        "chatgpt.com",
+        "chat.openai.com",
+        "claude.ai",
+        "gemini.google.com",
+        "copilot.microsoft.com",
+        "perplexity.ai",
+        "midjourney.com"
+      ]
+    },
+    {
+      "bundles" : [
+        "com.openai.chat",
+        "com.anthropic.claudefordesktop"
+      ],
+      "format" : "prompt"
+    },
+    {
+      "bundles" : [
+        "com.apple.mail",
+        "com.microsoft.Outlook"
+      ],
+      "format" : "email"
+    },
+    {
+      "format" : "email",
+      "hosts" : [
+        "mail.google.com",
+        "outlook.live.com",
+        "outlook.office.com"
+      ]
+    },
+    {
+      "bundles" : [
+        "com.apple.MobileSMS",
+        "com.apple.Messages",
+        "com.apple.iChat",
+        "net.whatsapp.WhatsApp",
+        "com.tinyspeck.slackmacgap",
+        "com.microsoft.teams2",
+        "com.hnc.Discord"
+      ],
+      "format" : "message"
+    },
+    {
+      "format" : "message",
+      "hosts" : [
+        "web.whatsapp.com",
+        "app.slack.com",
+        "discord.com",
+        "messenger.com",
+        "teams.microsoft.com"
+      ]
+    },
+    {
+      "format" : "designCopy",
+      "hosts" : [
+        "canva.com"
+      ]
+    },
+    {
+      "bundles" : [
+        "com.apple.iCal",
+        "com.apple.reminders"
+      ],
+      "format" : "entry"
+    },
+    {
+      "format" : "entry",
+      "hosts" : [
+        "calendar.google.com"
+      ]
+    },
+    {
+      "bundles" : [
+        "com.apple.Notes",
+        "com.apple.iWork.Pages",
+        "com.microsoft.Word",
+        "md.obsidian",
+        "notion.id",
+        "com.apple.TextEdit"
+      ],
+      "format" : "document"
+    },
+    {
+      "format" : "document",
+      "hosts" : [
+        "docs.google.com",
+        "notion.so"
+      ]
+    }
+  ],
+  "version" : 1
+}

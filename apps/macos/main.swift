@@ -702,6 +702,7 @@ final class Strip: NSPanel {
         }
         #endif
         if CommandLine.arguments.contains("--smoke") {
+            precondition(DictationRulesFile.loaded.usedFile, "packs/writing.json missing or invalid in the bundle")
             checkBubbleState()
             checkVoiceSetup()
             present(.idle)

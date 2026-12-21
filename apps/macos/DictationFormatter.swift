@@ -4,6 +4,20 @@ import Carbon
 import FoundationModels
 #endif
 
+/// The writing rules, read once from packs/writing.json inside the app bundle. A missing, oversized or invalid
+/// file falls back to the Swift table in `WritingRules.builtIn`. `usedFile` says which one is in force.
+enum DictationRulesFile {
+    static let loaded: (rules:WritingRules, usedFile:Bool) = {
+        var data: Data?
+        if let url = Bundle.main.url(forResource:"writing", withExtension:"json", subdirectory:"packs"),
+           let handle = try? FileHandle(forReadingFrom:url) {
+            data = try? handle.read(upToCount:WritingRules.maxFileBytes + 1)
+            try? handle.close()
+        }
+        return WritingRules.load(data)
+    }()
+}
+
 /// Reads where dictation will land, then shapes it. The pure steps live in core/DictationPipeline.swift.
 /// Nothing here reads document text, secure fields or protected apps, logs a transcript or executes model output.
 enum DictationFormatter {
@@ -204,8 +218,12 @@ extension FoundationPlanner: DictationRewriter {
         dictationCapture.begin(pid: origin.pid, bundle: origin.bundle)
     }
 
+    /// Lowercase spellings the person saved. No style rule may change one.
+    private var dictationKeep: Set<String> { Set(model.vocabulary.entries.map { $0.spelling.lowercased() }) }
+
     /// The deterministic result for a phrase, or nil when no onset context applies, so the caller inserts it
-    /// unchanged. Vocabulary is not applied here: Drive drafts never pass through the vocabulary router.
+    /// unchanged. Drive drafts never pass through the vocabulary router, so the saved spellings are applied here,
+    /// before the spoken override and the filler clean-up, and never inside a number, link, address or quote.
     func shapeDictation(_ phrase: String) -> DictationResult? {
         let pid = voiceTarget
         guard model.continuous, pid > 0, appWorkspace.active?.pid == pid, let context = dictationCapture.take(for: pid) else {
@@ -213,7 +231,9 @@ extension FoundationPlanner: DictationRewriter {
             return nil
         }
         let language = (voice.installed ?? Locale.current).language.languageCode?.identifier
-        return DictationPipeline.run(phrase, context: context, english: language == nil || language == "en")
+        return DictationPipeline.run(phrase, context: context, vocabulary: DictationVocabulary.step(model.vocabulary),
+                                     rules: DictationRulesFile.loaded.rules, english: language == nil || language == "en",
+                                     keep: dictationKeep)
     }
 
     /// Offers what was said as a wording, through the existing spoken wordings flow.
@@ -248,7 +268,7 @@ extension FoundationPlanner: DictationRewriter {
         dictationCapture.rewrite?.cancel()
         let session = dictationCapture.session
         let revision = model.revision
-        let prompt = DictationPipeline.rewritePrompt(spoken: result.body, format: result.format)
+        let prompt = DictationPipeline.rewritePrompt(spoken: result.body, format: result.format, transforms: result.transforms)
         dictationCapture.rewrite = Task { @MainActor [weak self] in
             let reply = try? await PlannerDeadline.run(DictationFormatter.rewriteLimit) {
                 for model in PlannerRouter().models {
@@ -261,14 +281,17 @@ extension FoundationPlanner: DictationRewriter {
                   self.model.revision == revision, self.draft.latest == result.shaped else { return }
             var final = result
             if let reply {
-                let accepted = DictationPipeline.accept(rewritten: reply, spoken: result.body, shaped: result.shaped)
+                var accepted = DictationPipeline.accept(rewritten: reply, spoken: result.body, shaped: result.shaped)
+                // The deterministic style steps still apply to an accepted rewrite.
+                if accepted != result.shaped { accepted = DictationTransform.apply(result.transforms, to: accepted, keep: self.dictationKeep) }
                 var updated = self.draft
                 if accepted != result.shaped, updated.replaceLatest(with: accepted) {
                     self.draft = updated
                     self.driveDraftHistory = (self.model.revision, false)
                     self.note(.edited, reversible: true)
                     final = DictationResult(format: result.format, transcript: result.transcript, spoken: result.spoken,
-                                            body: result.body, shaped: accepted, sensitive: false)
+                                            body: result.body, shaped: accepted, sensitive: false,
+                                            transforms: result.transforms)
                 }
             }
             self.offerSpokenWording(final, others: others)

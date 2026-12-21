@@ -39,6 +39,9 @@ say -v Karen -o "$app/Contents/Resources/StopCheck.aiff" "Proxa stop" ||
 say -v Karen -o "$app/Contents/Resources/ShortStopCheck.aiff" "Stop" ||
     say -v Samantha -o "$app/Contents/Resources/ShortStopCheck.aiff" "Stop"
 cp ThirdPartyNotices.txt "$app/Contents/Resources/"
+# The writing rules as data. The app falls back to its built-in table if this file is missing or invalid.
+mkdir -p "$app/Contents/Resources/packs"
+cp packs/writing.json "$app/Contents/Resources/packs/"
 cp apps/macos/Info.plist "$app/Contents/"
 codesign --force --sign "$identity" --identifier co.nunik.proxa.local "$app"
 codesign --verify --strict "$app"
