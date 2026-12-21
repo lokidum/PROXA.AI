@@ -122,7 +122,7 @@ extension RiskTier {
         default: break
         }
         guard !snapshot.partial else { return .blocked }
-        if ["com.apple.mail","com.apple.ichat","com.apple.messages"].contains(snapshot.bundle.lowercased()) {
+        if ["com.apple.mail","com.apple.ichat","com.apple.messages","com.apple.mobilesms"].contains(snapshot.bundle.lowercased()) {
             tier = max(tier,.consequential)
         }
         switch step.op {

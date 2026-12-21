@@ -11,8 +11,11 @@ import Foundation
 /// is reviewed: it runs only after the person clicks Continue on the card.
 enum AgentWide {
     static let flag = "proxa.agent.act.wide"
-    /// The longest text a wide typing step may insert.
-    static let textLimit = 1024
+    /// The longest text a wide typing step may insert, in UTF-16 units. The
+    /// field's whole value before and after must also stay within 1,024 UTF-8
+    /// bytes (the checked write path, AgentField.Edit.safe).
+    static let textLimit = 1000
+    static let fieldByteLimit = 1024
     /// A wide review card shows the full text, so it may be longer than 240.
     static let reviewLimit = 1400
 
@@ -23,6 +26,8 @@ enum AgentWide {
     static let typedNoChange = "I typed it but could not read it back"
     static let noUndo = "That step has no undo I can check, so I left it as it is"
     static let typedUndoUnavailable = "I can’t safely remove typed text yet, so I left it as it is"
+    static let englishOnly = "I can only do that in English apps for now"
+    static let openedMenu = "I opened the pop-up menu but cannot choose in it yet, so I closed it"
 
     enum Decision: Equatable, Sendable {
         case refuse
@@ -32,7 +37,43 @@ enum AgentWide {
         case review(consequential: Bool)
     }
 
-    static let consequentialBundles: Set<String> = ["com.apple.mail", "com.apple.ichat", "com.apple.messages"]
+    static let consequentialBundles: Set<String> = ["com.apple.mail", "com.apple.ichat", "com.apple.messages",
+                                                    "com.apple.mobilesms"]
+
+    /// Apps no wide step acts in, on top of DirectControl.isProtected (which
+    /// today's paths keep using unchanged). Lowercased fragments of the bundle.
+    private static let refusedApps = ["com.apple.automator", "com.apple.shortcuts", "scripteditor", "com.apple.dt.xcode",
+                                      "com.apple.diskutility", "com.apple.activitymonitor", "com.apple.console",
+                                      "com.apple.migrateassistant", "keychain", "com.apple.passwords", "password",
+                                      "systempreferences", "systemsettings", "terminal", "iterm", "warp", "alacritty",
+                                      "kitty", "hyper", "ghostty", "wezterm", "tabby", "termius"]
+
+    static func refusedApp(_ bundle: String) -> Bool {
+        let key = bundle.lowercased()
+        return DirectControl.isProtected(bundle) || refusedApps.contains { key.contains($0) }
+    }
+
+    /// Words that make a wide step consequential on top of RiskTier and PackRisk.
+    private static let consequentialWords: Set<String> = [
+        "run", "push", "archive", "get", "accept", "agree", "call", "join", "download", "duplicate", "clear",
+        "reset", "restore", "sleep", "restart", "eject", "format", "erase", "empty", "merge", "revert",
+        "unsubscribe", "block", "report"]
+
+    static func consequentialWording(_ text: String) -> Bool {
+        if RiskTier.label(text) >= .consequential || PackRisk.risky(text) { return true }
+        let words = PackText.normalised(text).split(separator: " ").map(String.init)
+        if words.joined(separator: " ").contains("shut down") || words.contains("shutdown") { return true }
+        return words.contains { word in
+            consequentialWords.contains(word) || (word.hasSuffix("s") && consequentialWords.contains(String(word.dropLast())))
+        }
+    }
+
+    /// Every wide step needs an English interface: the app's chosen
+    /// localisation is English and its menu bar has File and Edit.
+    static func english(localisation: String?, menuTitles: [String]) -> Bool {
+        guard let localisation, localisation.lowercased().hasPrefix("en") else { return false }
+        return menuTitles.contains("File") && menuTitles.contains("Edit")
+    }
 
     /// Word stems a wide step refuses on top of RiskTier's blocked words, so a
     /// plural or compound ("Passwords", "Keychains", "Payments") cannot slip past.
@@ -49,8 +90,9 @@ enum AgentWide {
     // MARK: Press
 
     /// The native roles a wide press may target. Web content never qualifies.
+    /// Links are refused in this version: a link can open a page, an app or a download.
     static let pressRoles: Set<String> = ["AXButton", "AXRadioButton", "AXCheckBox", "AXTab", "AXPopUpButton",
-                                          "AXDisclosureTriangle", "AXLink"]
+                                          "AXDisclosureTriangle"]
 
     /// What the native resolver read live for the control the planner chose.
     struct Control: Equatable, Sendable {
@@ -58,13 +100,13 @@ enum AgentWide {
         var subrole = ""
         /// The masked label the snapshot holds for the chosen element.
         var label: String
-        /// Every live name (title, description, help), unmasked.
+        /// Every live name (title, description, help, and a text value), unmasked.
         var labels: [String]
         var enabled = true
         var web = false
         var secure = false
-        /// Owned by the bound window and the frame hit test found it there.
-        var inWindow = true
+        /// A sheet is attached to the bound window, so the control is behind it.
+        var sheet = false
         var ownApp = false
         var protectedApp = false
         /// Other controls in the snapshot with the same role and label.
@@ -81,11 +123,11 @@ enum AgentWide {
     static func press(_ c: Control) -> Decision {
         // Today's eligibility first, so the key never changes a press that runs today.
         if DirectControl.canPress(role: c.role, labels: c.labels) { return .today }
-        guard pressRoles.contains(c.role), c.enabled, !c.web, !c.secure, c.inWindow, !c.ownApp, !c.protectedApp,
+        guard pressRoles.contains(c.role), c.enabled, !c.web, !c.secure, !c.sheet, !c.ownApp, !c.protectedApp,
               !c.subrole.contains("Secure"), c.context != .blocked, !c.label.isEmpty,
               AgentPlan.clean(c.label, limit: 96) == c.label, c.labels.contains(c.label),
               !c.labels.contains(where: sensitive) else { return .refuse }
-        let wording = c.labels.contains { RiskTier.label($0) >= .consequential || PackRisk.risky($0) }
+        let wording = c.labels.contains(where: consequentialWording)
         return .review(consequential: wording || c.context >= .consequential || c.twins > 0)
     }
 
@@ -96,72 +138,119 @@ enum AgentWide {
         case "AXTab": return "tab"
         case "AXPopUpButton": return "pop-up menu"
         case "AXDisclosureTriangle": return "disclosure triangle"
-        case "AXLink": return "link"
         default: return "button"
         }
     }
 
     private static let warning = " This may send, delete or change something that cannot be undone."
 
-    /// The exact target read back on the card. Nil when it cannot be shown safely.
-    static func pressDetail(app: String, role: String, label: String, consequential: Bool) -> String? {
+    /// The exact target read back on the card, with any other name the control
+    /// carries (description, help) and the selection line when there is one.
+    /// Nil when anything cannot be shown safely.
+    static func pressDetail(app: String, role: String, label: String, labels: [String] = [],
+                            selection: String? = nil, consequential: Bool) -> String? {
         guard let name = AgentPlan.clean(label, limit: 60), name == label,
               let owner = AgentPlan.clean(app, limit: 40) else { return nil }
         var text = "Press the \(roleName(role)) “\(name)” in \(owner)."
+        var others = [String]()
+        for other in labels where other != label && !others.contains(other) {
+            guard let clean = AgentPlan.clean(other, limit: 120), clean == other else { return nil }
+            others.append(clean)
+        }
+        if !others.isEmpty { text += " It is also described as " + others.map { "“\($0)”" }.joined(separator: " and ") + "." }
+        if let selection { text += " " + selection }
         text += consequential ? warning : " I will check that something changed."
-        return text.count <= 240 && !AgentPlan.impersonates(text) ? text : nil
+        return text.count <= 600 && !AgentPlan.impersonates(text) ? text : nil
+    }
+
+    // MARK: Selection
+
+    static let unreadSelection = "This acts on whatever is selected."
+
+    /// One line about what a menu path, shortcut or Finder press acts on.
+    /// Names are masked like labels; nil names means the selection could not be read.
+    static func selectionLine(count: Int?, names: [String]) -> String {
+        guard let count else { return unreadSelection }
+        if count == 0 { return "Nothing is selected." }
+        let shown = names.prefix(2).map { ScreenSnapshot.mask($0) }.map { $0.isEmpty ? "an item" : "“\($0)”" }
+        let noun = count == 1 ? "1 item" : "\(count) items"
+        guard !shown.isEmpty else { return "Selected: \(noun)." }
+        return "Selected: \(noun), " + shown.joined(separator: ", ") + (count > shown.count ? " and others." : ".")
+    }
+
+    /// The selection a card was built on, compared again just before dispatch.
+    /// Unreadable at both times passes (the card said so); any other difference refuses.
+    struct Selection: Equatable, Sendable {
+        var count: Int?
+        var names: [String] = []
+        var line: String { AgentWide.selectionLine(count: count, names: names) }
+    }
+
+    static func selectionUnchanged(_ card: Selection, _ now: Selection) -> Bool { card == now }
+
+    /// The card's decision again on a fresh read, just before the press.
+    static func pressUnchanged(card: Control, now: Control) -> Bool {
+        card == now && press(now) == press(card)
     }
 
     // MARK: Observed effects
 
-    /// One reading of the things a press, menu choice or shortcut can change.
+    /// One reading of what a press, menu choice or shortcut can change. Nil in
+    /// any field means it could not be read, and an unknown field never counts.
     /// Field contents are never part of it.
     struct Observation: Equatable, Sendable {
-        var present = true
-        var label = ""
-        /// The control's own state, such as a checkbox's 0 or 1 or a pop-up's title.
-        var value: String?
-        var enabled = true
-        /// A menu item's checkmark.
-        var mark: String?
-        var window = 0
-        var title: String?
-        var windows = 0
-        var sheets = 0
-        var focus: Int?
-        var menuOpen = false
-        var popover = false
         /// The bound app is still frontmost. When it is not, nothing counts.
         var front = true
+        /// The target control still exists.
+        var present: Bool?
+        var label: String?
+        /// The control's own state, such as a checkbox's 0 or 1 or a pop-up's title.
+        var value: String?
+        var enabled: Bool?
+        /// A menu item's checkmark.
+        var mark: String?
+        /// The bound window still exists.
+        var bound: Bool?
+        /// Windows of the same app.
+        var windows: Int?
+        /// Sheets and popovers attached to the bound window.
+        var sheets: Int?
+        var popovers: Int?
+        /// A menu attached to the target (a pop-up's list) is open.
+        var menuOpen: Bool?
+        /// The focused element, and whether it is inside the bound window.
+        var focus: Int?
+        var focusInside: Bool?
     }
 
     enum Effect: String, Sendable {
-        case gone, value, label, enabled, mark, window, title, windows, sheet, focus, menu, popover, event
+        case gone, value, label, enabled, mark, closed, windows, sheet, popover, focus, menu
     }
 
-    /// Structural notifications that count on their own. A value or layout
-    /// notification can come from anything in the app, so it never does.
-    static let structural: Set<String> = ["AXMenuOpened", "AXFocusedWindowChanged", "AXWindowCreated",
-                                          "AXSheetCreated", "AXDrawerCreated"]
+    private static func changed<T: Equatable>(_ a: T?, _ b: T?) -> Bool {
+        guard let a, let b else { return false }
+        return a != b
+    }
 
-    /// Evidence of an effect between two readings plus the notifications seen.
-    static func effect(_ before: Observation, _ after: Observation, events: Set<String> = []) -> Effect? {
+    /// Evidence tied to the target control or the bound window only. A window
+    /// title change, focus leaving the window or app, an unread value or a
+    /// notification from elsewhere in the app is never evidence.
+    static func effect(_ before: Observation, _ after: Observation) -> Effect? {
         guard before.front, after.front else { return nil }
-        if before.present != after.present { return .gone }
-        if before.present {
-            if before.value != after.value { return .value }
-            if before.label != after.label { return .label }
-            if before.enabled != after.enabled { return .enabled }
-            if before.mark != after.mark { return .mark }
+        if before.present == true, after.present == false { return .gone }
+        if before.present == true, after.present == true {
+            if changed(before.value, after.value) { return .value }
+            if changed(before.label, after.label) { return .label }
+            if changed(before.enabled, after.enabled) { return .enabled }
+            if changed(before.mark, after.mark) { return .mark }
+            if changed(before.menuOpen, after.menuOpen) { return .menu }
         }
-        if before.window != after.window { return .window }
-        if before.title != after.title { return .title }
-        if before.windows != after.windows { return .windows }
-        if before.sheets != after.sheets { return .sheet }
-        if before.focus != after.focus { return .focus }
-        if before.menuOpen != after.menuOpen { return .menu }
-        if before.popover != after.popover { return .popover }
-        return events.isDisjoint(with: structural) ? nil : .event
+        if before.bound == true, after.bound == false { return .closed }
+        if let a = before.windows, let b = after.windows, b > a { return .windows }
+        if changed(before.sheets, after.sheets) { return .sheet }
+        if changed(before.popovers, after.popovers) { return .popover }
+        if after.focusInside == true, before.focus != nil, changed(before.focus, after.focus) { return .focus }
+        return nil
     }
 
     enum Verdict: Equatable, Sendable { case effect(Effect), none, cancelled }
@@ -171,23 +260,29 @@ enum AgentWide {
                                      .milliseconds(320), .milliseconds(400)]
 
     /// The bounded wait after one dispatch. Stops sampling as soon as `live`
-    /// fails or the sleep is cancelled. `close`, when given (a menu step), runs
-    /// once on any outcome but an effect, so no menu is left open after a
+    /// fails or the sleep is cancelled. A nil sample (a read failed) is skipped,
+    /// never evidence. `close`, when given, runs exactly once on every outcome,
+    /// so no menu or pop-up list Proxa opened is left open after success,
     /// failure or Stop.
     @MainActor static func verify(before: Observation, delays: [Duration] = delays,
                                   live: () -> Bool, sleep: (Duration) async -> Bool,
-                                  sample: () async -> Observation?, events: () -> Set<String>,
-                                  close: (() -> Void)? = nil) async -> Verdict {
+                                  sample: () async -> Observation?, close: (() -> Void)? = nil) async -> Verdict {
         var verdict = Verdict.none
         for delay in delays {
             guard live(), await sleep(delay), live() else { verdict = .cancelled; break }
             let after = await sample()
             guard live() else { verdict = .cancelled; break }
             guard let after else { continue }
-            if let found = effect(before, after, events: events()) { verdict = .effect(found); break }
+            if let found = effect(before, after) { verdict = .effect(found); break }
         }
-        if case .effect = verdict { return verdict }
         close?()
+        return verdict
+    }
+
+    /// What a wide press reports. A pop-up press whose only effect was opening
+    /// its list is not success: the list is closed and the step says so.
+    static func pressOutcome(role: String, verdict: Verdict) -> Verdict {
+        if role == "AXPopUpButton", verdict == .effect(.menu) { return .none }
         return verdict
     }
 
@@ -203,12 +298,31 @@ enum AgentWide {
         var mark: String? = nil
     }
 
-    /// 2 to 6 plain, unmasked titles, never a recent items list.
+    /// Titles a wide path never goes through: lists of other apps, services,
+    /// sharing targets and recent items act on things the card cannot show.
+    private static let refusedMenus: Set<String> = ["services", "share", "open with", "open recent"]
+
+    private static func bare(_ title: String) -> String {
+        title.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " .…"))
+    }
+
+    /// 2 to 6 plain, unmasked titles, never the Apple menu, a recent items list,
+    /// Services, Share or Open With.
     static func menuTitlesValid(_ path: [String]) -> Bool {
-        (2...6).contains(path.count) && path.allSatisfy { title in
+        guard (2...6).contains(path.count), let first = path.first, bare(first) != "apple", first != "\u{F8FF}" else { return false }
+        return path.allSatisfy { title in
             !title.isEmpty && title.utf8.count <= 96 && ScreenSnapshot.mask(title) == title &&
-                PackText.plain(title, limit: 96) && !title.lowercased().contains("recent")
+                PackText.plain(title, limit: 96) && !title.lowercased().contains("recent") &&
+                !refusedMenus.contains(bare(title))
         }
+    }
+
+    /// A menu item may be the leaf only when nothing says it opens a submenu,
+    /// including a lazily built one that has no children yet.
+    static func menuLeaf(attributes: [String], children: Int, title: String) -> Bool {
+        guard children == 0, !attributes.contains("AXSubmenu"), !attributes.contains("AXMenuItemSubmenu") else { return false }
+        let tail = title.trimmingCharacters(in: .whitespaces).last
+        return !["▸", "▶", "►", "›", ">"].contains(tail)
     }
 
     /// Exact titles, enabled and visible at each level, unique among siblings,
@@ -245,17 +359,17 @@ enum AgentWide {
         if viewInverse(path) != nil { return .today }
         guard menuTitlesValid(path), appleSigned || builtInPack,
               !path.contains(where: sensitive) else { return .refuse }
-        let risky = path.contains { RiskTier.label($0) >= .consequential || PackRisk.risky($0) }
-        return .review(consequential: risky)
+        return .review(consequential: path.contains(where: consequentialWording))
     }
 
-    static func menuDetail(app: String, path: [String], consequential: Bool) -> String? {
+    static func menuDetail(app: String, path: [String], selection: String = unreadSelection,
+                           consequential: Bool) -> String? {
         guard let owner = AgentPlan.clean(app, limit: 40) else { return nil }
         let titles = path.compactMap { AgentPlan.clean($0, limit: 96) }
         guard titles == path else { return nil }
-        let text = "Choose " + ([owner] + titles).joined(separator: " › ") + " from the menu bar." +
+        let text = "Choose " + ([owner] + titles).joined(separator: " › ") + " from the menu bar. " + selection +
             (consequential ? warning : " I will check that something changed.")
-        return text.count <= 240 && !AgentPlan.impersonates(text) ? text : nil
+        return text.count <= 600 && !AgentPlan.impersonates(text) ? text : nil
     }
 
     // MARK: Shortcuts
@@ -285,11 +399,61 @@ enum AgentWide {
         return keys.isEmpty ? [:] : [bundle: keys]
     }
 
-    static func shortcutDetail(app: String, pack: String, choice: ShortcutChoice) -> String? {
+    static func shortcutDetail(app: String, pack: String, choice: ShortcutChoice,
+                               selection: String = unreadSelection) -> String? {
         guard let owner = AgentPlan.clean(app, limit: 40), let notes = AgentPlan.clean(pack, limit: 40),
               let intent = AgentPlan.clean(choice.intent, limit: 40) else { return nil }
-        let text = "Press \(choice.canonical) in \(owner). The \(notes) notes say it does: \(intent). I will check that something changed."
-        return text.count <= 240 && !AgentPlan.impersonates(text) ? text : nil
+        let text = "Press \(choice.canonical) in \(owner). The \(notes) notes say it does: \(intent). " + selection +
+            " I will check that something changed."
+        return text.count <= 600 && !AgentPlan.impersonates(text) ? text : nil
+    }
+
+    /// While a sheet is attached to the bound window no shortcut is sent.
+    static func shortcutAllowed(sheet: Bool, secureInput: Bool, front: Bool) -> Bool { !sheet && !secureInput && front }
+
+    /// One key of the current keyboard layout: what it types with the
+    /// shortcut's modifiers other than Command, and what the app receives with
+    /// all of them, Command included.
+    struct KeyRow: Equatable, Sendable {
+        let code: Int
+        let base: String
+        let command: String
+    }
+
+    /// The one key that delivers the intended character with the shortcut's
+    /// real modifiers, and also types it without Command. Nil when no key or
+    /// more than one delivers it, or when the layout's Command table differs
+    /// from its base table for that character (as on "Dvorak, QWERTY Command"),
+    /// so a shortcut can never land as a different one.
+    static func layoutKey(_ wanted: Character, rows: [KeyRow]) -> Int? {
+        let target = String(wanted).lowercased()
+        let delivering = rows.filter { $0.command.lowercased() == target }
+        let typing = rows.filter { $0.base.lowercased() == target }
+        guard delivering.count == 1, typing.count == 1, let key = delivering.first, typing.first == key,
+              key.base.lowercased() == key.command.lowercased() else { return nil }
+        return key.code
+    }
+
+    /// The canonical shortcut the app will receive for this keystroke and the
+    /// character the layout delivers. Re-checked for risk before posting.
+    static func delivered(_ stroke: Keystroke, character: String) -> String? {
+        guard character.count == 1, let only = character.lowercased().first else { return nil }
+        let names = Dictionary(uniqueKeysWithValues: punctuationCharacters.map { ($0.value, $0.key) })
+        let key = names[only] ?? String(only)
+        let order = ["ctrl", "opt", "shift", "cmd"].filter(stroke.modifiers.contains)
+        return Shortcut.canonical((order + [key]).joined(separator: "+"))
+    }
+
+    /// The delivered shortcut must be exactly the reviewed one and not risky.
+    static func deliveredSafe(reviewed: String, delivered: String?) -> Bool {
+        guard let delivered else { return false }
+        return delivered == reviewed && !PackRisk.riskyShortcut(delivered)
+    }
+
+    /// The keyboard layout must be the one the card was built under.
+    static func sameLayout(card: String?, now: String?) -> Bool {
+        guard let card, let now else { return false }
+        return card == now
     }
 
     /// A canonical shortcut split into modifiers and either one character or a named key.
@@ -317,36 +481,45 @@ enum AgentWide {
 
     // MARK: Typing
 
-    static let fieldRoles: Set<String> = ["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"]
+    /// A search field is a text field with the search subrole, so it is
+    /// covered. Combo boxes are refused: the focus reader records no selection for them.
+    static let fieldRoles: Set<String> = ["AXTextArea", "AXTextField"]
 
     struct Field: Equatable, Sendable {
         var role: String
-        var subrole = ""
         var focused = true
         var enabled = true
-        var writable = true
         var web = false
         var secure = false
         var protectedApp = false
         var ownApp = false
-        var inWindow = true
+    }
+
+    /// The checked write path's own text rule (AgentField.Edit.safe), mirrored
+    /// so the stand-ins refuse what native refuses: addresses, links, six or
+    /// more digits, secrets and PINs, and invisible characters.
+    static func writable(_ text: String) -> Bool {
+        text.utf8.count <= fieldByteLimit && RiskTier.label(text) != .blocked &&
+            !text.contains("@") && !text.contains("://") &&
+            !text.unicodeScalars.contains(where: { $0.properties.isDefaultIgnorableCodePoint }) &&
+            text.range(of: #"(?i)\b(secret|token|password|pin|api[ _-]?key|verification code)\b|(?:\d[ -]?){6}"#,
+                       options: .regularExpression) == nil
     }
 
     /// Any native focused text field in the bound window. A window holding a
     /// send, post, submit or pay button, or Mail or Messages, makes it consequential.
     static func field(_ f: Field, text: String?, buttons: [(label: String, risk: RiskTier)], bundle: String) -> Decision {
-        guard let text, !text.isEmpty, text.count <= textLimit, text.utf16.count <= 1_000,
-              fieldRoles.contains(f.role), ["", "AXSearchField"].contains(f.subrole),
-              f.focused, f.enabled, f.writable, !f.web, !f.secure, !f.protectedApp, !f.ownApp, f.inWindow,
+        guard let text, !text.isEmpty, text.utf16.count <= textLimit,
+              fieldRoles.contains(f.role), f.focused, f.enabled, !f.web, !f.secure, !f.protectedApp, !f.ownApp,
               text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
-              !sensitive(text) else { return .refuse }
-        let form = buttons.contains { $0.risk >= .consequential || PackRisk.risky($0.label) }
+              writable(text), !sensitive(text) else { return .refuse }
+        let form = buttons.contains { $0.risk >= .consequential || consequentialWording($0.label) }
         return .review(consequential: form || consequentialBundles.contains(bundle.lowercased()))
     }
 
     /// The full text on one line. The card never wraps it in a fake approval.
     static func typeDetail(app: String, text: String, consequential: Bool) -> String? {
-        guard let owner = AgentPlan.clean(app, limit: 40), !text.isEmpty, text.count <= textLimit,
+        guard let owner = AgentPlan.clean(app, limit: 40), !text.isEmpty, text.utf16.count <= textLimit,
               text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { return nil }
         var detail = "Type into the focused field in \(owner), without pressing Return: \(text)"
         if consequential { detail += ". This window has a send, post, submit or pay button, so check the text first." }
@@ -388,6 +561,54 @@ enum AgentWide {
         return now == after
     }
 
+    /// What was recorded when a checkbox press was verified.
+    struct ToggleRecord: Equatable, Sendable {
+        var window: UInt32
+        var label: String
+        var frame: CGRect
+        var undo: Undo
+    }
+
+    /// A fresh reading of that checkbox just before undoing it.
+    struct ToggleLive: Equatable, Sendable {
+        var window: UInt32
+        var role: String?
+        var labels: [String]
+        var frame: CGRect?
+        var bounds: CGRect
+        var state: String?
+        /// The hit test at the frame's centre found this same element.
+        var hit: Bool
+        var sheet = false
+        /// Focus is in a web area, which the wide paths never touch.
+        var webFocus = false
+    }
+
+    /// The same checkbox, label, frame and window, visible, unobstructed and
+    /// still in the state the recorded step left it in.
+    static func toggleValid(_ r: ToggleRecord, _ l: ToggleLive) -> Bool {
+        guard case .toggle = r.undo, l.window == r.window, l.role == "AXCheckBox", l.labels.contains(r.label),
+              l.frame == r.frame, l.bounds.contains(CGPoint(x: r.frame.midX, y: r.frame.midY)),
+              l.hit, !l.sheet, !l.webFocus else { return false }
+        return toggleStill(r.undo, now: l.state)
+    }
+
+    /// Which undo a spoken “undo” reaches. Every wide step that reaches
+    /// dispatch leaves an entry, whatever its outcome, so “undo” can never
+    /// skip past it to an older window move. Only a later verified step that
+    /// is not wide clears it, because that step is now the newest.
+    struct UndoLedger: Equatable, Sendable {
+        private(set) var entry: Undo?
+        enum Route: Equatable, Sendable { case window, wide(Undo) }
+        var route: Route { entry.map { .wide($0) } ?? .window }
+        mutating func dispatched() { entry = Undo.none }
+        mutating func verified(_ undo: Undo) { entry = undo }
+        mutating func undone() { entry = Undo.none }
+        mutating func finished(op: AgentStep.Op, wide: Bool, verified: Bool) {
+            if op != .undo, !wide, verified { entry = nil }
+        }
+    }
+
     static func undoDetail(_ undo: Undo, app: String) -> String? {
         guard case .toggle(let label, _, _) = undo, let name = AgentPlan.clean(label, limit: 60), name == label,
               let owner = AgentPlan.clean(app, limit: 40) else { return nil }
@@ -414,7 +635,7 @@ enum AgentWide {
         }
     }
 
-    private static func axRole(_ role: ScreenSnapshot.Role) -> String {
+    static func axRole(_ role: ScreenSnapshot.Role) -> String {
         switch role {
         case .button: return "AXButton"
         case .radio: return "AXRadioButton"
@@ -427,35 +648,78 @@ enum AgentWide {
         }
     }
 
+    /// What native reads live for a step, so the stand-ins are fed the same
+    /// inputs. The defaults are the most permissive reading.
+    struct Live: Sendable {
+        /// Every live name of the target, or nil for the snapshot label alone.
+        var labels: [String]?
+        var subrole = ""
+        var web = false
+        var secure = false
+        var sheet = false
+        var english = true
+        var vision = false
+        /// The current keyboard layout, or nil for a plain one.
+        var layout: [KeyRow]?
+    }
+
+    /// A layout where every key types the same character with or without Command.
+    static let plainLayout: [KeyRow] = Array("abcdefghijklmnopqrstuvwxyz0123456789=-,./[];'").enumerated().map {
+        KeyRow(code: $0.offset, base: String($0.element), command: String($0.element))
+    }
+
+    /// The one place a press target becomes a Control, for native and stand-ins.
+    static func control(role: String, item: ScreenSnapshot.Element, in s: ScreenSnapshot, live: Live,
+                        ownApp: Bool = false) -> Control {
+        let twins = s.elements.filter { $0.path != item.path && $0.role == item.role && $0.label == item.label }.count
+        let context: RiskTier = consequentialBundles.contains(s.bundle.lowercased()) || live.vision ? .consequential : .read
+        return Control(role: role, subrole: live.subrole, label: item.label, labels: live.labels ?? [item.label],
+                       enabled: item.enabled, web: live.web || item.source != .ax || s.host != nil,
+                       secure: live.secure, sheet: live.sheet, ownApp: ownApp, protectedApp: refusedApp(s.bundle),
+                       twins: twins, context: context)
+    }
+
+    /// The key a shortcut needs on this layout, or nil when it must be refused.
+    static func shortcutKey(_ choice: ShortcutChoice, layout: [KeyRow]) -> Bool {
+        guard let stroke = keystroke(choice.canonical) else { return false }
+        if stroke.named != nil { return true }
+        guard let character = stroke.character, let code = layoutKey(character, rows: layout),
+              let row = layout.first(where: { $0.code == code }) else { return false }
+        return deliveredSafe(reviewed: choice.canonical, delivered: delivered(stroke, character: row.command))
+    }
+
     /// Today's native preparation (key off) or the wide one (key on), judged
-    /// from the snapshot alone with the most permissive live reading. Stand-ins
-    /// use it so they follow the executor's order: prepare, assess, review, permit.
+    /// from the snapshot and the same live inputs native reads. Stand-ins use
+    /// it so they follow the executor's order: prepare, assess, review, permit.
     static func dispatchable(_ step: AgentStep, in s: ScreenSnapshot, wide: Bool, pack: AppPack? = nil,
-                             appleSigned: Bool = false) -> Bool {
+                             appleSigned: Bool = false, live: Live = Live()) -> Bool {
         let item = step.target.flatMap { s.element(s.id($0)) }
+        let open = wide && live.english
         switch step.op {
         case .press:
             guard let item, item.source == .ax else { return false }
-            let control = Control(role: axRole(item.role), label: item.label, labels: [item.label],
-                                  enabled: item.enabled, web: s.host != nil && item.source != .ax,
-                                  twins: s.elements.filter { $0.path != item.path && $0.role == item.role && $0.label == item.label }.count,
-                                  context: consequentialBundles.contains(s.bundle.lowercased()) ? .consequential : .read)
-            let decision = press(control)
+            let decision = press(control(role: axRole(item.role), item: item, in: s, live: live))
             if decision == .today { return navigationOpposite[item.label.lowercased()] != nil }
-            guard wide, case .review = decision else { return false }
+            guard open, case .review = decision else { return false }
             return true
         case .menu:
             let decision = menu(step.path, appleSigned: appleSigned, builtInPack: pack != nil)
             if decision == .today { return true }
-            guard wide, case .review = decision else { return false }
+            guard open, !refusedApp(s.bundle), case .review = decision else { return false }
             return true
         case .key:
-            return wide && s.host == nil && shortcut(step.text, pack: pack) != nil
+            guard open, s.host == nil, !refusedApp(s.bundle),
+                  shortcutAllowed(sheet: live.sheet, secureInput: live.secure, front: true),
+                  let choice = shortcut(step.text, pack: pack) else { return false }
+            return shortcutKey(choice, layout: live.layout ?? plainLayout)
         case .type:
             guard let item else { return false }
-            if !wide { return s.bundle == "com.apple.TextEdit" && item.role == .field && item.focused }
-            let buttons = s.elements.filter { $0.role == .button }.map { (label: $0.label, risk: $0.labelRisk) }
-            let f = Field(role: axRole(item.role), focused: item.focused, enabled: item.enabled, web: item.source != .ax)
+            if s.bundle == "com.apple.TextEdit" && item.role == .field && item.focused { return true }
+            guard open else { return false }
+            let buttons = s.elements.filter { [.button, .menuButton].contains($0.role) }.map { (label: $0.label, risk: $0.labelRisk) }
+            let f = Field(role: axRole(item.role), focused: item.focused, enabled: item.enabled,
+                          web: live.web || item.source != .ax || s.host != nil, secure: live.secure,
+                          protectedApp: refusedApp(s.bundle))
             return field(f, text: step.text, buttons: buttons, bundle: s.bundle) != .refuse
         default:
             return true

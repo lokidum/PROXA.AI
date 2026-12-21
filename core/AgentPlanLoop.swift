@@ -173,7 +173,9 @@ enum AgentPlanLoop {
                 budget.recordFailure()
                 history.record(AgentTurn(step: line, outcome: "refused by the safety check"))
             case .uncertain:
+                // Dispatched but not confirmed: never proposed again in this loop.
                 budget.recordFailure()
+                unseen.insert(line)
                 history.record(AgentTurn(step: line, outcome: "could not be verified"))
             case .unverified(let note):
                 budget.recordFailure()
