@@ -1083,6 +1083,12 @@ import Foundation
         catch { expect(true,"remote host refused") }
         expect(OllamaPlanner(model:nil).model == "qwen3:8b" && OllamaPlanner(model:"bad name;rm").model == "qwen3:8b","model name default")
         expect(OllamaPlanner(model:"llama3.2:3b").model == "llama3.2:3b","configured model")
+        // A model whose name contains "cloud" runs on a remote service even through loopback, so it is never selected.
+        for cloudName in ["gpt-oss:120b-cloud","qwen3-coder:480b-cloud","deepseek:cloud","Llama3:CLOUD","mycloudmodel:7b"] {
+            expect(!OllamaPlanner.validName(cloudName),"cloud name is not a valid local planner: \(cloudName)")
+            expect(OllamaPlanner(model:cloudName).model == "qwen3:8b","cloud name falls back to the default planner: \(cloudName)")
+        }
+        expect(OllamaPlanner.validName("llama3.2:3b") && OllamaPlanner.validName("qwen3:8b"),"plain local names stay valid")
         let body = try! JSONSerialization.jsonObject(with:OllamaPlanner.body(model:"qwen3:8b",prompt:"p")) as! [String:Any]
         expect(body["stream"] as? Bool == false && body["think"] as? Bool == false && body["format"] is [String:Any],"chat body")
         let ops = ((OllamaPlanner.schema["prefixItems"] as! [[String:Any]])[1]["enum"] as! [String])
