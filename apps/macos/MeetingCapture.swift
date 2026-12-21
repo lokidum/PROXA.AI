@@ -85,12 +85,7 @@ import AppKit
         return true
     }
 
-    static func requestsStop(_ text:String) -> Bool {
-        let words = text.lowercased().split { $0.isPunctuation || $0.isWhitespace }
-        let last = text.split { ".!?".contains($0) || $0.isNewline }.last(where: { $0.contains(where: \.isLetter) })
-        let standalone = last?.trimmingCharacters(in:.whitespacesAndNewlines).lowercased() == "stop"
-        return VoiceSession.containsWakeStop(words) || standalone || words == ["stop"]
-    }
+    static func requestsStop(_ text:String) -> Bool { MeetingIsolation.requestsStop(text) }
 
     func stop() {
         callStop?()
@@ -408,7 +403,8 @@ import AppKit
         precondition(meetingAssistant.context.isEmpty && meetingAssistant.evidence == nil && meetingAssistant.source == nil)
         precondition(MeetingIsolation.route("Proxa confirm open",meetingLive:true,channel:.appAudio) == .captionsOnly)
         precondition(MeetingIsolation.route("Proxa, open Mail",meetingLive:true,channel:.appAudio) == .captionsOnly)
-        precondition(MeetingIsolation.route("Proxa, open Mail",meetingLive:true,channel:.microphone) == .agentGoal)
+        precondition(MeetingIsolation.route("Proxa, open Mail",meetingLive:true,channel:.microphone) == .needsOnScreenConfirmation)
+        precondition(MeetingIsolation.route("Proxy settings need updating by Friday.",meetingLive:true,channel:.microphone) == .captionsOnly)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")
     }
 }

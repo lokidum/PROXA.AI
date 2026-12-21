@@ -15,22 +15,28 @@ struct MeetingExcerpt: Equatable, Sendable {
 struct MeetingItem: Equatable, Sendable {
     var text: String
     var owner: String?
+    /// False when the name is a single word that is not a known speaker or attendee.
+    /// It might be a place or a topic, so the person should confirm it.
+    var ownerConfirmed: Bool
     var deadline: String?
     var citations: [Int]
-    init(text: String, owner: String? = nil, deadline: String? = nil, citations: [Int]) {
+    init(text: String, owner: String? = nil, ownerConfirmed: Bool = true, deadline: String? = nil, citations: [Int]) {
         self.text = text
         self.owner = owner
+        self.ownerConfirmed = ownerConfirmed
         self.deadline = deadline
         self.citations = citations
     }
 }
 
-enum MeetingSection: String, CaseIterable, Sendable { case decisions, actions, openQuestions }
+enum MeetingSection: String, CaseIterable, Sendable { case decisions, actions, openQuestions, needsReview }
 
 struct MeetingSummary: Equatable, Sendable {
     var decisions: [MeetingItem] = []
     var actions: [MeetingItem] = []
     var openQuestions: [MeetingItem] = []
+    /// Hypothetical, hedged or second-hand lines. Never listed as decisions or actions.
+    var needsReview: [MeetingItem] = []
 
     subscript(section: MeetingSection) -> [MeetingItem] {
         get {
@@ -38,6 +44,7 @@ struct MeetingSummary: Equatable, Sendable {
             case .decisions: return decisions
             case .actions: return actions
             case .openQuestions: return openQuestions
+            case .needsReview: return needsReview
             }
         }
         set {
@@ -45,11 +52,12 @@ struct MeetingSummary: Equatable, Sendable {
             case .decisions: decisions = newValue
             case .actions: actions = newValue
             case .openQuestions: openQuestions = newValue
+            case .needsReview: needsReview = newValue
             }
         }
     }
 
-    var isEmpty: Bool { decisions.isEmpty && actions.isEmpty && openQuestions.isEmpty }
+    var isEmpty: Bool { decisions.isEmpty && actions.isEmpty && openQuestions.isEmpty && needsReview.isEmpty }
 }
 
 /// The transcript is fixed once built. Only the summary can change, and it
@@ -77,6 +85,16 @@ struct MeetingRecord: Equatable, Sendable {
                                         speaker: line.speaker, text: line.text))
         }
         excerpts = built
+    }
+
+    /// Add one line to the end. Existing excerpts, numbers and the summary are untouched.
+    /// Returns false at the limit, and nothing is lost.
+    @discardableResult
+    mutating func append(channel: MeetingChannel, speaker: String?, text: String) -> Bool {
+        guard excerpts.count < Self.maxExcerpts,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        excerpts.append(MeetingExcerpt(number: excerpts.count + 1, channel: channel, speaker: speaker, text: text))
+        return true
     }
 
     /// Split one caption into sentence excerpts that share a channel and speaker.
@@ -146,6 +164,13 @@ struct MeetingExtraction: Equatable, Sendable {
     /// Excerpts whose facts disagree and need the person's judgement.
     var disputed: [Int] = []
     var needsReview: Bool = false
+    /// Earlier lines that a later line withdrew or replaced.
+    var withdrawn: [Withdrawal] = []
+
+    struct Withdrawal: Equatable, Sendable {
+        let line: Int
+        let by: Int
+    }
 }
 
 enum MeetingExtractor {
@@ -153,22 +178,34 @@ enum MeetingExtractor {
     private static let auxiliaries: Set<String> = ["can","could","do","does","did","is","are","should","would","will","shall"]
     private static let notNames: Set<String> = [
         "the","a","an","we","i","you","he","she","they","it","this","that","there","these","those","who",
-        "someone","somebody","anyone","everyone","nobody","one","also","then","so","and","but","proxa","owner"
+        "someone","somebody","anyone","everyone","nobody","one","also","then","so","and","but","proxa","owner",
+        "imagine","suppose","assume","maybe","perhaps","if","when","because","since","while","apparently","hopefully",
+        "ok","okay","well","yes","no","sure","now","actually","honestly","basically","correction","let","lets","what","how"
+    ]
+    private static let calendarWords: Set<String> = [
+        "monday","tuesday","wednesday","thursday","friday","saturday","sunday","today","tomorrow","tonight","next","this","last",
+        "january","february","march","april","may","june","july","august","september","october","november","december"
     ]
     private static let weekdays: Set<String> = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"]
     private static let relativeDays: Set<String> = ["today","tomorrow","tonight"]
 
-    static func extract(_ excerpts: [MeetingExcerpt]) -> MeetingExtraction {
+    /// `known` adds attendee names to the speaker labels already in the excerpts.
+    static func extract(_ excerpts: [MeetingExcerpt], known: Set<String> = []) -> MeetingExtraction {
         var result = MeetingExtraction()
-        let review = MeetingReview(excerpts.map(\.text))
+        // Numbers come from the excerpts, so a slice of a longer meeting still cites correctly.
+        let review = MeetingReview(excerpts.map(\.text), numbers: excerpts.map(\.number))
+        let names = Set(known.map { $0.lowercased() } + excerpts.compactMap { $0.speaker?.lowercased() })
 
         func item(_ line: MeetingBrief.Evidence, allowLooseDate: Bool) -> MeetingItem {
             let text = stripLead(line.sentence)
-            return MeetingItem(text: text, owner: owner(in: text),
-                               deadline: deadline(in: text, loose: allowLooseDate), citations: [line.number])
+            let found = owner(in: text, known: names)
+            let cited = ([line.number] + (review.replaced[line.number] ?? [])).sorted()
+            return MeetingItem(text: text, owner: found?.name, ownerConfirmed: found?.confirmed ?? true,
+                               deadline: deadline(in: text, loose: allowLooseDate), citations: cited)
         }
         result.summary.decisions = review.allDecisions.map { item($0, allowLooseDate: false) }
         result.summary.actions = review.allActions.map { item($0, allowLooseDate: true) }
+        result.summary.needsReview = review.hedged.map { MeetingItem(text: $0.sentence, citations: [$0.number]) }
 
         let statements = excerpts.filter { !isQuestion($0.text) }.map(\.text)
         for excerpt in excerpts where isQuestion(excerpt.text) {
@@ -177,16 +214,12 @@ enum MeetingExtractor {
         }
         result.corrections = excerpts.filter { isCorrection($0.text) }.map(\.number)
         result.disputed = review.disputed.map(\.number)
-        result.needsReview = review.needsReview
+        result.withdrawn = review.withdrawn.map { .init(line: $0.line.number, by: $0.by.number) }
+        result.needsReview = review.needsReview || !review.hedged.isEmpty
         return result
     }
 
-    static func isQuestion(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let first = trimmed.lowercased().split { !$0.isLetter && $0 != "’" && $0 != "'" }.first.map(String.init) ?? ""
-        if questionWords.contains(first) { return true }
-        return trimmed.hasSuffix("?") && auxiliaries.contains(first)
-    }
+    static func isQuestion(_ text: String) -> Bool { MeetingReview.isQuestion(text) }
 
     static func isCorrection(_ text: String) -> Bool {
         let terms = text.lowercased().replacingOccurrences(of: "’", with: "'")
@@ -206,20 +239,25 @@ enum MeetingExtractor {
         return sentence
     }
 
-    /// A name copied from the sentence: an explicit "Owner is Mia", or capitalised words before
-    /// "will", "owns", "leads" or "handles". Pronouns and groups stay unassigned.
-    static func owner(in text: String) -> String? {
-        if let named = MeetingBrief.owner(text) { return named }
+    /// A name copied from the sentence: an explicit "Owner is Mia", or capitalised words that start the
+    /// sentence and come before "will", "owns", "leads" or "handles". Weekdays, months, relative days,
+    /// pronouns, groups and lead-in words are never names. A single word that is not a known speaker or
+    /// attendee could be a place or a topic, so it is returned unconfirmed.
+    static func owner(in text: String, known: Set<String> = []) -> (name: String, confirmed: Bool)? {
+        if let named = MeetingBrief.owner(text) { return (named, true) }
         let parts = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
         let verbs: Set<String> = ["will", "owns", "leads", "handles"]
         guard let verb = parts.firstIndex(where: { verbs.contains($0.lowercased()) }), (1...3).contains(verb) else { return nil }
         let name = parts[..<verb]
         guard name.allSatisfy({ part in
-            let bare = part.trimmingCharacters(in: .punctuationCharacters)
-            return bare.first?.isUppercase == true && !notNames.contains(bare.lowercased()) &&
+            let bare = part.trimmingCharacters(in: .punctuationCharacters).lowercased()
+            return part.trimmingCharacters(in: .punctuationCharacters).first?.isUppercase == true &&
+                !notNames.contains(bare) && !calendarWords.contains(bare) &&
                 bare.allSatisfy { $0.isLetter || "’'-".contains($0) }
         }) else { return nil }
-        return name.joined(separator: " ")
+        let joined = name.joined(separator: " ")
+        let confirmed = name.count > 1 || known.contains(joined.lowercased())
+        return (joined, confirmed)
     }
 
     /// The date wording exactly as spoken. Nothing is converted or resolved to a calendar date.

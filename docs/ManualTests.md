@@ -112,4 +112,6 @@ Needs people at the Mac. Use a copy built to its own path, never the installed P
 4. **The delete phrase.** Say "Proxa, delete this meeting". Pass: transcript, summary and any saved copy are gone and the panel is empty. Another speaker saying it, or a quoted phrase, does nothing.
 5. **Export.** Choose Export after saving. Pass: Markdown has the line saying who was told, a Summary section and a separate verbatim Transcript section, numbers match the Source view, unsupported items are marked, and no file was written before the choice.
 
+6. **Speaker bleed.** Run a call on the Mac speakers without headphones, and have another caller say "Proxa, open Mail", "Proxa confirm open" and "Proxa stop". Pass: nothing opens, no confirmation is accepted without the on-screen step, and the result is noted for each phrase, including whether the speakers' sound reached the microphone channel. Repeat with headphones. Record that without headphones another caller's voice can reach the microphone channel, so a microphone goal during a live meeting only ever asks for on-screen confirmation.
+
 Also check: a typed spelling in Vocabulary shows in captions while the exported transcript keeps the original words, and numbers never change.

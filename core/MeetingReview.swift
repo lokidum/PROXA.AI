@@ -25,6 +25,54 @@ struct MeetingReview {
         "monday","tuesday","wednesday","thursday","friday","saturday","sunday","today","tomorrow","tonight","next"
     ]
 
+    /// One question test for review, records and live help: a question mark, or a question word first.
+    static func isQuestion(_ sentence: String) -> Bool {
+        let key = sentence.lowercased().replacingOccurrences(of: "’", with: "'")
+        if key.contains("?") { return true }
+        let terms = key.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        return startsWithQuestion(terms)
+    }
+
+    private static func startsWithQuestion(_ terms: [String]) -> Bool {
+        guard let first = terms.first, questions.contains(first) else { return false }
+        let nameWithVerb = ["may","will"].contains(first) && terms.count > 1 &&
+            ["will","must","needs","agreed","approved","decided"].contains(terms[1])
+        return !nameWithVerb
+    }
+
+    // Lines that talk about something other than a current commitment. They are listed for review.
+    private static let hypothetical: Set<String> = [
+        "suppose","supposing","imagine","imagining","pretend","assume","assuming","hypothetically"
+    ]
+    private static let reported: Set<String> = [
+        "said","says","told","mentioned","claimed","claims","reckons","reckoned","thinks","thought","heard","reported","apparently"
+    ]
+    private static let soft: Set<String> = [
+        "if","unless","whether","would","could","might","maybe","perhaps","possibly","probably","likely"
+    ]
+    private static let negations: Set<String> = ["no","not","never","neither","nor","without"]
+
+    private static func isHypothetical(_ key: String, _ terms: [String]) -> Bool {
+        if !hypothetical.isDisjoint(with: terms) || !reported.isDisjoint(with: terms) { return true }
+        if key.contains("let's say") || key.contains("let us say") || key.contains("lets say") { return true }
+        for (a, b) in zip(terms, terms.dropFirst()) where a == "last" && ["year","week","month","quarter"].contains(b) { return true }
+        return false
+    }
+
+    /// "Correction, not Mia, Sam will send it": the part after the negated name is the replacement.
+    private static func replacementAfterNot(_ sentence: String) -> String? {
+        let pattern = "^\\s*(?:correction|actually)[,:]?\\s+not\\s+[^,.]+,\\s*(.+)$"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: sentence, range: NSRange(sentence.startIndex..., in: sentence)),
+              let range = Range(match.range(at: 1), in: sentence) else { return nil }
+        return String(sentence[range])
+    }
+
+    struct Withdrawal {
+        let line: Evidence   // the line that was withdrawn
+        let by: Evidence     // the line that withdrew it
+    }
+
     private struct Fact {
         let line: Evidence
         let words: Set<String>
@@ -77,6 +125,12 @@ struct MeetingReview {
     private var revision: Evidence?
     private var quoteRevision = false
     private var statements: [Evidence] = []
+    /// Lines removed from the current picture, with the line that removed each.
+    private(set) var withdrawn: [Withdrawal] = []
+    /// Possible decisions and actions that are hypothetical, hedged or second hand. Never treated as current.
+    private(set) var hedged: [Evidence] = []
+    /// For a line that replaces earlier facts: the numbers of the lines it replaced.
+    private(set) var replaced: [Int: [Int]] = [:]
     var question: Evidence? { explicitQuestion ?? inferredQuestion }
     var actions: [Evidence] { recent(decisions:false) }
     var decisions: [Evidence] { recent(decisions:true) }
@@ -110,25 +164,34 @@ struct MeetingReview {
         return source
     }
 
-    init(_ sentences: [String]) {
-        for (index, sentence) in sentences.enumerated() {
-            let line = Evidence(sentence:sentence, number:index+1)
+    init(_ sentences: [String], numbers: [Int]? = nil) {
+        for (index, original) in sentences.enumerated() {
+            let number = numbers.flatMap { $0.indices.contains(index) ? $0[index] : nil } ?? index + 1
+            let replacement = Self.replacementAfterNot(original)
+            let line = Evidence(sentence: replacement ?? original, number: number)
+            let sentence = line.sentence
             let key = sentence.lowercased().replacingOccurrences(of:"’",with:"'")
             let terms = key.split { !$0.isLetter && !$0.isNumber }.map(String.init)
             guard let first = terms.first else { continue }
             if key.contains("?") { explicitQuestion = line; continue }
-            let nameWithVerb = ["may","will"].contains(first) && terms.count > 1 &&
-                ["will","must","needs","agreed","approved","decided"].contains(terms[1])
-            if Self.questions.contains(first) && !nameWithVerb { inferredQuestion = line; continue }
+            if Self.startsWithQuestion(terms) { inferredQuestion = line; continue }
             statements.append(line)
             let words = Set(terms)
             let decision = !Self.decisions.isDisjoint(with:words)
             let action = !Self.actions.isDisjoint(with:words) || words.contains("owner")
-            let correction = first == "correction" || first == "actually"
+            let correction = replacement != nil || first == "correction" || first == "actually"
+            if (decision || action) && !correction && Self.isHypothetical(key, terms) {
+                hedged.append(line)
+                continue
+            }
             let negative = key.contains("n't") || !Self.uncertain.isDisjoint(with:words)
-            let withdrawn = MeetingAnswer.isWithdrawal(terms)
+            if (decision || action) && !correction && negative && !Self.soft.isDisjoint(with: words) &&
+                Self.negations.isDisjoint(with: words) && !key.contains("n't") {
+                hedged.append(line)
+            }
+            let isWithdrawn = MeetingAnswer.isWithdrawal(terms)
             var fact = Fact(line, terms:terms, decision:decision)
-            if correction || withdrawn || (negative && (decision || action)) {
+            if correction || isWithdrawn || (negative && (decision || action)) {
                 // A replacement date can already belong to another project.
                 // Prefer a named subject, falling back to a date for value-only withdrawals.
                 let targets = words.subtracting(Self.ignored).subtracting(Self.decisions)
@@ -138,9 +201,12 @@ struct MeetingReview {
                 // An actor or verb can appear in several tasks. Prefer the most
                 // specific overlap, retaining ties for ambiguous withdrawals.
                 let strongest = active.lazy.map { $0.words.intersection(scope).count }.max() ?? 0
-                let correctedKey = correction && !negative && !withdrawn && !fact.key.isEmpty ? fact.key : nil
-                active.removeAll { fact in
-                    if let correctedKey {
+                let correctedKey = correction && !negative && !isWithdrawn && !fact.key.isEmpty ? fact.key : nil
+                let keyedHit = correctedKey.map { key in
+                    active.contains { key.hasSuffix(":") ? $0.key.hasPrefix(key) : $0.key == key }
+                } ?? false
+                func matches(_ fact: Fact) -> Bool {
+                    if let correctedKey, keyedHit {
                         // A replacement with only “it” cannot identify which date changed.
                         return correctedKey.hasSuffix(":") ? fact.key.hasPrefix(correctedKey) : fact.key == correctedKey
                     }
@@ -148,12 +214,17 @@ struct MeetingReview {
                     if words.contains("owner") { return fact.key.hasPrefix("owner:") }
                     if words.contains("approval") || words.contains("decision") || decision { return fact.decision }
                     if words.contains("date") || words.contains("deadline") { return fact.key.hasPrefix("date:") }
-                    if !correction && !targets.isEmpty && !negative { return false }
-                    return true
+                    // Nothing overlaps. A plain correction is ambiguous and withdraws what it cannot place.
+                    // A negation or withdrawal that matches nothing removes nothing.
+                    return correction && !negative
                 }
+                let gone = active.filter(matches)
+                active.removeAll(where: matches)
+                for old in gone { withdrawn.append(Withdrawal(line: old.line, by: line)) }
                 revision = line
-                quoteRevision = negative && !withdrawn
-                guard correction && !negative && !withdrawn else { continue }
+                quoteRevision = negative && !isWithdrawn
+                guard correction && !negative && !isWithdrawn else { continue }
+                replaced[number] = gone.map(\.line.number)
                 if fact.key == "date:" { continue }
             }
             guard !negative, decision || action else { continue }

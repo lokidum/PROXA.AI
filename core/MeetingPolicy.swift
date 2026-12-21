@@ -1,30 +1,38 @@
 import Foundation
 
 /// What a piece of speech is, once any wake name is removed.
-enum MeetingUtterance: CaseIterable, Sendable { case goal, confirmation, stop, liveHelp, plain }
+enum MeetingUtterance: CaseIterable, Sendable { case goal, confirmation, delete, stop, liveHelp, plain }
+
+/// How the sentence opens. Only the exact word "Proxa" is a wake name for anything but Stop.
+/// The looser spellings the recogniser produces ("Proxy", "Proxes", "Peroxa") can only stop capture.
+enum MeetingWake: CaseIterable, Sendable { case none, exact, alias }
 
 /// Where speech heard during a meeting may go.
 enum MeetingRoute: Equatable, Sendable {
-    case captionsOnly   // shown as text, nothing else
-    case liveHelp       // a text-only answer from the transcript
-    case agentGoal      // the person's request to the agent loop
-    case confirmation   // approves something the person was already shown
-    case stop           // ends capture
+    case captionsOnly                // shown as text, nothing else
+    case liveHelp                    // a text-only answer from the transcript
+    case agentGoal                   // the person's request to the agent loop (no meeting is live)
+    case needsOnScreenConfirmation   // a microphone goal during a live meeting: the person must confirm on screen
+    case confirmation                // approves something the person was already shown
+    case delete                      // asks to delete the meeting (two steps)
+    case stop                        // ends capture
 }
 
-/// While a meeting is live, only wake-addressed speech from the microphone can reach the agent.
-/// App audio is other people. It can never issue or confirm a command, even if it says
-/// "Proxa confirm" or "Proxa stop".
+/// While a meeting is live, no speech starts an action by itself. App audio can never issue, confirm, delete
+/// or stop anything, even if it says "Proxa confirm" or "Proxa stop". Without headphones another caller's voice
+/// also reaches the microphone channel, so a microphone goal during a live meeting is only ever a request that
+/// needs the person's on-screen confirmation.
 enum MeetingIsolation {
-    static func route(meetingLive: Bool, channel: MeetingChannel, wakeAddressed: Bool,
+    static func route(meetingLive: Bool, channel: MeetingChannel, wake: MeetingWake,
                       kind: MeetingUtterance) -> MeetingRoute {
         guard channel == .microphone else { return .captionsOnly }
-        // A spoken Stop only ever ends capture. It never needs the wake name from the microphone.
+        // Stop never needs a wake name and is checked before anything else.
         if kind == .stop { return .stop }
-        guard wakeAddressed else { return .captionsOnly }
+        guard wake == .exact else { return .captionsOnly }
         switch kind {
-        case .goal: return .agentGoal
+        case .goal: return meetingLive ? .needsOnScreenConfirmation : .agentGoal
         case .confirmation: return .confirmation
+        case .delete: return .delete
         case .liveHelp: return meetingLive ? .liveHelp : .captionsOnly
         case .stop, .plain: return .captionsOnly
         }
@@ -39,30 +47,56 @@ enum MeetingIsolation {
 
     enum Help: Sendable { case lastQuestion, summary, reply }
 
-    /// Classify text on its own. A wake name must open the sentence. Words that merely
+    static let deletePhrases: Set<String> = [
+        "delete this meeting", "delete the meeting", "delete meeting", "forget this meeting"
+    ]
+
+    /// The only words that confirm a delete. Not the navigation confirmations.
+    static func confirmsDelete(_ text: String) -> Bool {
+        text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }.map(String.init) == ["proxa", "confirm", "delete"]
+    }
+
+    /// Stop rules for the meeting microphone: a wake name followed by stop, or a last sentence of just "Stop".
+    static func requestsStop(_ text: String) -> Bool {
+        let words = text.lowercased().split { $0.isPunctuation || $0.isWhitespace }
+        let last = text.split { ".!?".contains($0) || $0.isNewline }.last(where: { $0.contains(where: \.isLetter) })
+        let standalone = last?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "stop"
+        return VoiceSession.containsWakeStop(words) || standalone || words == ["stop"]
+    }
+
+    private static func normalised(_ text: String) -> String {
+        Command.normal(text).replacingOccurrences(of: ",", with: "")
+    }
+
+    /// Classify text on its own. Stop is decided first, so no stop phrase can become a goal,
+    /// a confirmation or a delete. A wake name must open the sentence, so words that merely
     /// contain "Proxa confirm" later in a sentence are never wake-addressed.
-    static func classify(_ text: String) -> (wakeAddressed: Bool, kind: MeetingUtterance) {
+    static func classify(_ text: String) -> (wake: MeetingWake, kind: MeetingUtterance) {
         let rest = Drive.addressed(text)
-        let body = Command.normal(rest ?? text).replacingOccurrences(of: ",", with: "")
-        let kind: MeetingUtterance
-        if body == "stop" { kind = .stop }
-        else if rest == nil { kind = .plain }
-        else if body == "confirm" || body.hasPrefix("confirm ") { kind = .confirmation }
-        else if helpPhrases[body] != nil { kind = .liveHelp }
-        else if body.isEmpty { kind = .plain }
-        else { kind = .goal }
-        return (rest != nil, kind)
+        let wake: MeetingWake = rest == nil ? .none : (AgentPlan.startsGoal(text) ? .exact : .alias)
+        if requestsStop(text) { return (wake, .stop) }
+        if let rest, Command.isStop(normalised: Command.normal(rest)) { return (wake, .stop) }
+        // The second Drive confirmation form has no wake name, so it can never be wake-addressed.
+        if ["Open", "Search"].contains(where: { Drive.confirms(text, action: $0) }) || confirmsDelete(text) {
+            return (wake, .confirmation)
+        }
+        guard let rest else { return (wake, .plain) }
+        let body = normalised(rest)
+        if body.isEmpty { return (wake, .plain) }
+        if deletePhrases.contains(body) { return (wake, .delete) }
+        if helpPhrases[body] != nil { return (wake, .liveHelp) }
+        return (wake, .goal)
     }
 
     static func help(for text: String) -> Help? {
-        guard let rest = Drive.addressed(text) else { return nil }
-        return helpPhrases[Command.normal(rest).replacingOccurrences(of: ",", with: "")]
+        guard AgentPlan.startsGoal(text), let rest = Drive.addressed(text) else { return nil }
+        return helpPhrases[normalised(rest)]
     }
 
     /// Route text heard on one channel.
     static func route(_ text: String, meetingLive: Bool, channel: MeetingChannel) -> MeetingRoute {
         let heard = classify(text)
-        return route(meetingLive: meetingLive, channel: channel, wakeAddressed: heard.wakeAddressed, kind: heard.kind)
+        return route(meetingLive: meetingLive, channel: channel, wake: heard.wake, kind: heard.kind)
     }
 }
 
