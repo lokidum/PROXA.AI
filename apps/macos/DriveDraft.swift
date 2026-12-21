@@ -52,6 +52,7 @@ import Foundation
             }
             event = .edited
             message = "Draft corrected"
+            learnCorrection(heard:entry.heard,spelling:entry.spelling)
         case .insertSnippet(let name):
             let added = DraftSnippets.insert(name, into:updated, from:MemorySnippetSource.shared)
             guard let next = added.draft else { feedback(added.message); return }

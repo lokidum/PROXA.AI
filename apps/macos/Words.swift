@@ -3,6 +3,8 @@ import SwiftUI
 enum WordProposal {
     case put(Vocabulary.Entry), remove(Vocabulary.Entry), erase
     case append(String,String,UUID), correct(String,String,UUID)
+    /// "Proxa, forget everything", after a click. Never confirmed by voice.
+    case forgetMemory
 }
 
 struct ActivityItem: Identifiable {
@@ -96,6 +98,9 @@ struct ActivityItem: Identifiable {
             updated.remove(entry.heard)
             event = .removed
         case .erase: updated = Vocabulary(); event = .cleared
+        case .forgetMemory:
+            forgetMemoryConfirmed()
+            return
         case let .append(original,revised,revision):
             guard revision == model.revision, model.vocabulary.applying(to:original) == revised else { stop(); return }
             appendPhrase(keepOriginal ? original : revised)
@@ -107,6 +112,7 @@ struct ActivityItem: Identifiable {
                 return
             }
             note(.edited,reversible:true)
+            learnPhraseCorrection(original:original,revised:revised)
             report("Phrase corrected")
             finish("Phrase corrected",undo:.undoDraft,outcome:.verified)
             return
