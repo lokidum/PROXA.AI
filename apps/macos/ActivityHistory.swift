@@ -16,6 +16,8 @@ import Foundation
             if !newValue { preferences.removeObject(forKey:key) }
         }
     }
+    /// Removes every stored event now. Used by "Forget everything" when the person ticked the history box.
+    func clear() { preferences.removeObject(forKey:key) }
     func load(now:Date = Date()) -> [ActivityItem] {
         guard enabled, let data = preferences.data(forKey:key), data.count < 1_000_000,
               let records = try? JSONDecoder().decode([Record].self,from:data) else {

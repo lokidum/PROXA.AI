@@ -42,18 +42,45 @@ struct MemoryCorrectionSink: CorrectionSink {
     func askForgetEverything(_ raw: String) -> Bool {
         guard ForgetEverything.shouldAsk(raw, enabled: ExperimentalFlags.effective(CorrectionLearning.key),
                                          source: .microphone, meetingLive: model.meetingLive) else { return false }
-        ask(.init(action: .word(.forgetMemory), title: ForgetEverything.title, detail: ForgetEverything.detail,
+        ForgetChoice.shared.reset()
+        ask(.init(action: .word(.forgetMemory), title: ForgetEverything.title,
+                  detail: ForgetEverything.detail(ForgetChoice.shared.options),
                   symbol: "trash", confirm: ForgetEverything.confirm))
         return true
     }
 
-    /// After the click only.
+    /// After the click only. The memory file always goes. Saved spellings and the activity history go only if
+    /// their boxes were ticked on the card. Nothing here is logged or noted, so the history is left empty.
     func forgetMemoryConfirmed() {
-        guard let store = Memory.shared else { wordError("Memory is off in this launch."); return }
-        let done = (try? store.forgetAll()) != nil
-        model.wordNotice = done ? "Everything in the memory file was forgotten." : "Some memory could not be removed."
+        let options = ForgetChoice.shared.options
+        var results: [(target: ForgetEverything.Target, removed: Bool)] = []
+        for target in ForgetEverything.targets(options) {
+            switch target {
+            case .memoryFile:
+                guard let store = Memory.shared else { wordError("Memory is off in this launch."); results.append((target, false)); continue }
+                results.append((target, (try? store.forgetAll()) != nil))
+            case .spellings:
+                results.append((target, forgetSavedSpellings()))
+            case .history:
+                model.activity = []
+                historyStore?.clear()
+                results.append((target, true))
+            }
+        }
+        ForgetChoice.shared.reset()
+        model.wordNotice = ForgetEverything.notice(results)
         report(model.wordNotice)
         island.phase = .idle
         openWords()
+    }
+
+    /// Removes the saved spellings from this Mac and from the open session, keeping any temporary ones.
+    private func forgetSavedSpellings() -> Bool {
+        var kept = Vocabulary()
+        for entry in model.vocabulary.entries where !entry.saved { _ = kept.put(entry) }
+        guard let wordStore else { return false }
+        do { try wordStore.save(kept) } catch { return false }
+        model.vocabulary = kept
+        return true
     }
 }

@@ -22,6 +22,7 @@ func checkCorrectionLearning() {
     checkRecords()
     checkLearn()
     checkForget()
+    checkForgetOptions()
     checkLoginOffer()
 }
 
@@ -114,9 +115,37 @@ private func checkForget() {
     check(!ForgetEverything.shouldAsk(phrase, enabled: true, source: .meeting, meetingLive: false), "meeting audio never asks")
     check(!ForgetEverything.shouldAsk(phrase, enabled: true, source: .screen, meetingLive: false), "screen text never asks")
     check(!ForgetEverything.shouldAsk(phrase, enabled: true, source: .microphone, meetingLive: true), "a live meeting never asks")
-    for text in [ForgetEverything.title, ForgetEverything.detail, ForgetEverything.confirm, LoginOffer.title, LoginOffer.detail, LoginOffer.skipNote] {
+    for text in [ForgetEverything.title, ForgetEverything.detail(.init()), ForgetEverything.confirm, LoginOffer.title, LoginOffer.detail, LoginOffer.skipNote] {
         check(!text.contains("\u{2014}") && !text.contains("\u{2013}"), "no dashes in card wording")
     }
+}
+
+private func checkForgetOptions() {
+    let both = ForgetEverything.Options()
+    check(both.spellings && both.history, "both boxes are ticked by default")
+    check(ForgetEverything.targets(both) == [.memoryFile, .spellings, .history], "default deletes the memory file, spellings and history")
+    check(ForgetEverything.targets(.init(spellings: false, history: true)) == [.memoryFile, .history], "history only")
+    check(ForgetEverything.targets(.init(spellings: true, history: false)) == [.memoryFile, .spellings], "spellings only")
+    check(ForgetEverything.targets(.init(spellings: false, history: false)) == [.memoryFile], "neither box leaves only the memory file")
+    for options in [both, .init(spellings: false, history: true), .init(spellings: true, history: false), .init(spellings: false, history: false)] {
+        check(ForgetEverything.targets(options).first == .memoryFile, "the memory file is always included")
+        let words = ForgetEverything.detail(options)
+        check(words.hasSuffix("This cannot be undone."), "the card says it cannot be undone")
+        check(!words.contains("\u{2014}") && !words.contains("\u{2013}"), "no dashes in the card detail")
+    }
+    check(ForgetEverything.detail(.init(spellings: false, history: false)).contains("kept"), "unticked boxes say the data is kept")
+    check(ForgetEverything.detail(both).contains("saved spellings") && ForgetEverything.detail(both).contains("activity history"), "ticked boxes name both")
+    check(ForgetEverything.spellingsLabel == "Also delete my saved spellings", "spellings label")
+    check(ForgetEverything.historyLabel == "Also delete the seven-day activity history", "history label")
+    check(ForgetEverything.notice([(.memoryFile, true)]) == "Everything in the memory file was forgotten.", "memory only notice")
+    let all: [(target: ForgetEverything.Target, removed: Bool)] = [(.memoryFile, true), (.spellings, true), (.history, true)]
+    check(ForgetEverything.notice(all) == "Forgot the memory file, saved spellings and the activity history.", "all done notice")
+    let partial: [(target: ForgetEverything.Target, removed: Bool)] = [(.memoryFile, true), (.spellings, false), (.history, true)]
+    check(ForgetEverything.notice(partial) == "Some could not be removed: saved spellings.", "a failure is named")
+    let none: [(target: ForgetEverything.Target, removed: Bool)] = [(.memoryFile, false), (.history, false)]
+    check(ForgetEverything.notice(none) == "Some could not be removed: the memory file and the activity history.", "two failures are named")
+    // Forgetting is still only proposed by the exact spoken phrase, and meeting audio still cannot ask.
+    check(!ForgetEverything.shouldAsk("Proxa, forget everything", enabled: true, source: .meeting, meetingLive: false), "meeting audio still cannot ask")
 }
 
 private func checkLoginOffer() {

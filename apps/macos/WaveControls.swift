@@ -389,6 +389,8 @@ private struct StopCross:Shape {
     func approval(_ request: Island.Request) -> some View {
         let palette = SurfaceTokens(scheme: scheme)
         let alternate = request.canKeepOriginal ? "Use original" : request.confirm == "Copy" ? "Keep draft" : "Cancel"
+        var forgetCard = false
+        if case .word(.forgetMemory) = request.action { forgetCard = true }
         return VStack(spacing: 12) {
             ScrollView {
                 VStack(spacing: 12) {
@@ -398,13 +400,14 @@ private struct StopCross:Shape {
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
                     Label {
-                        Text(verbatim: request.detail).font(.body)
+                        Text(verbatim: forgetCard ? ForgetEverything.detail(ForgetChoice.shared.options) : request.detail).font(.body)
                     } icon: {
                         Image(systemName: request.symbol).foregroundStyle(palette.accent)
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    if case .word(.forgetMemory) = request.action { ForgetTicks(choice: ForgetChoice.shared) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }

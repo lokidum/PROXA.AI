@@ -95,6 +95,59 @@ enum ForgetEverything {
     }
 
     static let title = "Forget everything Proxa remembers?"
-    static let detail = "The encrypted memory file and its key are deleted: snippets, routines, app corrections and preferences. Saved spellings and activity history are not affected. This cannot be undone."
     static let confirm = "Forget"
+    static let spellingsLabel = "Also delete my saved spellings"
+    static let historyLabel = "Also delete the seven-day activity history"
+
+    /// The two extra things the card can also delete. Both are ticked when the card opens, and the person can untick either.
+    struct Options: Equatable {
+        var spellings = true
+        var history = true
+    }
+
+    /// What one confirmation deletes. The memory file is always first and always included.
+    enum Target: Equatable { case memoryFile, spellings, history }
+
+    static func targets(_ options: Options) -> [Target] {
+        var found: [Target] = [.memoryFile]
+        if options.spellings { found.append(.spellings) }
+        if options.history { found.append(.history) }
+        return found
+    }
+
+    /// What the card says it will delete, matching `targets` exactly.
+    static func detail(_ options: Options) -> String {
+        var text = "The encrypted memory file and its key are deleted: snippets, routines, app corrections and preferences."
+        switch (options.spellings, options.history) {
+        case (true, true): text += " Your saved spellings and the activity history are deleted too."
+        case (true, false): text += " Your saved spellings are deleted too. The activity history is kept."
+        case (false, true): text += " The activity history is deleted too. Your saved spellings are kept."
+        case (false, false): text += " Saved spellings and the activity history are kept."
+        }
+        return text + " This cannot be undone."
+    }
+
+    static func name(_ target: Target) -> String {
+        switch target {
+        case .memoryFile: return "the memory file"
+        case .spellings: return "saved spellings"
+        case .history: return "the activity history"
+        }
+    }
+
+    private static func list(_ targets: [Target]) -> String {
+        let names = targets.map(name)
+        guard names.count > 1, let last = names.last else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
+    }
+
+    /// The plain sentence after the click. `results` is each attempted target and whether it was removed.
+    static func notice(_ results: [(target: Target, removed: Bool)]) -> String {
+        let failed = results.filter { !$0.removed }.map(\.target)
+        if failed.isEmpty {
+            if results.count == 1 { return "Everything in the memory file was forgotten." }
+            return "Forgot " + list(results.map(\.target)) + "."
+        }
+        return "Some could not be removed: " + list(failed) + "."
+    }
 }
