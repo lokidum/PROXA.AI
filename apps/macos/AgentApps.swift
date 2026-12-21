@@ -127,13 +127,17 @@ import Security
 
     /// What a spoken "switch to <app>" should say before anything is dispatched. Reads names and running
     /// processes only. Nil when the name matches no installed app that Proxa may switch to.
-    enum Presence:Equatable { case notOpen(String), front(String), open(String) }
+    enum Presence:Equatable { case notOpen(String), front(String), open(String), blocked(DriveSentences.SwitchBlock) }
 
     static func presence(_ text:String,origin:AppIdentity) async -> Presence? {
+        // Safety reasons are named, not hidden behind "I can’t find that app".
+        if IsSecureEventInputEnabled() { return .blocked(.secureInput) }
+        if DirectControl.isProtected(origin.bundle) { return .blocked(.originProtected) }
         guard allowed(origin), let target = await Task.detached(priority:.userInitiated,operation:{
             LaunchTarget.resolve(text)
-        }).value, !DirectControl.isProtected(target.bundle), target.name.utf8.count <= 100,
-              ScreenSnapshot.mask(target.name) == target.name else { return nil }
+        }).value else { return nil }
+        if DirectControl.isProtected(target.bundle) { return .blocked(.targetProtected) }
+        guard target.name.utf8.count <= 100, ScreenSnapshot.mask(target.name) == target.name else { return nil }
         let matches = instances(target)
         if matches.isEmpty { return .notOpen(target.name) }
         guard matches.count == 1, let app = matches.first, target.matches(app),

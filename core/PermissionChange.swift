@@ -83,7 +83,7 @@ struct PermissionRecovery: Equatable {
                 continueNote: "Proxa can still listen and write, but cannot act in other apps.")
         case .screenRecording:
             return PermissionRecovery(kind: kind, title: "Screen Recording was turned off",
-                stopped: "Proxa can no longer read controls it cannot name, so Drive has stopped.",
+                stopped: "Proxa can no longer read controls it cannot name, so Drive has stopped. " + DriveSentences.screenRecordingReopen,
                 settingsURL: base + "ScreenCapture", canContinue: true,
                 continueNote: "Proxa can still use the names apps give their controls.")
         }

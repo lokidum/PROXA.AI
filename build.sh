@@ -192,5 +192,11 @@ if [[ -n "$dmg" ]]; then
 fi
 if [[ ! -e "$stage/Previous.app" ]]; then rmdir "$stage"; fi
 if [[ "$release" == 1 ]]; then
-    tools/release-check.sh "$destination" || true
+    # A notarised build has been stapled by now, so anything still failing is a real problem: stop here.
+    # Without a notary profile the ticket is expected to be missing, so the report stays informational.
+    if [[ -n "$notary_profile" ]]; then
+        tools/release-check.sh --strict "$destination"
+    else
+        tools/release-check.sh "$destination" || true
+    fi
 fi

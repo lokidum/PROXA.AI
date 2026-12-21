@@ -10,6 +10,7 @@ func checkDefaultCommands() {
     checkDefaultHelp()
     checkDefaultWindowOnly()
     checkViewOnlyReach()
+    checkDriveSentences()
 }
 
 private func checkDefaultGrammar() {
@@ -29,9 +30,12 @@ private func checkDefaultGrammar() {
     check(DefaultCommand.parse("switch to Mail") == .switchTo("Mail"), "switch to a named app")
     check(DefaultCommand.parse("Switch to google chrome.") == .switchTo("Google Chrome"), "two word app name")
     check(DefaultCommand.parse("switch to text edit") == .switchTo("Text Edit"), "text edit")
-    check(DefaultCommand.helpRequest("What can I say?") && DefaultCommand.helpRequest("help"), "help phrases")
-    check(DefaultCommand.helpRequest("Show commands"), "show commands")
-    check(!DefaultCommand.helpRequest("help me") && !DefaultCommand.helpRequest("what can i say about it"), "help is exact")
+    for phrase in ["help", "What can I say?", "show commands", "commands"] {
+        check(DefaultCommand.parse(phrase) == .help, "help phrase " + phrase)
+    }
+    for phrase in ["help me", "what can i say about it", "helpful"] {
+        check(DefaultCommand.parse(phrase) == nil, "help is exact " + phrase)
+    }
 }
 
 private func checkDefaultNearMisses() {
@@ -264,5 +268,37 @@ private func checkMailFloor(frame: ScreenSnapshot, window: ScreenBinding.Window,
         check(tier("minimise", [], flag: false) == .consequential, "minimise from the planner keeps the floor in " + bundle)
         check(tier("minimise", [], flag: true) == .reversible, "a spoken minimise has no card in " + bundle)
         check(tier("closeWindow", [], flag: true) == .blocked, "close window keeps its rules in " + bundle)
+    }
+}
+
+func checkDriveSentences() {
+    for sentence in DriveSentences.all {
+        check(sentence.count < 110, "short enough: " + sentence)
+        check(sentence.hasSuffix(".") || sentence.hasSuffix("”"), "ends cleanly: " + sentence)
+        check(!sentence.contains("\u{2013}") && !sentence.contains("\u{2014}"), "no long dashes: " + sentence)
+    }
+    check(DriveSentences.switchBlocked(.secureInput) == DriveRefusal.secureTyping.sentence, "secure input wording")
+    check(DriveSentences.switchBlocked(.originProtected) == DefaultCommand.privateApp, "protected front app wording")
+    check(DriveSentences.switchBlocked(.targetProtected).hasSuffix("Use Command Tab to go there yourself."), "protected target hint")
+    check(DriveSentences.agentSwitch == "That needs the Agent switch in Settings, Experimental.", "agent switch wording")
+    check(DriveSentences.screenRecordingReopen == "After allowing it, quit and reopen Proxa.", "reopen wording")
+    let talk = ["draft hello", "type hello", "insert draft", "find the meeting in the text editor", "show running apps", "scan panels", "read image",
+                "show draft", "read draft", "scan window controls"]
+    for phrase in talk {
+        check(DriveSentences.isTalkOnly(Command.parse(phrase)), "talk only: " + phrase)
+    }
+    for phrase in ["open mail", "time", "stop", "show grid", "xyzzy"] {
+        check(!DriveSentences.isTalkOnly(Command.parse(phrase)), "not talk only: " + phrase)
+    }
+    check(FileVoice.parse("find file budget") == .find("budget"), "find file")
+    check(FileVoice.parse("Open found file Budget 2026") == .open("Budget 2026"), "open found file")
+    check(FileVoice.parse("reveal found file.") == .reveal, "reveal found file")
+    for phrase in ["find file", "find file ", "open found file", "reveal file", "find files budget"] {
+        check(FileVoice.parse(phrase) == nil, "file near miss: " + phrase)
+    }
+    for phrase in DefaultCommand.catalogue {
+        if phrase.owner == .files || phrase.text.hasSuffix("desktop") {
+            check(DefaultCommand.parses(phrase), "listed and parses: " + phrase.text)
+        }
     }
 }

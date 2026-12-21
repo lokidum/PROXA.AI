@@ -4,7 +4,7 @@ import Cocoa
     func findText(_ query:String,pid:pid_t,ticket id:UUID) {
         model.heard = ""
         guard AXIsProcessTrusted() else {
-            searchError("Choose Allow TextEdit control in Proxa Settings.")
+            searchError(accessMissingLine())
             return
         }
         island.searchPID = pid

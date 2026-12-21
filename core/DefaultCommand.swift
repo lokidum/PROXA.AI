@@ -97,12 +97,6 @@ enum DefaultCommand: Equatable, Sendable {
 
     private static let helpPhrases = ["help", "what can i say", "show commands", "commands"]
 
-    /// True for the exact help phrases. Reading a list never acts, so the caller may allow it without a wake name.
-    static func helpRequest(_ raw: String) -> Bool {
-        guard let words = normal(raw) else { return false }
-        return helpPhrases.contains(words)
-    }
-
     private static func normal(_ raw: String) -> String? {
         guard raw.utf8.count <= 96, raw.utf8.allSatisfy({ (32...126).contains($0) }) else { return nil }
         let words = Command.normal(raw)
@@ -175,7 +169,7 @@ enum DefaultCommand: Equatable, Sendable {
     // MARK: The help list
 
     /// Which grammar owns a listed phrase, so a test can check it with that grammar.
-    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop }
+    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop, files }
 
     struct Phrase: Sendable {
         let text: String
@@ -189,6 +183,11 @@ enum DefaultCommand: Equatable, Sendable {
         Phrase(text: "switch to Mail", owner: .fixed, topic: .openAndSwitch),
         Phrase(text: "move window left", owner: .window, topic: .windows),
         Phrase(text: "next window", owner: .window, topic: .windows),
+        Phrase(text: "next desktop", owner: .direct, topic: .windows),
+        Phrase(text: "previous desktop", owner: .direct, topic: .windows),
+        Phrase(text: "find file budget", owner: .files, topic: .search),
+        Phrase(text: "open found file budget", owner: .files, topic: .search),
+        Phrase(text: "reveal found file", owner: .files, topic: .search),
         Phrase(text: "click", owner: .direct, topic: .click),
         Phrase(text: "click the back button", owner: .direct, topic: .click),
         Phrase(text: "show grid", owner: .pointer, topic: .click),
@@ -230,6 +229,7 @@ enum DefaultCommand: Equatable, Sendable {
             return edit != .invalid
         case .guide: return GuideGoal.goal(from: phrase.text) != nil
         case .stop: return Command.parse(phrase.text) == .stop
+        case .files: return FileVoice.parse(phrase.text) != nil
         }
     }
 
@@ -261,5 +261,64 @@ enum GuideGoal {
         guard let prefix = starters.first(where: key.hasPrefix) else { return nil }
         let rest = String(addressed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
         return rest.isEmpty ? nil : rest
+    }
+}
+
+/// "Find file budget", "open found file budget" and "reveal found file". The name after the words is kept as said.
+enum FileVoice: Equatable, Sendable {
+    case find(String), open(String), reveal
+
+    static func parse(_ command: String) -> FileVoice? {
+        let lower = command.lowercased()
+        if lower.hasPrefix("find file ") {
+            let name = String(command.dropFirst(10)).trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? nil : .find(name)
+        }
+        if lower.hasPrefix("open found file ") {
+            let name = String(command.dropFirst(16)).trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? nil : .open(name)
+        }
+        if Command.normal(command) == "reveal found file" { return .reveal }
+        return nil
+    }
+}
+
+/// Every sentence a dead end now says, chosen here so one table test can hold them all to the same rules.
+enum DriveSentences {
+    /// Why a spoken "switch to" was not tried, before anything was read.
+    enum SwitchBlock: CaseIterable, Sendable { case targetProtected, originProtected, secureInput }
+
+    static func switchBlocked(_ reason: SwitchBlock) -> String {
+        switch reason {
+        case .secureInput: return DriveRefusal.secureTyping.sentence
+        case .originProtected: return DefaultCommand.privateApp
+        case .targetProtected: return DefaultCommand.privateApp + " Use Command Tab to go there yourself."
+        }
+    }
+
+    /// "Switch to Preview then Finder" while Drive is on. Not run in order: each switch needs a fresh look at the screen.
+    static let orderedSwitchInDrive = "In Drive, switch to one app at a time. For an ordered switch, use Talk."
+    static let orderedSwitchOutsideDrive = "Choose Drive to switch apps."
+    static let checkAppName = "Check the app name."
+    static let talkOnly = "That command works with Talk. Click Talk or hold Option Space."
+    static let agentSwitch = DriveRefusal.switchOff.sentence
+    static let screenRecordingReopen = "After allowing it, quit and reopen Proxa."
+    static let permissionChanged = "A permission changed. Finish here, then check Settings."
+    static let aboutDescription = "Proxa is a voice assistant for your Mac."
+    static let aboutPrivacy = "Speech and your data stay on this Mac unless you turn on the optional cloud planner."
+
+    /// Commands that only the Talk button runs: drafts, typing, insert draft, find, running apps, panels, images.
+    static func isTalkOnly(_ parsed: Command?) -> Bool {
+        guard let parsed else { return false }
+        switch parsed {
+        case .browser, .time, .front, .stop, .help, .launch: return false
+        default: return true
+        }
+    }
+
+    /// Everything above that is said aloud or shown, for the table test.
+    static var all: [String] {
+        SwitchBlock.allCases.map(switchBlocked) + [orderedSwitchInDrive, orderedSwitchOutsideDrive, checkAppName, talkOnly, agentSwitch,
+                                                   screenRecordingReopen, permissionChanged, aboutDescription, aboutPrivacy]
     }
 }

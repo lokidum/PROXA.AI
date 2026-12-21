@@ -438,9 +438,12 @@ import Cocoa
         }
         supersedeSearch()
         if Command.normal(command).hasPrefix("switch to ") {
-            // In Self-drive this phrase is handled earlier. Here the mode cannot switch apps.
-            report("Choose Drive to switch apps")
-            finish("Choose Drive, then say “Proxa, switch to Mail”")
+            // One app is handled earlier in Self-drive. What reaches here is an ordered switch, or another mode.
+            let ordered = Command.normal(command).contains(" then ")
+            let line = model.mode != .selfDrive ? DriveSentences.orderedSwitchOutsideDrive :
+                ordered ? DriveSentences.orderedSwitchInDrive : DriveSentences.checkAppName
+            report(line)
+            finish(line)
             return
         }
         if case .launch = parsed { finish("Check the app name"); return }
@@ -452,6 +455,11 @@ import Cocoa
         default: allowed = false
         }
         guard allowed else {
+            if addressed != nil, DriveSentences.isTalkOnly(parsed) {
+                report(DriveSentences.talkOnly)
+                finish(DriveSentences.talkOnly)
+                return
+            }
             // Off by default. Only speech that starts with exactly “Proxa” reaches here.
             if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
                model.mode == .selfDrive, startGuideLoop(addressed,raw:raw) || startAgentRequest(addressed,raw:raw,held:heldQuestion,save:heldSave) { return }

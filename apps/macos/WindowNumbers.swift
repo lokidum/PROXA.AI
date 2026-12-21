@@ -64,7 +64,7 @@ import SwiftUI
 
     func discoverWindow(pid:pid_t,ticket id:UUID, requested:WindowChoice? = nil, scanning:Bool = false) {
         guard AXIsProcessTrusted() else {
-            dismissWindow("In Proxa Settings, choose Allow TextEdit control. No action ran.")
+            dismissWindow(accessMissingLine() + " No action ran.")
             return
         }
         present(.thinking)

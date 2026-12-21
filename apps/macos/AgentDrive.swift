@@ -13,17 +13,21 @@ import AppKit
         var source = AgentStepSource.person
         var fixed:DefaultCommand?
         let lower = command.lowercased()
-        if lower.hasPrefix("find file ") {
-            request = (.findFile,[String(command.dropFirst(10))])
-        } else if lower.hasPrefix("open found file ") {
-            guard let name = AgentCommand.spokenName(String(command.dropFirst(16)),among:agentExecutor.files.names),
+        switch FileVoice.parse(command) {
+        case .find(let name)?:
+            request = (.findFile,[name])
+        case .open(let spokenFile)?:
+            guard let name = AgentCommand.spokenName(spokenFile,among:agentExecutor.files.names),
                   let path = agentExecutor.files.path(for:name) else {
                 waitForDrive()
                 bubble.showRetryCue("Find the file again and use its full name")
                 return true
             }
             request = (.openFile,[path])
-        } else if Command.normal(command) == "reveal found file" { request = (.revealInFinder,[]) }
+        case .reveal?:
+            request = (.revealInFinder,[])
+        case nil: break
+        }
         // The fixed default commands. Exact phrases only, and the executor refuses any step they do not mean.
         if request == nil, let found = DefaultCommand.parse(command) {
             if found == .help {
@@ -54,6 +58,12 @@ import AppKit
             if holdForAccessibility() { return true }
             waitForDrive()
             bubble.showRetryCue("Focus a supported window and repeat")
+            return true
+        }
+        if fixed != nil, DirectControl.isProtected(origin.bundle) {
+            // Said before any snapshot is read, so a protected app is never looked into to explain the refusal.
+            waitForDrive()
+            spokenCue(DefaultCommand.privateApp)
             return true
         }
         if fixed != nil, origin.bundle.lowercased() == "com.apple.safari" {
@@ -107,6 +117,7 @@ import AppKit
                 switch presence {
                 case .notOpen(let shown)?: return self.spokenCue(DefaultCommand.notOpen(shown))
                 case .front(let shown)?: return self.spokenCue(DefaultCommand.alreadyFront(shown))
+                case .blocked(let why)?: return self.spokenCue(DriveSentences.switchBlocked(why))
                 case nil: return self.spokenCue(DefaultCommand.noSuchApp)
                 case .open?: break
                 }

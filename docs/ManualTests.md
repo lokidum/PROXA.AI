@@ -391,3 +391,11 @@ Hands-on, with every experimental switch off (check Settings, Experimental). Dri
 | Any | “help”, “what can I say” | A short list appears and is announced by VoiceOver, one example for each of open and switch, windows, click, scroll, zoom, search, dictation, guide, meeting and stop. The panel’s Guide drawer has the same phrases under “Default commands”. Nothing is spoken aloud |
 | Any | “Proxa, guide me through Chrome” with the Guide loop switch off | Once per Drive session it says “Guided walkthroughs need the Guide loop switch in Settings, Experimental. I can teach the built-in lessons now.” and the Chrome lesson starts. Saying it again does not repeat the line |
 | Settings, Always on | Click Forget everything | The same “forget everything” card as the spoken one shows, with the two ticked boxes (saved spellings, activity history) and Cancel as the default. Confirm with the two boxes unticked and check the dictionary and history survive |
+| System Settings or Terminal in front | “switch to Finder”, “scroll down”, “zoom in” | Each says “Proxa does not act in this app for that, to keep what is in it private.” Nothing else happens |
+| Finder in front | “switch to System Settings”, “switch to Terminal” | “Proxa does not act in this app for that, to keep what is in it private. Use Command Tab to go there yourself.” |
+| Any, with a password field focused | “switch to Finder” | “A secure field is active, so Proxa will not act here.” |
+| Any | “switch to Preview then Finder” | “In Drive, switch to one app at a time. For an ordered switch, use Talk.” and nothing switches |
+| Any, Agent switch off | “draft hello”, “show running apps”, then “make this bigger” twice | The first two say “That command works with Talk. Click Talk or hold Option Space.” The last two both say “That needs the Agent switch in Settings, Experimental.” |
+| Any, Accessibility off | “find the meeting in the text editor” by Talk | The Accessibility sentence and card, not “Allow TextEdit control” |
+| Menu bar | Open the Proxa menu with the keyboard, choose Settings… and About Proxa | Settings opens. About shows the version and build and the two lines. In a release build there is no Legacy clip studio item |
+| Any | “help” | The Guide drawer lists next desktop, previous desktop, find file, open found file and reveal found file under Windows and Search |

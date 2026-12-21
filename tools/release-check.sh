@@ -3,9 +3,10 @@
 # changes nothing, contacts no server and needs no Apple account.
 #
 #   tools/release-check.sh [path/to/Proxa.app]   report READY or NOT READY, one line per item
+#   tools/release-check.sh --strict [Proxa.app]  the same report, but exit 1 when it says NOT READY
 #   tools/release-check.sh --self-test           check this script's own parsing on small fixtures
 #
-# It always exits 0 after printing a report, so it never fails an ordinary test run. A missing bundle
+# Without --strict it always exits 0 after printing a report, so it never fails an ordinary test run. A missing bundle
 # exits 2. A failed self-test exits 1. READY means every item below passed. It is a checklist for the
 # owner before notarisation. It does not prove that Apple will accept the build or that Gatekeeper
 # will open it: only the notary service and a second Mac can show that (docs/Build.md, Release build).
@@ -61,6 +62,11 @@ required_usage_keys() {
         pattern=${pair#*|}
         if grep -rEq --include='*.swift' "$pattern" "$root/apps/macos" "$root/core" 2>/dev/null; then echo "$key"; fi
     done
+}
+
+# The exit status for a finished report: 1 only when --strict was given and some item failed.
+verdict_status() { # verdict_status strict failed
+    if [[ "$1" == 1 && "$2" -gt 0 ]]; then echo 1; else echo 0; fi
 }
 
 item() {
@@ -203,6 +209,10 @@ PLIST
     echo 'let tap = AudioHardwareCreateProcessTap(a, &b)' > "$dir/src/apps/macos/Tap.swift"
     text=$(required_usage_keys "$dir/src" | tr '\n' ' ')
     expect "usage keys from source" "NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSAudioCaptureUsageDescription " "$text"
+    expect "strict and ready" "0" "$(verdict_status 1 0)"
+    expect "strict and not ready" "1" "$(verdict_status 1 2)"
+    expect "not strict and not ready" "0" "$(verdict_status 0 2)"
+    expect "not strict and ready" "0" "$(verdict_status 0 0)"
     rm -rf -- "$dir"
     if [[ "$fails" == 0 ]]; then
         echo "Release check self-test: $passed checks passed"
@@ -211,14 +221,19 @@ PLIST
     exit 1
 }
 
-case "${1:-}" in
-    --self-test) self_test ;;
-    "") app="$HOME/Applications/Proxa.app" ;;
-    *) app=$1 ;;
-esac
+strict=0
+app=""
+for arg in "$@"; do
+    case "$arg" in
+        --self-test) self_test ;;
+        --strict) strict=1 ;;
+        *) app=$arg ;;
+    esac
+done
+if [[ -z "$app" ]]; then app="$HOME/Applications/Proxa.app"; fi
 if [[ ! -d "$app/Contents" ]]; then
     echo "No app bundle at $app. Pass the path to a built Proxa.app." >&2
     exit 2
 fi
 check_bundle "$app"
-exit 0
+exit "$(verdict_status "$strict" "$failed")"

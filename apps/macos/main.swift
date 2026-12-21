@@ -644,9 +644,13 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Voice setup",#selector(showVoiceSetup)),("Live captions",#selector(openCaptions)),("Commands and draft",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Legacy clip studio",#selector(openVideo)),("Stop",#selector(stop)),("Commands",#selector(help)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Voice setup",#selector(showVoiceSetup)),("Live captions",#selector(openCaptions)),("Commands and draft",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Settings…",#selector(openSettings)),("About Proxa",#selector(showAbout)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
+        #if DEBUG
+        // The older clip studio is for development builds only.
+        menu.insertItem(withTitle:"Legacy clip studio",action:#selector(openVideo),keyEquivalent:"",at:menu.numberOfItems-5).target = self
+        #endif
         item.menu = menu
         setupPanels()
         desktop.insertionBounds = { [weak self] bounds, pid in
@@ -1340,6 +1344,14 @@ final class Strip: NSPanel {
         model.recovered = false
         model.input = ""
         run(text,pid:front)
+    }
+    @objc func openSettings() { guard !model.guided, island.phase != .approval else { return }; show(); drawer(.settings) }
+    /// The standard About panel: the name, version and build come from the bundle, the lines below are fixed text.
+    @objc func showAbout() {
+        let credits = NSAttributedString(string:DriveSentences.aboutDescription + "\n" + DriveSentences.aboutPrivacy,
+                                         attributes:[.font:NSFont.systemFont(ofSize:12)])
+        NSApp.activate(ignoringOtherApps:true)
+        NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"Proxa",.credits:credits])
     }
     @objc func help() { guard !model.guided, island.phase != .approval else { return }; show(); drawer(.guide) }
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {

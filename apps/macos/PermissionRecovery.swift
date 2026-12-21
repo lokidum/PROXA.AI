@@ -9,9 +9,9 @@ import SwiftUI
 /// for anything itself. Asking stays with the existing buttons.
 @MainActor final class PermissionWatch {
     /// The last reading. Nil until Drive has started once in this run.
-    var baseline: PermissionSnapshot?
-    /// True once the Agent switch hint has been said in this Drive session.
-    var agentSwitchHinted = false
+    var baseline: PermissionSnapshot? { didSet { changeAnnounced = false } }
+    /// True once "A permission changed" was said for this baseline, so a busy page is not announced on every activation.
+    var changeAnnounced = false
     /// True once the Guide loop switch line has been said in this Drive session.
     var guideSwitchHinted = false
     private var observers: [NSObjectProtocol] = []
@@ -46,7 +46,6 @@ import SwiftUI
     /// Called as Drive starts. Records the reading that later changes are compared with, and offers the
     /// Accessibility card without blocking anything when Accessibility is off.
     func noteDriveStart() {
-        permissions.agentSwitchHinted = false
         permissions.guideSwitchHinted = false
         let now = PermissionWatch.sample(analyzer: model.usesAnalyzer)
         permissions.baseline = now
@@ -64,6 +63,12 @@ import SwiftUI
 
     /// For a branch that would act in another app. True when it answered with the one line and the card, so the
     /// caller returns. The line is shown as the result and the card (with its button) stays until dismissed.
+    /// The Accessibility sentence for a flow that has its own way to stop, with the same card as everywhere else.
+    func accessMissingLine() -> String {
+        island.accessNotice = true
+        return DriveRefusal.accessibilityMissing.sentence
+    }
+
     func holdForAccessibility() -> Bool {
         guard !AXIsProcessTrusted() else { return false }
         holdAccess()
@@ -100,11 +105,7 @@ import SwiftUI
             holdAccess()
             return true
         }
-        // The Agent switch line is said once per Drive session. After that the old line stands.
-        if reason == .switchOff {
-            guard !permissions.agentSwitchHinted else { return false }
-            permissions.agentSwitchHinted = true
-        }
+        // The Agent switch line is short, so it is said every time rather than falling back to "Try show grid".
         say(reason.sentence)
         return true
     }
@@ -158,7 +159,10 @@ import SwiftUI
         }
         // A meeting, video or writing page holds work that stopping would discard. Say so and look again later.
         guard !island.exclusive else {
-            report("A permission changed. Finish here, then check Settings.")
+            if !permissions.changeAnnounced {
+                permissions.changeAnnounced = true
+                report(DriveSentences.permissionChanged)
+            }
             return
         }
         permissions.baseline = now

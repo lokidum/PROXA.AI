@@ -165,7 +165,7 @@ struct OllamaPlanner: PlannerModel {
     }
 }
 
-/// Tries the on-device model first, then a local Ollama. No cloud adapter.
+/// Tries the on-device model first, then a local Ollama. The optional cloud planner is chosen elsewhere (`CloudGate`).
 struct PlannerRouter: Sendable {
     let models: [any PlannerModel]
     init(models: [any PlannerModel] = [FoundationPlanner(), OllamaPlanner()]) { self.models = models }

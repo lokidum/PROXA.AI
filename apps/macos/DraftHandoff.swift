@@ -17,7 +17,7 @@ import Cocoa
         guard ready else {
             desktop.cancel()
             report(AXIsProcessTrusted() ? "Place the caret in TextEdit with no text selected. Try again." :
-                   "Choose Allow TextEdit control in Proxa Settings.")
+                   accessMissingLine())
             present(.idle, page: .inspector)
             return
         }
