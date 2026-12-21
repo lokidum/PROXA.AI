@@ -290,8 +290,20 @@ private func checkOverlayLayouts() {
     run(grid(6, 6, size: CGSize(width: 50, height: 30), gap: 8, at: CGPoint(x: 120, y: 120)), wide, "large text grid", scale: 1.6)
     run(row(24, size: CGSize(width: 18, height: 18), gap: 3, at: CGPoint(x: 105, y: 450)), wide, "toolbar near the bottom")
     run(grid(3, 3, size: CGSize(width: 12, height: 12), gap: 40, at: CGPoint(x: 130, y: 130)), small, "very small controls")
-    run((0..<40).map { item($0, CGRect(x: 110 + ($0 % 8) * 90, y: 110 + ($0 / 8) * 30, width: 80, height: 22)) }, wide, "forty links")
-    run((0..<60).map { item($0, CGRect(x: 105 + ($0 * 13) % 700, y: 105 + ($0 * 37) % 560, width: 30, height: 20)) }, wide, "scattered controls", all: false)
+    var links: [O.Item] = []
+    for n in 0..<40 {
+        let x: Int = 110 + (n % 8) * 90
+        let y: Int = 110 + (n / 8) * 30
+        links.append(item(n, CGRect(x: x, y: y, width: 80, height: 22)))
+    }
+    run(links, wide, "forty links")
+    var scattered: [O.Item] = []
+    for n in 0..<60 {
+        let x: Int = 105 + (n * 13) % 700
+        let y: Int = 105 + (n * 37) % 560
+        scattered.append(item(n, CGRect(x: x, y: y, width: 30, height: 20)))
+    }
+    run(scattered, wide, "scattered controls", all: false)
     check(layouts >= 20, "at least twenty layouts")
 
     // A roomy control keeps its label clear. A sparse toolbar keeps every badge off every control.
@@ -726,7 +738,12 @@ private func checkOverlayScan() {
     let none = O.Session(snapshot: snap([el("Off", buttonRect(0, 0), path: [0], enabled: false)]), items: [], now: 0)
     check(SwitchScan(numbers: none) == nil, "no scan from no numbers")
     check(SwitchScan().target == .panel(.draft), "the panel scan is unchanged")
-    let many = (0..<150).map { item($0, CGRect(x: 120 + ($0 % 20) * 30, y: 130 + ($0 / 20) * 30, width: 24, height: 24)) }
+    var many: [O.Item] = []
+    for n in 0..<150 {
+        let x: Int = 120 + (n % 20) * 30
+        let y: Int = 130 + (n / 20) * 30
+        many.append(item(n, CGRect(x: x, y: y, width: 24, height: 24)))
+    }
     let space = CGRect(x: -2000, y: -2000, width: 9000, height: 9000)
     var paged = O.Session(snapshot: snap([el("A", buttonRect(0, 0), path: [0])]), arrangement: O.arrange(many, bounds: space), now: 0)
     check(O.scanList(paged).count == 99, "the scan list is the page now showing")
