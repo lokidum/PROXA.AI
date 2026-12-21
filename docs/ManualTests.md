@@ -101,7 +101,22 @@ Vocabulary: first say “Proxa, teach new nick as Nunik”. Then, in Notes, “P
 
 Snippets (needs the memory file, so run a normal launch): in Notes, say “Proxa, make a note, Kind regards Alex” then “Proxa, save this as snippet signature”. Pass is “Saved as snippet”. Clear the draft, then say “Proxa, insert my signature”. Pass is “Kind regards Alex” added to the draft, and “Proxa, undo draft” removes it. Say “Proxa, insert my lunch order”. Pass is “I don’t have a snippet called that” and no change. Dictating, wordings and the rewrite must never save a snippet.
 
-Insert key (`defaults write <app id> proxa.dictation.insert -bool true`): the decision logic is covered by automated tests, but there is no native hook yet, so nothing can be tried by hand. When the verified insertion supports each app, check Mail, Messages, Notes, a Chrome text box (for example a Gmail compose body) and a Canva text box in turn. Say “Proxa, insert it”, expect the review and the shaped draft in the field that was focused when you began to speak, then say “Proxa, undo that” and expect it removed, and “Proxa, use what I said” and expect the heard words. Pass for each app: the field changed between speaking and asking refuses and writes nothing, and the Send button, Return key and Enter key are never pressed. Send is never pressed by Proxa in any of these apps, so in Mail and Messages confirm the message is still unsent afterwards. Switch the key off again with `defaults delete <app id> proxa.dictation.insert`.
+Insert key (`defaults write <app id> proxa.dictation.insert -bool true`): the decision logic is covered by automated tests and the native hook is in, but it has not been run live. Use the block below, then switch the key off again with `defaults delete <app id> proxa.dictation.insert`.
+
+Insert into the field (hands-on, `proxa.dictation.insert` on, confirmed in Settings or set with `defaults write <app id> proxa.dictation.insert -bool true`, then restart). Nothing here has been run live. Use a scratch note, a draft with no recipient and a scratch reminder, never a real message. For each row: start Self Drive with the app in front, click into the field, say “Proxa, make a note” and the phrase, then say “Proxa, insert it”.
+
+| App | Field | Pass |
+| --- | --- | --- |
+| Notes | Note body | The review card shows the shaped text. Click Insert: the text appears at the caret and the status says “Inserted · text verified”. “Proxa, undo that”, then the card, then Undo removes exactly that text. “Proxa, use what I said” inserts the heard words instead |
+| Mail | New message body | The card says “Nothing is sent”. Insert works if the body is a native text area. If the body is a web view, expect “Web text boxes are not supported yet. Nothing inserted.” and record which happened. The message stays unsent |
+| Mail | Subject | Text only, on one line, no trailing newline. Say a phrase with “new line” in it: expect a refusal that says nothing was inserted |
+| Messages | Compose field | The card says “Nothing is sent”. Insert puts the text in the box and the message stays unsent. Return and the Send arrow are never pressed |
+| Reminders | New reminder title | Inserts as one line with no trailing newline. Proxa does not create the reminder |
+| Calendar | New event title | Inserts as one line. If the title is in a popover rather than a standard window, expect a refusal and record it |
+| Chrome | A text area on a web page, and a Gmail compose body | Refused with “Web text boxes are not supported yet. Nothing inserted.” Nothing is typed or pasted |
+| Terminal, a password field, a Mac password dialog | Any | Refused. Nothing inserted |
+
+Also check, in Notes: click another note or another field after speaking and before “Proxa, insert it”: refused, “The field changed”. Open a sheet (for example Print) and ask: refused. Say “Proxa, insert it”, then “Proxa stop” while the card is showing: the card goes away and the note is unchanged. After Stop, say “Proxa, insert it” again: “Nothing dictated to insert”. Select some text in the note first: expect “Place the caret in the field with no text selected”. After a successful insert, change the text in the note by hand and say “Proxa, undo that”: expect “Cannot safely undo” and the note left as you edited it. With the key off, “Proxa, insert it” does nothing new.
 
 Optional: `defaults write <app id> proxa.dictation.rewrite -bool true`, then repeat the Mail row. Pass is a tidy rewrite within two seconds that keeps every number and name, or the plain shaped text when the model is off, slow or changes a fact. Switch it off again afterwards.
 
