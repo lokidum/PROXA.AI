@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for a Developer ID build with the hardened runtime. Used only by the release path in
+  build.sh. The default ad hoc build is signed with no entitlements and does not read this file.
+
+  Proxa is NOT sandboxed: there is no com.apple.security.app-sandbox key here and none is wanted. It
+  reads other apps through Accessibility, which a sandboxed app cannot do. Because it is not
+  sandboxed, loopback to Ollama (127.0.0.1:11434) and the HTTPS requests to manual sites and
+  api.anthropic.com need no network entitlement (com.apple.security.network.client is a sandbox key).
+
+  Add a key only with a line of evidence from the code. Left out on purpose, with the reason:
+    com.apple.security.automation.apple-events  no AppleScript, NSAppleScript or Apple Events in the source
+    com.apple.security.cs.allow-jit             no JIT, no MAP_JIT
+    com.apple.security.cs.allow-unsigned-executable-memory  no writable and executable memory
+    com.apple.security.cs.disable-library-validation  no dlopen, no third-party framework or plug-in
+    com.apple.security.cs.allow-dyld-environment-variables  no DYLD use
+    com.apple.security.get-task-allow           debugger attach; must never ship
+    keychain-access-groups                      needs a Team ID and a provisioning profile; the code
+                                                falls back to the login keychain without it (docs/Security.md 4.7)
+  Accessibility, Screen Recording and Speech Recognition are privacy (TCC) permissions the person
+  grants, not entitlements.
+-->
+<plist version="1.0">
+<dict>
+    <!-- Microphone. A hardened-runtime app gets no audio from the system without this key, even
+         after the person allows it. Used by Voice.swift (AVCaptureDevice.requestAccess, the audio
+         engine) and by system audio capture in MeetingAudio.swift. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+</dict>
+</plist>

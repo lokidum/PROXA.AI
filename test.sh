@@ -51,4 +51,5 @@ build.nosync/wake-listener-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/LoopbackHTTP.swift apps/macos/Planner.swift apps/macos/ClaudePlanner.swift tools/CloudPlannerCheck.swift -o build.nosync/cloud-planner-check
 build.nosync/cloud-planner-check
 tools/check-logs.sh
+tools/release-check.sh --self-test
 tools/sbom.sh --check

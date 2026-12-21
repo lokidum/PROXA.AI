@@ -192,6 +192,7 @@ if claude:
     w(f"| Claude API (`api.anthropic.com`) | {where(claude)} | optional cloud planner, off by default. No SDK or package is used: one HTTPS POST to a fixed URL, only after a click on a preview card each time. The person supplies their own key, kept in the Keychain. Anthropic's terms and data handling apply to what is sent. See `docs/Security.md` 4.11 |")
     open_items.append("Claude API: Anthropic's terms, retention and any zero data retention arrangement for the person's own key have not been reviewed here, and no live request has been made.")
 w("| `swiftc`, `codesign`, `iconutil`, `say`, `plutil`, `security` | `build.sh` | Xcode and macOS tools on the build Mac |")
+w("| `spctl`, `ditto`, `hdiutil`, `xcrun notarytool`, `xcrun stapler` | `build.sh` release path, `tools/release-check.sh` | Apple tools used only when `PROXA_SIGN_IDENTITY` names a Developer ID certificate. Notarisation sends the built app to Apple's notary service. Never run in CI or by default |")
 w("| fontTools 4.69.1 | `ThirdPartyNotices.txt` | used once, outside this repository, to outline the wordmark. Not a dependency of any script here |")
 w("| GitHub Actions `actions/checkout@v4`, `macos-15` runner | `.github/workflows/mac.yml` | CI only |")
 w("")
