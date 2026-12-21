@@ -12,6 +12,7 @@ import Carbon
     }
 
     func handleSwitch(_ event:NSEvent) -> Bool {
+        if island.page == .welcome { return firstRun.handleSwitch(event) }
         guard event.keyCode == kVK_Space, event.type == .keyDown || event.type == .keyUp else { return false }
         let id = island.numbersID
         let bare = event.modifierFlags.intersection([.command,.option,.control,.shift,.function]).isEmpty
@@ -73,6 +74,7 @@ import Carbon
         case .speed: label = "Change speed, \(scan.speed) seconds"
         case .pause: label = scan.paused ? "Resume scanning" : "Pause scanning"
         case .exit: label = "Exit switch scan"
+        case .row(let index): label = "Row \(index + 1)"
         }
         NSAccessibility.post(element:panel,notification:.announcementRequested,
                              userInfo:[.announcement:label,.priority:NSAccessibilityPriorityLevel.medium.rawValue])
@@ -111,6 +113,7 @@ import Carbon
         case .exit: dismissScan(); return
         case .speed: scan.changeSpeed(); scanSpeed = scan.speed
         case .pause: scan.togglePause()
+        case .row: return // First run rows are owned by the first run page, never by a window scan.
         }
         island.scan = scan
         scheduleScan(id)

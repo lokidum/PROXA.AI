@@ -68,6 +68,7 @@ import SwiftUI
         case .speed: return "Press Space to change speed."
         case .pause: return "Press Space to pause scanning."
         case .exit: return "Press Space to exit scanning."
+        case .row: return "Press Space to choose."
         }
     }
 

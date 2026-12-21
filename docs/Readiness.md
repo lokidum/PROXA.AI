@@ -336,6 +336,14 @@ Commits on this branch: injection check and stop matrix `1c085ad`, log hygiene `
 
 Release documents (drafts): [Support matrix](Support.md), [Privacy](Privacy.md), [Accessibility statement](AccessibilityStatement.md), [Terms outline](Terms.md), [First run](Onboarding.md).
 
+## First run, hands-free path | 21 December 2026
+
+**The readiness score is unchanged at 46/100.** Nobody has run this on a real Mac. Built and checked by `./test.sh`, the DesignSystem view tests, the headless smoke walk and reading code only.
+
+What landed: an ordered first run state machine (`core/FirstRun.swift`) with the pages welcome, microphone and speech, Accessibility, Screen Recording, say the name, Stop practice, what thinks for Proxa, always on, and done. Each page has what is spoken, what is shown, ten spoken answers, keyboard and switch equivalents, what completes it, and a timeout that repeats once and then waits. Practices are in `core/FirstRunPractice.swift`. The native host is `apps/macos/FirstRunHost` in `apps/macos/FirstRunFlow.swift`, the view is `apps/macos/DesignSystem/FirstRunContent.swift`, and a one switch scan reuses `SwitchScan`. Settings, Always on has "Start the first run again". `tests/FirstRunTests.swift` walks every page by voice, by keyboard and by switch, and feeds every help phrase to both practices to prove none runs a Drive command.
+
+What this does not prove, and what keeps the score: the microphone and speech, Accessibility and Screen Recording are still granted by a person in macOS windows (not hands-free), no live microphone has been used with name practice, no real Stop time has been measured with the practice, nothing was tried with VoiceOver, Voice Control or Switch Control or a physical switch, and no new Mac user has done it. The hands-on blocks are in `docs/ManualTests.md`, "Permissions and recovery". "Choose a different wake name" is not built, because Proxa has one wake name.
+
 ## Unattended build session | 21 December 2026
 
 This section records one long session in which nobody was at the Mac. There was no microphone, no Accessibility permission for the new code and no real app was driven. The one exception is an earlier read-only planner trial in Finder and TextEdit (`docs/ManualTests.md`, "Planner on real screens"), which pressed nothing. Everything below was checked by `./test.sh`, generated fixtures or reading code. Where this section says "automated only", no person has seen the feature work.

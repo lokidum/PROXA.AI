@@ -79,7 +79,7 @@ import AppKit
     }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
-        case .welcome: return .init(width:400,height:500)
+        case .welcome: return .init(width:440,height:600)
         case .permission: return .init(width:400,height:460)
         case .preferences: return .init(width:400,height:530)
         case .numbers:

@@ -239,15 +239,7 @@ private struct StopCross:Shape {
         case .meeting: MeetingPanel(owner:owner)
         case .writing: WritePanel(owner:owner)
         case .welcome:
-            ScrollView {
-                SetupContent(practise: { owner.chooseSetup(practise: true) },
-                             skip: { owner.chooseSetup(practise: false) }, probing: model.probing,
-                             extra: AnyView(VStack(alignment: .leading, spacing: 24) {
-                                 AccessOfferRow(owner: owner)
-                                 LoginOfferRow()
-                             }))
-                    .padding(24)
-            }.frame(width:400, height:500).glass(24, adaptive:true)
+            FirstRunHostView(host: owner.firstRun)
         case .permission: PermissionRecoveryPage(owner:owner)
         case .drive: DrivePanel(owner:owner)
         case .preferences: ProxaSettings(owner:owner)

@@ -12,6 +12,7 @@ final class Strip: NSPanel {
     let panel = Strip(contentRect:NSRect(x:0,y:0,width:460,height:380),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     let model = ConsoleState()
     let speech = ReadAloud()
+    let firstRun = FirstRunHost()
     let island = Island()
     let bubble = BubbleFeedback()
     let presence = PresenceController()
@@ -680,6 +681,7 @@ final class Strip: NSPanel {
         // Never in a smoke or check launch: those make no network request.
         if !diagnosticLaunch { UpdateController.shared.startSchedule() }
         setupPanels()
+        firstRun.owner = self
         desktop.insertionBounds = { [weak self] bounds, pid in
             guard let self, self.front == pid else { return }
             self.marker.show(bounds,pid:pid)
@@ -691,6 +693,7 @@ final class Strip: NSPanel {
             guard let self else { return }
             if id == 2 { if down { self.stop() } }
             else if down && !self.model.continuous { self.start() }
+            else if self.firstRun.holdsPage { self.firstRun.releaseKey() }
             else if self.startedByKey { (self.video.capture ?? self.numberVoice ?? self.rehearsal ?? self.voice).release() }
         }
         model.failed = failed
@@ -745,6 +748,7 @@ final class Strip: NSPanel {
             precondition(DictationRulesFile.loaded.usedFile, "packs/writing.json missing or invalid in the bundle")
             checkBubbleState()
             checkVoiceSetup()
+            checkFirstRunPages()
             checkPermissionRecovery()
             // The updater is wired but idle: a smoke launch makes no network request.
             precondition(item.menu?.item(withTitle:"Check for Updates…") != nil)
@@ -1174,6 +1178,9 @@ final class Strip: NSPanel {
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }
     private func interrupt(_ message: String) {
+        // The first run page sees every Stop, whatever its source, and scores a Stop practice try at the end.
+        firstRun.stopBegan()
+        defer { firstRun.stopEnded() }
         editorSession.cancel()
         // Stop hides every number first, so nothing can be pressed by a number after it.
         numberOverlay.end(.stop)
@@ -1301,7 +1308,8 @@ final class Strip: NSPanel {
     }
 
     func start(handsFree: Bool = false) {
-        guard island.page != .welcome else { return }
+        // On the first run page the main key opens one capture for that page, and nothing else.
+        if island.page == .welcome { firstRun.mainKey(held: !handsFree); return }
         // The Record view's listener holds the microphone. Refused, so two engines never share the input and one
         // utterance never reaches two handlers. Its own Stop or Stop listening ends it.
         if meetingRecords.listening {

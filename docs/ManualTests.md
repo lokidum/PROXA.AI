@@ -16,7 +16,7 @@ Things that need a person at the Mac. Each has the exact step and what a pass lo
 
 Do these in order. Each is one sitting. Times are rough. Stop at any point. Every session after session 1 needs the trial copy from session 1. Sessions 6, 11 and 12 also need the **Agent** switch, which session 5 turns on. "Bullet" means an unnumbered line in that section. The trial copy's preferences domain is `co.nunik.proxa.trial` once you set its identifier as in "Setup, once". Switch names below are the exact Settings labels, under "Experimental: off unless you turn it on" (`core/ExperimentalFlags.swift`).
 
-1. **Default build, no switches (60 to 90 min).** This is what a person who downloads Proxa gets, so it comes first. Do "Setup, once" items 1 to 3, with one change to item 2: leave out `PROXA_AGENT_DEBUG=1`, so the build is the plain `./build.sh` one. Start Ollama only if you want to try a free request. Turn every switch off (Settings, Experimental, all fifteen read Off) and leave **Keep seven days of activity** as it is. Then, in this order: (a) section "Permissions and recovery", the table "First run on a clean user account", every row, ideally on a clean macOS user so the Accessibility step in first run appears (Allow, Skip, keyboard and VoiceOver, Drive without Accessibility, one consistent line, Stop on the card); (b) section "Default commands", the row beginning "Any" with "help", "what can I say" (the help list), then every row for Finder, Chrome, Notes and Preview, and the protected-app, password-field and "switch to" refusal rows; (c) section "Permissions and recovery", the table "Revoking each permission while Drive runs" (Accessibility, Microphone, Speech Recognition, Screen Recording, two at once, Stop on a page, During a meeting) and the table "Unexplained refusals" (the Agent switch off row proves the Talk-only hints and named refusals); (d) the "Default commands" row "Menu bar" (Settings… and About Proxa) and the "Settings, Always on" row (Forget everything button). Say "Proxa stop" or press Option Escape during several of these. No switch is needed. Do not grant anything to the installed Proxa.
+1. **Default build, no switches (60 to 90 min).** This is what a person who downloads Proxa gets, so it comes first. Do "Setup, once" items 1 to 3, with one change to item 2: leave out `PROXA_AGENT_DEBUG=1`, so the build is the plain `./build.sh` one. Start Ollama only if you want to try a free request. Turn every switch off (Settings, Experimental, all fifteen read Off) and leave **Keep seven days of activity** as it is. Then, in this order: (a) section "Permissions and recovery", the table "First run on a clean user account", every row of all four blocks (all three ways, by voice only, by keyboard only and by one switch, on clean macOS users, then Drive without Accessibility, one consistent line, Stop on the card); (b) section "Default commands", the row beginning "Any" with "help", "what can I say" (the help list), then every row for Finder, Chrome, Notes and Preview, and the protected-app, password-field and "switch to" refusal rows; (c) section "Permissions and recovery", the table "Revoking each permission while Drive runs" (Accessibility, Microphone, Speech Recognition, Screen Recording, two at once, Stop on a page, During a meeting) and the table "Unexplained refusals" (the Agent switch off row proves the Talk-only hints and named refusals); (d) the "Default commands" row "Menu bar" (Settings… and About Proxa) and the "Settings, Always on" row (Forget everything button). Say "Proxa stop" or press Option Escape during several of these. No switch is needed. Do not grant anything to the installed Proxa.
 2. **Wake listener (45 min plus an hour of radio).** Switch on **Always listen for Proxa** (it asks no confirmation sheet, because it does not act, but it holds the microphone open and the Mac's microphone indicator stays on). Section "Always on and memory": the bullet "Turning the wake listener on", the whole "Wake armer, hands-on" block, the bullets "Wake during read-aloud" and "Battery use over an hour". The block ends with the three live confirmations, which are the point of this session: "Live confirmation 1, real recogniser errors and task overlap" (an hour armed in an ordinary room), "Live confirmation 2, a lock with the display on" and "Live confirmation 3, the false accept rate" (the talk radio hour). Write each figure into this file. Leave the 8 hour wake soak for later. Turn the switch off at the end and check the indicator goes out.
 3. **Record view listener (30 min).** Needs no switch, because nothing listens until you click. Record one short real meeting alone: section "Meetings", item 1 (tell anyone else in the room first), then item 7 (Record view), item 4 (the delete phrase) and item 14 (Review listener, hands-on, every sub-bullet). For the follow-up sub-bullets in item 14, try each switch state: **Act on a finished meeting** off, then on with **Wider actions** off, as the item says; the full run needs session 5 first. For the sub-bullet that watches the wake indicator, have **Always listen for Proxa** on, as in session 2.
 4. **Read-only planner trials (20 min).** Section "Planner on real screens". Run the table again, with the app in front each time: the Finder row "search for budget" (it failed last time and the prompt was reworded), the Chrome row (example.org in front, the reader returned no snapshot last time) and the Notes row (stopped at the focus sample). Paste the printed lines in the Result column. The first bullet of "Open hands-on items" is the same job. These trials press nothing. No switch is needed.
@@ -189,7 +189,7 @@ Needs a person at the Mac. Use a copy built to its own path, never the installed
 - Battery use over an hour: unplugged, with the switch on and nothing else running, note battery percentage and Activity Monitor energy impact for Proxa over an hour, then repeat with the switch off. Pass: the difference is small enough to leave on and is recorded here. Record the figures.
 - Learning key: switch on Learn my corrections. In TextEdit dictate a sentence, then say “Proxa, change teh to the” using a draft that contains teh. Pass: Settings, Always on, shows one more app correction. Export the memory and check it holds only the two spellings and the app’s bundle id, never the sentence. Switch the key off and repeat. Pass: nothing new is stored. Make 41 corrections in one app. Pass: the 41st is not stored and older ones remain.
 - Forget everything: with the learning key on say “Proxa, forget everything”. Pass: a card appears with Cancel as the default, saying it cannot be undone. Cancel: nothing is deleted. Say it again and click Forget with both boxes ticked. Pass: the memory file and key are gone, the Dictionary is empty of saved spellings and the History page is empty. Repeat with each box unticked in turn. Pass: that one is kept. With the spellings box unticked the spellings must still be there, now under a new Keychain key. Say the phrase with the learning key off, while a meeting is live and from a video playing on the Mac. Pass: no card appears in any of those.
-- Login offer: reset first-run setup so the welcome card shows. Pass: the card has an optional Open at login step with a skip note, nothing appears in System Settings, General, Login Items until you press the button, and Skip for now leaves it untouched. Press the button. Pass: Proxa registers, or shows the approval note, and the Settings switch matches.
+- Login offer: reset first-run setup (Settings, Always on, Start the first run again) and go to step 8. Pass: the page asks about open at login with "Keep it off" as the primary control, nothing appears in System Settings, General, Login Items until you say or choose yes, and skipping leaves it untouched. Choose yes. Pass: Proxa registers, or shows the approval note, and the Settings switch matches.
 
 Wake armer, hands-on (needs a person at the Mac, nothing here has been run by an agent). Use a copy built to its own path with Always listen for Proxa on, microphone and speech access already granted and Drive off. Write each figure into this file.
 
@@ -432,15 +432,65 @@ Needs the Developer ID setup from "Release build", the update key, two signed an
 
 Built, not run live. This needs a person at a Mac and a clean macOS user account. Do not use the installed copy for the first block. Record the app version, macOS version and which rows were not run.
 
-First run on a clean user account (no Proxa permissions granted before):
+First run on a clean user account (no Proxa permissions granted before). Create a new macOS user for this, so no earlier grant, login item or `proxa.*` preference exists, and do not use the installed copy. Do the whole run three times on three clean accounts or after "Start the first run again" (Settings, Always on) and a tccutil reset for Proxa, once by voice only, once by keyboard only and once by one switch. Record the macOS version, which input you used for the macOS dialogs, and which rows were not run.
+
+Rows that apply to all three ways:
 
 | Trial | Say or do | Pass |
 | --- | --- | --- |
-| Welcome step | Open Proxa for the first time | The Welcome card shows "Allow desktop control" with "Desktop control is off" in words and a symbol, an Allow desktop control button, a Check again button and the line "Skipping is fine. Proxa can listen and write, but cannot act in other apps." Nothing is requested yet |
-| Allow | Choose Allow desktop control and allow Proxa in System Settings, Privacy & Security, Accessibility | Back in Proxa, Check again reads "Desktop control is on" and the Allow button disappears |
-| Skip | On another clean account choose Skip for now without touching the step | Drive opens. No Accessibility prompt appeared |
-| Keyboard and VoiceOver | Tab through the card, then repeat with VoiceOver on | Every control is reached, has a spoken label and hint, and the on or off state is spoken |
-| Drive without Accessibility | With Accessibility off, choose Start Drive | A card says "Proxa can listen but cannot act in other apps yet" with Open Accessibility settings and Dismiss. Drive keeps listening. The button opens the Accessibility list. Dismiss hides it |
+| Welcome | Open Proxa for the first time | The panel opens on "Step 1 of 8", Welcome, with Next, Skip setup, Repeat and "Use one switch". It says in words that the microphone is off. Nothing is requested and the macOS microphone indicator is off |
+| Progress | Go through every page | Each page shows "Step N of 8" as text, the last says "All done". The state of every permission is words plus a symbol, never colour alone |
+| Resume | On step 3 quit Proxa from the menu bar, then open it again | It opens on step 3, not step 1. Steps 1 and 2 are not asked again |
+| Resume after a revoke | On step 3 quit, revoke Microphone in System Settings, reopen | Step 3 opens. Going back to step 2 shows microphone and speech as off, and Next there is refused |
+| Timeout | Leave a page alone for about 40 seconds | It repeats once (spoken if speech is on, and as text), then stays silent. It does not move on, and nothing is allowed |
+| Stop on every page | On each page press Option Escape, then the X, then say "stop" in an answer | Each stops speech and any capture and does not move the page. Stop on a page that is not a practice closes the panel as before, and the Proxa menu item Voice setup reopens on the same page |
+| Start again | Settings, Always on, Start the first run again | The welcome page opens at step 1. Nothing in System Settings changed |
+| Persisting | After finishing, quit and reopen | Drive opens, not the first run. `proxa.firstRun.state` is gone and `proxa.firstRun.done` is set |
+
+By voice only (use macOS Voice Control for the macOS dialogs only, and Proxa's own answers for everything else):
+
+| Step | Say or do | Pass |
+| --- | --- | --- |
+| 1 and 2 | Choose Next with Voice Control. On step 2 hold Option Space (or choose Answer by voice) and say "allow" | macOS asks for the microphone. Proxa does not tick anything itself. Answer in the macOS window with Voice Control. Then speech. Check again reads both as on. Then say "next" with Option Space held |
+| Answers | Say "repeat", "back", "next" and a word that is not an answer such as "banana" | Repeat says the page again, back and next move one page, "banana" says what you can say and moves nothing. A spoken answer needs the main key or Answer by voice each time, and the microphone indicator goes off after each |
+| 3 and 4 | Say "allow" on Accessibility, answer in System Settings, say "next". On Screen Recording say "not now" | Accessibility reads as on. Screen Recording reads as off and the page moves on. Nothing was granted by a spoken word |
+| 5 Say the name | Say "start practice" | Nothing happens, because it is not an answer. Hold Option Space and say "Proxa" three times | Each try shows Heard or Not heard as words. Say nothing once: Not heard, I did not hear anything. After two misses three tips appear. Three heard shows "That is 3 of 3". What you said is never shown |
+| 5 other phrase | Try "Proxa open Mail" | Heard, and Mail does not open |
+| 6 Stop practice | Choose Start practice, let it count to 3, say "stop" | The count stops, the microphone closes, speech (if on) stops and a line gives the milliseconds from "stop" to everything halted. Do it twice. Then Next |
+| 6 mid sentence | Turn speech on in Settings so the demo speaks the count. Say "stop" while a number is being spoken | The speech cuts off. Record the milliseconds shown |
+| 7 | Say "next" | The page says everything runs on this Mac, that no local model was looked for, and that the cloud is optional and off. No setting changed |
+| 8 | Say "no", then "no", then "next" | Always listening and Open at login both read off. The wake switch in Settings, Experimental is off. System Settings, Login Items has no Proxa |
+| 8 yes | On another account say "yes" to Always listening | The page says the indicator stays on. The Settings switch is on and the microphone indicator is on while Proxa is idle. Turn it off in Settings. Say "yes" to open at login: Proxa registers or says to approve it in System Settings |
+| Done | Read the five phrases, say each after "Proxa" in Drive, then "finish" | Each runs. Finish opens Drive with the microphone off |
+
+By keyboard only (Full Keyboard Access on, no pointer):
+
+| Step | Say or do | Pass |
+| --- | --- | --- |
+| Every page | Tab through the controls, Return on the primary one. Try Command [ for Back, Command ] for Skip or Not now, Command R for Repeat | Every control is reached in reading order, shows its keys, and works. Return never turns on a setting: on step 8 it chooses "Keep it off" |
+| 2 to 4 | Return on Allow. Answer the macOS windows with the keyboard. Command K for Check again | The state changes to on only after you choose in macOS |
+| 5 | Command ] to skip the name practice | It moves on. The page said it needs your voice |
+| 6 | Return on Start practice, then press Option Escape while it counts | The demo halts and the page shows the time in milliseconds. Twice, then Return on Next |
+| 8 and Done | Return, Return, Return, then Return on Finish | Both stay off. Drive opens |
+
+By one switch (a bare Space key or a switch mapped to Space; use "Use one switch"):
+
+| Step | Say or do | Pass |
+| --- | --- | --- |
+| Start scanning | Tab to "Use one switch" and press Space, or have someone choose it | The highlight starts on the first control with an arrow and "Scanning here", and each new row is announced. It advances at the speed in Settings |
+| Choose | Press Space on a highlighted row | That control runs and scanning starts again at the first row of the new page state. The last row of every scan is Stop. Choosing it stops speech and the demo and ends the scan |
+| 2 to 4 | Choose Allow, answer the macOS window with your own switch method, then Next | Same as the keyboard rows |
+| 5 and 6 | Skip the name practice. Start Stop practice, and choose the Stop row while the demo counts | The demo halts, the time shows, and it counts as one. Do it twice |
+| 8 and Done | Choose "Keep it off" twice, Next, Finish | Both stay off. Drive opens |
+| Keyboard use unaffected | Stop scanning, then Tab to a button and press Space | Space still presses the focused button. It is taken only while a scan is on |
+
+Also check with VoiceOver on: every control and every state is spoken (including "Scanning here" and the practice slots, "Try 1 of 3: Heard"), the message line is announced when it changes, and nothing is spoken twice. Check Increase contrast, Reduce Motion (the demo count changes but nothing animates) and the largest text size. Record anything the person could not do without help.
+
+First run, other trials:
+
+| Trial | Say or do | Pass |
+| --- | --- | --- |
+| Drive without Accessibility | Finish the run having said "not now" to Accessibility, then choose Start Drive | A card says "Proxa can listen but cannot act in other apps yet" with Open Accessibility settings and Dismiss. Drive keeps listening. The button opens the Accessibility list. Dismiss hides it |
 | One consistent line | With Accessibility off say "Proxa, click Share", "Proxa, scroll down", "Proxa, window left" and a free request such as "Proxa, make this bigger" | Each answers with the same line and card. None says "Focus a supported window and repeat" |
 | Stop on the card | With the card showing, say "Proxa stop", then repeat with the X and with Option Escape | Each stops at once and the card goes |
 

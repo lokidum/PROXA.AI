@@ -47,6 +47,7 @@ extension MemorySummary {
     @Published var loginNote = ""
     @Published var memory = MemorySummary()
     @Published var memoryNote = ""
+    @Published var firstRunNote = ""
     private var refreshing = false
 
     func refreshLogin() { loginState = login.state }
@@ -69,6 +70,8 @@ extension MemorySummary {
     var onForget: () -> Bool = { false }
     /// The one plain line about saved spellings (the move not finished, or the store unavailable), or empty.
     var spellingNotice = ""
+    /// Walks the first run pages again. Returns false when Proxa is busy.
+    var onStartAgain: () -> Bool = { false }
     @Environment(\.colorScheme) private var scheme
     private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     @StateObject private var model = AlwaysOnModel()
@@ -108,6 +111,15 @@ extension MemorySummary {
                 if model.memory.canForget { Button("Forget everything") { forgetFromCard() } }
             }
             if !model.memoryNote.isEmpty { Text(model.memoryNote).font(.callout).foregroundStyle(palette.textSecondary) }
+            Divider()
+            Text("First run").font(.subheadline.weight(.semibold))
+            Text("Walk through the first run pages again. Nothing is changed until you use a page, and the microphone stays off.")
+                .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            Button("Start the first run again") {
+                model.firstRunNote = onStartAgain() ? "" : "Finish what is on screen first, then try again."
+            }
+            .accessibilityHint("Opens the first run again from the welcome page. Nothing changes until you use a page.")
+            if !model.firstRunNote.isEmpty { Text(model.firstRunNote).font(.callout).foregroundStyle(palette.textSecondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .toggleStyle(.switch)

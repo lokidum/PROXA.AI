@@ -8,6 +8,8 @@ enum SwitchTarget: Equatable {
     /// A numbered control of the front window, by its number on the page now showing (1 to 99).
     case control(Int)
     case speed, pause, exit
+    /// One control of a first run page, by position. The last row of such a scan is `exit`, which is Stop.
+    case row(Int)
 }
 
 struct SwitchScan: Equatable {
@@ -65,6 +67,16 @@ struct SwitchScan: Equatable {
         numbersID = session.id
         windowChoices = []
         order = NumberOverlay.scanList(session).map(SwitchTarget.control) + [.exit]
+        speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
+    }
+
+    /// A scan over the controls of one first run page, in the order the page lists them, then Stop.
+    init(rows: Int, speed: Int = 2) {
+        appID = nil
+        windowID = nil
+        numbersID = nil
+        windowChoices = []
+        order = (0..<max(0, rows)).map(SwitchTarget.row) + [.exit]
         speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
     }
 

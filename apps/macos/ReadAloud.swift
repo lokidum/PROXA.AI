@@ -55,6 +55,9 @@ import AVFoundation
         return line
     }
 
+    /// True while any reading is in progress. The first run's Stop practice uses it to confirm everything halted.
+    var isSpeaking: Bool { current != nil }
+
     func pause() -> Bool {
         current?.synth.pauseSpeaking(at: .immediate) ?? false
     }
