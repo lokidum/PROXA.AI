@@ -633,6 +633,7 @@ final class Strip: NSPanel {
                 wordStore = store
             } catch { model.wordNotice = "Saved spellings unavailable. Only temporary entries can be used." }
         }
+        if !diagnosticLaunch { DiagnosticsCollector.shared.startIfEnabled() }
         model.refresh()
         Task { useEngine(await Voice.preferredLocale()) }
         voice.localFailure = { [weak self] in
