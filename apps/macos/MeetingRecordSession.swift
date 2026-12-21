@@ -137,7 +137,8 @@ import UniformTypeIdentifiers
     /// A follow-up goes to the existing agent loop with its normal gates and review cards. Nothing here sends.
     func handleMeetingVoice(_ raw: String, channel: MeetingChannel = .microphone) -> Bool {
         let decision = MeetingVoice.decide(raw, channel: channel, meetingLive: model.meetingLive,
-                                           record: meetingRecordOnScreen, followUpEnabled: MeetingVoice.followUpEnabled)
+                                           record: meetingRecordOnScreen, followUpEnabled: MeetingVoice.followUpEnabled,
+                                           carryOn: MeetingVoice.carryOnEnabled, wideActions: MeetingVoice.wideActionsEnabled)
         switch decision {
         case .ignore:
             return false

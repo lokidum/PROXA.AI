@@ -442,19 +442,21 @@ import AppKit
         session.prepare(source:"We agreed to move the launch to next Tuesday. Mia will send the invoice by Monday.")
         let spoken = session.record
         precondition(spoken != nil && session.askDelete() && session.confirmingDelete && session.record != nil)
-        let askDelete = MeetingVoice.decide("Proxa, delete this meeting",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:false)
+        let askDelete = MeetingVoice.decide("Proxa, delete this meeting",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:false,carryOn:true,wideActions:true)
         precondition(askDelete == .confirmDelete)
-        let appDelete = MeetingVoice.decide("Proxa, delete this meeting",channel:.appAudio,meetingLive:false,record:spoken,followUpEnabled:true)
+        let appDelete = MeetingVoice.decide("Proxa, delete this meeting",channel:.appAudio,meetingLive:false,record:spoken,followUpEnabled:true,carryOn:true,wideActions:true)
         precondition(appDelete == .ignore)
-        let liveDelete = MeetingVoice.decide("Proxa, delete this meeting",channel:.microphone,meetingLive:true,record:spoken,followUpEnabled:true)
+        let liveDelete = MeetingVoice.decide("Proxa, delete this meeting",channel:.microphone,meetingLive:true,record:spoken,followUpEnabled:true,carryOn:true,wideActions:true)
         precondition(liveDelete == .ignore)
-        let keyOff = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:false)
+        let keyOff = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:false,carryOn:true,wideActions:true)
         precondition(keyOff == .ignore)
-        let appAudio = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.appAudio,meetingLive:false,record:spoken,followUpEnabled:true)
+        let appAudio = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.appAudio,meetingLive:false,record:spoken,followUpEnabled:true,carryOn:true,wideActions:true)
         precondition(appAudio == .refuse(.notFromMicrophone))
-        if case .followUp(let goal) = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:true) {
-            precondition(goal.task == "draft a follow-up email" && goal.text.hasPrefix("Draft an email. Do not send it.") && goal.included >= 1)
+        if case .followUp(let goal) = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:true,carryOn:true,wideActions:true) {
+            precondition(goal.task == "draft a follow-up email" && goal.text.hasPrefix("Open Mail and draft an email. Do not send it.") && goal.included >= 1)
         } else { preconditionFailure("a reviewed record should give a follow-up goal") }
+        let noSwitches = MeetingVoice.decide("Proxa, draft the follow-up email",channel:.microphone,meetingLive:false,record:spoken,followUpEnabled:true,carryOn:false,wideActions:false)
+        precondition(noSwitches == .refuse(.needsSwitches(.email,["Carry on after a switch","Wider actions"])))
         // No record is on screen here, so the delete phrase is not ours and the caller carries on as before.
         precondition(meetingRecordOnScreen == nil && !handleMeetingVoice("Proxa, delete this meeting"))
         session.discard()

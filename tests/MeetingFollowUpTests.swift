@@ -19,8 +19,10 @@ private func record(decisions: [String] = [], actions: [String] = []) -> Meeting
 }
 
 private func decide(_ spoken: String, channel: MeetingChannel = .microphone, live: Bool = false,
-                    record: MeetingRecord?, enabled: Bool = true) -> MeetingVoiceDecision {
-    MeetingVoice.decide(spoken, channel: channel, meetingLive: live, record: record, followUpEnabled: enabled)
+                    record: MeetingRecord?, enabled: Bool = true, carryOn: Bool = true,
+                    wide: Bool = true) -> MeetingVoiceDecision {
+    MeetingVoice.decide(spoken, channel: channel, meetingLive: live, record: record, followUpEnabled: enabled,
+                        carryOn: carryOn, wideActions: wide)
 }
 
 private func goalText(_ decision: MeetingVoiceDecision) -> String? {
@@ -31,6 +33,7 @@ private func goalText(_ decision: MeetingVoiceDecision) -> String? {
 func checkMeetingVoice() {
     checkMeetingVoiceMatcher()
     checkMeetingVoiceDecisions()
+    checkMeetingFollowUpSwitches()
     checkMeetingFollowUpGoal()
     checkMeetingFollowUpHostile()
     checkMeetingFollowUpGrounding()
@@ -107,6 +110,48 @@ private func checkMeetingVoiceDecisions() {
     }
     // A record from the call alone is still the person's reviewed record, but a request heard on the call is not theirs.
     check(decide("Proxa, add those actions to Reminders", channel: .appAudio, record: held) != .followUp(MeetingFollowUpGoal.build(.reminders, record: held)!), "call audio never yields a goal")
+}
+
+// MARK: switches and the target app
+
+private func checkMeetingFollowUpSwitches() {
+    let held = fixtureRecord()
+    let emailWords = "Drafting the email also needs Carry on after a switch and Wider actions in Settings, Experimental."
+    let both = decide("Proxa, draft the follow-up email", record: held, carryOn: false, wide: false)
+    check(both == .refuse(.needsSwitches(.email, ["Carry on after a switch", "Wider actions"])), "both switches missing refuses")
+    check(both.refusalMessage == emailWords, "the sentence names both switches")
+    let oneOff = decide("Proxa, draft the follow-up email", record: held, wide: false)
+    check(oneOff.refusalMessage == "Drafting the email also needs Wider actions in Settings, Experimental.", "one missing switch is named alone")
+    let carryOff = decide("Proxa, add those actions to Reminders", record: held, carryOn: false)
+    check(carryOff.refusalMessage == "Adding the reminders also needs Carry on after a switch in Settings, Experimental.", "reminders need them too")
+    check(goalText(decide("Proxa, draft the follow-up email", record: held)) != nil, "with both on the goal goes to the agent")
+    // Earlier refusals still come first, and the key itself is not weakened.
+    check(decide("Proxa, draft the follow-up email", record: held, enabled: false, carryOn: false, wide: false) == .ignore, "key off still ignores")
+    check(decide("Proxa, draft the follow-up email", channel: .appAudio, record: held, carryOn: false) == .refuse(.notFromMicrophone), "call audio first")
+    check(decide("Proxa, draft the follow-up email", live: true, record: held, wide: false) == .refuse(.meetingLive), "a live meeting first")
+    check(decide("Proxa, draft the follow-up email", record: nil, wide: false) == .refuse(.noRecord), "no record first")
+    check(decide("Proxa, delete this meeting", record: held, carryOn: false, wide: false) == .confirmDelete, "delete needs neither switch")
+    check(MeetingVoice.requiredSwitches == ["proxa.agent.loop.continue", "proxa.agent.act.wide"], "the required switches")
+    check(MeetingVoice.missingSwitches(carryOn: true, wideActions: true).isEmpty, "none missing")
+    for key in MeetingVoice.requiredSwitches { check(ExperimentalFlags.flag(key) != nil, "a real switch: \(key)") }
+    let message = both.refusalMessage ?? ""
+    check(!message.contains("\u{2013}") && !message.contains("\u{2014}"), "plain wording")
+
+    // The goal opens by naming the app, so the plan does not act in the app in front.
+    check(MeetingFollowUpGoal.emailLead.hasPrefix("Open Mail and draft an email. Do not send it."), "the email goal names Mail first")
+    check(MeetingFollowUpGoal.remindersLead.hasPrefix("Open Reminders and add each item as a reminder."), "the reminders goal names Reminders first")
+    let goal = MeetingFollowUpGoal.build(.email, record: held)
+    check(goal?.text.hasPrefix("Open Mail and draft an email. Do not send it.") == true, "the built email goal starts with Open Mail")
+    let reminders = MeetingFollowUpGoal.build(.reminders, record: held)
+    check(reminders?.text.hasPrefix("Open Reminders and add") == true, "the built reminders goal starts with Open Reminders")
+    check((goal?.text.count ?? 999) <= MeetingFollowUpGoal.textLimit, "still under the limit")
+}
+
+extension MeetingVoiceDecision {
+    var refusalMessage: String? {
+        if case .refuse(let reason) = self { return reason.message }
+        return nil
+    }
 }
 
 // MARK: the goal
