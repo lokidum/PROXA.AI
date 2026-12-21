@@ -95,7 +95,7 @@ Model references in `docs/Intelligence.md` that no code uses yet:
 | Item | Referenced in | Notes |
 | --- | --- | --- |
 | Ollama server | `apps/macos/LoopbackHTTP.swift`, `apps/macos/Planner.swift` | not bundled and not installed by Proxa. Reached only at `http://127.0.0.1:11434` through `LoopbackHTTP`. Its own licence is not stated in this repository |
-| Claude API (`api.anthropic.com`) | `apps/macos/ClaudePlanner.swift`, `apps/macos/CloudTransport.swift`, `core/CloudRequest.swift` | optional cloud planner, off by default. No SDK or package is used: one HTTPS POST to the fixed URL `https://api.anthropic.com/v1/messages` with `anthropic-version` 2026-10-21, only after a click on a preview card each time. The person supplies their own key, kept in the Keychain. Anthropic's terms and data handling apply to what is sent. See `docs/Security.md` 4.10 |
+| Claude API (`api.anthropic.com`) | `apps/macos/ClaudePlanner.swift`, `apps/macos/CloudTransport.swift`, `core/CloudRequest.swift` | optional cloud planner, off by default. No SDK or package is used: one HTTPS POST to the fixed URL `https://api.anthropic.com/v1/messages` with `anthropic-version` 2026-10-21, only after a click on a preview card each time. The person supplies their own key, kept in the Keychain. Anthropic's terms and data handling apply to what is sent. See `docs/Security.md` 4.11 |
 | `swiftc`, `codesign`, `iconutil`, `say`, `plutil`, `security` | `build.sh` | Xcode and macOS tools on the build Mac |
 | fontTools 4.69.1 | `ThirdPartyNotices.txt` | used once, outside this repository, to outline the wordmark. Not a dependency of any script here |
 | GitHub Actions `actions/checkout@v4`, `macos-15` runner | `.github/workflows/mac.yml` | CI only |
