@@ -246,3 +246,5 @@ Say **“Draft Hello Nunik”**, **“new line”** then **“Draft my next idea
 Choose **Settings > Allow TextEdit control** and grant Accessibility if wanted. Use a blank scratch document, place a caret and try **“type Hello”**, then **“undo”**. The text area must stay focused. If the target becomes stale, check the document before pressing Run. Plain undo only reverses the last verified Proxa insertion.
 
 [Build evidence and limitations](docs/Build.md) · [Architecture](docs/Engineering.md) · [Live acceptance tasks](evals/First-ten.md) · [Panel preview](docs/previews/Ready.png)
+
+Release documents (drafts): [Support matrix](docs/Support.md) · [Privacy](docs/Privacy.md) · [Accessibility statement](docs/AccessibilityStatement.md) · [Terms outline](docs/Terms.md) · [First run](docs/Onboarding.md)

@@ -1,0 +1,57 @@
+# Proxa accessibility statement
+
+**Draft. Not reviewed by an accessibility specialist or a lawyer.**
+
+21 December 2026, Proxa 0.119.2 (build 127). Written from the code and the existing docs. This statement does not claim conformance with any standard, and does not claim NDIS approval, universal access or independent operation.
+
+## Who Proxa is for
+
+Proxa is a Mac menu-bar helper for people who cannot easily use a mouse or keyboard. It offers voice control, dictation, guided lessons and meeting captions. It has not yet been tested with the people it is for (see below).
+
+## Input methods
+
+Supported today:
+
+- **Voice.** On-device recognition. Fixed commands, a wake name "Proxa", and Stop by voice ("Proxa stop").
+- **Keyboard and the command bar.** A typed command field accepts the same fixed commands. Option Escape stops. Option Space starts a single spoken command (Talk once). Stop uses fixed keys.
+- **The X button.** Stops pending work.
+- **Switch scanning, in one place.** Scanning of the numbered app and window choosers uses a single bare Space key as the switch, only while the Proxa panel is in front (`apps/macos/SwitchInput.swift`). A press selects the highlighted row. Only simulated key events have been tested. No physical switch has been used.
+- **Reduce Motion and contrast.** Layouts have previews for increased contrast, reduced motion and the largest text sizes. These were not checked with real assistive use.
+- **State shown without colour.** The experimental "Show state in words" switch shows each state as a word and a shape.
+
+Not yet supported:
+
+- Gaze or eye tracking.
+- A head pointer.
+- Custom push-to-talk keys. The shortcuts are fixed.
+- Always-listening wake. The switch exists ("Always listen for Proxa") but the native part that holds the microphone is a stub in this build, so it cannot work yet.
+- Speaker identification in meetings.
+
+## Known barriers
+
+- **Review cards cannot be answered by voice.** A step that could send, delete, post or otherwise matter shows a card with Cancel and Continue. By design no phrase can press Continue. A person who cannot click, and cannot use the keyboard on that card, cannot approve those steps. Whether the card can be reached and used by keyboard, VoiceOver or Switch Control has not been tested. The buttons have no extra accessibility labels or hints in the code.
+- **Older spoken confirmation for Open and Search.** Opening an app or a Chrome search can be confirmed by voice. Any audio that says the phrase can confirm it. There is no speaker check.
+- **The optional cloud preview needs a mouse click.** If a build includes the optional cloud planner (not in this tree), Send works only from a real mouse click. The branch documentation calls this an accessibility cost. It was not tested.
+- **System permission dialogs.** Microphone, Speech Recognition and Accessibility are granted in macOS dialogs and System Settings. Proxa cannot operate them (System Settings is a protected app), so first-run permissions are not hands-free.
+- **Voice reliability.** The long phrase "Proxa stop" failed strict recognition in some noisy and accelerated generated tests (`docs/Build.md`). Saying only "Stop", pressing the X or Option Escape also stop. Voice has not been tested with accents, quiet speech, fatigue or interrupted speech by real people (`docs/Drive.md`, Next acceptance milestones).
+- **Anyone can speak to Proxa.** No speaker verification. Replayed or nearby audio can start a listen.
+- **English only in places.** Meeting captions need local English speech on macOS 26 or later. Control matching uses English labels.
+- **Apps that hide their structure.** Proxa depends on what apps expose through Accessibility. Some controls, web pages and private browser windows cannot be read, and Proxa then declines.
+- **Timing.** Cards and choices expire (for example 30 seconds for a template list or a follow-up answer). No setting to lengthen them was found.
+- **Bubble and pointer.** The side bubble and pointer are visual. A compact instruction fallback exists when the pointer is hidden.
+
+## What has not been tested
+
+- VoiceOver on any screen, card or the review panel.
+- Switch Control, a physical switch or a switch interface.
+- Keyboard-only use with Full Keyboard Access.
+- A live microphone with real users, noise, echo or Proxa hearing itself.
+- High contrast, Reduce Motion and large text on a real Mac with a person using them.
+- Setup by someone who has never seen Proxa. The "three outside testers" gate in `docs/ManualTests.md` has not been run.
+- Co-design with older adults, people with disability or support workers.
+
+## Reporting a barrier
+
+[contact to be added by the owner]
+
+Please say what you were trying to do, which app was in front, and what assistive technology you use. Do not include passwords or private content.

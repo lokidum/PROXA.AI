@@ -322,3 +322,5 @@ Commits on this branch: injection check and stop matrix `1c085ad`, log hygiene `
 - [ ] CI green on the exact revision. Not run: the branch is not pushed. CI needs no change, the new checks run through `test.sh`, and none needs Ollama, a microphone or Accessibility.
 - [ ] Reproducible build and a pinned CI action. Open (`docs/Security.md` section 4.5).
 - [ ] Update `docs/Build.md` and the build number for this branch when it merges. Not done here.
+
+Release documents (drafts): [Support matrix](Support.md), [Privacy](Privacy.md), [Accessibility statement](AccessibilityStatement.md), [Terms outline](Terms.md), [First run](Onboarding.md).
