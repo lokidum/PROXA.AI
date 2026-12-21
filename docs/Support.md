@@ -22,6 +22,7 @@ Short forms in the table: **Verified**, **Automated**, **Experimental**, **Not s
 | Ask Claude (cloud) (needs Agent) | `proxa.planner.cloud` |
 | Guide me through | `proxa.guide.loop` |
 | Email by voice | `proxa.dictation.email` |
+| Dwell to click | `proxa.pointer.dwell` |
 
 | Press web page numbers | `proxa.numbers.web` |
 
@@ -166,6 +167,7 @@ From the code, not from intent.
 - `docs/ManualTests.md` still names Safari in several agent trials (Planner items 1, 3, 8, 9 and the Press line of item 10). The code refuses Safari for the agent (`SnapshotReader.privateBundles`), so use Finder or TextEdit for those.
 - `proxa.dictation.insert` is connected (`apps/macos/DictationInsertFlow.swift`) and is Experimental. It has never been run live.
 - `proxa.dictation.email` (“Email by voice”) is connected (`apps/macos/EmailComposeFlow.swift`) and is Experimental. “Proxa, email Sam that Thursday works” opens a filled in email in your default mail app (Mail, or Gmail in Chrome only if Chrome handles mailto: links) after you click Open in Mail on a review card, and never sends. Contacts is read only if you click Allow Contacts access in Settings. “Reply saying” is understood but not carried out. It has never been run live.
+- `proxa.pointer.dwell` (“Dwell to click”) is connected (`apps/macos/GazeFlow.swift`) and is Experimental. It starts resting each launch: say “Proxa, resume dwell” or use Resume dwell in the menu bar. The pause key is Control Shift P and the confirm key Control Shift Return by default, both changeable in Settings and neither using Control with Option, which VoiceOver uses. A parked pointer presses once, and not again until it has left and a second has passed. It presses only a plain navigation button after a visible countdown, and everything else waits for “Proxa, confirm” or the confirm key. Settings has a Head and eye pointer page that opens the macOS pointer settings (it never changes them) and a corner check that only reports whether the pointer reaches each corner. Proxa uses no camera and reads no eye data. If it will not count down, the ring is absent or a press is refused, the first thing to check is the reason it gives, which is shown in the Settings page. It has never been run live, and never with a real eye tracker.
 - "Always listen for Proxa" has a switch, tested decision logic and a native armer (`apps/macos/WakeArmer.swift`) that has only been checked with fakes. If Settings says "Not listening", the microphone or recogniser kept failing. It tries again by itself once after 5 minutes and again when the screen unlocks or a capture ends; turn the switch off and on to try at once. With the switch on, Stop and "Proxa sleep" leave the microphone indicator on: only the switch closes it.
 - No test with a person using VoiceOver, Switch Control, a physical switch or an outside tester has been run.
 

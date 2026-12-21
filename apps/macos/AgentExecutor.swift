@@ -28,6 +28,8 @@ import Carbon
     private let gate = CancellationGate()
     private var running:UUID?
     private let review = AgentReview()
+    /// True while a review card is in front, so dwell can rest. This only reads the card's presence.
+    var reviewing:Bool { review.showing }
 
     private var checking = false
     /// Which undo “undo” reaches after wide steps (AgentWide.UndoLedger). It
@@ -169,7 +171,7 @@ import Carbon
     func perform(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,
                  onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                  beforeRecheck:(@MainActor () async -> Void)? = nil,
-                 source:AgentStepSource = .person) async -> Result {
+                 source:AgentStepSource = .person, noCard:Bool = false) async -> Result {
         // While Mission Control is showing nothing can be verified, so no step runs (core/MissionControl.swift).
         if case .refuse(let line) = MissionControl.gate(step:step.op,showing:AppCycleWatch.shared.missionShowing) { return .unverified(line) }
         // A fixed spoken command (core/DefaultCommand.swift) may only be one of these steps.
@@ -206,7 +208,7 @@ import Carbon
         }
         let result = await run(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
                                beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && (english || named != nil),
-                               fixedZoom:fixedZoom,viewOnlyStep:viewOnlyStep,named:named)
+                               fixedZoom:fixedZoom,viewOnlyStep:viewOnlyStep,named:named,noCard:noCard)
         if case .refused = result, wide, !english, named == nil { return .unverified(AgentWide.englishOnly) }
         var verified = false
         if case .verified = result { verified = true }
@@ -221,7 +223,7 @@ import Carbon
                      onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                      beforeRecheck:(@MainActor () async -> Void)?,source:AgentStepSource,
                      wide:Bool,act:Bool,fixedZoom:Bool = false,viewOnlyStep:Bool = false,
-                     named:(number:Int,web:Bool,review:Bool)? = nil) async -> Result {
+                     named:(number:Int,web:Bool,review:Bool)? = nil,noCard:Bool = false) async -> Result {
         if running == nil { arrived = nil }
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
@@ -411,6 +413,9 @@ import Carbon
         if wideUndo != nil { risk = max(risk,.consequential) }
         let wideReview = widePress != nil || keyProof != nil || wideUndo != nil || menu?.wide == true || field?.wide == true ||
             choiceProof != nil || browser != nil || pointerProof != nil
+        // A press that a dwell began may only be one that needs no card. Anything else is refused here, before
+        // any card is shown, so resting a look on a control can never put a question in front of the person.
+        if GazeRules.refusesWithoutCard(noCard:noCard,wideReview:wideReview,risk:risk) { return .refused }
         // Planned text that the person never said can only run after review.
         if case .planner(let grounded,_) = source {
             risk = AgentPlan.reviewTier(risk,grounded:grounded,step:step)

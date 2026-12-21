@@ -95,6 +95,11 @@ enum ExperimentalFlags {
             summary: "“Proxa sleep” and “Proxa wake up” put Drive to sleep and wake it.",
             risk: "A misheard phrase can leave Proxa asleep, though Stop always still works.",
             parent: nil, acts: false, allows: ""),
+        ExperimentalFlag(key: "proxa.pointer.dwell", title: "Dwell to click",
+            summary: "When the pointer rests on a plain navigation button such as Back, a countdown ring fills and Proxa presses it. The pointer can be moved by macOS Head Pointer or an eye tracker. Any other control stops at ready and waits for you to say Proxa confirm or press your confirm key.",
+            risk: "Resting your eyes or your head pointer on a control can press it. A button is judged only by its name, so an app that names a harmful button Back or Next would be pressed. Only plain navigation buttons are pressed this way. Moving away, speaking, a key, a mouse click or Stop cancels the countdown, and looking can never approve a review card.",
+            parent: nil, acts: true,
+            allows: "press a plain navigation button such as Back or Forward when your pointer rests on it for the dwell time, after a visible countdown that moving away, speaking, a key, a click or Stop cancels"),
         // Always on and memory. Kept as one block at the end of the table.
         ExperimentalFlag(key: "proxa.wake.listen", title: "Always listen for Proxa",
             summary: "While Proxa is awake and idle, its own on-device recogniser listens for its name, so you do not need to press a key. Say “Proxa”, wait for Listening, then say the command.",

@@ -163,6 +163,41 @@ Also check, in Notes: click another note or another field after speaking and bef
 
 Optional: `defaults write <app id> proxa.dictation.rewrite -bool true`, then repeat the Mail row. Pass is a tidy rewrite within two seconds that keeps every number and name, or the plain shaped text when the model is off, slow or changes a fact. Switch it off again afterwards.
 
+## Head and eye pointer (hands-on, nothing here has been run live)
+
+This needs no extra hardware. Use macOS Head Pointer: System Settings, Accessibility, Pointer Control, Alternative Control Methods, Head Pointer on. It uses the camera through macOS itself, so Proxa still opens no camera. You can also use a mouse and hold it still, which behaves the same to Proxa. Start Self Drive first. Use TextEdit or Finder, never Mail, Messages or an app with a real document you care about. Dwell is `proxa.pointer.dwell`, set with Settings, Experimental, or `defaults write <app id> proxa.pointer.dwell -bool true`, then restart.
+
+| Do | Look for |
+| --- | --- |
+| Settings, Head and eye pointer, then “Open Accessibility pointer settings” | System Settings opens on Accessibility. Nothing in it changes |
+| Same page, Start corner check, then move the pointer to each corner of the main screen | Each corner gets a tick and the line under it names what is left. When all four are reached it says so and stops |
+| With the key off, rest the pointer on a toolbar button and say “Proxa, what’s this” | The control is named even though the pointer drifts a little |
+| With the key off, rest on Back in Finder (with history) and say “Proxa, click that” | Finder goes back. Rest between two buttons and say it: Proxa says it cannot tell which, and nothing moves. Rest on empty space: “no control under the pointer” |
+| Rest on a button that is not a navigation button, say “Proxa, click that” with Wider actions off | Refused in words. Nothing is pressed |
+| With the dwell key off, in Self Drive, Learn and a teaching lesson, say “Proxa, click that” with no highlight showing | “Ask where a button is first”, exactly as before. With the key on, the same in Learn and teaching, and within 5 seconds of a highlight ending in Self Drive. After that in Self Drive it presses the control under the pointer |
+| With the key off, open “What can I say”; with it on, look again | “click that”, “press that”, “rest dwell” and “resume dwell” appear only with the key on |
+| With dwell on and nothing ready, say “Proxa, confirm” | “Nothing is ready to confirm.” and nothing else happens |
+| Rest on Back until it presses, say “Proxa, rest dwell” then “Proxa, resume dwell”, and keep the pointer still | Nothing presses until the pointer has moved well away and come back |
+| Open a Save dialog or an alert, rest on its buttons | No ring, no countdown |
+| Pick the same key for confirm and pause in Settings; hold the confirm key in another app's shortcut | Settings says the pause key was changed; Settings says the confirm key could not be used, and “Proxa, confirm” still works |
+| Turn the key on. Open Proxa’s menu bar item | “Resume dwell” is there. The page says dwell is resting |
+| Move the pointer a little, say “Proxa, resume dwell”, then move it onto Back and rest for the dwell time | A ring shows with a bar that fills and a caption. Back is pressed when it is full, once, even if you keep the pointer parked. Say “Proxa, rest dwell” and rest again: no ring. With a lesson parked and dwell on, “Proxa, resume” still resumes the lesson |
+| Start a countdown, then move away; start again and say any word; again and press any key; again and say “Proxa stop” | Each cancels the ring. The same control does not start again until you move off it |
+| Rest on a Save, Delete or other non-navigation button | The ring ends at “ready” and says “Say Proxa confirm, or press your confirm key”. Nothing is pressed. Say “Proxa, confirm”: it takes the normal path, with a card if one is needed. the confirm key does the same |
+| Wait 8 seconds in ready | It clears. Nothing is pressed |
+| Rest on a button in Proxa’s own panel or a review card’s Continue button | No ring, no press. The card waits for a real click |
+| Rest at the screen edge, in the corners, on Proxa’s bubble | No ring |
+| Click into a password field, then rest on a button | No ring while the field is active |
+| Rest on a button in Mail or Messages | No ring |
+| Press the pause key (Control Shift P by default) while dwell runs, then rest on Back | No ring. Resume by voice or the menu. In Settings, try to pick a key with Control and Option: it is not offered. With VoiceOver on, confirm neither key is taken by VoiceOver |
+| Sweep the pointer quickly across a wide Back, then park it on a Delete button and confirm; before confirming, make the page relabel or move that button | Nothing is pressed by the sweep. The confirm says “That changed. Look at it again.” and nothing is pressed |
+| Open a sheet or a system permission prompt and rest on its buttons | No ring, no ready, no confirm |
+| Turn on Reduce Motion in System Settings | The ring fills in four steps, not smoothly |
+| With VoiceOver on, start a countdown | The state is read as text once, not on every tick |
+| Turn the key off | No ring, no sampling, the menu bar item disappears |
+
+If you have a Tobii or another eye tracker, run the same table with it moving the pointer, and also note whether the pointer jitters more than the 28 point fixation radius (the ring flickers between two controls), whether the tolerance setting helps, and how long a comfortable dwell is. Nothing in Proxa talks to the tracker. It only sees the pointer.
+
 ## Always on and memory
 
 Needs a person at the Mac. Use a copy built to its own path, never the installed Proxa. Nothing here has been run by an agent.

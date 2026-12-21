@@ -29,6 +29,7 @@ final class Strip: NSPanel {
     let meetingAssistant = MeetingAssistant()
     let tutor = LearningCoach()
     let pointLesson = PointLesson()
+    let gaze = GazeSession()
     private(set) var speechPoint:CGPoint?
     private(set) var speechWindowID:CGWindowID?
     let video = VideoSession()
@@ -226,7 +227,7 @@ final class Strip: NSPanel {
     var voiceTarget: pid_t = 0
     private(set) var spokenChapterID:UUID?
     private var onset = SpeechOnset()
-    private var highlightTurn = false
+    var highlightTurn = false
     private var hasSpeechTarget = false
     #if DEBUG
     func bindSampleResult() {
@@ -247,6 +248,7 @@ final class Strip: NSPanel {
     }
 
     private func interruptForSpeech() {
+        gaze.cancel(.speech)
         cancelAgentWork(clear:false)
         browserGuide = nil
         canvaArrival.cancel()
@@ -266,7 +268,7 @@ final class Strip: NSPanel {
         hasSpeechTarget = true
         speechOrigin = appWorkspace.active
         resultSession.spokenList = island.results?.id
-        speechPoint = NSEvent.mouseLocation
+        speechPoint = gazePoint()
         spokenSearchID = searchOffer?.id
         spokenChapterID = tutor.chapterPrompt?.revision
         voiceTarget = front
@@ -666,6 +668,11 @@ final class Strip: NSPanel {
         // The older clip studio is for development builds only.
         menu.insertItem(withTitle:"Legacy clip studio",action:#selector(openVideo),keyEquivalent:"",at:menu.numberOfItems-6).target = self
         #endif
+        let dwellItem = NSMenuItem(title:"Pause dwell",action:#selector(toggleDwell),keyEquivalent:"")
+        dwellItem.target = self
+        dwellItem.isHidden = true
+        menu.insertItem(dwellItem,at:menu.indexOfItem(withTitle:"Stop")+1)
+        gaze.menuItem = dwellItem
         item.menu = menu
         UpdateController.shared.activity = { [weak self] in
             guard let self else { return (false, false, false) }
@@ -689,6 +696,7 @@ final class Strip: NSPanel {
         speech.cancelled = { [weak self] in self?.stop() }
         connectDriveSpeech()
         installSwitchInput()
+        if !diagnosticLaunch { setUpGaze() }
         let failed = installKeys(global:!diagnosticLaunch) { [weak self] id,down in
             guard let self else { return }
             if id == 2 { if down { self.stop() } }
@@ -1178,6 +1186,7 @@ final class Strip: NSPanel {
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }
     private func interrupt(_ message: String) {
+        gaze.cancel(.stop)
         // The first run page sees every Stop, whatever its source, and scores a Stop practice try at the end.
         firstRun.stopBegan()
         defer { firstRun.stopEnded() }
@@ -1251,7 +1260,11 @@ final class Strip: NSPanel {
         }
         model.wordings = nil
         wordingCapture = nil
-        if model.continuous, let reference = HighlightRequest.parse(text,duringHighlight:highlightTurn || pointLesson.offersClick) {
+        let offered = highlightTurn || pointLesson.offersClick
+        // With dwell off this is the line that was here before: the highlight flow gets every phrase it parsed.
+        let route = GazeRules.route(text,highlightOffered:offered,recentlyOffered:pointLesson.recentlyOffered,
+                                    dwellOn:gaze.enabled,selfDrive:model.mode == .selfDrive)
+        if model.continuous, route == .highlight, let reference = HighlightRequest.parse(text,duringHighlight:offered) {
             editorSession.cancel()
             pointLesson.follow(reference,app:self)
             return
@@ -1360,7 +1373,7 @@ final class Strip: NSPanel {
         speechOrigin = nil
         hasSpeechTarget = false
         resultSession.spokenList = nil
-        speechPoint = NSEvent.mouseLocation
+        speechPoint = gazePoint()
         spokenSearchID = nil
         spokenCanvaPlan = nil
         spokenChapterID = nil
@@ -1405,7 +1418,7 @@ final class Strip: NSPanel {
         guard !model.guided, !island.exclusive, island.numbersID == nil, island.phase != .approval else { return }
         pointLesson.cancel()
         if !model.practice, PointQuestion.matches(text) {
-            let position = fromVoice ? speechPoint : NSEvent.mouseLocation
+            let position = fromVoice ? speechPoint : gazePoint()
             let windowID = fromVoice ? speechWindowID : LearningScreen.frontWindowID(pid)
             if !model.mode.teaching { stop(); model.mode = .learn }
             if island.page != .drive && !model.continuous { openDrive() }

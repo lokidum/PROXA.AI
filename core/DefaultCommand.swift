@@ -182,7 +182,7 @@ enum DefaultCommand: Equatable, Sendable {
     // MARK: The help list
 
     /// Which grammar owns a listed phrase, so a test can check it with that grammar.
-    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop, files, numbers, pointerSteps, cycle, mission, spaces }
+    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop, files, numbers, pointerSteps, cycle, mission, spaces, gaze }
 
     struct Phrase: Sendable {
         let text: String
@@ -208,7 +208,11 @@ enum DefaultCommand: Equatable, Sendable {
         Phrase(text: "reveal found file", owner: .files, topic: .search),
         Phrase(text: "click", owner: .direct, topic: .click),
         Phrase(text: "click the back button", owner: .direct, topic: .click),
+        Phrase(text: "click that", owner: .gaze, topic: .click),
+        Phrase(text: "press that", owner: .gaze, topic: .click),
         Phrase(text: "show grid", owner: .pointer, topic: .click),
+        Phrase(text: "rest dwell", owner: .gaze, topic: .click),
+        Phrase(text: "resume dwell", owner: .gaze, topic: .click),
         Phrase(text: "show numbers", owner: .numbers, topic: .click),
         Phrase(text: "click 14", owner: .numbers, topic: .click),
         Phrase(text: "next numbers", owner: .numbers, topic: .click),
@@ -225,11 +229,15 @@ enum DefaultCommand: Equatable, Sendable {
     ]
 
     /// Every listed phrase, in the order of `Topic.allCases`, fixed ones first inside each topic.
-    static var catalogue: [Phrase] {
+    static var catalogue: [Phrase] { catalogue(dwellOn: ExperimentalFlags.effective(GazeSettings.dwellKey)) }
+
+    /// The pointer's own phrases (owner `.gaze`) are listed only while dwell is effectively on, because each
+    /// listed phrase must work with every switch off. With it off the list is exactly what it was before.
+    static func catalogue(dwellOn: Bool) -> [Phrase] {
         var found = [Phrase]()
         for topic in Topic.allCases {
             found += fixed.filter { $0.topic == topic && $0.listed }.map { Phrase(text: $0.text, owner: .fixed, topic: topic) }
-            found += others.filter { $0.topic == topic }
+            found += others.filter { $0.topic == topic && ($0.owner != .gaze || dwellOn) }
         }
         return found
     }
@@ -259,12 +267,13 @@ enum DefaultCommand: Equatable, Sendable {
         case .cycle: return AppCycle.parse(Command.normal(phrase.text)) != nil
         case .mission: return MissionControl.parse(Command.normal(phrase.text)) != nil
         case .spaces: return DesktopJump.parse(Command.normal(phrase.text)) != nil
+        case .gaze: return GazeRules.Spoken.parse(phrase.text) != nil
         }
     }
 
     /// Phrases per topic for the on-screen list.
-    static func lines() -> [(title: String, text: String)] {
-        let all = catalogue.filter(parses)
+    static func lines(dwellOn: Bool = ExperimentalFlags.effective(GazeSettings.dwellKey)) -> [(title: String, text: String)] {
+        let all = catalogue(dwellOn: dwellOn).filter(parses)
         return Topic.allCases.compactMap { topic in
             let phrases = all.filter { $0.topic == topic }.map(\.text)
             if !phrases.isEmpty { return (topic.rawValue, phrases.joined(separator: " · ")) }

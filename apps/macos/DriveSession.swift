@@ -256,6 +256,9 @@ import Cocoa
             return
         }
         if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
+           model.mode == .selfDrive,
+           handleGazeCommand(raw,questionPending:heldQuestion != nil || heldSave != nil) { return }
+        if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
            model.mode == .selfDrive, handleAgentCommand(addressed) { return }
         if model.mode == .selfDrive, guideLoop.handle(raw,app:self) { waitForDrive(); return }
         if let addressed, Drive.validWake(raw), explainGuideMode(addressed:addressed,raw:raw) { return }
@@ -506,7 +509,7 @@ import Cocoa
             return
         case .show: result = "Pointer on"
         case .centre: point = CGPoint(x:area.midX,y:area.midY)
-        case .here: point = NSEvent.mouseLocation
+        case .here: point = gazePoint()
         case .screen:
             let next = screens[((screens.firstIndex(of:screen) ?? 0)+1) % screens.count].visibleFrame
             point = CGPoint(x:next.midX,y:next.midY)
@@ -587,7 +590,7 @@ import Cocoa
         checkDriveDraft()
         stop()
         ExamplePlayer.check()
-        if let area = NSScreen.main?.visibleFrame { pointer.checkOverlay(in:area) }
+        if let area = NSScreen.main?.visibleFrame { pointer.checkOverlay(in:area); gaze.ring.check(in:area) }
         openDrive()
         precondition(island.page == .drive && panel.frame.width == 460 && !voice.active)
         model.continuous = true

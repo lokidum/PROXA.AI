@@ -21,6 +21,13 @@ import SwiftUI
         let refresh:@MainActor () async -> Bool
     }
     private var cue:Cue?
+    /// When the last highlight offer ended (or will end). Used only to keep "click that" with this flow for a
+    /// few seconds after an offer lapses (GazeRules.leaseGrace).
+    private var offerEnded:ContinuousClock.Instant?
+    var recentlyOffered:Bool {
+        guard let offerEnded else { return false }
+        return ContinuousClock.now < offerEnded.advanced(by:.seconds(GazeRules.leaseGrace))
+    }
     private var spokenCue:UUID?
     private var dispatchID:UUID?
     private var orienting = false
@@ -95,7 +102,7 @@ import SwiftUI
         resolvingControl = false
         orienting = false
         dispatchID = nil
-        if cue != nil { owner?.voice.setHighlight(false) }
+        if let cue { owner?.voice.setHighlight(false); offerEnded = min(cue.lease.deadline,ContinuousClock.now) }
         cue = nil
         spokenCue = nil
         guard let previous = active else { return }
@@ -147,7 +154,7 @@ import SwiftUI
             !app.tutor.library.attached && (app.island.page == .drive || (continuous && app.island.page == .compact))
         }
         func valid() -> Bool {
-            sameSession() && binding?.isCurrent(for:pid) != false && (bounds?.contains(NSEvent.mouseLocation) ?? true) && PointQuestion.stable(point,now:NSEvent.mouseLocation,obstacles:exclusions(app))
+            sameSession() && binding?.isCurrent(for:pid) != false && (bounds?.contains(app.gazePoint()) ?? true) && PointQuestion.stable(point,now:app.gazePoint(),obstacles:exclusions(app),slack:app.gazeSlack)
         }
         guard valid() else {
             model.pointHint = "Hold the pointer still over a control and ask again."
@@ -195,7 +202,7 @@ import SwiftUI
         resolvingControl = true
         request.start(timeout:.seconds(8),operation:{
             guard valid(), let windowID, let hit = await LearningScreen.pointed(at:point,pid:pid,windowID:windowID,allowVision:mode.teaching),
-                  !Task.isCancelled, valid(), hit.frame.contains(NSEvent.mouseLocation) else { return .unavailable(unclear) }
+                  !Task.isCancelled, valid(), hit.frame.contains(app.gazePoint()) else { return .unavailable(unclear) }
             bounds = hit.frame
             tracked = hit.snapshot
             model.pointTitle = hit.label
@@ -205,7 +212,7 @@ import SwiftUI
                   let fresh = await LearningScreen.pointed(at:point,pid:pid,windowID:windowID,allowVision:mode.teaching),
                   !Task.isCancelled, valid(), fresh.label == hit.label, fresh.frame == hit.frame,
                   LearningScreen.samePointTarget(hit.snapshot,fresh.snapshot),
-                  fresh.frame.contains(NSEvent.mouseLocation), LearningScreen.isCurrent(hit.snapshot) else { return .unavailable(unclear) }
+                  fresh.frame.contains(app.gazePoint()), LearningScreen.isCurrent(hit.snapshot) else { return .unavailable(unclear) }
             tracked = fresh.snapshot
             target = (fresh.snapshot,fresh.label,fresh.frame)
             return .lesson(explanation,[])
@@ -214,7 +221,7 @@ import SwiftUI
             self.resolvingControl = false
             guard valid() else { self.cancel(); return }
             if case .lesson(let line,_) = result, let (snapshot,label,frame) = target,
-               LearningScreen.isCurrent(snapshot), frame.contains(NSEvent.mouseLocation) {
+               LearningScreen.isCurrent(snapshot), frame.contains(app.gazePoint()) {
                 model.pointTitle = label
                 model.pointHint = line
                 if UserDefaults.standard.object(forKey:"proxa.coach.enabled") as? Bool != false {
@@ -437,6 +444,7 @@ import SwiftUI
                     if shown, let target, let refresh, valid() {
                         cue = Cue(lease:HighlightLease(id:id,origin:origin,window:window,deadline:deadline),
                                   onset:nativeSearch ? nil : onset,target:target,refresh:refresh)
+                        offerEnded = deadline
                         app.highlightAppeared()
                     }
                 }

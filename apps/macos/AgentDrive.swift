@@ -190,7 +190,7 @@ import AppKit
     }
 
     /// A short result for a fixed default command: shown, and announced for VoiceOver. Never logged.
-    private func spokenCue(_ text:String) {
+    func spokenCue(_ text:String) {
         bubble.showRetryCue(text,duration:.seconds(4))
         report(text)
     }

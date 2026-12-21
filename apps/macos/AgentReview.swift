@@ -9,6 +9,9 @@ import SwiftUI
     private var expiry:Task<Void,Never>?
     private var id:UUID?
 
+    /// True while a card is up. Read by the pointer flow so dwell rests; it can never answer the card.
+    var showing:Bool { panel != nil }
+
     func dismiss() { finish(false) }
     private func finish(_ accepted:Bool) {
         let answer = pending

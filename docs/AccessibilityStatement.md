@@ -21,12 +21,12 @@ Supported today:
 - **Numbers on any window.** “Proxa, show numbers” puts a numbered badge on each control of the front window, and “Proxa, click 14” presses it, for people who cannot name a control or use a pointer. Badges are bold, at least 14 points, white on black with a white outline, larger with the system text size, with a thicker outline under Increase Contrast, and they are opaque so Reduce Transparency changes nothing. The count is announced once for VoiceOver and the badges are not in the accessibility tree. Anything risky still needs a click on a review card. Not seen on a real screen or used with VoiceOver, Voice Control or Switch Control. Switch scanning over these numbers is not built.
 - **Fixed default commands and a help list.** With every experimental switch off, Drive takes scroll, page, zoom, switch to an app, minimise, full screen and close window (with a card), and “Proxa, help” shows and announces a short list. Not run on a real Mac or with VoiceOver.
 - **A click-opened listener on the meeting Record view.** “Listen for a command” in the Record view opens one short capture when clicked. Its listening state is a word and a symbol. Not run with a real microphone.
+- **A head or eye pointer, through the system.** macOS Head Pointer and eye tracker software move the system pointer, and Proxa can use that pointer as a pointing source. “Proxa, what’s this”, “Proxa, click that” and “Proxa, press that” use the smoothed resting point. The off by default “Dwell to click” key presses a plain navigation button after a visible countdown (1.2 seconds by default, 0.6 to 3.0). The countdown ring is a shape that fills, has a text version for VoiceOver, and steps instead of animating under Reduce Motion. Moving away, speaking, any key, a mouse click or Stop cancels it. Everything beyond a plain navigation button waits for “Proxa, confirm” or a confirm key (Control Shift Return by default, changeable, and never Control with Option because VoiceOver uses it). Proxa does not read a switch directly, though a switch interface that sends the shortcut works. Looking never approves a card. Not tested with a real head pointer, eye tracker, VoiceOver or Switch Control.
 - **State shown without colour.** The experimental "Show state in words" switch shows each state as a word and a shape.
 
 Not yet supported:
 
-- Gaze or eye tracking.
-- A head pointer.
+- Eye tracking or head tracking inside Proxa. Proxa uses no camera and reads no eye data. It only uses the pointer that macOS Head Pointer or an eye tracker's own software already moves (see above).
 - Custom push-to-talk keys. The shortcuts are fixed.
 - Always-listening wake as something tested. The experimental switch ("Always listen for Proxa") now listens with an on-device armer, but it has not been tested with a real microphone, VoiceOver or Voice Control running at the same time.
 - Speaker identification in meetings.
