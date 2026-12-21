@@ -3,6 +3,10 @@ import Foundation
 /// Mirrors the executor's outcome so the loop logic stays testable without AppKit.
 enum AgentOutcome: Equatable, Sendable {
     case verified(String), refused, uncertain, cancelled
+    /// Dispatched, but no effect was observed in the bounded wait. Only a wide
+    /// step (`proxa.agent.act.wide`) can end this way. The text is fixed local
+    /// wording, never model output, and is told to the person as it is.
+    case unverified(String)
 }
 
 /// Who proposed a step. A person's own command keeps the existing rules.
@@ -72,6 +76,8 @@ enum AgentPlanLoop {
         var budget = AgentBudget(now: e.now())
         var history = AgentHistory()
         var loops = AgentLoopGuard()
+        // Steps that ended unverified. The same step is never sent again in this loop.
+        var unseen = Set<String>()
         func end(_ reason: AgentStopReason, _ message: String? = nil, question: String? = nil) -> AgentLoopResult {
             let text = message ?? reason.message
             if reason != .cancelled, e.live() { e.tell(text) }
@@ -125,6 +131,11 @@ enum AgentPlanLoop {
                 history.record(AgentTurn(step: line, outcome: "repeated without a change"))
                 continue
             }
+            if unseen.contains(line) {
+                budget.recordFailure()
+                history.record(AgentTurn(step: line, outcome: "not retried after no visible change"))
+                continue
+            }
             budget.recordStep()
             e.tell("Step \(budget.steps): " + line)
             guard let fresh = await e.read(step.op) else { return e.live() ? end(.refused) : end(.cancelled) }
@@ -164,6 +175,11 @@ enum AgentPlanLoop {
             case .uncertain:
                 budget.recordFailure()
                 history.record(AgentTurn(step: line, outcome: "could not be verified"))
+            case .unverified(let note):
+                budget.recordFailure()
+                unseen.insert(line)
+                e.tell(note)
+                history.record(AgentTurn(step: line, outcome: "done but no change was seen, not retried"))
             }
         }
     }

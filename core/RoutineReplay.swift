@@ -217,7 +217,7 @@ struct RoutineReplay {
             verified += 1
             next = i + 1 < routine.steps.count ? .step(i + 1) : .finished
         case .refused: next = .stopped(.refused(i))
-        case .uncertain: next = .stopped(.unverified(i))
+        case .uncertain, .unverified: next = .stopped(.unverified(i))
         case .cancelled: next = .stopped(.cancelled)
         }
     }
