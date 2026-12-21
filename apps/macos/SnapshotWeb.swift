@@ -3,6 +3,8 @@ import Carbon
 
 /// A signed, focused Chrome page is evidence for discovery only. Keep the full
 /// address local to the two identity checks, never in a snapshot or model input.
+/// Safari takes the same path only with `proxa.browser.safari` on, and only when `SafariWeb.inspect`
+/// finds an ordinary window with its focus on the page (no Reader view, address field or Safari sheet).
 enum SnapshotWeb {
     private static let controls: [String:ScreenSnapshot.Role] = [
         "AXButton":.button, "AXMenuButton":.menuButton, "AXRadioButton":.radio,
@@ -66,7 +68,9 @@ enum SnapshotWeb {
     }
 
     private static func collect<T:SnapshotMenuTree>(_ tree:T, pid:pid_t, window:ScreenBinding.Window,
-        expected:BrowserManual.GuideFocus<T.Node>, pageStamp:Int, deadline:ContinuousClock.Instant, limit:Int = 1024) throws -> ScreenSnapshot? {
+        expected:BrowserManual.GuideFocus<T.Node>, pageStamp:Int, deadline:ContinuousClock.Instant, limit:Int = 1024,
+        app:String = "Chrome", bundle:String = "com.google.Chrome") throws -> ScreenSnapshot? {
+        let safari = SafariWeb.isSafari(bundle)
         let start = ContinuousClock.now
         let cutoff = deadline.advanced(by:.milliseconds(-110))
         guard start < cutoff, let page = try scope(tree,expected:expected,bounds:window.bounds),
@@ -115,6 +119,8 @@ enum SnapshotWeb {
                             if [.button,.menuButton,.checkbox,.radio].contains(kind),
                                try !tree.flag(node,"AXEditable"), try !tree.writable(node) {
                                 label = try SnapshotReader.controlName(tree,node)
+                                // Safari's password, passkey, AutoFill and Apple Pay words are never numbered or pressed.
+                                if safari, SafariWeb.protectedLabel(label.0) { label.1 = .blocked }
                             }
                             entries.append(.init(role:kind,label:label.0,enabled:try ready && tree.flag(node,"AXEnabled"),
                                 focused:node == expected.focus,frame:frame,source:.web,path:location,labelRisk:label.1))
@@ -130,28 +136,35 @@ enum SnapshotWeb {
         try Task.checkCancellation()
         guard ContinuousClock.now < deadline, try scope(tree,expected:expected,bounds:window.bounds) == page,
               ContinuousClock.now < deadline else { return nil }
-        return ScreenSnapshot(app:"Chrome",bundle:"com.google.Chrome",pid:pid,window:window,host:host,
+        return ScreenSnapshot(app:app,bundle:bundle,pid:pid,window:window,host:host,
                               candidates:entries,partial:partial,takenAt:start)
     }
 
     @MainActor static func read(_ origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset) async -> ScreenSnapshot? {
         let end = ContinuousClock.now.advanced(by:.milliseconds(650))
+        let safari = SafariWeb.isSafari(origin.bundle)
+        let allowSafari = safari && SafariWeb.on
+        let app = safari ? "Safari" : "Chrome"
+        let bundle = safari ? SafariWeb.bundle : SafariWeb.chromeBundle
         func current() -> Bool {
-            !Task.isCancelled && origin.bundle == "com.google.Chrome" && onset.pid == origin.pid &&
+            !Task.isCancelled && SafariWeb.readsPages(origin.bundle,safari:allowSafari) && onset.pid == origin.pid &&
             onset.focus.area != nil && LearningScreen.allowed(origin) && AXIsProcessTrusted() &&
             !IsSecureEventInputEnabled() && MacWorkspace().active == origin &&
             LearningScreen.resourceApp(origin.pid) != nil && binding.isCurrent(for:origin.pid) &&
             ContinuousClock.now < end
         }
         guard current(), let stamp = onset.pageStamp else { return nil }
-        let result = await BrowserManual.readPage(pid:origin.pid,chromeOnly:true) { signed -> ScreenSnapshot? in
+        let result = await BrowserManual.readPage(pid:origin.pid,chromeOnly:true,safari:allowSafari) { signed -> ScreenSnapshot? in
             var tree = signed
             tree.deadline = end
             tree.timeout = 0.009
             tree.classifyTimeouts = true
             guard try GuideOnset.stamp(tree,focus:onset.focus) == stamp, try onset.matches(tree), try tree.sheetFree(onset.focus.window),
-                  let snapshot = try collect(tree,pid:origin.pid,window:binding.window,expected:onset.focus,pageStamp:stamp,deadline:end),
+                  !safari || safariPage(tree,onset:onset),
+                  let snapshot = try collect(tree,pid:origin.pid,window:binding.window,expected:onset.focus,pageStamp:stamp,deadline:end,
+                                             app:app,bundle:bundle),
                   try tree.sheetFree(onset.focus.window), try onset.matches(tree),
+                  !safari || safariPage(tree,onset:onset),
                   try GuideOnset.stamp(tree,focus:onset.focus) == stamp else { return nil }
             return snapshot
         }
@@ -160,6 +173,56 @@ enum SnapshotWeb {
 }
 
 extension SnapshotWeb {
+    /// The live tree as values for `SafariWeb.inspect`. Any read that fails marks the whole inspection as failed.
+    final class LiveReading: WebAXReading {
+        let tree: BrowserManual.LiveTree
+        private(set) var failed = false
+        init(_ tree: BrowserManual.LiveTree) { self.tree = tree }
+        func string(_ node: AXUIElement, _ key: String) -> String? {
+            do { return try tree.text(node,key) } catch { failed = true; return nil }
+        }
+        func bool(_ node: AXUIElement, _ key: String) -> Bool? {
+            do { return try tree.attribute(node,key) as? Bool } catch { failed = true; return nil }
+        }
+        func parent(_ node: AXUIElement) -> AXUIElement? {
+            do { return try tree.parent(node) } catch { failed = true; return nil }
+        }
+        func children(_ node: AXUIElement) -> [AXUIElement] {
+            do {
+                let count = try tree.childCount(node)
+                guard count <= 64 else { failed = true; return [] }
+                var found = [AXUIElement]()
+                var offset = 0
+                while offset < count {
+                    let size = min(32,count-offset)
+                    let page = try tree.page(node,offset:offset,count:size)
+                    guard page.count == size else { failed = true; return found }
+                    found += page
+                    offset += size
+                }
+                return found
+            } catch { failed = true; return [] }
+        }
+    }
+
+    /// The surface of the front Safari window, for a view-only wheel scroll: nil when it could not be read, which the
+    /// caller refuses. Reads only what `SafariWeb.inspect` reads. Called only with `proxa.browser.safari` on.
+    @MainActor static func safariSurface(pid: pid_t) async -> SafariWeb.Surface? {
+        await BrowserManual.readPage(pid: pid, chromeOnly: true, safari: true) { tree -> SafariWeb.Surface? in
+            let (window, focus) = try tree.focused()
+            let reading = LiveReading(tree)
+            let found = SafariWeb.inspect(reading, window: window, focus: focus)
+            return reading.failed ? nil : found.surface
+        }
+    }
+
+    /// The Safari window is ordinary, nothing of Safari's own is over the page, and the focus is in the same web area.
+    static func safariPage(_ tree:BrowserManual.LiveTree,onset:GuideOnset) -> Bool {
+        let reading = LiveReading(tree)
+        let found = SafariWeb.inspect(reading,window:onset.focus.window,focus:onset.focus.focus)
+        return !reading.failed && found.surface == .page && found.area != nil && found.area == onset.focus.area
+    }
+
     private final class Fixture: SnapshotMenuTree {
         var edges = [0:[1],1:[2,3,4,5],6:[7],7:[8]]
         var roles = [0:"AXWindow",1:"AXWebArea",2:"AXButton",3:"AXTextField",4:"AXStaticText",

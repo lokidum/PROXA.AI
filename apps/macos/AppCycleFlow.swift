@@ -200,7 +200,7 @@ import SwiftUI
             return
         }
         if let line = spaceRefusal(origin) { spaceCue(line); return }
-        if origin.bundle.lowercased() == "com.apple.safari" { spaceCue(DefaultCommand.safariRefusal); return }
+        if case .refuse(let line) = SafariWeb.route(bundle: origin.bundle, enabled: SafariWeb.on) { spaceCue(line); return }
         pointLesson.cancel()
         clearSearchOffer()
         pendingDriveLaunch = nil

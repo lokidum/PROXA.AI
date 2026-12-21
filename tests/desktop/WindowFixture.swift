@@ -15,6 +15,10 @@ final class AXUIElement: NSObject {
     var alterSelection = false
     var writes = 0
     var alterWrite = false
+    /// A web editor that accepts the write call but keeps its own text, as some content-editable editors do.
+    var ignoreWrite = false
+    /// Attributes whose read fails, as a timed-out or busy browser does, instead of reporting no value.
+    var failing = Set<String>()
 
     func load(_ text: String, selection: NSRange) {
         precondition(allowsText)
@@ -61,6 +65,8 @@ private final class Document {
     let zoomBounds = CGRect(x: 70, y: 50, width: 14, height: 14)
     var trusted = true
     var onEnabledRead: (() -> Void)?
+    /// Runs once, the next time the named attribute is read: a change that lands in the middle of a check.
+    var onRead: [String: () -> Void] = [:]
     var pressStatus = AXError.success
     var presses: Int { zoom.presses + minimise.presses }
 
@@ -99,6 +105,11 @@ func AXUIElementCopyAttributeValue(_ node: AXUIElement, _ key: CFString, _ resul
         document.onEnabledRead = nil
         invalidate()
     }
+    if let change = document.onRead.removeValue(forKey: key as String) { change() }
+    if node.failing.contains(key as String) {
+        result = nil
+        return .cannotComplete
+    }
     result = node.attributes[key as String]
     return result == nil ? .attributeUnsupported : .success
 }
@@ -131,10 +142,17 @@ func AXUIElementSetAttributeValue(_ node: AXUIElement, _ key: CFString, _ value:
         guard node.writeStatus == .success else { return node.writeStatus }
         let selection = node.attributes["AXSelectedTextRange"] as! AXValue
         precondition(AXValueGetValue(selection, .cfRange, &range))
+        guard !node.ignoreWrite else { return .success }
         let replacement = node.alterWrite ? "Different" : value as! String
         let span = NSRange(location: range.location, length: range.length)
         let updated = (node.contents as NSString).replacingCharacters(in: span, with: replacement)
         node.load(updated, selection: NSRange(location: range.location + replacement.utf16.count, length: 0))
+    case "AXValue":
+        // Only a web text box's value write and value undo reach here.
+        node.writes += 1
+        guard !node.ignoreWrite else { return .success }
+        let text = value as! String
+        node.load(text, selection: NSRange(location: text.utf16.count, length: 0))
     default: fatalError("Unexpected document mutation")
     }
     return .success
@@ -407,10 +425,238 @@ struct WindowFixture {
         let notText = await read(nil)
         check(kindOf(gateNow(notText)) == "refuse", "a non-text role refuses")
 
+        // Web text boxes. With proxa.dictation.insert.web off, Chrome is not in scope, exactly as before.
+        let chrome = WritingContext(bundle: "com.google.Chrome", fieldRole: "AXTextArea")
+        let chromeOnset = InsertTarget(pid: 42, context: chrome)
+        desktop.webKeys = { (false, false) }
         notesDocument()
         front("com.google.Chrome", "/Applications/Google Chrome.app")
-        check(await read(nil) == nil && kindOf(gateNow(nil)) == "refuse", "Chrome is not in scope")
-        check(await prepared(dictated) == false, "nothing is held for Chrome")
+        let keyOff = await read(nil, context: chrome)
+        check(keyOff == nil, "with the web key off Chrome is not in scope")
+        check(await prepared(dictated) == false, "nothing is held for Chrome with the web key off")
+        desktop.webKeys = { (true, false) }
+
+        // Chrome's own fields (no web area) go through the web gate and are refused there.
+        notesDocument()
+        front("com.google.Chrome", "/Applications/Google Chrome.app")
+        let toolbar = await read(nil, context: chrome)
+        check(toolbar?.web == true, "a Chrome field outside the page is a web field")
+        check(toolbar?.webField?.inPage == false, "a Chrome field outside the page is not in the page")
+        func webGate(_ reading: InsertField?) -> DictationInsert.Gate {
+            DictationInsert.gate(text: dictated, format: .document, onset: chromeOnset, now: reading, web: true)
+        }
+        check(kindOf(webGate(toolbar)) == "refuse", "a Chrome field outside the page is refused")
+        check(await prepared(dictated) == false, "nothing is held for a Chrome field outside the page")
+
+        // A text box on an https page in an ordinary Chrome window: bound at onset, written by selected text,
+        // read back, and undone by restoring the earlier value.
+        let area = AXUIElement()
+        let group = AXUIElement()
+        func chromePage(privateFlag: Bool? = false, url: String = "https://mail.example.com/compose", tag: String = "TEXTAREA") {
+            notesDocument()
+            front("com.google.Chrome", "/Applications/Google Chrome.app")
+            document.window.attributes["AXRole"] = "AXWindow" as NSString
+            area.attributes = ["AXRole": "AXWebArea" as NSString, "AXURL": url as NSString, "AXParent": document.window,
+                               "AXChildren": [group] as NSArray]
+            group.attributes = ["AXRole": "AXGroup" as NSString, "AXParent": area, "AXChildren": [document.field] as NSArray]
+            area.failing = []
+            group.failing = []
+            document.field.attributes["AXParent"] = group
+            document.field.attributes["AXDOMTag"] = tag as NSString
+            document.field.move(CGRect(x: 40, y: 80, width: 300, height: 120))
+            if let privateFlag { document.window.attributes["AXPrivateBrowsing"] = NSNumber(value: privateFlag) }
+        }
+        func addButton(_ name: String?, role: String = "AXButton") {
+            let button = AXUIElement()
+            button.attributes = ["AXRole": role as NSString]
+            if let name { button.attributes["AXTitle"] = name as NSString }
+            group.attributes["AXChildren"] = [document.field, button] as NSArray
+        }
+        chromePage()
+        let webBound = desktop.bindDictation(42)
+        check(webBound?.area != nil, "bind the web area")
+        check(webBound?.page != nil, "bind the address stamp")
+        check(webBound?.frame != nil, "bind the frame")
+        let webRead = await read(webBound, context: chrome)
+        let webFacts: WebField? = webRead?.webField
+        check(webFacts?.privacy == .normal, "read the window as ordinary")
+        check(webFacts?.samePage == true, "read the same page")
+        check(webFacts?.host == "mail.example.com", "read the host")
+        check(webFacts?.formButtonsComplete == true, "read every button")
+        check(webGate(webRead) == .insert(dictated), "the web gate allows an ordinary page text box")
+        check(await prepared(dictated), "prepare the web write")
+        check(await execute(.write(dictated)) == "Inserted · text verified", "read back the web insertion")
+        check(document.field.contents == "A " + dictated + "BC", "the web text is at the caret")
+        _ = await read(nil, context: chrome)
+        check(await execute(.undo) == "Restored · text verified", "voice undo restores the earlier value")
+        check(document.field.contents == "A BC", "the earlier value is back")
+
+        // Item 2: no onset binding fails closed.
+        chromePage()
+        let unbound = await read(nil, context: chrome)
+        check(unbound?.webField?.samePage == false, "no binding proves no page")
+        check(kindOf(webGate(unbound)) == "refuse", "a web box with no onset binding refuses")
+        check(await prepared(dictated) == false, "no write is held without a binding")
+
+        // Items 4 and 14: an unconfirmed window is not read past its private state, and its address is not stamped.
+        chromePage(privateFlag: nil)
+        document.field.attributes["AXPlaceholderValue"] = "Card number" as NSString
+        let unknownBound = desktop.bindDictation(42)
+        check(unknownBound != nil && unknownBound?.area == nil, "no web area is bound in an unconfirmed window")
+        check(unknownBound?.page == nil, "no address stamp in an unconfirmed window")
+        let unknown = await read(unknownBound, context: chrome)
+        check(unknown?.webField?.privacy == .unknown, "an unconfirmed window")
+        check(unknown?.webField?.labels.isEmpty == true, "no label is read in an unconfirmed window")
+        check(unknown?.webField?.host == nil, "no address is read in an unconfirmed window")
+        check(unknown?.webField?.domTag == nil, "no DOM tag is read in an unconfirmed window")
+        check(kindOf(webGate(unknown)) == "refuse", "an unconfirmed private state refuses")
+        chromePage(privateFlag: true)
+        let incognito = await read(desktop.bindDictation(42), context: chrome)
+        check(incognito?.webField?.labels.isEmpty == true, "nothing is read in a private window")
+        check(kindOf(webGate(incognito)) == "refuse", "a private window refuses")
+
+        chromePage()
+        let moved = desktop.bindDictation(42)
+        area.attributes["AXURL"] = "https://other.example.com/" as NSString
+        let otherPage = await read(moved, context: chrome)
+        check(otherPage?.webField?.samePage == false, "another page is seen")
+        check(kindOf(webGate(otherPage)) == "refuse", "another page refuses")
+
+        // Item 14: a page inside another page.
+        chromePage()
+        let outer = AXUIElement()
+        outer.attributes = ["AXRole": "AXWebArea" as NSString, "AXURL": "https://host.example.com/" as NSString]
+        area.attributes["AXParent"] = outer
+        let framedBound = desktop.bindDictation(42)
+        check(framedBound?.area == nil, "no web area is bound inside an iframe")
+        let framed = await read(framedBound, context: chrome)
+        check(framed?.webField?.singleArea == false, "an iframe is seen")
+        check(kindOf(webGate(framed)) == "refuse", "an iframe refuses")
+
+        chromePage()
+        document.field.attributes["AXPlaceholderValue"] = "Card number" as NSString
+        let card = await read(desktop.bindDictation(42), context: chrome)
+        check(kindOf(webGate(card)) == "refuse", "a card number box refuses")
+
+        // Item 7: a nameless button in the form.
+        chromePage()
+        addButton(nil)
+        let nameless = await read(desktop.bindDictation(42), context: chrome)
+        check(nameless?.webField?.formButtonsComplete == false, "a nameless button makes the list incomplete")
+        check(kindOf(webGate(nameless)) == "refuse", "a nameless button refuses")
+
+        // Item 1: the page changes while the card is open, so the write refuses and writes nothing.
+        func changedWrite(_ change: () -> Void, _ name: String) async {
+            chromePage()
+            let bound = desktop.bindDictation(42)
+            let before = await read(bound, context: chrome)
+            check(webGate(before) == .insert(dictated), "allowed before the change: " + name)
+            check(await prepared(dictated), "prepared before the change: " + name)
+            change()
+            check(await execute(.write(dictated)) == WebFieldInsert.changedBeforeWrite, "the write refuses: " + name)
+            check(document.field.writes == 0, "nothing is written: " + name)
+        }
+        await changedWrite({ document.field.attributes["AXPlaceholderValue"] = "Card number" as NSString }, "label becomes card number")
+        await changedWrite({ document.field.attributes["AXAutocompleteValue"] = "cc-number" as NSString }, "autocomplete becomes cc-number")
+        await changedWrite({ addButton("Pay now") }, "a Pay now button appears")
+        await changedWrite({ area.attributes["AXURL"] = "https://mail.example.com/other" as NSString }, "the address changes")
+        await changedWrite({ document.window.attributes["AXPrivateBrowsing"] = nil }, "privacy is no longer confirmed")
+        // Round 3 item 8: a send control appears next to the box after the card was decided as a plain insert.
+        await changedWrite({ addButton("Send") }, "a Send button appears next to the box")
+        // Round 3 item 1: a read fails between the card and the write.
+        await changedWrite({ group.failing = ["AXChildren"] }, "the form can no longer be read")
+
+        // Round 3 item 2: the box's text changes to the same length while the write re-checks the page, so the
+        // whole value would have been written from a stale read. It is read again and the write refuses.
+        chromePage(tag: "INPUT")
+        document.field.attributes["AXSelectedText"] = nil
+        _ = await read(desktop.bindDictation(42), context: chrome)
+        check(await prepared(dictated), "prepare a value write")
+        document.onRead["AXDOMTag"] = { document.field.attributes["AXValue"] = "Z BC" as NSString }
+        check(await execute(.write(dictated)) == WebFieldInsert.changedBeforeWrite, "a same-length change during the check refuses")
+        check(document.field.writes == 0 && document.field.contents == "Z BC", "the changed text is left alone")
+        document.onRead = [:]
+
+        // Round 3 item 1: failed reads are never taken as safe.
+        func failedRead(_ name: String, _ setUp: () -> Void) async {
+            chromePage()
+            setUp()
+            let bound = desktop.bindDictation(42)
+            let reading = await read(bound, context: chrome)
+            check(reading?.webField?.readsComplete == false || reading?.webField?.privacy != .normal, "the failure is seen: " + name)
+            check(kindOf(webGate(reading)) == "refuse", "a failed read refuses: " + name)
+            check(await prepared(dictated) == false, "nothing is held after a failed read: " + name)
+        }
+        await failedRead("the parent above the web area") { area.failing = ["AXParent"] }
+        await failedRead("the form's children") { group.failing = ["AXChildren"] }
+        await failedRead("the private flag") { document.window.failing = ["AXPrivateBrowsing"] }
+        await failedRead("the address") { area.failing = ["AXURL"] }
+        chromePage()
+        area.failing = ["AXParent"]
+        check(desktop.bindDictation(42)?.area == nil, "no web area is bound when the walk to the window fails")
+        chromePage()
+        area.attributes["AXParent"] = nil
+        let cut = await read(desktop.bindDictation(42), context: chrome)
+        check(cut?.webField?.singleArea == false, "a walk that never reaches the window is not one web area")
+        check(kindOf(webGate(cut)) == "refuse", "a walk that never reaches the window refuses")
+
+        // Round 3 item 6: links, menu and pop-up buttons count, letterless names are nameless, money words block,
+        // and a page with no form is read up to its web area or refused.
+        func controlCase(_ name: String?, role: String, _ label: String) async {
+            chromePage()
+            addButton(name, role: role)
+            let reading = await read(desktop.bindDictation(42), context: chrome)
+            check(kindOf(webGate(reading)) == "refuse", label)
+            let email = DictationInsert.gate(text: dictated, format: .email, onset: chromeOnset, now: reading, web: true)
+            check(kindOf(email) == "refuse", "as an email it still refuses: " + label)
+        }
+        await controlCase("Send money", role: "AXLink", "a Send money link refuses")
+        await controlCase("Transfer", role: "AXButton", "a Transfer button refuses")
+        await controlCase(nil, role: "AXPopUpButton", "a nameless pop-up button refuses")
+        await controlCase("→", role: "AXButton", "a button named only by an arrow refuses")
+        await controlCase("Delete account", role: "AXMenuButton", "a Delete account menu button refuses")
+        chromePage()
+        addButton("Help", role: "AXLink")
+        let helpLink = await read(desktop.bindDictation(42), context: chrome)
+        check(helpLink?.webField?.formButtons == ["Help"], "a link is counted")
+        check(webGate(helpLink) == .insert(dictated), "an ordinary link does not refuse")
+        chromePage()
+        var crowd = [AnyObject]()
+        crowd.append(group)
+        for _ in 0..<130 {
+            let filler = AXUIElement()
+            filler.attributes = ["AXRole": "AXGroup" as NSString]
+            crowd.append(filler)
+        }
+        area.attributes["AXChildren"] = crowd.prefix(24).map { $0 } as NSArray
+        let wide = await read(desktop.bindDictation(42), context: chrome)
+        check(wide?.webField?.formButtonsComplete == true, "a small page with no form is read up to its web area")
+        area.attributes["AXChildren"] = crowd as NSArray
+        let crowded = await read(desktop.bindDictation(42), context: chrome)
+        check(crowded?.webField?.formButtonsComplete == false, "a page too large to read is incomplete")
+        check(kindOf(webGate(crowded)) == "refuse", "a page too large to read refuses")
+
+        // Item 9: a content-editable box writes by selected text and undoes by range, never by value.
+        chromePage(tag: "DIV")
+        _ = await read(desktop.bindDictation(42), context: chrome)
+        check(await prepared(dictated), "prepare a content-editable write")
+        check(await execute(.write(dictated)) == "Inserted · text verified", "content-editable insert verified")
+        let writesBeforeUndo = document.field.writes
+        _ = await read(nil, context: chrome)
+        check(await execute(.undo) == "Restored · text verified", "content-editable undo by range")
+        check(document.field.contents == "A BC", "content-editable text restored")
+        check(document.field.writes == writesBeforeUndo + 1, "one selected-text write for the undo")
+        chromePage(tag: "DIV")
+        document.field.attributes["AXSelectedText"] = nil
+        _ = await read(desktop.bindDictation(42), context: chrome)
+        check(await prepared(dictated) == false, "a content-editable box without selected text is never given a value write")
+
+        chromePage()
+        document.field.ignoreWrite = true
+        _ = await read(desktop.bindDictation(42), context: chrome)
+        check(await prepared(dictated), "prepare for an editor that ignores the write")
+        check(await execute(.write(dictated)) == WebFieldInsert.ignoredWrite && document.field.contents == "A BC",
+              "an ignored write is said plainly and nothing is typed instead")
 
         notesDocument()
         front("com.apple.Notes", "/Applications/Notes.app")

@@ -97,6 +97,8 @@ struct InsertField: Equatable {
     var sameField = true
     /// A send, post, submit or pay control sits in the same form.
     var consequentialControl = false
+    /// A text box on a web page in an allowed browser (core/WebFieldInsert.swift). Nil for a native field.
+    var webField: WebField?
 
     init(pid:Int32, context:WritingContext, role:String? = nil) {
         self.pid = pid
@@ -113,7 +115,7 @@ extension DictationInsert {
 
     static let textRoles: Set<String> = ["AXTextField", "AXTextArea"]
 
-    /// Native AppKit fields only. A web text box has no row here, because the existing write path has no web support.
+    /// Native AppKit fields only. A web text box has no row here: Chrome and Safari pages go through `WebFieldInsert`.
     static let apps: [InsertApp] = [
         InsertApp(bundle: "com.apple.TextEdit", name: "TextEdit", path: "/System/Applications/TextEdit.app", roles: ["AXTextArea"]),
         InsertApp(bundle: "com.apple.Notes", name: "Notes", path: "/System/Applications/Notes.app", roles: ["AXTextArea"]),
@@ -165,14 +167,20 @@ extension DictationInsert {
     /// Whether text may go into the field read now, for a draft that was dictated into `onset`. Pure: it reads
     /// nothing, writes nothing and never decides to press anything. Every refusal says plainly that nothing was
     /// inserted. `stopped` is true once Stop has been pressed.
+    /// `web` is `proxa.dictation.insert.web` and `safari` is `proxa.browser.safari`. A web text box goes to
+    /// `WebFieldInsert.gate` only with `web` on, in Chrome, or in Safari with `safari` on too. Every other web text
+    /// box is refused with the sentence the build always said.
     static func gate(text:String, format:WritingFormat, onset:InsertTarget, now:InsertField?,
-                     onsetSheet:Bool = false, stopped:Bool = false) -> Gate {
+                     onsetSheet:Bool = false, stopped:Bool = false, web:Bool = false, safari:Bool = false) -> Gate {
         let none = " Nothing inserted."
         if stopped { return .refuse("Stopped." + none) }
         guard let now else { return .refuse("Could not read the field." + none) }
         let bundle = now.context.bundle ?? ""
         if AgentWide.refusedApp(bundle) || AgentWide.refusedApp(onset.bundle ?? "") {
             return .refuse("This app is protected." + none)
+        }
+        if web, now.webField != nil, WebFieldInsert.browserAllowed(bundle, safari: safari) {
+            return WebFieldInsert.gate(text: text, format: format, onset: onset, now: now, safari: safari, onsetSheet: onsetSheet)
         }
         guard let row = app(bundle: bundle) else {
             if now.web || now.context.host != nil || isBrowser(bundle) {
@@ -314,10 +322,10 @@ struct DictationInsertion: Equatable {
     /// `plan` first (key, version, draft and the onset match), then the gate for the field read now. `now` is nil when
     /// the field could not be read. The text may differ from the draft only by losing trailing line breaks.
     func decide(_ phrase:DictationInsert.Phrase, enabled:Bool, now:InsertField?, draft:String,
-                onsetSheet:Bool = false, stopped:Bool = false) -> DictationInsert.Decision {
+                onsetSheet:Bool = false, stopped:Bool = false, web:Bool = false, safari:Bool = false) -> DictationInsert.Decision {
         let planned = plan(phrase, enabled:enabled, now:now.map { InsertTarget(pid:$0.pid, context:$0.context) }, draft:draft)
         guard case .insert(let text) = planned else { return planned }
-        switch DictationInsert.gate(text:text, format:format, onset:onset, now:now, onsetSheet:onsetSheet, stopped:stopped) {
+        switch DictationInsert.gate(text:text, format:format, onset:onset, now:now, onsetSheet:onsetSheet, stopped:stopped, web:web, safari:safari) {
         case .insert(let kept): return .insert(kept)
         case .ask(let kept, let warning): return .ask(kept, warning:warning)
         case .refuse(let reason): return .refuse(reason)

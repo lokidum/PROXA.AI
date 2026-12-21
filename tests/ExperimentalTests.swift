@@ -17,7 +17,7 @@ private func checkExperimentalTable() {
                     "proxa.guide.loop", "proxa.guide.hints", "proxa.dictation.rewrite", "proxa.dictation.insert", "proxa.meeting.routing",
                     "proxa.presence.display", "proxa.presence.voice",
                     "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud", "proxa.meeting.followup", "proxa.dictation.email",
-                    "proxa.numbers.web", "proxa.pointer.dwell"]
+                    "proxa.numbers.web", "proxa.pointer.dwell", "proxa.browser.safari", "proxa.dictation.insert.web"]
     check(ExperimentalFlags.keys.count == Set(ExperimentalFlags.keys).count, "every experimental key appears once")
     check(Set(ExperimentalFlags.keys) == Set(expected), "the table holds exactly the known keys")
     check(ExperimentalFlags.acyclic, "dependencies are acyclic")
@@ -31,7 +31,8 @@ private func checkExperimentalTable() {
     let parents: [String: String?] = ["proxa.agent.loop.continue": "proxa.agent.loop", "proxa.agent.act.wide": "proxa.agent.loop",
                                        "proxa.routines": "proxa.agent.loop", "proxa.planner.cloud": "proxa.agent.loop", "proxa.guide.hints": "proxa.guide.loop",
                                        "proxa.agent.loop": nil, "proxa.guide.loop": nil, "proxa.dictation.rewrite": nil, "proxa.dictation.insert": nil, "proxa.dictation.email": nil, "proxa.pointer.dwell": nil,
-                                       "proxa.meeting.routing": nil, "proxa.presence.display": nil, "proxa.presence.voice": nil]
+                                       "proxa.meeting.routing": nil, "proxa.presence.display": nil, "proxa.presence.voice": nil, "proxa.browser.safari": nil,
+                                       "proxa.dictation.insert.web": "proxa.dictation.insert"]
     for (key, parent) in parents { check(ExperimentalFlags.flag(key)?.parent == parent, "dependency of \(key)") }
     let acting = Set(ExperimentalFlags.actingKeys)
     var actingExpected: Set<String> = ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide"]
@@ -40,6 +41,8 @@ private func checkExperimentalTable() {
     actingExpected.insert("proxa.dictation.email")
     actingExpected.insert("proxa.numbers.web")
     actingExpected.insert("proxa.pointer.dwell")
+    actingExpected.insert("proxa.browser.safari")
+    actingExpected.insert("proxa.dictation.insert.web")
     check(acting == actingExpected, "keys that let Proxa act need a confirmation")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.parent == "proxa.agent.loop", "follow-up is a child of the agent")
     let wakeRisk = ExperimentalFlags.flag("proxa.wake.listen")?.risk ?? ""

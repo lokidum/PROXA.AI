@@ -87,12 +87,14 @@ import AppKit
             spokenCue(DefaultCommand.privateApp)
             return true
         }
-        if fixed != nil || pointerFixed, origin.bundle.lowercased() == "com.apple.safari" {
+        // Safari is refused as before unless proxa.browser.safari is on (core/SafariWeb.swift).
+        let safari = SafariWeb.on
+        if fixed != nil || pointerFixed, case .refuse(let line) = SafariWeb.route(bundle:origin.bundle,enabled:safari) {
             waitForDrive()
-            spokenCue(DefaultCommand.safariRefusal)
+            spokenCue(line)
             return true
         }
-        if case .scroll(let kind)? = fixed, DefaultCommand.scrollsByWheel(bundle:origin.bundle) {
+        if case .scroll(let kind)? = fixed, SafariWeb.scrollsByWheel(bundle:origin.bundle,enabled:safari) {
             // Web pages and apps Proxa does not read: the same wheel step as "scroll up" and "scroll down".
             pointLesson.cancel()
             clearSearchOffer()
@@ -103,6 +105,20 @@ import AppKit
             let height = Double(speechScreen?.window.bounds.height ?? 0)
             guard let move = DefaultCommand.wheel(kind,windowHeight:height) else {
                 spokenCue(DefaultCommand.noTopBottom)
+                return true
+            }
+            if SafariWeb.isSafari(origin.bundle) {
+                // Safari scrolls only on an ordinary page, checked first (core/SafariWeb.swift). Chrome is unchanged.
+                let id = ticket
+                Task { @MainActor [weak self] in
+                    let surface = await SnapshotWeb.safariSurface(pid:origin.pid)
+                    guard let self, self.ticket == id else { return }
+                    if let why = SafariWeb.scrollRefusal(bundle:origin.bundle,enabled:SafariWeb.on,surface:surface) {
+                        self.spokenCue(why)
+                        return
+                    }
+                    self.wheelScroll(horizontal:move.horizontal,vertical:move.vertical,origin:origin)
+                }
                 return true
             }
             wheelScroll(horizontal:move.horizontal,vertical:move.vertical,origin:origin)

@@ -1,7 +1,8 @@
 import Cocoa
 
 /// "Proxa, insert it" for `proxa.dictation.insert` (off by default). This file is glue only. Every decision is
-/// `DictationInsert.gate` in core. The write is the existing reviewed and verified draft insertion in Desktop.swift
+/// `DictationInsert.gate` in core, and `WebFieldInsert.gate` for a web text box in Chrome or, with
+/// `proxa.browser.safari` on, Safari. The write is the existing reviewed and verified draft insertion in Desktop.swift
 /// (`prepareWrite`, the review card, `execute(.write)` with its readback and undo). Nothing here types, pastes,
 /// presses Return or a Send button, logs text or inserts without a click on the review card.
 @MainActor extension App {
@@ -91,9 +92,11 @@ import Cocoa
             }
             let version: DictationInsertion.Version = phrase == .insert ? .shaped : .raw
             let name = DictationInsert.app(bundle: held.onset.bundle)?.name ?? "this app"
-            var title = "Insert in \(name)?"
+            // A web text box names the browser and the site, never the page title (core/WebFieldInsert.swift).
+            var title = reading?.webField != nil ? WebFieldInsert.cardTitle(reading?.webField, bundle: held.onset.bundle) : "Insert in \(name)?"
             let text: String
-            switch held.decide(phrase, enabled: self.dictationInsertOn, now: reading, draft: self.draft.text) {
+            switch held.decide(phrase, enabled: self.dictationInsertOn, now: reading, draft: self.draft.text,
+                               web: ExperimentalFlags.effective(WebFieldInsert.key), safari: SafariWeb.on) {
             case .refuse(let reason):
                 self.refuseDictation(reason)
                 return
@@ -104,7 +107,9 @@ import Cocoa
                 text = kept
             case .ask(let kept, _):
                 text = kept
-                title = "Insert in \(name)? Nothing is sent."
+                // A web page may react to text as it arrives, so the web card never says nothing is sent.
+                title = reading?.webField != nil ? WebFieldInsert.askTitle(reading?.webField, bundle: held.onset.bundle)
+                                                 : "Insert in \(name)? Nothing is sent."
             }
             guard let transfer = DraftTransfer(text: text, revision: self.model.revision) else {
                 self.refuseDictation("Use plain text and line breaks in your draft. Nothing inserted.")
@@ -127,7 +132,7 @@ import Cocoa
     func dictationResult(_ message: String) {
         guard dictationInsertion != nil else { return }
         switch message {
-        case "Inserted · text verified", Desktop.unverified:
+        case "Inserted · text verified", Desktop.unverified, WebFieldInsert.unverifiedWrite:
             if let version = dictationPending { dictationInsertion?.didInsert(version) }
             dictationPending = nil
         case "Restored · text verified":

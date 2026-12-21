@@ -52,7 +52,12 @@ final class Desktop {
 
     // All AX calls and undo data are confined to this serial queue.
     private let queue = DispatchQueue(label:"co.nunik.proxa.desktop",qos:.userInitiated)
-    private var undo: (AXUIElement,Insertion)?
+    /// `proxa.dictation.insert.web` and `proxa.browser.safari`, read on every use. Tests replace it before any call.
+    var webKeys: () -> (web: Bool, safari: Bool) = { (ExperimentalFlags.effective(WebFieldInsert.key), SafariWeb.on) }
+    private var undo: (AXUIElement,Insertion)? { didSet { if undo == nil { webUndo = false } } }
+    /// The held undo came from a plain web input or textarea, so it restores the earlier value while the box still
+    /// holds exactly what Proxa wrote (core/WebFieldInsert.swift). A rich editor undoes by range like a native field.
+    private var webUndo = false
     private struct Target {
         let pid: pid_t
         let app, window, field: AXUIElement
@@ -63,6 +68,15 @@ final class Desktop {
         /// True only for a field captured for dictation insert (`proxa.dictation.insert`). Every other capture is the
         /// TextEdit one, exactly as before.
         var dictation = false
+        /// How a web text box in Chrome, or Safari with its key on, takes the text. Nil for every native field.
+        var web: WebFieldInsert.Method?
+        /// The web facts the card was decided on and the onset binding, so the write can check them again.
+        var webFacts: WebField?
+        var webBound: DictationBinding?
+        /// The buttons the card was decided on (the onset context's nearby buttons) and whether a consequential
+        /// control was seen, so the write can refuse a control that appeared since.
+        var webDecided: [String] = []
+        var webConsequential = false
     }
     private var target: Target?
     private struct WindowLease {
@@ -103,8 +117,15 @@ final class Desktop {
     private func current(_ pid: pid_t, dictation: Bool = false) -> Bool {
         let app = NSWorkspace.shared.frontmostApplication
         if dictation {
-            return app?.processIdentifier == pid &&
-                DictationInsert.app(bundle: app?.bundleIdentifier, path: app?.bundleURL?.path) != nil
+            guard app?.processIdentifier == pid else { return false }
+            if DictationInsert.app(bundle: app?.bundleIdentifier, path: app?.bundleURL?.path) != nil { return true }
+            // A web text box: Chrome, or Safari with proxa.browser.safari on, at its system install path. Safari's
+            // path is a link into the signed system cryptex, so both sides are resolved before they are compared.
+            let bundle = app?.bundleIdentifier
+            let keys = webKeys()
+            guard keys.web, WebFieldInsert.browserAllowed(bundle, safari: keys.safari), let expected = WebFieldInsert.browserPath(bundle),
+                  let actual = app?.bundleURL else { return false }
+            return actual.resolvingSymlinksInPath().path == URL(fileURLWithPath: expected).resolvingSymlinksInPath().path
         }
         return app?.processIdentifier == pid && app?.bundleURL?.path == "/System/Applications/TextEdit.app"
     }
@@ -131,16 +152,31 @@ final class Desktop {
     struct DictationBinding {
         let window: AXUIElement
         let field: AXUIElement
+        /// For a web text box: the web area (the tab), a process-local stamp of its address and the box's frame.
+        var area: AXUIElement? = nil
+        var page: Int? = nil
+        var frame: CGRect? = nil
     }
 
-    /// Binds the focused window and field of an in-scope app, or nil. Reads only roles, no text.
+    /// Binds the focused window and field of an in-scope app, or nil. Reads only roles, no text. A web text box also
+    /// binds its web area, the address stamp and its frame, so a changed tab, page or layout refuses later.
     func bindDictation(_ pid: pid_t) -> DictationBinding? {
         guard AXIsProcessTrusted(), current(pid, dictation: true) else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app,0.08)
         guard let window: AXUIElement = attribute(app,"AXFocusedWindow"),
               let field: AXUIElement = attribute(app,"AXFocusedUIElement") else { return nil }
-        return DictationBinding(window:window,field:field)
+        var binding = DictationBinding(window:window,field:field)
+        // The page address is read and stamped only in a window the browser says is ordinary, and only for a field
+        // inside exactly one web area. Otherwise the binding has no area and the insert refuses later.
+        let reading = Reading()
+        guard NSWorkspace.shared.frontmostApplication.map({ DictationInsert.app(bundle: $0.bundleIdentifier) == nil }) == true,
+              BrowserPrivacy.of(reading, window: window) == .normal, let (area, single) = webArea(field, reading), single,
+              let page = pageStamp(area, reading), !reading.failed else { return binding }
+        binding.area = area
+        binding.page = page
+        binding.frame = frame(of:field)
+        return binding
     }
 
     /// Like `capture`, for the field of an in-scope app (`DictationInsert.apps`): a native text field or text area.
@@ -178,15 +214,220 @@ final class Desktop {
                 reading.sameWindow = CFEqual(bound.window,window)
                 reading.sameField = CFEqual(bound.field,field)
             }
+            // A web text box in Chrome, or Safari with its key on. Values for the pure gate only, never the box's text.
+            // Every field of an allowed browser goes through the web gate, so the browser's own address field or
+            // toolbar is refused there and is never treated as a native field.
+            let browser = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            let keys = self.webKeys()
+            if keys.web, WebFieldInsert.browserAllowed(browser, safari: keys.safari), DictationInsert.app(bundle: browser) == nil, let browser {
+                reading.web = true
+                let web = self.webField(browser, window: window, field: field, role: role, subrole: subrole, bound: bound)
+                reading.webField = web
+                reading.writable = attribute(field,"AXEnabled") as Bool? != false && WebFieldInsert.method(web) != nil
+            }
             guard self.gate.accepts(token), ProcessInfo.processInfo.systemUptime - started < 0.9 else { return finish(nil) }
-            if reading.role.map({ DictationInsert.textRoles.contains($0) }) == true, !reading.web, !reading.secure,
+            let native = reading.role.map({ DictationInsert.textRoles.contains($0) }) == true && !reading.web
+            // A web target is held only for a text box on an https page in a window confirmed ordinary. The pure
+            // gate still decides; this only keeps a refused box from ever being writable.
+            let webMethod = reading.webField.flatMap { web -> WebFieldInsert.Method? in
+                // With no binding this capture is for undo only: the write check below refuses any write through it.
+                let fine = WebFieldInsert.fieldRefusal(web, bundle: browser, safari: keys.safari) == nil
+                guard fine || (bound == nil && WebFieldInsert.undoAllowed(web)) else { return nil }
+                return WebFieldInsert.method(web)
+            }
+            if native || webMethod != nil, !reading.secure,
                reading.writable, reading.sameWindow, reading.sameField, !reading.sheet {
                 var saved = Target(pid:pid,app:app,window:window,field:field,state:state,started:started,token:token)
                 saved.dictation = true
+                saved.web = native ? nil : webMethod
+                if !native, let web = reading.webField,
+                   WebFieldInsert.fieldRefusal(web, bundle: browser, safari: keys.safari) == nil {
+                    saved.webFacts = web
+                    saved.webBound = bound
+                    saved.webDecided = context.nearbyButtons
+                    saved.webConsequential = reading.consequentialControl
+                }
                 self.target = saved
             }
             finish(reading)
         }
+    }
+
+    /// Desktop-local values for `SafariWeb.inspect`, `BrowserPrivacy` and the web facts. Queue-confined like every
+    /// other read here. A read that fails or times out is told apart from one that has no value, as
+    /// `SnapshotWeb.LiveReading` does, and any failure marks the whole reading as failed: the gate then refuses.
+    private final class Reading: WebAXReading {
+        private(set) var failed = false
+        func value<T>(_ node: AXUIElement, _ key: String) -> T? {
+            var value: CFTypeRef?
+            switch AXUIElementCopyAttributeValue(node,key as CFString,&value) {
+            case .success: return value as? T
+            case .noValue, .attributeUnsupported: return nil
+            default:
+                failed = true
+                return nil
+            }
+        }
+        func string(_ node: AXUIElement, _ key: String) -> String? {
+            let raw: AnyObject? = value(node,key)
+            if let url = raw as? URL { return url.absoluteString }
+            return raw as? String
+        }
+        func bool(_ node: AXUIElement, _ key: String) -> Bool? { value(node,key) }
+        func parent(_ node: AXUIElement) -> AXUIElement? { value(node,"AXParent") }
+        func children(_ node: AXUIElement) -> [AXUIElement] { Array((value(node,"AXChildren") as [AXUIElement]? ?? []).prefix(64)) }
+    }
+
+    /// The nearest web area above the field, and whether it is the only one up to the window. The walk must reach
+    /// the window itself: a page inside another page (a frame or iframe), a parent that cannot be read, or a walk
+    /// that ends anywhere but the window is not single. Nil when there is no web area at all.
+    private func webArea(_ field: AXUIElement, _ reading: Reading) -> (AXUIElement, Bool)? {
+        var node = field
+        var found: AXUIElement?
+        for _ in 0..<48 {
+            let role: String? = reading.value(node,"AXRole")
+            if role == "AXWindow" { return found.map { ($0, !reading.failed) } }
+            if role == "AXWebArea" {
+                if let found { return (found, false) }
+                found = node
+            }
+            guard let parent: AXUIElement = reading.value(node,"AXParent") else { return found.map { ($0, false) } }
+            node = parent
+        }
+        return found.map { ($0, false) }
+    }
+
+    /// A process-local change detector for the page address. The address itself is never kept.
+    private func pageStamp(_ area: AXUIElement, _ reading: Reading) -> Int? {
+        reading.string(area,"AXURL").map { $0.hashValue }
+    }
+
+    private func clipped(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return nil }
+        return String(text.prefix(200))
+    }
+
+    /// The facts `WebFieldInsert.gate` decides on. Privacy and the Safari surface are judged first, from the window's
+    /// private flags and title and Safari's structure; a window that is not confirmed ordinary is not read further at
+    /// all. Then: roles, the identifier, class and autocomplete words the browser publishes, labels and up to four
+    /// short nearby words (classification only, never kept or logged), the web area and its host, the onset binding,
+    /// what can be set and the buttons of the form.
+    private func webField(_ browser: String, window: AXUIElement, field: AXUIElement, role: String, subrole: String?,
+                          bound: DictationBinding?) -> WebField {
+        let reading = Reading()
+        var web = WebField(browser: browser)
+        web.role = role
+        web.subrole = subrole
+        web.privacy = BrowserPrivacy.of(reading, window: window)
+        if SafariWeb.isSafari(browser) {
+            web.safariSurface = web.privacy == .normal ? SafariWeb.inspect(reading, window: window, focus: field).surface
+                                                       : (web.privacy == .privateWindow ? .privateWindow : .unknownPrivacy)
+        }
+        guard !web.unread else { return web }
+        web.domTag = reading.value(field,"AXDOMTag")
+        var hints = [String]()
+        for key in ["AXDOMIdentifier", "AXAutocompleteValue"] { if let hint = clipped(reading.value(field,key)) { hints.append(hint) } }
+        if let classes: [String] = reading.value(field,"AXDOMClassList") { hints += classes.prefix(12).compactMap { clipped($0) } }
+        web.hints = hints
+        var labels = [String]()
+        for key in ["AXPlaceholderValue", "AXTitle", "AXDescription", "AXHelp"] {
+            if let label = clipped(reading.value(field,key)) { labels.append(label) }
+        }
+        if let title: AXUIElement = reading.value(field,"AXTitleUIElement") {
+            for key in ["AXTitle", "AXDescription"] { if let label = clipped(reading.value(title,key)) { labels.append(label) } }
+        }
+        if let parent: AXUIElement = reading.value(field,"AXParent") {
+            var near = 0
+            for sibling in reading.children(parent).prefix(16) where near < 4 && !CFEqual(sibling,field) {
+                guard reading.value(sibling,"AXRole") as String? == "AXStaticText", let text: String = reading.value(sibling,"AXValue"),
+                      text.utf16.count <= 60 else { continue }
+                labels.append(text)
+                near += 1
+            }
+        }
+        web.labels = labels
+        let found = webArea(field, reading)
+        web.inPage = found != nil
+        web.singleArea = found?.1 == true
+        if let (area, _) = found { web.host = reading.string(area,"AXURL").flatMap(SafariWeb.host) }
+        // Fail closed: with no onset binding, or one without a web area, nothing proves the same page or frame.
+        if let bound, let then = bound.area, let (area, _) = found, let stamp = bound.page {
+            web.samePage = CFEqual(area,then) && pageStamp(area, reading) == stamp
+            web.sameFrame = bound.frame != nil && frame(of:field) == bound.frame
+        }
+        web.selectedTextSettable = settable(field,"AXSelectedText")
+        web.valueSettable = settable(field,"AXValue")
+        let buttons = formButtons(field, area: found?.0, reading)
+        web.formButtons = buttons.names
+        web.formButtonsComplete = buttons.complete
+        web.nearbyButtons = nearbyButtons(field, reading)
+        web.readsComplete = !reading.failed
+        return web
+    }
+
+    /// The controls a button list counts: buttons, links and menu and pop-up buttons can all submit or navigate.
+    private static let buttonRoles: Set<String> = ["AXButton", "AXLink", "AXMenuButton", "AXPopUpButton"]
+
+    /// The name of one control, or nil when it has none with a letter in it: such a control is nameless.
+    private func controlName(_ node: AXUIElement, _ reading: Reading) -> String? {
+        for key in ["AXTitle", "AXDescription"] {
+            if let named = clipped(reading.value(node,key)), named.contains(where: { $0.isLetter }) { return named }
+        }
+        return nil
+    }
+
+    /// Control names in the field's form or, when the page marks no form, in its whole web area. Not complete when
+    /// the walk up cannot be read, the budget runs out first or a control has no name, and the gate then refuses.
+    private func formButtons(_ field: AXUIElement, area: AXUIElement?, _ reading: Reading) -> (names: [String], complete: Bool) {
+        guard let area else { return ([], false) }
+        var root = field
+        var form: AXUIElement?
+        var reached = false
+        for _ in 0..<48 {
+            guard let parent: AXUIElement = reading.value(root,"AXParent") else { return ([], false) }
+            if CFEqual(parent,area) { reached = true; break }
+            root = parent
+            let role: String? = reading.value(root,"AXRole")
+            let subrole: String? = reading.value(root,"AXSubrole")
+            if role == "AXForm" || subrole?.contains("Form") == true { form = root; reached = true; break }
+        }
+        guard reached else { return ([], false) }
+        var names = [String]()
+        var pending = [form ?? area]
+        var visited = 0
+        var complete = true
+        while !pending.isEmpty {
+            guard visited < 120, names.count < 12 else { return (names, false) }
+            let node = pending.removeFirst()
+            visited += 1
+            if let role: String = reading.value(node,"AXRole"), Self.buttonRoles.contains(role) {
+                if let named = controlName(node, reading) { names.append(named) } else { complete = false }
+            }
+            let kids = reading.children(node)
+            if kids.count > 24 { complete = false }
+            pending += kids.prefix(24)
+        }
+        return (names, complete && !reading.failed)
+    }
+
+    /// The controls right next to the box, in the same scope the onset context reads (the parent and its groups,
+    /// then the grandparent when the parent has none), so the write can compare them with what the card saw.
+    private func nearbyButtons(_ field: AXUIElement, _ reading: Reading) -> [String] {
+        var names = [String]()
+        var visited = 0
+        func scan(_ container: AXUIElement, depth: Int) {
+            guard depth >= 0 else { return }
+            for child in reading.children(container).prefix(40) where visited < 80 && names.count < 12 {
+                visited += 1
+                let role: String? = reading.value(child,"AXRole")
+                if let role, Self.buttonRoles.contains(role) { names.append(controlName(child, reading) ?? "") }
+                else if role == "AXGroup" { scan(child, depth: depth - 1) }
+            }
+        }
+        guard let parent: AXUIElement = reading.value(field,"AXParent") else { return [] }
+        scan(parent, depth: 1)
+        if names.isEmpty, let grandparent: AXUIElement = reading.value(parent,"AXParent") { scan(grandparent, depth: 1) }
+        return names
     }
 
     private func settable(_ element: AXUIElement, _ key: String) -> Bool {
@@ -230,7 +471,8 @@ final class Desktop {
             }
             guard var saved = self.target else { return }
             self.target = nil
-            guard saved.pid == pid, saved.write == nil, AXIsProcessTrusted(),
+            // A web box held only for undo (no onset binding) is never prepared for a write.
+            guard saved.pid == pid, saved.write == nil, saved.web == nil || saved.webFacts != nil, AXIsProcessTrusted(),
                   saved.state.count <= WriteIdentity.maximumLength,
                   saved.state.selection.length == 0, self.isFocused(saved),
                   let value: String = attribute(saved.field,"AXValue"),
@@ -315,6 +557,41 @@ final class Desktop {
                   identity.matches(original:original, text:text),
                   let edit = Insertion(original,saved.state.selection,text)
             else { return "Document or insertion changed. Try again." }
+            if let method = saved.web {
+                // A web text box. Immediately before the write, the facts are read again against the onset binding
+                // and must be exactly the ones the card was decided on: page, frame, host, privacy, Safari surface,
+                // kind, labels and form buttons. Then one write and a readback. A box that ignored the write is said
+                // plainly, and nothing is ever typed or pasted instead. Return is never pressed.
+                guard let facts = saved.webFacts, let browser = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                      let role: String = attribute(field,"AXRole") else { return WebFieldInsert.changedBeforeWrite }
+                let again = webField(browser, window: saved.window, field: field, role: role,
+                                     subrole: attribute(field,"AXSubrole"), bound: saved.webBound)
+                guard again == facts, WebFieldInsert.fieldRefusal(again, bundle: browser, safari: webKeys().safari) == nil,
+                      WebFieldInsert.method(again) == method,
+                      WebFieldInsert.buttonsStillSafe(decided: saved.webDecided + facts.nearbyButtons + facts.formButtons,
+                                                      consequential: saved.webConsequential,
+                                                      now: again.nearbyButtons + again.formButtons),
+                      focused() else { return WebFieldInsert.changedBeforeWrite }
+                // The whole value is written from what was read before the checks above, so it is read once more
+                // now and must still be exactly that text. Any change in between refuses.
+                guard let fresh: String = attribute(field,"AXValue"), fresh.utf16.elementsEqual(original.utf16) else {
+                    return WebFieldInsert.changedBeforeWrite
+                }
+                let wrote = method == .selectedText ? setAttribute(field,"AXSelectedText",text as CFString)
+                                                    : setAttribute(field,"AXValue",edit.after as CFString)
+                undo = nil
+                let after: String? = attribute(field,"AXValue")
+                let plain = WebFieldInsert.plainValue(facts)
+                if wrote, WebFieldInsert.verified(expected:edit.after, readBack:after) {
+                    undo = (field,edit)
+                    webUndo = plain
+                    return "Inserted · text verified"
+                }
+                if WebFieldInsert.ignored(before:edit.before, readBack:after) { return WebFieldInsert.ignoredWrite }
+                undo = (field,edit)
+                webUndo = plain
+                return WebFieldInsert.unverifiedWrite
+            }
             guard focused(), setAttribute(field,"AXSelectedText",text as CFString) else { return refused }
             undo = nil
             guard let result: String = attribute(field,"AXValue"), edit.matches(result) else {
@@ -327,6 +604,17 @@ final class Desktop {
             reportBounds(edit.range, saved:saved)
             return "Inserted · text verified"
         case .undo:
+            if webUndo, let (old,edit) = undo, CFEqual(old,field), settable(field,"AXValue") {
+                // Restore the earlier value, only while the box holds exactly what Proxa wrote.
+                guard let value: String = attribute(field,"AXValue"),
+                      let restore = WebFieldInsert.undoValue(written:edit.after, before:edit.before, now:value),
+                      focused(), setAttribute(field,"AXValue",restore as CFString) else { return "Cannot safely undo" }
+                undo = nil
+                guard let restored: String = attribute(field,"AXValue"), restored.utf16.elementsEqual(edit.before.utf16) else {
+                    return "Check undo in the web page"
+                }
+                return "Restored · text verified"
+            }
             guard let (old,edit) = undo, CFEqual(old,field),
                   let value: String = attribute(field,"AXValue"), edit.matches(value),
                   select(edit.range), let selected: String = attribute(field,"AXSelectedText"),

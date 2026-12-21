@@ -69,7 +69,9 @@ struct GuideOnset: @unchecked Sendable, Equatable {
         guard ContinuousClock.now < deadline, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
               LearningScreen.allowed(origin), MacWorkspace().active == origin else { return nil }
         let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:deadline,timeout:0.003)
-        guard let evidence = try? BrowserManual.guideFocus(tree,chrome:origin.bundle == "com.google.Chrome"),
+        // Safari binds its web area (the tab) the Chrome way only with proxa.browser.safari on.
+        let web = origin.bundle == "com.google.Chrome" || (origin.bundle == SafariWeb.bundle && SafariWeb.on)
+        guard let evidence = try? BrowserManual.guideFocus(tree,chrome:web),
               ContinuousClock.now < deadline, !IsSecureEventInputEnabled(), AXIsProcessTrusted() else { return nil }
         let stamp = try? Self.stamp(tree,focus:evidence)
         guard ContinuousClock.now < deadline else { return nil }

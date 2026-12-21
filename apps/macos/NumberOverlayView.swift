@@ -307,7 +307,7 @@ private final class NumberBadgeView: NSView {
             say(NumberOverlay.notShowing)
             return true
         }
-        if let why = NumberOverlay.refusal(bundle:origin.bundle) {
+        if let why = NumberOverlay.refusal(bundle:origin.bundle,safari:SafariWeb.on) {
             // Said before any snapshot is read, so a protected app is never looked into to explain the refusal.
             numberOverlay.end(.focus)
             say(NumberOverlay.sentence(why))

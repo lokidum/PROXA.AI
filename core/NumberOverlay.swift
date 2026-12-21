@@ -47,9 +47,10 @@ enum NumberOverlay {
     enum Refusal: Equatable, Sendable { case protectedApp, neverRead, safari }
 
     /// Nothing is read, drawn or pressed in these apps. The sentences are the ones the fixed commands already say.
-    static func refusal(bundle: String) -> Refusal? {
+    /// `safari` is `proxa.browser.safari` (core/SafariWeb.swift). Off, Safari is refused exactly as before.
+    static func refusal(bundle: String, safari: Bool = false) -> Refusal? {
         let key = bundle.lowercased()
-        if key == "com.apple.safari" { return .safari }
+        if key == "com.apple.safari", !safari { return .safari }
         if DirectControl.isProtected(bundle) || AgentWide.refusedApp(bundle) { return .protectedApp }
         if ScreenPrivacy.listed(bundle) { return .neverRead }
         return nil

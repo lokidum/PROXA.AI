@@ -10,13 +10,15 @@ enum BrowserManual {
         await readPage(pid: pid, chromeOnly: false) { try collect($0) }
     }
 
+    /// `safari` lets a Chrome-only read take Safari too, and is passed only with `proxa.browser.safari` on.
     @MainActor static func readPage<Output: Sendable>(
-        pid: pid_t, chromeOnly: Bool, collect: @escaping @Sendable (LiveTree) throws -> Output?
+        pid: pid_t, chromeOnly: Bool, safari: Bool = false, collect: @escaping @Sendable (LiveTree) throws -> Output?
     ) async -> Output? {
         guard !Task.isCancelled, pid > 0, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
               let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid,
               app.activationPolicy == .regular, !app.isTerminated,
-              let bundle = app.bundleIdentifier, !chromeOnly || bundle == "com.google.Chrome",
+              let bundle = app.bundleIdentifier,
+              !chromeOnly || bundle == "com.google.Chrome" || (safari && bundle == "com.apple.Safari"),
               let requirement = requirement(for: bundle) else { return nil }
         let worker = Task.detached(priority: .userInitiated) { () -> Output? in
             guard !Task.isCancelled, signed(pid, requirement) else { return nil }
