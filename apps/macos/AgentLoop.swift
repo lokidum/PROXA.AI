@@ -74,6 +74,7 @@ import Carbon
                 case .refused: return .refused
                 case .uncertain: return .uncertain
                 case .cancelled: return .cancelled
+                case .unverified(let note): return .unverified(note)
                 }
             },
             tell: { line in app.bubble.showRetryCue(line, duration: .seconds(4)) },

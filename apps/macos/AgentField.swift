@@ -88,22 +88,33 @@ import CryptoKit
         fileprivate let edit:Edit
         fileprivate let deadline:ContinuousClock.Instant
         fileprivate var consumed = false
-        var detail:String { edit.detail }
+        /// Set only for typing that `proxa.agent.act.wide` allowed outside a TextEdit draft.
+        let wide:Bool
+        private let wideDetail:String?
+        var detail:String { wideDetail ?? edit.detail }
         var risk:RiskTier { .consequential }
+        /// The inverse of a verified wide insertion, recorded by the executor.
+        var undo:AgentWide.Undo {
+            guard wide, let text = edit.replacement, !text.isEmpty else { return .none }
+            return .typed(text:text,at:edit.before.document.selection.location)
+        }
 
         fileprivate init(origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
-                         item:ScreenSnapshot.Element,edit:Edit,deadline:ContinuousClock.Instant) {
+                         item:ScreenSnapshot.Element,edit:Edit,deadline:ContinuousClock.Instant,wideDetail:String? = nil) {
             self.origin = origin
             self.binding = binding
             self.onset = onset
             self.item = item
             self.edit = edit
             self.deadline = deadline
+            self.wideDetail = wideDetail
+            wide = wideDetail != nil
         }
     }
 
-    private static func ready(_ origin:AppIdentity,_ binding:ScreenBinding) -> Bool {
-        !Task.isCancelled && origin.name == "TextEdit" && origin.pid != getpid() &&
+    private static func ready(_ origin:AppIdentity,_ binding:ScreenBinding,wide:Bool = false) -> Bool {
+        !Task.isCancelled && (wide ? !DirectControl.isProtected(origin.bundle) : origin.name == "TextEdit") &&
+            origin.pid != getpid() &&
             AXIsProcessTrusted() && !IsSecureEventInputEnabled() && MacWorkspace().active == origin &&
             NSEvent.pressedMouseButtons == 0 &&
             NSEvent.modifierFlags.intersection([.control,.option,.shift,.command]).isEmpty &&
@@ -114,8 +125,10 @@ import CryptoKit
     /// owned native focus and standard window before touching any field value.
     private static func sample(_ origin:AppIdentity,_ binding:ScreenBinding,_ onset:GuideOnset,
                                _ item:ScreenSnapshot.Element,selection:NSRange,
-                               writeKey:String?) -> String? {
-        guard ready(origin,binding), onset.pid == origin.pid, onset.focus.role == "AXTextArea",
+                               writeKey:String?,wide:Bool = false) -> String? {
+        let fieldRole = onset.focus.role
+        guard ready(origin,binding,wide:wide), onset.pid == origin.pid,
+              wide ? AgentWide.fieldRoles.contains(fieldRole) : fieldRole == "AXTextArea",
               onset.focus.area == nil, item.role == .field, item.source == .ax,
               item.enabled, item.focused, item.labelRisk != .blocked else { return nil }
         let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(55)),timeout:0.006)
@@ -123,6 +136,8 @@ import CryptoKit
         let field = onset.focus.focus
         do {
             func draft() throws -> Bool {
+                // A wide step may type into any native field, so it needs no untitled draft.
+                if wide { return true }
                 var document:CFTypeRef?
                 try tree.prepare(window)
                 return AXUIElementCopyAttributeValue(window,"AXDocument" as CFString,&document) == .noValue &&
@@ -145,12 +160,15 @@ import CryptoKit
                       try !tree.flag(next,"AXHidden"), try !tree.flag(next,"AXBusy"),
                       try !tree.flag(next,"AXModal"), try tree.containerEnabled(next),
                       let role = try tree.text(next,"AXRole"),
-                      next == field ? role == "AXTextArea" : ["AXGroup","AXSplitGroup","AXScrollArea","AXLayoutArea"].contains(role)
+                      next == field ? (wide ? role == fieldRole : role == "AXTextArea") :
+                        (["AXGroup","AXSplitGroup","AXScrollArea","AXLayoutArea"].contains(role) ||
+                         wide && ["AXToolbar","AXTabGroup"].contains(role))
                 else { return nil }
                 node = next
             }
             guard node == field, try tree.flag(field,"AXEnabled"),
-                  (try tree.text(field,"AXSubrole") ?? "").isEmpty,
+                  wide ? ["","AXSearchField"].contains(try tree.text(field,"AXSubrole") ?? "") :
+                    (try tree.text(field,"AXSubrole") ?? "").isEmpty,
                   let frame = try tree.frame(field), frame == item.frame,
                   frame.intersects(binding.window.bounds), try tree.writable(field),
                   let count = try tree.attribute(field,"AXNumberOfCharacters") as? Int,
@@ -163,13 +181,43 @@ import CryptoKit
             }
             guard try focused(), let value = try tree.attribute(field,"AXValue") as? String,
                   value.utf16.count == count, try focused(), try draft(), ContinuousClock.now < tree.deadline,
-                  ready(origin,binding) else { return nil }
+                  ready(origin,binding,wide:wide) else { return nil }
             return value
         } catch { return nil }
     }
 
     static func prepare(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,
-                        binding:ScreenBinding,onset:GuideOnset) async -> Proof? {
+                        binding:ScreenBinding,onset:GuideOnset,wide:Bool = false) async -> Proof? {
+        // Today's TextEdit draft first, so the key never changes what runs today.
+        if let proof = await prepareToday(step,screen:screen,origin:origin,binding:binding,onset:onset) { return proof }
+        guard wide, step.op == .type else { return nil }
+        return await prepareWide(step,screen:screen,origin:origin,binding:binding,onset:onset)
+    }
+
+    /// Any native focused text field in the bound window, always reviewed with
+    /// the full text shown. The decision is AgentWide.field.
+    private static func prepareWide(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,
+                                    binding:ScreenBinding,onset:GuideOnset) async -> Proof? {
+        let deadline = screen.takenAt.advanced(by:.seconds(8))
+        guard step.op == .type, screen.generation == step.generation,
+              screen.pid == origin.pid, screen.bundle == origin.bundle, screen.window == binding.window,
+              !screen.partial, !screen.windowOnly, screen.host == nil, let index = step.target,
+              let item = screen.element(screen.id(index)), item.source == .ax, screen.elements.filter(\.focused).count == 1,
+              let selection = onset.focus.selection, ready(origin,binding,wide:true), ContinuousClock.now < deadline,
+              onset.current(origin) else { return nil }
+        let buttons = screen.elements.filter { [.button,.menuButton].contains($0.role) }.map { (label:$0.label,risk:$0.labelRisk) }
+        let field = AgentWide.Field(role:onset.focus.role,focused:item.focused,enabled:item.enabled,
+                                    protectedApp:DirectControl.isProtected(origin.bundle),ownApp:origin.pid == getpid())
+        guard case .review(let consequential) = AgentWide.field(field,text:step.text,buttons:buttons,bundle:origin.bundle),
+              let text = step.text,
+              let detail = AgentWide.typeDetail(app:origin.name ?? screen.app,text:text,consequential:consequential),
+              let original = sample(origin,binding,onset,item,selection:selection,writeKey:"AXSelectedText",wide:true),
+              let edit = Edit(step,original:original,selection:selection), ContinuousClock.now < deadline else { return nil }
+        return Proof(origin:origin,binding:binding,onset:onset,item:item,edit:edit,deadline:deadline,wideDetail:detail)
+    }
+
+    private static func prepareToday(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,
+                                     binding:ScreenBinding,onset:GuideOnset) async -> Proof? {
         let deadline = screen.takenAt.advanced(by:.seconds(8))
         guard [.type,.select,.clear].contains(step.op), screen.generation == step.generation,
               screen.pid == origin.pid, screen.bundle == origin.bundle, screen.window == binding.window,
@@ -188,8 +236,9 @@ import CryptoKit
         guard !proof.consumed else { return nil }
         proof.consumed = true
         let edit = proof.edit
+        let wide = proof.wide
         func valid() -> Bool {
-            ContinuousClock.now < proof.deadline && current() && ready(proof.origin,proof.binding)
+            ContinuousClock.now < proof.deadline && current() && ready(proof.origin,proof.binding,wide:wide)
         }
         guard reviewed, valid() else { return nil }
         let value:CFTypeRef
@@ -202,7 +251,7 @@ import CryptoKit
         }
         let old = edit.before.document.selection
         guard proof.onset.current(proof.origin),
-              let original = sample(proof.origin,proof.binding,proof.onset,proof.item,selection:old,writeKey:edit.key),
+              let original = sample(proof.origin,proof.binding,proof.onset,proof.item,selection:old,writeKey:edit.key,wide:wide),
               State(original,old) == edit.before, valid() else { return nil }
         let field = proof.onset.focus.focus
         // A messaging timeout may mean the write took effect. Only observe.
@@ -212,8 +261,12 @@ import CryptoKit
         for delay in [60,150] {
             do { try await Task.sleep(for:.milliseconds(delay)) } catch { return false }
             guard valid() else { return false }
-            if let result = sample(proof.origin,proof.binding,proof.onset,proof.item,selection:expected,writeKey:nil),
+            if let result = sample(proof.origin,proof.binding,proof.onset,proof.item,selection:expected,writeKey:nil,wide:wide),
                State(result,expected) == edit.after, valid() { return true }
+            // A wide field is verified by reading the inserted text back at the insertion point.
+            if wide, let text = edit.replacement,
+               let result = sample(proof.origin,proof.binding,proof.onset,proof.item,selection:expected,writeKey:nil,wide:true),
+               AgentWide.landed(result,inserted:text,at:old.location), valid() { return true }
         }
         return false
     }

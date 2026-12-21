@@ -111,6 +111,7 @@ enum SnapshotReader {
         let started = ContinuousClock.now
         let end = min(deadline,started.advanced(by:.milliseconds(650)))
         let cutoff = end.advanced(by:.milliseconds(-85))
+        let wideRoles = ExperimentalFlags.effective(AgentWide.flag)
         guard origin.pid > 0, !DirectControl.isProtected(origin.bundle),
               !privateBundles.contains(origin.bundle.lowercased()), window.id != 0,
               !window.bounds.isEmpty, !window.bounds.isInfinite, started < end,
@@ -159,7 +160,8 @@ enum SnapshotReader {
                            try tree.text(child,"AXSubrole") == "AXFullScreenButton",
                            try tree.standardZoom(child,window:root.window) { continue }
                         let branch = containers.contains(name)
-                        let role = roles[name]
+                        // A disclosure triangle enters the inventory only with proxa.agent.act.wide on.
+                        let role = roles[name] ?? (name == "AXDisclosureTriangle" && wideRoles ? .button : nil)
                         guard branch || role != nil else {
                             if try tree.childCount(child) > 0 { partial = true }
                             continue

@@ -23,12 +23,19 @@ import SwiftUI
 
     /// `replay` is set only for a step whose source is `.routine`.
     /// It adds a card for a press, which a planned or spoken step never shows.
-    func ask(_ op:AgentStep.Op,detail:String,deadline:ContinuousClock.Instant,replay:Bool = false) async -> Bool {
+    /// `wide` is set only for a step that `proxa.agent.act.wide` allowed. It adds
+    /// cards for a press, a menu path, a shortcut and an undo, and lets the card
+    /// show the full typed text. Off, every card is as it was.
+    func ask(_ op:AgentStep.Op,detail:String,deadline:ContinuousClock.Instant,replay:Bool = false,
+             wide:Bool = false) async -> Bool {
         guard pending == nil, !Task.isCancelled, ContinuousClock.now < deadline,
-              detail.count <= 240, !detail.isEmpty else { return false }
+              detail.count <= (wide ? AgentWide.reviewLimit : 240), !detail.isEmpty else { return false }
         let title:String
         switch op {
-        case .press where replay: title = "Press this control?"
+        case .press where replay || wide: title = "Press this control?"
+        case .menu where wide: title = "Choose this menu item?"
+        case .key where wide: title = "Use this shortcut?"
+        case .undo where wide: title = "Undo the last step?"
         case .closeWindow: title = "Close this window?"
         case .type: title = "Insert this text?"
         case .clear: title = "Clear this selection?"

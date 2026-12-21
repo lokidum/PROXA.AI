@@ -18,13 +18,15 @@ import Carbon
         let binding:ScreenBinding
         let onset:GuideOnset
         let detail:String
+        /// Set only for a path that `proxa.agent.act.wide` allowed. Empty inverse.
+        let wide:Bool
         fileprivate let inverse:[String]
         fileprivate let branch:Branch
         fileprivate let deadline:ContinuousClock.Instant
         fileprivate var consumed = false
 
         fileprivate init(step:AgentStep,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
-                         inverse:[String],branch:Branch,deadline:ContinuousClock.Instant) {
+                         inverse:[String],branch:Branch,deadline:ContinuousClock.Instant,wideDetail:String? = nil) {
             self.step = step
             self.origin = origin
             self.binding = binding
@@ -32,18 +34,12 @@ import Carbon
             self.inverse = inverse
             self.branch = branch
             self.deadline = deadline
-            detail = ([origin.name ?? "Current app"] + step.path).joined(separator:" › ")
+            wide = wideDetail != nil
+            detail = wideDetail ?? ([origin.name ?? "Current app"] + step.path).joined(separator:" › ")
         }
     }
 
-    private static func inverse(of path:[String]) -> [String]? {
-        guard path.count == 2, path.first == "View" else { return nil }
-        for name in ["Sidebar","Toolbar","Status Bar","Path Bar","Tab Bar"] {
-            if path[1] == "Show " + name { return ["View","Hide " + name] }
-            if path[1] == "Hide " + name { return ["View","Show " + name] }
-        }
-        return nil
-    }
+    private static func inverse(of path:[String]) -> [String]? { AgentWide.viewInverse(path) }
 
     private static func active(_ origin:AppIdentity,_ binding:ScreenBinding,_ onset:GuideOnset) -> Bool {
         !Task.isCancelled && AXIsProcessTrusted() && !IsSecureEventInputEnabled() &&
@@ -72,14 +68,39 @@ import Carbon
         return Branch(item:item,menu:menu,heading:heading,bar:bar)
     }
 
+    /// Any depth: the leaf, then each parent menu and titled item up to the
+    /// menu bar, every title exact, enabled and visible. Used only for wide paths.
+    private nonisolated static func wideBranch(_ tree:BrowserManual.LiveTree,item:AXUIElement,
+                                               onset:GuideOnset,bounds:CGRect,path:[String]) throws -> Branch? {
+        guard (2...6).contains(path.count), try tree.owned(item), try tree.text(item,"AXRole") == "AXMenuItem",
+              try tree.text(item,"AXTitle") == path[path.count-1], try tree.flag(item,"AXEnabled"),
+              try !tree.flag(item,"AXHidden"), try !tree.flag(item,"AXBusy"), try tree.childCount(item) == 0,
+              let first = try tree.parent(item) else { return nil }
+        var node = item
+        for level in stride(from:path.count-2,through:0,by:-1) {
+            let role = level == 0 ? "AXMenuBarItem" : "AXMenuItem"
+            guard let menu = try tree.parent(node), try tree.owned(menu), try tree.text(menu,"AXRole") == "AXMenu",
+                  let owner = try tree.parent(menu), try tree.owned(owner), try tree.text(owner,"AXRole") == role,
+                  try tree.text(owner,"AXTitle") == path[level], try tree.flag(owner,"AXEnabled"),
+                  try !tree.flag(owner,"AXHidden") else { return nil }
+            node = owner
+        }
+        guard let bar = try tree.parent(node), try tree.owned(bar), try tree.menuRoot()?.bar == bar,
+              try tree.sheetFree(onset.focus.window), try tree.frame(onset.focus.window)?.integral == bounds.integral,
+              try onset.matches(tree), !Task.isCancelled, ContinuousClock.now < tree.deadline else { return nil }
+        return Branch(item:item,menu:first,heading:node,bar:bar)
+    }
+
     private static func resolve(_ path:[String],origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
-                                until deadline:ContinuousClock.Instant) async -> Branch? {
+                                until deadline:ContinuousClock.Instant,wide:Bool = false,
+                                packed:Bool = false) async -> Branch? {
         guard active(origin,binding,onset), ContinuousClock.now < deadline else { return nil }
         let end = min(deadline,ContinuousClock.now.advanced(by:.milliseconds(480)))
         let worker = Task.detached(priority:.userInitiated) { () throws -> Branch? in
             let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:end,timeout:0.008)
-            guard !Task.isCancelled, EditorControls.signedSystemApp(origin), try onset.matches(tree),
+            guard !Task.isCancelled, (wide && packed) || EditorControls.signedSystemApp(origin), try onset.matches(tree),
                   let item = try SnapshotMenu.resolve(tree,path:path) else { return nil }
+            if wide { return try wideBranch(tree,item:item,onset:onset,bounds:binding.window.bounds,path:path) }
             return try branch(tree,item:item,onset:onset,bounds:binding.window.bounds,path:path)
         }
         let result = await withTaskCancellationHandler { try? await worker.value } onCancel: { worker.cancel() }
@@ -87,11 +108,69 @@ import Carbon
         return result
     }
 
-    static func prepare(_ step:AgentStep,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset) async -> Proof? {
+    static func prepare(_ step:AgentStep,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
+                        wide:Bool = false) async -> Proof? {
         let expiry = ContinuousClock.now.advanced(by:.seconds(8))
+        if wide, step.op == .menu, inverse(of:step.path) == nil {
+            return await widePrepare(step,origin:origin,binding:binding,onset:onset,until:expiry)
+        }
         guard step.op == .menu, let inverse = inverse(of:step.path),
               let branch = await resolve(step.path,origin:origin,binding:binding,onset:onset,until:expiry) else { return nil }
         return Proof(step:step,origin:origin,binding:binding,onset:onset,inverse:inverse,branch:branch,deadline:expiry)
+    }
+
+    /// Apple-signed apps and apps with a built-in pack only, always reviewed
+    /// with the full path read back. The decision is AgentWide.menu.
+    private static func widePrepare(_ step:AgentStep,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
+                                    until expiry:ContinuousClock.Instant) async -> Proof? {
+        let packed = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil) != nil
+        let signed = await Task.detached(priority:.userInitiated) { EditorControls.signedSystemApp(origin) }.value
+        guard case .review(let consequential) = AgentWide.menu(step.path,appleSigned:signed,builtInPack:packed),
+              let detail = AgentWide.menuDetail(app:origin.name ?? "Current app",path:step.path,consequential:consequential),
+              let branch = await resolve(step.path,origin:origin,binding:binding,onset:onset,until:expiry,
+                                         wide:true,packed:packed) else { return nil }
+        return Proof(step:step,origin:origin,binding:binding,onset:onset,inverse:[],branch:branch,deadline:expiry,
+                     wideDetail:detail)
+    }
+
+    /// Closes any menu the press left open. Never opens one.
+    private static func close(_ branch:Branch) {
+        AXUIElementSetMessagingTimeout(branch.heading,0.05)
+        if attribute(branch.heading,"AXSelected") as Bool? == true {
+            AXUIElementPerformAction(branch.heading,kAXCancelAction as CFString)
+        }
+        AXUIElementSetMessagingTimeout(branch.menu,0.05)
+        if attribute(branch.menu,"AXVisible") as Bool? == true || attribute(branch.menu,"AXSelected") as Bool? == true {
+            AXUIElementPerformAction(branch.menu,kAXCancelAction as CFString)
+        }
+    }
+
+    /// A reviewed wide path: one AXPress on the leaf, then observation only.
+    /// Nil means nothing was pressed. Any outcome but an effect closes the menu.
+    static func performWide(_ proof:Proof,reviewed:Bool,current:@MainActor () -> Bool) async -> AgentWide.Verdict? {
+        guard proof.wide, !proof.consumed else { return nil }
+        proof.consumed = true
+        let origin = proof.origin, binding = proof.binding, onset = proof.onset
+        let packed = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil) != nil
+        guard reviewed, current(), active(origin,binding,onset),
+              await resolve(proof.step.path,origin:origin,binding:binding,onset:onset,until:proof.deadline,
+                            wide:true,packed:packed) == proof.branch,
+              current(), active(origin,binding,onset) else { close(proof.branch); return nil }
+        let tree = BrowserManual.LiveTree(pid:origin.pid,
+            deadline:min(proof.deadline,ContinuousClock.now.advanced(by:.milliseconds(40))),timeout:0.005)
+        let item = proof.branch.item
+        guard (try? wideBranch(tree,item:item,onset:onset,bounds:binding.window.bounds,path:proof.step.path)) == proof.branch,
+              active(origin,binding,onset), current(), ContinuousClock.now < tree.deadline else { close(proof.branch); return nil }
+        let before = AgentWideMac.observe(origin,control:nil,mark:item)
+        let watch = EffectWatch()
+        guard before.front, watch.start(origin.pid) else { close(proof.branch); return nil }
+        defer { watch.stop() }
+        let status = AXUIElementPerformAction(item,kAXPressAction as CFString)
+        guard status == .success || status == .cannotComplete else { close(proof.branch); return nil }
+        let live:@MainActor () -> Bool = { current() && active(origin,binding,onset) }
+        return await AgentWide.verify(before:before,live:live,sleep:AgentWideMac.sleep,
+                                      sample:{ AgentWideMac.observe(origin,control:nil,mark:item) },
+                                      events:{ watch.seen },close:{ close(proof.branch) })
     }
 
     /// The caller retains the turn gate and binds approval to this proof.
