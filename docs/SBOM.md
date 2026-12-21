@@ -55,7 +55,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreImage | 1 |
 | CryptoKit | 3 |
 | Darwin | 7 |
-| Foundation | 141 |
+| Foundation | 142 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
 | Network | 1 |
@@ -77,10 +77,10 @@ No model weight is stored in this repository or bundled in the app. Each row is 
 
 | Model or engine | Where named | How it is obtained | Licence known from this repository |
 | --- | --- | --- | --- |
-| Ollama `llama3.2:3b` (named in a developer comparison tool only, never loaded by the app) | `tests/ExperimentalTests.swift:100`, `tests/ExperimentalTests.swift:112`, `tests/ExperimentalTests.swift:114`, `tools/AgentLoopCheck.swift:1085` | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
+| Ollama `llama3.2:3b` (named in a developer comparison tool only, never loaded by the app) | `tests/ExperimentalTests.swift:103`, `tests/ExperimentalTests.swift:115`, `tests/ExperimentalTests.swift:117`, `tools/AgentLoopCheck.swift:1085` | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Ollama `mistral:7b` (named in a developer comparison tool only, never loaded by the app) | `tools/ModelPickerCheck.swift:19`, `tools/ModelPickerCheck.swift:23` | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Ollama `qwen3.5:4b` (named in a developer comparison tool only, never loaded by the app) | `tools/ModelComparison.swift:69`, `tools/QwenProbe.swift:105`, `tools/QwenProbe.swift:114`, `tools/QwenProbe.swift:5` and 2 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | Apache 2.0 for the 4B card per `docs/Intelligence.md`; the distributed artefact is not reviewed |
-| Ollama `qwen3:8b` (the default plan loop planner, `OllamaPlanner.fallback`) | `apps/macos/Planner.swift:96`, `core/LocalModels.swift:44`, `core/LocalModels.swift:46`, `tests/ExperimentalTests.swift:105` and 19 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
+| Ollama `qwen3:8b` (the default plan loop planner, `OllamaPlanner.fallback`) | `apps/macos/Planner.swift:96`, `core/LocalModels.swift:44`, `core/LocalModels.swift:46`, `tests/ExperimentalTests.swift:102` and 19 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Apple on-device language model (`FoundationModels`, `SystemLanguageModel.default`) | `apps/macos/DictationFormatter.swift`, `apps/macos/LocalTutor.swift`, `apps/macos/MeetingAssistant.swift`, `apps/macos/Planner.swift` and 3 more | part of macOS 26 and later, used when available | Apple's macOS terms, not redistributed |
 | Apple speech recognition, on-device only (`SFSpeechRecognizer`, `SpeechTranscriber`, `DictationTranscriber`) | `apps/macos/Console.swift`, `apps/macos/LocalTranscriber.swift`, `apps/macos/SpeechFixture.swift`, `apps/macos/Voice.swift` and 1 more | system models, no download requested by Proxa | Apple's macOS terms |
 | Apple Vision text recognition (`VNRecognizeTextRequest`) | `apps/macos/ImageReader.swift`, `apps/macos/LearningScreen.swift` | part of macOS | Apple's macOS terms |
