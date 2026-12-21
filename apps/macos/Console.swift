@@ -49,6 +49,8 @@ import AVFoundation
     var wordSpelling = ""
     var keepWord = false
     var wordNotice = ""
+    /// The one standing line about saved spellings (move not finished, store unavailable), or empty.
+    var spellingNotice = ""
     var activity = [ActivityItem]()
     var wordings:DraftWordings?
     var revision = UUID()

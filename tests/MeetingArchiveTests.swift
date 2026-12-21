@@ -283,7 +283,7 @@ private func checkWording() {
         check(!MeetingSaveWording.saved(keep: keep).contains("\u{2014}"), "no dashes in the saved line")
     }
     check(MeetingSaveWording.confirmation(keep: .days90, labelled: true).contains("90 days"), "the default says 90 days")
-    let refusals: [MeetingSaveRefusal] = [.nothingToSave, .storeOff, .keyUnavailable, .unreadable, .newerFormat, .full, .invalid, .writeFailed]
+    let refusals: [MeetingSaveRefusal] = [.nothingToSave, .storeOff, .keyUnavailable, .unreadable, .newerFormat, .full, .invalid, .writeFailed, .busy]
     for refusal in refusals {
         check(refusal.message.hasPrefix("Not saved.") && !refusal.message.contains("\u{2014}") && !refusal.message.contains("\u{2013}"), "refusal wording is plain")
     }

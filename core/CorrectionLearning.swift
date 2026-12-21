@@ -118,11 +118,13 @@ enum ForgetEverything {
     /// What the card says it will delete, matching `targets` exactly.
     static func detail(_ options: Options) -> String {
         var text = "The encrypted memory file, the encrypted saved meetings and their key are deleted: snippets, routines, app corrections, preferences and every saved meeting transcript and summary."
+        let gone = " Your saved spellings, which are kept in the memory file, are deleted too, along with any old plain spellings file."
+        let kept = " Your saved spellings are kept: they are sealed again in a new encrypted file with a new key. Saved meetings are still deleted."
         switch (options.spellings, options.history) {
-        case (true, true): text += " Your saved spellings and the activity history are deleted too."
-        case (true, false): text += " Your saved spellings are deleted too. The activity history is kept."
-        case (false, true): text += " The activity history is deleted too. Your saved spellings are kept."
-        case (false, false): text += " Saved spellings and the activity history are kept."
+        case (true, true): text += gone + " The activity history is deleted too."
+        case (true, false): text += gone + " The activity history is kept."
+        case (false, true): text += kept + " The activity history is deleted too."
+        case (false, false): text += kept + " The activity history is kept."
         }
         return text + " This cannot be undone."
     }
@@ -145,8 +147,9 @@ enum ForgetEverything {
     static func notice(_ results: [(target: Target, removed: Bool)]) -> String {
         let failed = results.filter { !$0.removed }.map(\.target)
         if failed.isEmpty {
-            if results.count == 1 { return "Everything in the memory file and every saved meeting was forgotten." }
-            return "Forgot " + list(results.map(\.target)) + "."
+            let kept = results.contains { $0.target == .spellings } ? "" : " Your saved spellings were kept."
+            if results.count == 1 { return "Everything in the memory file except your saved spellings, and every saved meeting, was forgotten. Your saved spellings were kept." }
+            return "Forgot " + list(results.map(\.target)) + "." + kept
         }
         return "Some could not be removed: " + list(failed) + "."
     }

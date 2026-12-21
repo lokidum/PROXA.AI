@@ -57,7 +57,7 @@ final class Strip: NSPanel {
     let windowBadges = WindowBadges()
     let numberOverlay = NumberOverlayController()
     let rail = Strip(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-    var wordStore: VocabularyStore?
+    var spellings: SpellingService?
     var historyStore: ActivityHistory?
     var draft: Draft {
         get { model.draft }
@@ -633,11 +633,19 @@ final class Strip: NSPanel {
             expireSavedMeetings(force:true)
         }
         if !diagnosticLaunch, let support = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first {
-            let store = VocabularyStore(directory:support.appendingPathComponent("co.nunik.proxa.local",isDirectory:true))
-            do {
-                model.vocabulary = try store.load()
-                wordStore = store
-            } catch { model.wordNotice = "Saved spellings unavailable. Only temporary entries can be used." }
+            let folder = support.appendingPathComponent("co.nunik.proxa.local",isDirectory:true)
+            let service = SpellingService(directory:folder,store:Memory.shared.map { MemorySpellingStore(memory:$0) })
+            spellings = service
+            // The one-time move and the first read can wait on the Keychain, so they never run on the main
+            // thread. Spelling hints are simply absent until the list arrives.
+            Task.detached(priority:.utility) { [weak self] in
+                let entries = service.start()
+                let notice = service.notice ?? ""
+                await MainActor.run { self?.publishSpellings(entries,notice:notice) }
+            }
+            NotificationCenter.default.addObserver(forName:NSApplication.didBecomeActiveNotification,object:nil,queue:.main) { [weak self] _ in
+                Task { @MainActor in self?.refreshSpellings() }
+            }
         }
         if !diagnosticLaunch { DiagnosticsCollector.shared.startIfEnabled() }
         model.refresh()
@@ -1422,6 +1430,7 @@ final class Strip: NSPanel {
             guard !model.practice else { report("Practice only. Draft unchanged."); return }
             endDrive()
             let revised = fromVoice && style != .meeting ? model.vocabulary.applying(to:source,limit:8_000) : nil
+            noteSpellingsUsed(source:source,result:revised)
             meetingEdits = MeetingEdits()
             model.meetingDraft = style == .meeting
             model.writingSource = source
@@ -1507,6 +1516,7 @@ final class Strip: NSPanel {
                     report("Spelling changes exceed the draft phrase limit. Review the original.")
                     return
                 }
+                noteSpellingsUsed(source:phrase,result:revised)
                 if revised != phrase {
                     ask(.init(action:.word(.append(phrase,revised,model.revision)),title:"Use your spellings?",
                               detail:"Heard\n\(phrase)\n\nAdd to draft\n\(revised)",symbol:"waveform",confirm:"Add to draft"))

@@ -409,6 +409,7 @@ Read from the code as it is now. Nothing below has been done, and nothing in the
 - Number overlay on arbitrary app controls. Numbered choosers exist only for app and window lists.
 - Per-person speaker separation inside Others. Not built. You and Others turns exist, with an echo rule that has only been tested on fake timestamps, never a real call.
 - Saved transcripts on disk. Built under the owner decision below, automated only. Never run with a real Keychain, real call or the installed app.
+- [x] Where saved spellings live. Decided by the owner: in the encrypted memory store on this Mac, not a plain file. Built, with a one-time checked move from `vocabulary.json` (`docs/Security.md`, sections 4.7 and 5 item 7). Not yet tried against the real Keychain or a real upgrade (`docs/ManualTests.md`, "Saved spellings in the encrypted store").
 - Everything live. No switch in the table has been turned on in a running app by a person apart from the read-only planner trial. That includes the wake armer with a real microphone, the Record view listener, dictation insert in each app, the default commands on a real Mac, permission-loss pages after a real revoke, the cloud planner with a real key, VoiceOver, Switch Control and keyboard-only passes, outside testers, a penetration test and a lawyer review.
 
 The hands-on order for the next person at the Mac is in `docs/ManualTests.md`, "Start here when you are back". The owner's own list is at the end of that section, "Before a public release, only you can do these".

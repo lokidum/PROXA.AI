@@ -4,15 +4,34 @@ import Foundation
 /// Fake key holder. Never touches the real Keychain.
 final class FakeKeys: MemoryKeyProvider {
     var stored: SymmetricKey?
+    var next: SymmetricKey?
     var broken = false
+    var failCreateNext = false
+    var failPromote = false
     var creates = 0
     var location: String? { stored == nil ? nil : "test key" }
     func key(create: Bool) throws -> SymmetricKey? {
         if broken { throw MemoryKeyFailure.unavailable(-1) }
-        if stored == nil && create { stored = SymmetricKey(size: .bits256); creates += 1 }
-        return stored
+        if stored == nil && next == nil && create { stored = SymmetricKey(size: .bits256); creates += 1 }
+        return stored ?? next
     }
-    func deleteKey() throws { if broken { throw MemoryKeyFailure.unavailable(-1) }; stored = nil }
+    func candidates() throws -> [SymmetricKey] {
+        if broken { throw MemoryKeyFailure.unavailable(-1) }
+        return [stored, next].compactMap { $0 }
+    }
+    func createNext() throws -> SymmetricKey {
+        if broken || failCreateNext { throw MemoryKeyFailure.unavailable(-2) }
+        let fresh = SymmetricKey(size: .bits256)
+        next = fresh
+        creates += 1
+        return fresh
+    }
+    func promoteNext() throws {
+        if broken || failPromote { throw MemoryKeyFailure.unavailable(-3) }
+        if let next { stored = next }
+        next = nil
+    }
+    func deleteKey() throws { if broken { throw MemoryKeyFailure.unavailable(-1) }; stored = nil; next = nil }
 }
 
 struct FakeLogin: LoginItemService {
@@ -47,6 +66,9 @@ struct FakeLogin: LoginItemService {
         defer { try? FileManager.default.removeItem(at: root) }
         store(root)
         meetings(root)
+        spellings(root)
+        rotation(root)
+        twoCopies(root)
         login()
         print("\(checks) memory and login item checks passed")
     }
@@ -292,6 +314,204 @@ struct FakeLogin: LoginItemService {
         check((try? routines.remove(named: "FORMAT")) == true && routines.book().routines.isEmpty, "routine removed")
         check(MemoryStore(directory: root.appendingPathComponent("guarded"), keys: FakeKeys()).status == .unreadable, "a different key cannot read it")
         check(keys.location == nil && other.location == "test key", "key location is reported by the provider")
+    }
+
+    static func spellings(_ root: URL) {
+        let folder = root.appendingPathComponent("spellings", isDirectory: true)
+        let keys = FakeKeys()
+        let memory = MemoryStore(directory: folder, keys: keys)
+        let store = MemorySpellingStore(memory: memory)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        if case .success(let none) = store.load() { check(none.isEmpty && keys.creates == 0, "no spellings and no key before the first save") }
+        else { check(false, "fresh spelling store unreadable") }
+        do {
+            try store.update { $0 = [MemorySnapshot.Spelling(heard: "new nick", spelling: "Nunik SPELLWORD", created: now, lastUsed: nil)] }
+            _ = try memory.update { _ = $0.saveSnippet(name: "Sign off", text: "Regards") }
+        } catch { check(false, "spelling save \(error)") }
+        let file = folder.appendingPathComponent(MemoryStore.filename)
+        let bytes = (try? Data(contentsOf: file)) ?? Data()
+        check(!bytes.isEmpty && bytes.range(of: Data("SPELLWORD".utf8)) == nil && bytes.range(of: Data("vocabulary".utf8)) == nil, "spellings are not plain text on disk")
+        check(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []) == [MemoryStore.filename], "spellings leave no plain file")
+        if case .success(let found) = store.load() { check(found.first?.created == now && found.count == 1, "spellings read back with their time") }
+        else { check(false, "spellings unreadable") }
+        check(memory.load().snippets.count == 1, "snippets share the file")
+        check((try? memory.exportJSON()).map { String(decoding: $0, as: UTF8.self).contains("Nunik SPELLWORD") } == true, "the memory export includes spellings")
+
+        // Saving a snippet later does not lose the spellings
+        do { _ = try memory.update { _ = $0.saveSnippet(name: "Other", text: "x") } } catch { check(false, "second update") }
+        if case .success(let found) = store.load() { check(found.count == 1, "other updates keep the spellings") }
+
+        // Forget everything, spellings unticked: everything else goes, the spellings come back under a new key
+        let firstKey = keys.stored
+        do { try memory.forgetAll(keepingSpellings: true) } catch { check(false, "forget keeping spellings \(error)") }
+        check(memory.load().snippets.isEmpty && memory.load().vocabulary.count == 1, "forget keeps only the spellings")
+        check(keys.stored != nil && keys.stored != firstKey && keys.creates == 2, "the spellings are sealed under a new key")
+        check(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []) == [MemoryStore.filename], "no stale files after keeping spellings")
+
+        // Spellings ticked: nothing is left, no file and no key
+        do { try memory.forgetAll(keepingSpellings: false) } catch { check(false, "forget with spellings") }
+        check(!FileManager.default.fileExists(atPath: file.path) && keys.stored == nil, "forget with spellings leaves no file and no key")
+        check(memory.status == .available(exists: false), "empty after forgetting everything")
+
+        // An unreadable file cannot honour "keep my spellings", so nothing is deleted
+        do { try store.update { $0 = [MemorySnapshot.Spelling(heard: "blue jay", spelling: "Bluejay")] } } catch { check(false, "resave") }
+        var damaged = (try? Data(contentsOf: file)) ?? Data()
+        damaged[damaged.count / 2] ^= 0xFF
+        try? damaged.write(to: file)
+        do { try memory.forgetAll(keepingSpellings: true); check(false, "deleted a file whose spellings it could not keep") }
+        catch { check(error as? MemoryStore.Failure == .unreadable, "keeping spellings refuses an unreadable file") }
+        check((try? Data(contentsOf: file)) == damaged, "the unreadable file was left alone")
+        do { try memory.forgetAll(keepingSpellings: false) } catch { check(false, "forget of damaged file") }
+        check(!FileManager.default.fileExists(atPath: file.path), "forget with spellings still clears a damaged file")
+
+        // Keychain unavailable: spellings are unavailable, never written as plain text
+        let down = FakeKeys(); down.broken = true
+        let blockedFolder = root.appendingPathComponent("spellings-blocked", isDirectory: true)
+        let blocked = MemorySpellingStore(memory: MemoryStore(directory: blockedFolder, keys: down))
+        if case .failure(let why) = blocked.load() { check(why == .unavailable, "a locked Keychain makes spellings unavailable") } else { check(false, "locked store loaded") }
+        do { try blocked.update { $0 = [MemorySnapshot.Spelling(heard: "a b", spelling: "AB")] }; check(false, "saved with no key") }
+        catch { check(error as? SpellingStoreFailure == .unavailable, "a locked Keychain refuses the save") }
+        check(!FileManager.default.fileExists(atPath: blockedFolder.path), "a locked Keychain writes nothing")
+
+        // The whole service over the real store type and a temporary legacy folder
+        let legacyFolder = root.appendingPathComponent("legacy", isDirectory: true)
+        try? FileManager.default.createDirectory(at: legacyFolder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let old = legacyFolder.appendingPathComponent(LegacySpellingFile.filename)
+        FileManager.default.createFile(atPath: old.path, contents: Data("{\"entries\":[{\"heard\":\"new nick\",\"spelling\":\"Nunik\"}],\"version\":1}".utf8), attributes: [.posixPermissions: 0o600])
+        let migrated = MemoryStore(directory: root.appendingPathComponent("spellings-moved", isDirectory: true), keys: FakeKeys())
+        let service = SpellingService(directory: legacyFolder, store: MemorySpellingStore(memory: migrated))
+        check(service.start(now: now).map(\.spelling) == ["Nunik"] && service.mode == .ready, "the service moves spellings into the encrypted store")
+        check(!FileManager.default.fileExists(atPath: old.path) && migrated.load().vocabulary.count == 1, "the plain file is gone and the store holds the spelling")
+        check(((try? Data(contentsOf: root.appendingPathComponent("spellings-moved/\(MemoryStore.filename)"))) ?? Data()).range(of: Data("Nunik".utf8)) == nil, "the moved spelling is not plain text on disk")
+    }
+
+    struct Crash: Error {}
+
+    static func seeded(_ name: String, _ root: URL) -> (store: MemoryStore, keys: FakeKeys, folder: URL) {
+        let folder = root.appendingPathComponent(name, isDirectory: true)
+        let keys = FakeKeys()
+        let store = MemoryStore(directory: folder, keys: keys)
+        do {
+            try store.update { snapshot in
+                _ = snapshot.saveSnippet(name: "Sign off", text: "Regards")
+                _ = snapshot.saveSpelling(heard: "new nick", spelling: "Nunik")
+            }
+            if let meeting = sampleMeeting("Seed " + name) { try store.updateMeetings { _ = $0.add(meeting) } }
+        } catch { check(false, "seed \(name) \(error)") }
+        return (store, keys, folder)
+    }
+
+    /// Forget everything with the spellings kept must never lose them, whatever fails or stops part way.
+    static func rotation(_ root: URL) {
+        func reopened(_ folder: URL, _ keys: FakeKeys) -> MemoryStore { MemoryStore(directory: folder, keys: keys) }
+        let fileName = MemoryStore.filename
+
+        // The new key cannot be stored: nothing was destroyed and the call says so.
+        var seed = seeded("rot-key", root)
+        let before = (try? Data(contentsOf: seed.folder.appendingPathComponent(fileName))) ?? Data()
+        seed.keys.failCreateNext = true
+        do { try seed.store.forgetAll(keepingSpellings: true); check(false, "rotation succeeded without a new key") }
+        catch { check(error as? MemoryStore.Failure == .unavailable, "a refused new key fails plainly") }
+        check((try? Data(contentsOf: seed.folder.appendingPathComponent(fileName))) == before, "a refused new key leaves the file untouched")
+        check(seed.store.load().vocabulary.count == 1 && seed.store.load().snippets.count == 1 && seed.keys.stored != nil, "a refused new key loses nothing")
+        check(seed.store.loadMeetings().meetings.count == 1, "a refused new key leaves the saved meetings alone")
+
+        // A crash or failure at each step: nothing is lost, and a reopened store still reads the spellings.
+        let steps: [(String, MemoryStore.Step)] = [("new key stored", .nextKeyCreated), ("meetings removed", .meetingsRemoved), ("file written", .staged),
+                                                    ("file renamed", .committed), ("key promoted", .promoted)]
+        for (name, step) in steps {
+            seed = seeded("rot-" + name.replacingOccurrences(of: " ", with: "-"), root)
+            seed.store.stepHook = { if $0 == step { throw Crash() } }
+            do { try seed.store.forgetAll(keepingSpellings: true); check(false, "no stop at \(name)") } catch { check(error is Crash, "stopped at \(name)") }
+            let again = reopened(seed.folder, seed.keys)
+            check(again.status == .available(exists: true), "readable after a stop with the \(name)")
+            check(again.load().vocabulary.map(\.spelling) == ["Nunik"], "spellings survive a stop with the \(name)")
+            let renamed = step == .committed || step == .promoted
+            check(again.load().snippets.isEmpty == renamed, "the old content is gone only once the file was renamed (\(name))")
+            // Saved meetings are always forgotten. They go before the swap, so no stop leaves a meetings file that no key opens.
+            let meetingsStay = step == .nextKeyCreated
+            check(again.hasSavedMeetings == meetingsStay, "meetings are removed before the swap (\(name))")
+            check(again.meetingStatus != .unreadable, "no meetings file is left unreadable (\(name))")
+            check(again.loadMeetings().meetings.count == (meetingsStay ? 1 : 0), "meetings readable or gone, never half (\(name))")
+            check(((try? FileManager.default.contentsOfDirectory(atPath: seed.folder.path)) ?? []).filter { $0 != fileName && $0 != MemoryStore.meetingsFilename }.isEmpty, "no stray files after a stop with the \(name)")
+            do { try again.update { _ = $0.saveSnippet(name: "After", text: "x") } } catch { check(false, "update after a stop at \(name)") }
+            check(again.load().vocabulary.count == 1 && again.load().snippets.contains { $0.name == "After" }, "still works after a stop with the \(name)")
+        }
+
+        // The promotion cannot finish: the file is already the new one and opens through the second name.
+        seed = seeded("rot-promote", root)
+        seed.keys.failPromote = true
+        do { try seed.store.forgetAll(keepingSpellings: true) } catch { check(false, "a failed tidy-up failed the forget \(error)") }
+        check(seed.keys.next != nil && reopened(seed.folder, seed.keys).load().vocabulary.count == 1, "spellings open through the second key")
+        check(reopened(seed.folder, seed.keys).load().snippets.isEmpty, "everything else was forgotten")
+        // A leftover second key: the next rotation settles it first rather than replacing the key the file needs.
+        seed.keys.failPromote = false
+        do { try reopened(seed.folder, seed.keys).forgetAll(keepingSpellings: true) } catch { check(false, "second rotation \(error)") }
+        check(seed.keys.next == nil && reopened(seed.folder, seed.keys).load().vocabulary.map(\.spelling) == ["Nunik"], "a leftover second key is settled and the spellings survive another rotation")
+
+        // Saved meetings are read with either key, like the memory file.
+        seed = seeded("rot-meetings-next", root)
+        seed.keys.next = seed.keys.stored
+        seed.keys.stored = nil
+        check(reopened(seed.folder, seed.keys).loadMeetings().meetings.count == 1 && reopened(seed.folder, seed.keys).meetingStatus == .available(exists: true), "saved meetings open with the second key")
+
+        // The end state of a clean run
+        seed = seeded("rot-clean", root)
+        let oldKey = seed.keys.stored
+        do { try seed.store.forgetAll(keepingSpellings: true) } catch { check(false, "clean rotation") }
+        check(seed.keys.next == nil && seed.keys.stored != nil && seed.keys.stored != oldKey, "the new key is the primary and the old one is gone")
+        check(seed.store.load().vocabulary.count == 1 && seed.store.load().snippets.isEmpty, "only the spellings remain")
+        check(!seed.store.hasSavedMeetings && seed.store.meetingStatus == .available(exists: false), "saved meetings were forgotten with the rotation")
+        do { try seed.store.updateMeetings { _ = $0.add(sampleMeeting("After rotation")!) } } catch { check(false, "meetings save after rotation") }
+        check(seed.store.loadMeetings().meetings.count == 1 && seed.store.load().vocabulary.count == 1, "both files work under the new key")
+        // A leftover second key from an earlier failure is replaced, never trusted
+        seed.keys.next = SymmetricKey(size: .bits256)
+        check(seed.store.load().vocabulary.count == 1, "a stray second key does not stop the file opening")
+
+        // Forgetting with the spellings ticked removes both keys
+        seed = seeded("rot-all", root)
+        seed.keys.next = SymmetricKey(size: .bits256)
+        do { try seed.store.forgetAll(keepingSpellings: false) } catch { check(false, "forget all") }
+        check(seed.keys.stored == nil && seed.keys.next == nil && !FileManager.default.fileExists(atPath: seed.folder.appendingPathComponent(fileName).path), "forget all leaves no file and no key")
+    }
+
+    /// Two copies of the app over one data folder, with the real file lock.
+    static func twoCopies(_ root: URL) {
+        let folder = root.appendingPathComponent("two", isDirectory: true)
+        let keys = FakeKeys()
+        let one = MemoryStore(directory: folder, keys: keys)
+        let two = MemoryStore(directory: folder, keys: keys)
+        let legacy = root.appendingPathComponent("two-legacy", isDirectory: true)
+        let first = SpellingService(directory: legacy, store: MemorySpellingStore(memory: one))
+        let second = SpellingService(directory: legacy, store: MemorySpellingStore(memory: two))
+        var a = Vocabulary()
+        for entry in first.start() { a.put(entry) }
+        var b = Vocabulary()
+        for entry in second.start() { b.put(entry) }
+        a.put(Vocabulary.Entry(heard: "new nick", spelling: "Nunik", saved: true)!)
+        b.put(Vocabulary.Entry(heard: "blue jay", spelling: "Bluejay", saved: true)!)
+        do { try first.save(a); try second.save(b) } catch { check(false, "two copies save \(error)") }
+        check(Set(one.load().vocabulary.map(\.heard)) == ["new nick", "blue jay"], "a save in one copy keeps the other's addition")
+        check(first.forgetSaved(), "one copy forgets")
+        b.put(Vocabulary.Entry(heard: "proxy", spelling: "Proxa", saved: true)!)
+        do { try second.save(b) } catch { check(false, "save after forget \(error)") }
+        check(two.load().vocabulary.map(\.heard) == ["proxy"], "forgotten spellings stay forgotten")
+        check(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []) == [MemoryStore.filename], "the lock file is not in the memory folder")
+
+        // A copy that holds the lock for too long gives a plain refusal, not a hang or a lost write.
+        let fd = open(root.appendingPathComponent(".memory.lock").path, O_RDWR | O_CREAT, 0o600)
+        check(fd >= 0 && flock(fd, LOCK_EX) == 0, "test holds the lock")
+        let started = Date()
+        do { try one.update { _ = $0.saveSnippet(name: "x", text: "y") }; check(false, "wrote while locked") }
+        catch { check(error as? MemoryStore.Failure == .busy, "a held lock is a busy refusal") }
+        check(Date().timeIntervalSince(started) < 10, "the wait is bounded")
+        do { try one.updateMeetings { _ = $0.add(sampleMeeting("Locked")!) }; check(false, "meeting saved while locked") }
+        catch { check(error as? MemoryStore.Failure == .busy, "the meetings file takes the same lock") }
+        b.put(Vocabulary.Entry(heard: "star fish", spelling: "Starfish", saved: true)!)
+        do { try second.save(b); check(false, "saved while locked") } catch { check(error as? SpellingRefusal == .busy, "the person is told another copy is busy") }
+        flock(fd, LOCK_UN)
+        close(fd)
+        do { try second.save(b) } catch { check(false, "save after release \(error)") }
     }
 
     static func login() {

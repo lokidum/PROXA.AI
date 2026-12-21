@@ -8,7 +8,15 @@ import Security
 protocol MemoryKeyProvider {
     /// The key, or nil when none exists and `create` is false. Throws when the Keychain cannot be used.
     func key(create: Bool) throws -> SymmetricKey?
-    /// Removes the key. Missing is not an error.
+    /// Every key that may open the file, the primary first, then the one being rotated in. A crash during a
+    /// rotation can leave the file sealed with either, so a read tries both.
+    func candidates() throws -> [SymmetricKey]
+    /// Makes a new key under a second name, replacing any left by an earlier failed rotation. The old key and
+    /// the file are not touched. Throws if it cannot be stored.
+    func createNext() throws -> SymmetricKey
+    /// Makes the rotated-in key the primary and removes the old one. Safe to repeat or to cut short.
+    func promoteNext() throws
+    /// Removes both keys. Missing is not an error.
     func deleteKey() throws
     /// Where the key lives now, in plain words, or nil before one exists or has been read.
     var location: String? { get }
@@ -30,68 +38,106 @@ final class KeychainMemoryKey: MemoryKeyProvider, @unchecked Sendable {
 
     private let service = "co.nunik.proxa.local.memory"
     private let account = "memory-key-v1"
+    private let nextAccount = "memory-key-v1.next"
     private let lock = NSLock()
     private var used: String?
     private var protectionUnavailable = false
 
     var location: String? { lock.lock(); defer { lock.unlock() }; return used }
 
-    private func query(protected: Bool) -> [String: Any] {
+    private func query(protected: Bool, account: String) -> [String: Any] {
         var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: account, kSecAttrSynchronizable as String: false]
         if protected { q[kSecUseDataProtectionKeychain as String] = true }
         return q
     }
 
-    private func read(protected: Bool) throws -> SymmetricKey? {
-        var q = query(protected: protected)
+    private func readData(protected: Bool, account: String) throws -> Data? {
+        var q = query(protected: protected, account: account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &item)
         if status == errSecSuccess {
             guard let data = item as? Data, data.count == 32 else { throw MemoryKeyFailure.malformed }
-            used = protected ? Self.dataProtectionName : Self.loginName
-            return SymmetricKey(data: data)
+            if account == self.account { used = protected ? Self.dataProtectionName : Self.loginName }
+            return data
         }
         if status == errSecItemNotFound { return nil }
         if protected && status == errSecMissingEntitlement { protectionUnavailable = true; return nil }
         throw MemoryKeyFailure.unavailable(status)
     }
 
-    func key(create: Bool) throws -> SymmetricKey? {
-        lock.lock(); defer { lock.unlock() }
-        if !protectionUnavailable, let found = try read(protected: true) { return found }
-        if let found = try read(protected: false) { return found }
-        guard create else { return nil }
-        let fresh = SymmetricKey(size: .bits256)
-        let bytes = fresh.withUnsafeBytes { Data($0) }
+    private func readAny(account: String) throws -> Data? {
+        if !protectionUnavailable, let found = try readData(protected: true, account: account) { return found }
+        return try readData(protected: false, account: account)
+    }
+
+    private func add(_ bytes: Data, account: String) throws {
         if !protectionUnavailable {
-            var add = query(protected: true)
+            var add = query(protected: true, account: account)
             add[kSecValueData as String] = bytes
             add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             add[kSecAttrLabel as String] = "Proxa memory key"
             let result = SecItemAdd(add as CFDictionary, nil)
-            if result == errSecSuccess { used = Self.dataProtectionName; return fresh }
+            if result == errSecSuccess { if account == self.account { used = Self.dataProtectionName }; return }
             guard result == errSecMissingEntitlement else { throw MemoryKeyFailure.unavailable(result) }
             protectionUnavailable = true
         }
-        var add = query(protected: false)
+        var add = query(protected: false, account: account)
         add[kSecValueData as String] = bytes
         add[kSecAttrLabel as String] = "Proxa memory key"
         let result = SecItemAdd(add as CFDictionary, nil)
         guard result == errSecSuccess else { throw MemoryKeyFailure.unavailable(result) }
-        used = Self.loginName
+        if account == self.account { used = Self.loginName }
+    }
+
+    private func remove(account: String) throws {
+        for protected in [true, false] {
+            let status = SecItemDelete(query(protected: protected, account: account) as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound || (protected && status == errSecMissingEntitlement)
+            else { throw MemoryKeyFailure.unavailable(status) }
+        }
+    }
+
+    func key(create: Bool) throws -> SymmetricKey? {
+        lock.lock(); defer { lock.unlock() }
+        if let found = try readAny(account: account) ?? readAny(account: nextAccount) { return SymmetricKey(data: found) }
+        guard create else { return nil }
+        let fresh = SymmetricKey(size: .bits256)
+        try add(fresh.withUnsafeBytes { Data($0) }, account: account)
         return fresh
+    }
+
+    func candidates() throws -> [SymmetricKey] {
+        lock.lock(); defer { lock.unlock() }
+        var found: [SymmetricKey] = []
+        for name in [account, nextAccount] {
+            if let data = try readAny(account: name) { found.append(SymmetricKey(data: data)) }
+        }
+        return found
+    }
+
+    func createNext() throws -> SymmetricKey {
+        lock.lock(); defer { lock.unlock() }
+        try remove(account: nextAccount)
+        let fresh = SymmetricKey(size: .bits256)
+        try add(fresh.withUnsafeBytes { Data($0) }, account: nextAccount)
+        return fresh
+    }
+
+    func promoteNext() throws {
+        lock.lock(); defer { lock.unlock() }
+        guard let data = try readAny(account: nextAccount) else { return }
+        try remove(account: account)
+        try add(data, account: account)
+        try remove(account: nextAccount)
     }
 
     func deleteKey() throws {
         lock.lock(); defer { lock.unlock() }
-        for protected in [true, false] {
-            let status = SecItemDelete(query(protected: protected) as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound || (protected && status == errSecMissingEntitlement)
-            else { throw MemoryKeyFailure.unavailable(status) }
-        }
+        try remove(account: account)
+        try remove(account: nextAccount)
         used = nil
     }
 }
@@ -113,7 +159,11 @@ final class MemoryStore: @unchecked Sendable {
         case newer(Int)
     }
 
-    enum Failure: Error, Equatable { case unavailable, unreadable, newer, invalid, io }
+    enum Failure: Error, Equatable { case unavailable, unreadable, newer, invalid, io, busy }
+
+    /// Test seam: called between the steps of a key rotation. Throwing stands in for a crash or a failure at that point.
+    enum Step { case nextKeyCreated, meetingsRemoved, staged, committed, promoted }
+    var stepHook: ((Step) throws -> Void)?
 
     let directory: URL
     private let keys: MemoryKeyProvider
@@ -161,19 +211,19 @@ final class MemoryStore: @unchecked Sendable {
         case .newer(let version): return .newer(version)
         case .supported(let found): body = found
         }
-        let key: SymmetricKey
-        do {
-            guard let found = try keys.key(create: false) else { return .failed(.unreadable) }
-            key = found
-        } catch { return .failed(.unavailable) }
-        guard let box = try? AES.GCM.SealedBox(combined: body),
-              let plain = try? AES.GCM.open(box, using: key, authenticating: MemoryFileHeader.current + Self.context)
-        else { return .failed(.unreadable) }
-        switch MemoryCodec.decode(plain) {
-        case .memory(let snapshot): return .memory(snapshot)
-        case .newerVersion(let version): return .newer(version)
-        case .invalid: return .failed(.unreadable)
+        let candidates: [SymmetricKey]
+        do { candidates = try keys.candidates() } catch { return .failed(.unavailable) }
+        for key in candidates {
+            guard let box = try? AES.GCM.SealedBox(combined: body),
+                  let plain = try? AES.GCM.open(box, using: key, authenticating: MemoryFileHeader.current + Self.context)
+            else { continue }
+            switch MemoryCodec.decode(plain) {
+            case .memory(let snapshot): return .memory(snapshot)
+            case .newerVersion(let version): return .newer(version)
+            case .invalid: return .failed(.unreadable)
+            }
         }
+        return .failed(.unreadable)
     }
 
     var status: Status {
@@ -191,6 +241,21 @@ final class MemoryStore: @unchecked Sendable {
         }
     }
 
+    /// The status and the content from one read and one decryption. For callers that need both.
+    func inspect() -> (status: Status, snapshot: MemorySnapshot) {
+        lock.lock(); defer { lock.unlock() }
+        if let problem = folderProblem() { return (.unavailable(reason: problem), .empty) }
+        switch read() {
+        case .none:
+            do { _ = try keys.key(create: false); return (.available(exists: false), .empty) }
+            catch { return (.unavailable(reason: "The Keychain cannot be used."), .empty) }
+        case .memory(let snapshot): return (.available(exists: true), snapshot)
+        case .newer(let version): return (.newer(version), .empty)
+        case .failed(.unavailable): return (.unavailable(reason: "The Keychain cannot be used."), .empty)
+        case .failed: return (.unreadable, .empty)
+        }
+    }
+
     /// What is remembered. Empty when nothing is saved or the store cannot be read. Check `status`
     /// to tell those apart.
     func load() -> MemorySnapshot {
@@ -202,7 +267,31 @@ final class MemoryStore: @unchecked Sendable {
     /// Replaces the stored memory. Refuses rather than overwrite a file it cannot read.
     func save(_ snapshot: MemorySnapshot) throws {
         lock.lock(); defer { lock.unlock() }
-        try writeLocked(snapshot)
+        try withFileLock { try writeLocked(snapshot) }
+    }
+
+    /// The lock that keeps two running copies of Proxa from writing at once. A file next to the memory folder,
+    /// held with `flock` around every read, change and write. Waits a few seconds, then gives up with `busy`.
+    private var lockPath: String { directory.deletingLastPathComponent().appendingPathComponent(".memory.lock").path }
+
+    private func withFileLock<T>(_ body: () throws -> T) throws -> T {
+        let parent = directory.deletingLastPathComponent()
+        var info = stat()
+        if lstat(parent.path, &info) != 0 {
+            do { try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }
+            catch { throw Failure.io }
+        }
+        let fd = open(lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw Failure.io }
+        defer { close(fd) }
+        var waited = 0
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK, waited < 60 else { throw Failure.busy }
+            usleep(50_000)
+            waited += 1
+        }
+        defer { flock(fd, LOCK_UN) }
+        return try body()
     }
 
     private func writeLocked(_ snapshot: MemorySnapshot) throws {
@@ -228,16 +317,18 @@ final class MemoryStore: @unchecked Sendable {
     func update(_ change: (inout MemorySnapshot) -> Void) throws -> MemorySnapshot {
         lock.lock(); defer { lock.unlock() }
         guard folderProblem() == nil else { throw Failure.unavailable }
-        var snapshot: MemorySnapshot
-        switch read() {
-        case .none: snapshot = .empty
-        case .memory(let found): snapshot = found
-        case .newer: throw Failure.newer
-        case .failed(let failure): throw failure
+        return try withFileLock {
+            var snapshot: MemorySnapshot
+            switch read() {
+            case .none: snapshot = .empty
+            case .memory(let found): snapshot = found
+            case .newer: throw Failure.newer
+            case .failed(let failure): throw failure
+            }
+            change(&snapshot)
+            try writeLocked(snapshot)
+            return snapshot
         }
-        change(&snapshot)
-        try writeLocked(snapshot)
-        return snapshot
     }
 
     // MARK: Saved meetings (their own kind, never plain files)
@@ -255,14 +346,14 @@ final class MemoryStore: @unchecked Sendable {
         case .newer(let version): return .newer(version)
         case .supported(let found): body = found
         }
-        let key: SymmetricKey
-        do {
-            guard let found = try keys.key(create: false) else { return .failed(.unreadable) }
-            key = found
-        } catch { return .failed(.unavailable) }
-        guard let box = try? AES.GCM.SealedBox(combined: body),
-              let plain = try? AES.GCM.open(box, using: key, authenticating: MeetingFileHeader.current + Self.meetingsContext)
-        else { return .failed(.unreadable) }
+        let candidates: [SymmetricKey]
+        do { candidates = try keys.candidates() } catch { return .failed(.unavailable) }
+        guard let box = try? AES.GCM.SealedBox(combined: body) else { return .failed(.unreadable) }
+        var opened: Data?
+        for key in candidates {
+            if let plain = try? AES.GCM.open(box, using: key, authenticating: MeetingFileHeader.current + Self.meetingsContext) { opened = plain; break }
+        }
+        guard let plain = opened else { return .failed(.unreadable) }
         switch MeetingArchiveCodec.decode(plain) {
         case .archive(let archive): return .archive(archive)
         case .newerVersion(let version): return .newer(version)
@@ -305,25 +396,28 @@ final class MemoryStore: @unchecked Sendable {
     func updateMeetings(_ change: (inout MeetingArchive) throws -> Void) throws -> MeetingArchive {
         lock.lock(); defer { lock.unlock() }
         guard folderProblem() == nil else { throw Failure.unavailable }
-        var archive: MeetingArchive
-        switch readMeetings() {
-        case .none: archive = .empty
-        case .archive(let found): archive = found
-        case .newer: throw Failure.newer
-        case .failed(let failure): throw failure
+        // The same cross-process lock as the memory file, so two copies cannot interleave on either.
+        return try withFileLock {
+            var archive: MeetingArchive
+            switch readMeetings() {
+            case .none: archive = .empty
+            case .archive(let found): archive = found
+            case .newer: throw Failure.newer
+            case .failed(let failure): throw failure
+            }
+            try change(&archive)
+            guard let plain = MeetingArchiveCodec.encode(archive) else { throw Failure.invalid }
+            let key: SymmetricKey
+            do {
+                guard let made = try keys.key(create: true) else { throw Failure.unavailable }
+                key = made
+            } catch { throw Failure.unavailable }
+            let header = MeetingFileHeader.current
+            guard let sealed = try? AES.GCM.seal(plain, using: key, authenticating: header + Self.meetingsContext).combined
+            else { throw Failure.io }
+            try write(header + sealed, to: meetingsFile)
+            return archive
         }
-        try change(&archive)
-        guard let plain = MeetingArchiveCodec.encode(archive) else { throw Failure.invalid }
-        let key: SymmetricKey
-        do {
-            guard let made = try keys.key(create: true) else { throw Failure.unavailable }
-            key = made
-        } catch { throw Failure.unavailable }
-        let header = MeetingFileHeader.current
-        guard let sealed = try? AES.GCM.seal(plain, using: key, authenticating: header + Self.meetingsContext).combined
-        else { throw Failure.io }
-        try write(header + sealed, to: meetingsFile)
-        return archive
     }
 
     /// Readable JSON of everything remembered. Not encrypted. Never contains the key.
@@ -348,11 +442,80 @@ final class MemoryStore: @unchecked Sendable {
         do { try handle.write(contentsOf: data); try handle.synchronize() } catch { throw Failure.io }
     }
 
-    /// Forget everything in this store: deletes the memory file and the saved meetings file, any stale temporary files, then the key. Works even
-    /// when the file cannot be read. It does not touch saved spellings or activity history.
-    func forgetAll() throws {
+    /// Forget everything in this store: deletes the memory file, the saved meetings file, any stale temporary files, then the key. Works even
+    /// when the file cannot be read. Saved spellings live in this file too. With `keepingSpellings` they are
+    /// read first and the file is replaced by one holding only them, sealed with a new key. The order makes it
+    /// safe to fail or crash at any point: the new key is stored under a second name first, the new file is
+    /// written, flushed and renamed over the old one in one atomic step, and only then is the old key removed
+    /// and the new one made the primary. Reads try both keys. Before the rename nothing has been destroyed, and
+    /// after it the file is the new one. If the spellings cannot be read, nothing is deleted and the call
+    /// fails. Saved meetings are always forgotten with the memory file, never kept: with `keepingSpellings` the meetings file is deleted after the new key exists and before the new memory file is swapped in, so no file is ever left sealed with a key that has gone. Activity history is not in this file.
+    func forgetAll(keepingSpellings keep: Bool = false) throws {
         lock.lock(); defer { lock.unlock() }
+        var kept: [MemorySnapshot.Spelling] = []
+        let present = FileManager.default.fileExists(atPath: file.path)
+        if keep && present {
+            switch read() {
+            case .none: break
+            case .memory(let snapshot): kept = snapshot.vocabulary
+            case .newer: throw Failure.newer
+            case .failed(let failure): throw failure
+            }
+        }
+        if folderProblem() == nil, FileManager.default.fileExists(atPath: directory.path) {
+            try withFileLock { try forgetLocked(keeping: kept) }
+        } else {
+            try forgetLocked(keeping: kept)
+        }
+    }
+
+    /// A forget that stopped after the swap but before the key was promoted leaves the file sealed with the
+    /// second key. Promote it before starting another rotation, which would replace it. Does nothing when the
+    /// primary key opens the file.
+    private func settleLeftoverKey() throws {
+        guard let all = try? keys.candidates(), all.count == 2,
+              let data = try? Data(contentsOf: file), case .supported(let body) = MemoryFileHeader.parse(data),
+              let box = try? AES.GCM.SealedBox(combined: body) else { return }
+        let aad = MemoryFileHeader.current + Self.context
+        if (try? AES.GCM.open(box, using: all[0], authenticating: aad)) != nil { return }
+        guard (try? AES.GCM.open(box, using: all[1], authenticating: aad)) != nil else { return }
+        do { try keys.promoteNext() } catch { throw Failure.unavailable }
+    }
+
+    private func forgetLocked(keeping kept: [MemorySnapshot.Spelling]) throws {
         let files = FileManager.default
+        if !kept.isEmpty {
+            var snapshot = MemorySnapshot()
+            snapshot.vocabulary = kept
+            guard let plain = MemoryCodec.encode(snapshot) else { throw Failure.invalid }
+            try settleLeftoverKey()
+            let fresh: SymmetricKey
+            do { fresh = try keys.createNext() } catch { throw Failure.unavailable }
+            try stepHook?(.nextKeyCreated)
+            // The saved meetings are always forgotten, and they are sealed with the old key, which is about to
+            // go. Remove them now, before the swap, so a stop at any later step cannot leave a meetings file
+            // that nothing can open. If this fails nothing else has been touched.
+            if files.fileExists(atPath: meetingsFile.path) {
+                do { try files.removeItem(at: meetingsFile) } catch { throw Failure.io }
+            }
+            try stepHook?(.meetingsRemoved)
+            guard let sealed = try? AES.GCM.seal(plain, using: fresh, authenticating: MemoryFileHeader.current + Self.context).combined
+            else { throw Failure.io }
+            let staged = try stage(MemoryFileHeader.current + sealed)
+            do {
+                try stepHook?(.staged)
+                try commit(staged)
+            } catch { unlink(staged.path); throw error }
+            try stepHook?(.committed)
+            // The file is now the new one and opens with the new key. Moving the key to its usual name is
+            // tidiness: if it fails the file is still readable through the second name.
+            try? keys.promoteNext()
+            try stepHook?(.promoted)
+            for name in (try? files.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasPrefix(Self.temporaryPrefix) {
+                try? files.removeItem(at: directory.appendingPathComponent(name))
+            }
+            return
+        }
         for target in [file, meetingsFile] where files.fileExists(atPath: target.path) {
             do { try files.removeItem(at: target) } catch { throw Failure.io }
         }
@@ -365,6 +528,12 @@ final class MemoryStore: @unchecked Sendable {
     private func write(_ bytes: Data) throws { try write(bytes, to: file) }
 
     private func write(_ bytes: Data, to target: URL) throws {
+        let temporary = try stage(bytes)
+        do { try commit(temporary, to: target) } catch { unlink(temporary.path); throw error }
+    }
+
+    /// Writes the bytes to a new private temporary file in the memory folder and flushes it fully to disk.
+    private func stage(_ bytes: Data) throws -> URL {
         let files = FileManager.default
         guard directory.isFileURL, !directory.path.utf8.contains(0) else { throw Failure.io }
         var probe = stat()
@@ -379,10 +548,18 @@ final class MemoryStore: @unchecked Sendable {
         let temporary = directory.appendingPathComponent(Self.temporaryPrefix + UUID().uuidString)
         let out = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard out >= 0 else { throw Failure.io }
-        defer { close(out); unlink(temporary.path) }
+        defer { close(out) }
         let handle = FileHandle(fileDescriptor: out, closeOnDealloc: false)
-        do { try handle.write(contentsOf: bytes); try handle.synchronize() } catch { throw Failure.io }
-        guard rename(temporary.path, target.path) == 0 else { throw Failure.io }
+        do { try handle.write(contentsOf: bytes) } catch { unlink(temporary.path); throw Failure.io }
+        durableSync(out)
+        return temporary
+    }
+
+    /// One atomic rename over the memory file, then a flush of the folder so the rename itself survives a power cut.
+    private func commit(_ temporary: URL, to target: URL? = nil) throws {
+        guard rename(temporary.path, (target ?? file).path) == 0 else { throw Failure.io }
+        let dir = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        if dir >= 0 { durableSync(dir); close(dir) }
     }
 }
 
@@ -395,6 +572,37 @@ enum Memory {
         return MemoryStore(directory: support.appendingPathComponent("co.nunik.proxa.local", isDirectory: true)
             .appendingPathComponent("memory", isDirectory: true), keys: KeychainMemoryKey())
     }()
+}
+
+/// The saved spellings, kept in the memory store's `vocabulary` list. Reads and writes are one transaction
+/// each through `MemoryStore.update`, so a failed write leaves the stored spellings as they were. Nothing here
+/// ever writes plain text: when the Keychain or the file cannot be used the spellings are unavailable.
+struct MemorySpellingStore: SpellingStoring {
+    let memory: MemoryStore
+
+    func load() -> Result<[MemorySnapshot.Spelling], SpellingStoreFailure> {
+        let read = memory.inspect()
+        switch read.status {
+        case .available: return .success(read.snapshot.vocabulary)
+        case .unavailable: return .failure(.unavailable)
+        case .unreadable: return .failure(.unreadable)
+        case .newer: return .failure(.newer)
+        }
+    }
+
+    func update(_ change: (inout [MemorySnapshot.Spelling]) -> Void) throws {
+        do { try memory.update { snapshot in change(&snapshot.vocabulary) } }
+        catch let failure as MemoryStore.Failure {
+            switch failure {
+            case .unavailable: throw SpellingStoreFailure.unavailable
+            case .unreadable: throw SpellingStoreFailure.unreadable
+            case .newer: throw SpellingStoreFailure.newer
+            case .invalid: throw SpellingStoreFailure.invalid
+            case .io: throw SpellingStoreFailure.io
+            case .busy: throw SpellingStoreFailure.busy
+            }
+        }
+    }
 }
 
 /// Routines through the memory store. Saving is always the person's choice (see `RoutineSaveOffer`).

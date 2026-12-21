@@ -361,7 +361,7 @@ enum MeetingSaveWording {
 
 /// Why a save did not happen. Nothing is written in any of these cases, and never as plain text.
 enum MeetingSaveRefusal: Equatable, Sendable {
-    case nothingToSave, storeOff, keyUnavailable, unreadable, newerFormat, full, invalid, writeFailed
+    case nothingToSave, storeOff, keyUnavailable, unreadable, newerFormat, full, invalid, writeFailed, busy
 
     var message: String {
         switch self {
@@ -373,6 +373,7 @@ enum MeetingSaveRefusal: Equatable, Sendable {
         case .full: return "Not saved. \(MeetingArchive.maxMeetings) meetings are already saved. Delete one first."
         case .invalid: return "Not saved. This meeting cannot be stored as it is."
         case .writeFailed: return "Not saved. The file could not be written. Nothing was kept."
+        case .busy: return "Not saved. Another copy of Proxa is using the saved meetings. Try again in a moment. Nothing was changed."
         }
     }
 }

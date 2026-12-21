@@ -72,7 +72,7 @@ struct MemoryCorrectionSink: CorrectionSink {
             switch target {
             case .memoryFile:
                 guard let store = Memory.shared else { wordError("Memory is off in this launch."); results.append((target, false)); continue }
-                results.append((target, (try? store.forgetAll()) != nil))
+                results.append((target, (try? store.forgetAll(keepingSpellings: !options.spellings)) != nil))
             case .spellings:
                 results.append((target, forgetSavedSpellings()))
             case .history:
@@ -91,13 +91,14 @@ struct MemoryCorrectionSink: CorrectionSink {
         openWords()
     }
 
-    /// Removes the saved spellings from this Mac and from the open session, keeping any temporary ones.
+    /// Removes the saved spellings from this Mac (the encrypted store and any old plain file) and from the open
+    /// session, keeping any temporary ones. The memory file itself was already deleted just before this.
     private func forgetSavedSpellings() -> Bool {
         var kept = Vocabulary()
         for entry in model.vocabulary.entries where !entry.saved { _ = kept.put(entry) }
-        guard let wordStore else { return false }
-        do { try wordStore.save(kept) } catch { return false }
+        guard let spellings, spellings.forgetSaved() else { return false }
         model.vocabulary = kept
+        model.spellingNotice = ""
         return true
     }
 }

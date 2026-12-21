@@ -137,7 +137,10 @@ private func checkForgetOptions() {
     check(ForgetEverything.detail(both).contains("saved spellings") && ForgetEverything.detail(both).contains("activity history"), "ticked boxes name both")
     check(ForgetEverything.spellingsLabel == "Also delete my saved spellings", "spellings label")
     check(ForgetEverything.historyLabel == "Also delete the seven-day activity history", "history label")
-    check(ForgetEverything.notice([(.memoryFile, true)]) == "Everything in the memory file and every saved meeting was forgotten.", "memory only notice names saved meetings")
+    check(ForgetEverything.notice([(.memoryFile, true)]).contains("every saved meeting"), "memory only notice names saved meetings")
+    check(ForgetEverything.notice([(.memoryFile, true)]).hasSuffix("Your saved spellings were kept."), "memory only notice says the spellings were kept")
+    check(ForgetEverything.notice([(.memoryFile, true), (.history, true)]).hasSuffix("Your saved spellings were kept."), "a kept spellings note when history goes")
+    check(ForgetEverything.detail(.init(spellings: false, history: true)).contains("Saved meetings are still deleted"), "the card says meetings go even when spellings are kept")
     for options in [both, .init(spellings: false, history: false)] {
         check(ForgetEverything.detail(options).contains("saved meeting"), "the card says saved meetings go with the memory file")
     }

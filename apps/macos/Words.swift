@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum WordProposal {
     case put(Vocabulary.Entry), remove(Vocabulary.Entry), erase
@@ -47,7 +49,7 @@ struct ActivityItem: Identifiable {
         case .teach(let entry):
             let old = model.vocabulary.lookup(entry.heard)
             guard old != nil || model.vocabulary.entries.count < 100 else { wordError("Remove a spelling before adding another."); return }
-            let scope = entry.saved ? "Save as plain text on this Mac for spoken drafts." : "Spoken drafts until Proxa quits."
+            let scope = entry.saved ? "Save in Proxa’s encrypted store on this Mac for spoken drafts." : "Spoken drafts until Proxa quits."
             let previous = old.map { "Replaces “\($0.spelling)”" + ($0.saved && !entry.saved ? " and removes the saved copy." : ".") } ?? ""
             ask(.init(action:.word(.put(entry)),title:entry.saved ? "Save this spelling?" : "Use this spelling?",
                       detail:"\(entry.heard)  →  \(entry.spelling)\n\(scope)\n\(previous)",symbol:"textformat",confirm:entry.saved ? "Save" : "Use"))
@@ -76,6 +78,89 @@ struct ActivityItem: Identifiable {
             }
             ask(.init(action:.word(.correct(last,revised,model.revision)),title:"Change the last phrase?",
                       detail:"Original\n\(last)\n\nReplacement\n\(revised)",symbol:"pencil",confirm:"Change"))
+        }
+    }
+
+    /// Tells the store which saved spellings just changed a phrase. At most one write a day for each.
+    func noteSpellingsUsed(source:String, result:String?) {
+        guard let spellings, spellings.mode == .ready, let result, result != source else { return }
+        let used = model.vocabulary.entries.filter { entry in
+            guard entry.saved else { return false }
+            var rule = Vocabulary()
+            rule.put(entry)
+            return rule.applying(to:source) != source
+        }
+        spellings.noteUsed(used)
+    }
+
+    /// The first load has finished: the stored spellings join any temporary ones made in the meantime.
+    func publishSpellings(_ entries:[Vocabulary.Entry], notice:String) {
+        var rebuilt = Vocabulary()
+        for entry in entries where entry.saved { rebuilt.put(entry) }
+        for entry in model.vocabulary.entries where !entry.saved { rebuilt.put(entry) }
+        for entry in entries where !entry.saved && rebuilt.lookup(entry.heard) == nil { rebuilt.put(entry) }
+        model.vocabulary = rebuilt
+        model.spellingNotice = notice
+    }
+
+    /// When the app becomes active, reads the store again so another copy's changes show. Off the main thread.
+    func refreshSpellings() {
+        guard let spellings, spellings.mode == .ready, !model.practice else { return }
+        Task.detached(priority:.utility) { [weak self] in
+            guard let saved = spellings.reload() else { return }
+            await MainActor.run {
+                guard let self else { return }
+                var rebuilt = Vocabulary()
+                for entry in saved { rebuilt.put(entry) }
+                for entry in self.model.vocabulary.entries where !entry.saved { rebuilt.put(entry) }
+                if rebuilt.entries != self.model.vocabulary.entries { self.model.vocabulary = rebuilt }
+            }
+        }
+    }
+
+    /// Rebuilds the open dictionary from the store after an import: saved entries first, then the temporary ones.
+    private func reloadSavedSpellings() {
+        var rebuilt = Vocabulary()
+        for entry in spellings?.savedEntries() ?? [] { rebuilt.put(entry) }
+        for entry in model.vocabulary.entries where !entry.saved { rebuilt.put(entry) }
+        model.vocabulary = rebuilt
+    }
+
+    /// "Export my spellings". The person picks the place. The file is plain text and is not encrypted.
+    func exportSpellings() {
+        guard !model.practice else { return }
+        guard let data = spellings?.exportData() else { model.wordNotice = "Saved spellings cannot be read right now. Nothing was exported."; return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Proxa spellings.json"
+        panel.allowedContentTypes = [UTType.json]
+        panel.message = "This file is plain text and is not encrypted. Save it somewhere private."
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url else { model.wordNotice = "Export cancelled. Nothing was written."; return }
+        model.wordNotice = (try? MemoryStore.writeExport(data, to:url)) == nil
+            ? "The file could not be saved."
+            : "Exported. The file is plain text and is not encrypted."
+    }
+
+    /// "Import". The person picks a spellings file, such as one exported earlier. Clashing words take the
+    /// imported spelling. Nothing is imported if the file has any entry Proxa cannot use.
+    func importSpellings() {
+        guard !model.practice, !model.guided else { return }
+        guard let spellings else { model.wordNotice = "Storage unavailable. Nothing was imported."; return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Choose a spellings file. Proxa reads it and adds its spellings to your dictionary."
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let size = (try? url.resourceValues(forKeys:[.fileSizeKey]))?.fileSize, size <= SpellingFile.byteLimit,
+              let data = try? Data(contentsOf:url) else { model.wordNotice = "The file could not be read. Nothing was imported."; return }
+        switch spellings.importData(data) {
+        case .refused(let words): model.wordNotice = words
+        case .imported(let report):
+            reloadSavedSpellings()
+            model.wordNotice = SpellingService.importWords(report)
+            note(.taught)
         }
     }
 
@@ -118,9 +203,16 @@ struct ActivityItem: Identifiable {
             return
         }
         if updated.entries.filter(\.saved) != model.vocabulary.entries.filter(\.saved) {
-            guard let wordStore else { wordError("Storage unavailable. Changes were not saved."); return }
-            do { try wordStore.save(updated) }
-            catch { wordError("Couldn’t update the local file. No changes made."); return }
+            guard let spellings else { wordError("Storage unavailable. Changes were not saved."); return }
+            do {
+                let stored = try spellings.save(updated)
+                // The store may hold other copies' changes too, so what it returns is what is shown.
+                var rebuilt = Vocabulary()
+                for entry in stored { rebuilt.put(entry) }
+                for entry in updated.entries where !entry.saved { rebuilt.put(entry) }
+                updated = rebuilt
+            }
+            catch { wordError((error as? SpellingRefusal)?.words ?? SpellingRefusal.notSaved.words); return }
         }
         model.vocabulary = updated
         model.wordSource = ""
@@ -163,7 +255,7 @@ struct ActivityItem: Identifiable {
         if entry == nil && (!model.wordSource.isEmpty || !model.wordSpelling.isEmpty) {
             return "Use letters and spaces in Heard. Write needs a letter. Limit each field to 80 characters."
         }
-        return model.keepWord ? "Stored locally as plain text. Avoid private details." : "Temporary spellings disappear when you quit."
+        return model.keepWord ? "Saved in Proxa’s encrypted store on this Mac." : "Temporary spellings disappear when you quit."
     }
     private var label:String { history ? "History" : "Dictionary" }
     @Environment(\.colorScheme) private var scheme
@@ -209,10 +301,19 @@ struct ActivityItem: Identifiable {
         }
         Text(explanation)
             .font(.callout).foregroundStyle(palette.textPrimary).fixedSize(horizontal:false,vertical:true)
+        if !model.spellingNotice.isEmpty {
+            Text(model.spellingNotice).font(.callout).foregroundStyle(palette.textPrimary).fixedSize(horizontal:false,vertical:true)
+        }
         Divider()
         HStack {
             Text("Spellings · \(model.vocabulary.entries.count)").font(.headline)
             Spacer()
+            Button { owner.importSpellings() } label: { Text("Import").padding(.horizontal,12).frame(minHeight:44).contentShape(.rect) }
+                .buttonStyle(PanelActionStyle(.quiet)).disabled(model.practice)
+                .accessibilityHint("Adds spellings from a file you choose.")
+            Button { owner.exportSpellings() } label: { Text("Export my spellings").padding(.horizontal,12).frame(minHeight:44).contentShape(.rect) }
+                .buttonStyle(PanelActionStyle(.quiet)).disabled(model.practice || model.vocabulary.entries.filter(\.saved).isEmpty)
+                .accessibilityHint("Saves a plain text file you choose the place for. It is not encrypted.")
             if !model.vocabulary.entries.isEmpty {
                 Button {
                     owner.ask(.init(action:.word(.erase),title:"Clear all spellings?",detail:"Remove all saved and temporary spellings from this Mac.",symbol:"trash",confirm:"Clear all"))

@@ -520,5 +520,11 @@ private final class SmokeKeys: MemoryKeyProvider, @unchecked Sendable {
         if stored == nil && create { stored = SymmetricKey(size:.bits256) }
         return stored
     }
+    func candidates() throws -> [SymmetricKey] {
+        if broken { throw MemoryKeyFailure.unavailable(-1) }
+        return stored.map { [$0] } ?? []
+    }
+    func createNext() throws -> SymmetricKey { throw MemoryKeyFailure.unavailable(-2) }
+    func promoteNext() throws {}
     func deleteKey() throws { stored = nil }
 }

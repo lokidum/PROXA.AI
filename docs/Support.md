@@ -137,9 +137,15 @@ From the code, not from intent.
 - **Saving audio or identifying speakers.** No audio file is written. Lines are labelled You and Others only (microphone and call audio). Proxa does not tell apart the people inside Others, and has no diarisation.
 - **Doing more than Stop allows.** "Proxa stop", the X button and Option Escape always cancel pending work. A press already sent to another app cannot be recalled.
 
+## Saved spellings
+
+- **Where they are.** In Proxa's encrypted memory file on this Mac, not in a plain file. The Dictionary lists them with add, edit and remove, **Export my spellings** (a plain text file you choose the place for) and **Import**.
+- **After an update.** The first launch moves your spellings from the old `vocabulary.json` into the encrypted file, checks them and removes the plain file. If the move cannot finish, Settings and the Dictionary say so once: your old file is left as it is and read only, and changes are refused until the move can finish. If the Keychain is locked or access is denied, saved spellings are unavailable for that session and temporary ones still work.
+- **Going back.** An older Proxa that shares the data folder will see an empty dictionary after the move. Back up `~/Library/Application Support/co.nunik.proxa.local` before the first launch of a new build, or use **Export my spellings** first.
+
 ## Known gaps in this document's sources
 
-- `docs/Security.md` section 4.7 now lists what is stored: the encrypted memory file, plain `vocabulary.json` for saved spellings, and seven days of activity labels in preferences. Earlier wording said the encrypted file was the only thing stored. Saved spellings are not encrypted, and the spoken Forget everything card removes them only when its box is ticked (open storage item in `docs/Security.md` section 5).
+- `docs/Security.md` section 4.7 now lists what is stored: the encrypted memory file (which now also holds saved spellings), the legacy plain `vocabulary.json` that the first launch of the new build moves and removes, and seven days of activity labels in preferences. Earlier wording said the encrypted file was the only thing stored. The Forget everything card removes saved spellings only when its box is ticked.
 - `docs/ManualTests.md` still names Safari in several agent trials (Planner items 1, 3, 8, 9 and the Press line of item 10). The code refuses Safari for the agent (`SnapshotReader.privateBundles`), so use Finder or TextEdit for those.
 - `proxa.dictation.insert` is connected (`apps/macos/DictationInsertFlow.swift`) and is Experimental. It has never been run live.
 - `proxa.dictation.email` (“Email by voice”) is connected (`apps/macos/EmailComposeFlow.swift`) and is Experimental. “Proxa, email Sam that Thursday works” opens a filled in email in your default mail app (Mail, or Gmail in Chrome only if Chrome handles mailto: links) after you click Open in Mail on a review card, and never sends. Contacts is read only if you click Allow Contacts access in Settings. “Reply saying” is understood but not carried out. It has never been run live.

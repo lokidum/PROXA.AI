@@ -14,6 +14,7 @@ struct MeetingVault: Sendable {
         case .newer: return .newerFormat
         case .invalid: return .invalid
         case .io: return .writeFailed
+        case .busy: return .busy
         case nil: return error is VaultFull ? .full : .invalid
         }
     }

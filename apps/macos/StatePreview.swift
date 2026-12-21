@@ -367,7 +367,7 @@ import SwiftUI
         showMatch(search,index:1)
         _ = capture(card,"search")
         stop()
-        precondition(historyStore == nil && wordStore == nil)
+        precondition(historyStore == nil && spellings == nil)
         openWords()
         _ = capture(card,"words-empty")
         model.wordSource = "42"

@@ -18,7 +18,7 @@ struct MemorySummary: Equatable {
             return .init(text: "Saved memory uses format \(version), written by a newer Proxa. It is left alone. Update Proxa to read it.")
         case .available:
             let m = store.load()
-            return .init(text: "\(m.snippets.count) snippets, \(m.routines.count) routines, \(m.corrections.count) app corrections and \(m.preferences.count) preferences, in one encrypted file on this Mac. Routines keep control names but never the text of rows, links or items. Drafts and dictation are never stored. \(meetingsLine(store))",
+            return .init(text: "\(m.vocabulary.count) saved spellings, \(m.snippets.count) snippets, \(m.routines.count) routines, \(m.corrections.count) app corrections and \(m.preferences.count) preferences, in one encrypted file on this Mac. Routines keep control names but never the text of rows, links or items. Drafts and dictation are never stored. \(meetingsLine(store))",
                          keyLocation: store.keyLocation, canForget: true)
         }
     }
@@ -67,6 +67,8 @@ extension MemorySummary {
 @MainActor struct AlwaysOnSettings: View {
     /// Shows the same card as "Proxa, forget everything", with its two options. Returns false if it could not.
     var onForget: () -> Bool = { false }
+    /// The one plain line about saved spellings (the move not finished, or the store unavailable), or empty.
+    var spellingNotice = ""
     @Environment(\.colorScheme) private var scheme
     private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     @StateObject private var model = AlwaysOnModel()
@@ -94,9 +96,12 @@ extension MemorySummary {
             .accessibilityHint("Saved meetings older than this are deleted when Proxa opens and once a day.")
             Text("Applies only to meetings you choose to save. Changing it to a shorter time deletes older saved meetings at the next check.")
                 .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            Text("Saved spellings (Dictionary) and activity history are kept separately and are not changed by anything here.")
+            Text("Saved spellings (the Dictionary) are in the same encrypted memory file. The activity history is kept separately and is not changed by anything here.")
                 .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            Text("An export is plain text and not encrypted. Save it somewhere private.")
+            if !spellingNotice.isEmpty {
+                Text(spellingNotice).font(.callout).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("An export is plain text and not encrypted, and it includes your saved spellings. Save it somewhere private.")
                 .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Export…", action: export)

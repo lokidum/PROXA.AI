@@ -2,21 +2,26 @@ import Foundation
 
 @MainActor extension App {
     func checkWordFlow() {
-        precondition(wordStore == nil)
+        precondition(spellings == nil)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        wordStore = VocabularyStore(directory:folder)
-        defer { try? FileManager.default.removeItem(at:folder); wordStore = nil }
+        func openSpellings() {
+            let service = SpellingService(directory:folder,store:InMemorySpellingStore())
+            _ = service.start()
+            spellings = service
+        }
+        openSpellings()
+        defer { try? FileManager.default.removeItem(at:folder); spellings = nil }
         draft = Draft()
         model.input = ""
         model.practice = true
         run("teach new nick as Nunik",pid:front,fromVoice:true)
         precondition(island.request == nil && model.vocabulary.entries.isEmpty)
         model.practice = false
-        wordStore = nil
+        spellings = nil
         run("save spelling new nick as Nunik",pid:front)
         approve(island.request!.id)
         precondition(model.vocabulary.entries.isEmpty && island.page == .words && island.phase == .idle && model.wordNotice.contains("unavailable"))
-        wordStore = VocabularyStore(directory:folder)
+        openSpellings()
         model.active = true
         model.finishing = true
         voice.execute("teach new nick as Nunik")
@@ -50,10 +55,10 @@ import Foundation
         precondition(draft.text == "new nick Tuesday")
         run("save spelling new nick as Nunik",pid:front)
         approve(island.request!.id)
-        precondition((try? wordStore?.load().entries.count) == 1)
+        precondition(spellings?.savedEntries()?.count == 1)
         run("forget new nick",pid:front)
         approve(island.request!.id)
-        precondition((try? wordStore?.load().entries.count) == 0 && model.vocabulary.entries.isEmpty)
+        precondition(spellings?.savedEntries()?.count == 0 && model.vocabulary.entries.isEmpty)
         for _ in 0..<50 { note(.stopped) }
         precondition(model.activity.count == 40)
         stop()

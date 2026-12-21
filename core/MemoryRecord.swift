@@ -25,6 +25,10 @@ struct MemorySnapshot: Codable, Equatable {
     struct Spelling: Codable, Equatable {
         var heard: String
         var spelling: String
+        /// When the person saved it and when it last corrected a dictated phrase. Whole seconds. Both are
+        /// optional so a record written before they existed still reads.
+        var created: Date?
+        var lastUsed: Date?
     }
     struct Snippet: Codable, Equatable {
         var name: String
@@ -131,14 +135,17 @@ struct MemorySnapshot: Codable, Equatable {
         return true
     }
 
-    @discardableResult mutating func saveSpelling(heard: String, spelling: String) -> Bool {
+    @discardableResult mutating func saveSpelling(heard: String, spelling: String, now: Date? = nil) -> Bool {
         guard let entry = Vocabulary.Entry(heard: heard, spelling: spelling, saved: true) else { return false }
-        let item = Spelling(heard: entry.heard, spelling: entry.spelling)
+        var item = Spelling(heard: entry.heard, spelling: entry.spelling)
         if let at = vocabulary.firstIndex(where: { Vocabulary.Entry(heard: $0.heard, spelling: "x", saved: true)?.id == entry.id }) {
+            item.created = vocabulary[at].created
+            item.lastUsed = vocabulary[at].lastUsed
             vocabulary[at] = item
             return true
         }
         guard vocabulary.count < Self.maxVocabulary else { return false }
+        item.created = now.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) }
         vocabulary.append(item)
         return true
     }

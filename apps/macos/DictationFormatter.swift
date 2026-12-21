@@ -247,9 +247,11 @@ extension FoundationPlanner: DictationRewriter {
             return nil
         }
         let language = (voice.installed ?? Locale.current).language.languageCode?.identifier
-        return DictationPipeline.run(phrase, context: context, vocabulary: DictationVocabulary.step(model.vocabulary),
-                                     rules: DictationRulesFile.loaded.rules, english: language == nil || language == "en",
-                                     keep: dictationKeep)
+        let result = DictationPipeline.run(phrase, context: context, vocabulary: DictationVocabulary.step(model.vocabulary),
+                                           rules: DictationRulesFile.loaded.rules, english: language == nil || language == "en",
+                                           keep: dictationKeep)
+        noteSpellingsUsed(source: phrase, result: DictationVocabulary.apply(model.vocabulary, to: phrase))
+        return result
     }
 
     /// Offers what was said as a wording, through the existing spoken wordings flow.
