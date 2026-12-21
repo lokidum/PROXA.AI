@@ -3,16 +3,24 @@ import AVFoundation
 @MainActor final class ReadAloud {
     private var current: Playback?
     var cancelled: (() -> Void)?
+    /// Called with true when any reading starts and false when the last one ends. The wake listener uses it
+    /// so Proxa's own voice is never taken for its name.
+    static var onSpeech: ((Bool) -> Void)?
+    private static var playing = 0
+    private static func began() { playing += 1; if playing == 1 { onSpeech?(true) } }
+    private static func ended() { playing = max(0, playing - 1); if playing == 0 { onSpeech?(false) } }
 
     func start(_ text: String, teaching: Bool = false, progress: @escaping (Double) -> Void, finished: @escaping () -> Void) {
         stop()
         guard !text.isEmpty else { finished(); return }
         let playback = Playback()
         current = playback
+        Self.began()
         playback.progress = progress
         playback.ended = { [weak self, weak playback] completed in
             guard let self, let playback, self.current === playback else { return }
             self.current = nil
+            Self.ended()
             if completed { finished() } else { self.cancelled?() }
         }
         playback.synth.delegate = playback
@@ -58,6 +66,7 @@ import AVFoundation
     func stop() {
         guard let playback = current else { return }
         current = nil
+        Self.ended()
         playback.progress = nil
         playback.ended = nil
         playback.synth.delegate = nil

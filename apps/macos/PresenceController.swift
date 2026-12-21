@@ -62,6 +62,19 @@ import Observation
 
     var cue: String { PresenceVoice.cue(for: machine) }
 
+    /// The wake listener heard a sleep or wake phrase. Presence is the only thing that applies it, so the shown
+    /// state stays right. False when the voice key is off or the machine refused it.
+    @discardableResult
+    func applyHeardPhrase(_ event: PresenceEvent) -> Bool {
+        guard voiceOn, event == .sleepPhrase || event == .wakePhrase else { return false }
+        let accepted = machine.apply(event).accepted
+        refreshStatusItem?()
+        return accepted
+    }
+
+    /// True while the session is inactive (locked or switched away).
+    var sessionLocked: Bool { locked }
+
     private func reconcile() {
         guard active else { return }
         for event in PresenceBridge.events(for: machine, facts: latest) { machine.apply(event) }
@@ -119,6 +132,7 @@ import Observation
 
     /// Cheap when both keys are off: one early return.
     func syncPresence() {
+        syncWake()
         guard presence.active || presence.displayApplied else { return }
         presence.observe(activity: presenceActivity, secureInput: IsSecureEventInputEnabled())
         presence.refreshStatusItem = { [weak self] in
