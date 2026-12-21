@@ -106,11 +106,16 @@ func checkAgentPlan() {
 
     // App packs: labelled reference data, matched by bundle or host, dropped before controls.
     func appScreen(bundle:String,host:String? = nil,count:Int = 3,wide:Bool = false) -> S {
-        S(app:"App",bundle:bundle,pid:37,window:window,host:host,candidates:(0..<count).map { i in
-            .init(role:.button,label:(wide ? "Control named " + String(repeating:"abcdefgh",count:10) : "Item ") + String(UnicodeScalar(65 + i % 26)!) + String(i),
-                  enabled:true,focused:false,frame:CGRect(x:10,y:10+(i % 20)*20,width:80,height:16),
-                  source:host == nil ? .ax : .web,path:[i])
-        },partial:false,takenAt:start)!
+        let stem:String = wide ? "Control named " + String(repeating:"abcdefgh",count:10) : "Item "
+        let origin:S.Source = host == nil ? .ax : .web
+        var candidates:[S.Element] = []
+        for i in 0..<count {
+            let letter = String(UnicodeScalar(UInt8(65 + i % 26)))
+            let label:String = stem + letter + String(i)
+            let frame = CGRect(x:10,y:10 + (i % 20) * 20,width:80,height:16)
+            candidates.append(S.Element(role:.button,label:label,enabled:true,focused:false,frame:frame,source:origin,path:[i]))
+        }
+        return S(app:"App",bundle:bundle,pid:37,window:window,host:host,candidates:candidates,partial:false,takenAt:start)!
     }
     let finder = AppPacks.builtIn.packs.first { $0.name == "Finder" }!
     let canva = AppPacks.builtIn.packs.first { $0.name == "Canva" }!
