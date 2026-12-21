@@ -112,6 +112,8 @@ enum LocalModelCheck: Equatable {
                 .disabled(!ExperimentalFlags.keys.contains { model.stored[$0] ?? false })
             Divider()
             modelPicker
+            Divider()
+            CloudSettings()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .toggleStyle(.switch)
@@ -177,7 +179,7 @@ enum LocalModelCheck: Equatable {
 
     @ViewBuilder private var modelPicker: some View {
         Text("Local model").font(.headline).accessibilityAddTraits(.isHeader)
-        Text("Proxa tries the Apple on-device model first, then a local Ollama model. Nothing is sent off this Mac: Proxa only talks to 127.0.0.1 on port 11434.")
+        Text("Proxa tries the Apple on-device model first, then a local Ollama model. The local planners send nothing off this Mac: they only talk to 127.0.0.1 on port 11434. The optional cloud planner below is separate and off.")
             .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
         Text("Planner in use: \(model.inUse). Ollama model chosen: \(model.selected).")
             .font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)

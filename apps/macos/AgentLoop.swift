@@ -8,6 +8,8 @@ import Carbon
     static var enabled: Bool { ExperimentalFlags.effective(flag) }
 
     var router = PlannerRouter()
+    /// The optional cloud planner. Nil is never consulted. It is only offered through `router.resolve(cloud:context:)`.
+    var cloud: ClaudePlanner? = ClaudePlanner.app
     /// The last question asked, for 30 seconds, so a spoken answer can follow.
     var followUp = AgentFollowUp()
     /// The last offer to save a finished task as a routine (`proxa.routines`), for 30 seconds.
@@ -35,11 +37,19 @@ import Carbon
         let allowed: @MainActor () -> Bool = { valid() && app.agentLoopAllowed && Self.enabled && !Task.isCancelled }
         let authorised: @MainActor () -> Bool = continues ?
             { AgentContinuity.authorised(context, original: live(), valid: allowed) } : live
-        guard live(), let planner = await router.resolve(), live() else {
+        // "Use Claude for this" only lets the cloud be considered. It never approves anything: each request
+        // still waits for a click on its own preview card.
+        let asked = CloudGate.explicitRequest(in: goal)
+        let cloudContext = CloudContext(explicit: asked.explicit, purpose: .agentPlan, live: {
+            // A private window never yields a snapshot (SnapshotReader refuses it), so none can reach the cloud.
+            CloudLive(meetingLive: app.model.meetingLive, protectedApp: DirectControl.isProtected(context.origin.bundle),
+                      privateWindow: false, authorised: live())
+        })
+        guard live(), let planner = await router.resolve(cloud: cloud, context: cloudContext), live() else {
             if valid() { app.bubble.showRetryCue("No local planner is ready. Try a Drive command") }
             return
         }
-        var goal = goal
+        var goal = asked.goal
         var answer: String?
         var host: String?
         if let joined, let held {

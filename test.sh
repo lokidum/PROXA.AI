@@ -48,4 +48,6 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core
 build.nosync/wake-gate-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/WakeListener.swift tools/WakeListenerCheck.swift -o build.nosync/wake-listener-check
 build.nosync/wake-listener-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/LoopbackHTTP.swift apps/macos/Planner.swift apps/macos/ClaudePlanner.swift tools/CloudPlannerCheck.swift -o build.nosync/cloud-planner-check
+build.nosync/cloud-planner-check
 tools/check-logs.sh

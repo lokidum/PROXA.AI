@@ -16,7 +16,7 @@ private func checkExperimentalTable() {
     let expected = ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide", "proxa.routines",
                     "proxa.guide.loop", "proxa.guide.hints", "proxa.dictation.rewrite", "proxa.meeting.routing",
                     "proxa.presence.display", "proxa.presence.voice",
-                    "proxa.wake.listen", "proxa.memory.learn"]
+                    "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud"]
     check(ExperimentalFlags.keys.count == Set(ExperimentalFlags.keys).count, "every experimental key appears once")
     check(Set(ExperimentalFlags.keys) == Set(expected), "the table holds exactly the known keys")
     check(ExperimentalFlags.acyclic, "dependencies are acyclic")
@@ -28,14 +28,14 @@ private func checkExperimentalTable() {
         check(item.acts == !item.allows.isEmpty, "acting keys name what they allow: \(item.key)")
     }
     let parents: [String: String?] = ["proxa.agent.loop.continue": "proxa.agent.loop", "proxa.agent.act.wide": "proxa.agent.loop",
-                                       "proxa.routines": "proxa.agent.loop", "proxa.guide.hints": "proxa.guide.loop",
+                                       "proxa.routines": "proxa.agent.loop", "proxa.planner.cloud": "proxa.agent.loop", "proxa.guide.hints": "proxa.guide.loop",
                                        "proxa.agent.loop": nil, "proxa.guide.loop": nil, "proxa.dictation.rewrite": nil,
                                        "proxa.meeting.routing": nil, "proxa.presence.display": nil, "proxa.presence.voice": nil]
     for (key, parent) in parents { check(ExperimentalFlags.flag(key)?.parent == parent, "dependency of \(key)") }
     let acting = Set(ExperimentalFlags.actingKeys)
-    check(acting == ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide", "proxa.routines", "proxa.guide.loop"],
+    check(acting == ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide", "proxa.routines", "proxa.guide.loop", "proxa.planner.cloud"],
           "keys that let Proxa act need a confirmation")
-    check(ExperimentalFlags.descendants(of: "proxa.agent.loop").count == 3, "agent has three dependants")
+    check(ExperimentalFlags.descendants(of: "proxa.agent.loop").count == 4, "agent has four dependants")
     check(ExperimentalFlags.descendants(of: "proxa.guide.loop") == ["proxa.guide.hints"], "guide has hints as a dependant")
 }
 

@@ -126,6 +126,24 @@ Needs the trial copy from Setup, the plan loop on, Self Drive running and a pers
     - Does nothing. Ask Proxa to press a control that has no visible effect, such as a Help button that opens nothing. Pass: it says “I pressed it but could not see a change”, does not press it again, and “Proxa, undo” right after says there is no undo rather than moving a window back.
     - Key off. Turn the key off and repeat the press, menu and shortcut requests. Pass: each is refused or asks, exactly as before this change.
 
+## Cloud planner (optional)
+
+Needs a person, a copy built to its own path (never the installed Proxa), the plan loop on, and your own Anthropic API key. An agent has never run any of this. A spoken goal and the names of controls will go to Anthropic during steps 4 to 6, so use a throwaway window with nothing private on screen.
+
+1. Off by default. In Settings, Experimental, "Ask Claude (cloud)" reads Off and is disabled while "Agent" is off. Turn on "Agent", then turn on "Ask Claude (cloud)". Pass: a sheet says your goal and control names leave this Mac, Cancel is the default, Return and Escape leave it Off.
+2. Network silence when off. With the switch off, and again with it on but no key saved, say a goal such as "Proxa, open TextEdit" with Little Snitch, `nettop` or `sudo tcpdump -i any host api.anthropic.com` running. Pass: no connection to api.anthropic.com or any non-local host, with the local planner both ready and stopped.
+3. Key handling. Paste your key in the Cloud planner section and press Save key. Pass: the field empties, the section reads "A key is saved" with a Remove button, the key is never shown again, `defaults read <app id>` shows no key, and Keychain Access shows an item "Proxa cloud planner key". Press Remove. Pass: it says no key is saved and the item is gone. Save it again.
+4. Preview and cancel. Quit Ollama and turn the Apple on-device model off if you can, or say "Proxa, use Claude for this, describe this window". Pass: a card titled "Send to Claude?" lists the goal, the control count and names, earlier steps, the size, the fixed notes and the exact text. Press Return, then Escape on a second try, then close the window on a third. Pass: each sends nothing (confirm with the network monitor) and the loop ends with "I can't do that here".
+5. Click only. Repeat and try to approve with the keyboard (Tab to Send, Space), by saying "click Send" or "Proxa confirm", and by an Accessibility press (Accessibility Inspector, perform AXPress on Send). Pass: none of these sends anything and the card stays up. Then click Send with the mouse. Pass: one connection to api.anthropic.com, the step appears, and any menu or press step still shows its own review card.
+6. Each request. Give a goal that takes two steps. Pass: a new card appears for each model request, showing that step's controls. Say "Proxa stop" while a card is up. Pass: the card closes and nothing is sent.
+7. Redaction. Put an email address, a phone number and a 16 digit number in the goal ("Proxa, use Claude for this, type hello ... jane@example.com 0469 099 049 4111 1111 1111 1111"). Pass: the card shows them as removed and the network monitor shows no clear copy (use `mitmproxy` with your own CA only if you are comfortable with it).
+8. Never switch. Turn on "Never use the cloud", then say "Proxa, use Claude for this, ...". Pass: no card, no connection. Turn it off again.
+9. Excluded places. Start a meeting and say a goal. Pass: no card. Bring a protected app (Terminal, System Settings) to the front. Pass: no card. Open a private browser window. Pass: no card and the loop refuses to read it.
+10. Local first. With Ollama running and no "use Claude" phrase, say a goal. Pass: no card, no connection to api.anthropic.com.
+11. Model id and usage. Set the model id to another valid one, press Save model. Pass: the next card names it. Enter "gpt-5" or "claude opus". Pass: it is refused. After a few sends, the usage line shows requests and tokens, and it resets after quitting Proxa.
+12. Failure. Turn Wi-Fi off, click Send. Pass: the loop ends within 12 seconds and nothing retries (the monitor shows one attempt). Enter a wrong key. Pass: the same, with no key text in any message.
+13. VoiceOver. Pass: the card, its two buttons and the key field read sensibly. Note that the keyboard cannot press Send by design, so record how a VoiceOver user is expected to approve.
+
 ## Settings
 
 Needs a person at the Mac. Use a copy built to its own path, never the installed Proxa, and a scratch preferences domain if you can. Nothing here has been run by an agent.

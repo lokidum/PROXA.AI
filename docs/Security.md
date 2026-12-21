@@ -15,7 +15,7 @@ Every claim below names the file that carries it and the automated check that co
 | The person's trust in Stop | A Stop that does not stop is a safety failure. | `core/AgentPlanLoop.swift`, `apps/macos/Stop.swift` |
 | Build integrity | A tampered build holds all of the above. | `build.sh`, `.github/workflows/mac.yml` |
 
-There is no account, server or telemetry. Nothing is uploaded by Proxa.
+There is no account, server or telemetry. Nothing is uploaded by Proxa unless the person turns on the optional cloud planner (section 4.10), which is off by default.
 
 ## 2. Trust boundaries
 
@@ -27,7 +27,7 @@ There is no account, server or telemetry. Nothing is uploaded by Proxa.
 | Plan loop | Executor | A bound step and a live snapshot | The executor re-derives risk from its own evidence. The model supplies no risk. |
 | Executor | Other apps | Accessibility actions | The only effect path. Single-use permit per step. |
 | Review card | Executor | A click on Continue | The only approval for planned steps. No recognised phrase or model field can select it. |
-| The Mac | The network | Loopback to Ollama, HTTPS GET of fixed publisher manuals | See 4.4. |
+| The Mac | The network | Loopback to Ollama, HTTPS GET of fixed publisher manuals, and only if the person turns it on and clicks Send each time, an HTTPS POST of the goal and control names to the Claude API | See 4.4 and 4.10. |
 | Other local processes of the same user | Proxa | Launch arguments, preferences, the Keychain prompt | Same-user processes are largely outside what Proxa can defend. See 4.6 and 4.7. |
 
 ## 3. Reading this document
@@ -99,7 +99,7 @@ Residual risk: the announcement hole in section 5. The spoken Open and Search co
 
 Data leaves the Mac, by the model path, by a log, or by a side channel.
 
-- Loopback-only model. `LoopbackHTTP` accepts only `http://127.0.0.1:11434/api/...`, no proxy, cookie, cache, credential or redirect, with a size limit (`apps/macos/LoopbackHTTP.swift`). The Ollama planner refuses a model whose tag entry has `remote_host` or `remote_model` (`OllamaPlanner.installed` in `apps/macos/Planner.swift`). The planner router has no cloud adapter. Checks: `AgentLoopCheck.planners()` (loopback, remote host refusal, remote model refusal).
+- Loopback-only model. `LoopbackHTTP` accepts only `http://127.0.0.1:11434/api/...`, no proxy, cookie, cache, credential or redirect, with a size limit (`apps/macos/LoopbackHTTP.swift`). The Ollama planner refuses a model whose tag entry has `remote_host` or `remote_model` (`OllamaPlanner.installed` in `apps/macos/Planner.swift`). The default planner router has no cloud adapter. The optional cloud planner is a separate, off by default path described in 4.10. Checks: `AgentLoopCheck.planners()` (loopback, remote host refusal, remote model refusal).
 - Ollama cloud-tagged models. Ollama sends a model whose name ends in `cloud` to a remote service even when called over loopback. The dictation rewriter refuses any model name containing "cloud" and any remote tag (`apps/macos/DictationFormatter.swift`). The plan loop planner relies on the tag fields alone and has no name check. A person who sets `proxa.planner.ollama` to a cloud-tagged model, with an Ollama build that does not report those tag fields, would send goals and screen text off the Mac. The Apple on-device model is tried first, so this needs that model to be unavailable. Residual risk: moderate and easy to remove, see section 5.
 - Logs. The code base prints only in command-line check modes and inside `#if DEBUG`. `tools/check-logs.sh` enforces that on every `test.sh` run, with a classified allow-list (`tools/log-allowlist.txt`). Nothing allow-listed prints a transcript, field value, screen text or model output. Model output is shown once and not logged (`AgentLoopResult` documentation). Crash reports and macOS unified logging are outside Proxa and have not been reviewed. A DEBUG build prints more, and DEBUG trial builds are for the developer only.
 - Other network use. The only other outbound call is an HTTPS GET to fixed publisher manual URLs (`apps/macos/PublisherManual.swift`; hosts listed in `docs/SBOM.md`, section 6). The request carries a fixed chapter path chosen from a built-in index, with no cookie or user text, but the publisher can see which chapter was fetched and the person's address. System Settings links are opened for permission recovery.
@@ -183,6 +183,28 @@ What it adds to the attack surface, and what holds it:
 
 Residual risk: a person who approves a card without reading it. A pack shortcut or menu item whose effect the pack description understates. Text typed into a field whose send button sits outside the bound window. Selection that the focused list does not expose (the card then says it acts on whatever is selected). The native paths (re-resolution, menu walk, leaf check, key lookup and posting, selection read, read-back) have only been type-checked; none has run against a live Accessibility tree or a real keyboard layout.
 
+### 4.10 Optional cloud planner (off by default)
+
+The plan loop can ask Claude for its next step instead of a local model. This is the only path that sends goals and screen text off the Mac, so it is built to be impossible to use by accident.
+
+What leaves the Mac, per request, and only after a click on a preview card: the spoken goal; for every control in the snapshot its number, kind (button, field and so on), enabled and focused state, and its label when it has one (labels are already masked by `ScreenSnapshot.mask`, so any label with a digit, an at sign, a slash or a link is empty); up to ten earlier steps and their outcomes; short menu and shortcut notes from the matching app pack; and the fixed planner instructions. Never sent: screenshots or images (the request has no field that could hold one), audio, what is typed in fields (the snapshot never holds field values), file contents. The key goes in one header and nowhere else. The host is the constant `api.anthropic.com` (`CloudEndpoint`), not a setting.
+
+Rules, all in `core/CloudGate.swift` and enforced again inside `ClaudePlanner.next` (`apps/macos/ClaudePlanner.swift`):
+
+- The switch `proxa.planner.cloud` is off by default, needs the agent loop on, and asks for confirmation when turned on.
+- A key must exist in the Keychain. The Settings field writes straight to the Keychain and never shows it again.
+- `proxa.planner.cloud.never` wins over everything, including a spoken "use Claude for this".
+- The cloud is considered only when no local planner is ready, or the person said "use Claude for this". A ready local planner otherwise wins and the cloud is not consulted.
+- Never for dictation rewrite, meetings or guide mode in this version: those callers use `PlannerRouter.resolve()`, which has no cloud route, and `CloudPlannerCheck` scans the source to keep it so. Never while a meeting is live or in a protected app. A private browser window never yields a snapshot (`SnapshotReader` refuses it), so none can reach the cloud.
+- Every request shows its own preview card with Send and Cancel. Cancel is the default (Return and Escape cancel). Send acts only on a fresh real mouse click inside the button, so speech, text on screen, the keyboard and an Accessibility press do not approve (`CloudApprovalRule`). The card is per request, not per task, because each step sends a new snapshot. The conditions are checked again after the click, so a meeting that starts or a Stop pressed while the card is open sends nothing.
+- One attempt, 12 second deadline, cancellation honoured, any HTTP or decode failure is a plain unavailable result with no retry. The response text goes through the same `AgentPlan.parse` and strict decoder as a local planner's, so Claude can only propose one step from the closed vocabulary, and the grounding rule, risk tiers and review cards apply unchanged. Nothing from a response is logged.
+
+Redaction (`CloudRedaction`) is applied to everything sent: email addresses, phone numbers and other digit runs of 8 or more digits (dates and decimals kept), anything shaped like a key or token (known prefixes, JWTs, long hex, 24 or more letters and digits mixed), URL query strings, fragments and passwords, and file paths under `/Users/<name>` or `~` reduced to the file name. It is a pattern filter. Honest limits: it does not understand meaning, so a name, address, diagnosis, amount or any other free text in the goal or in a label is sent as written; short numbers, numbers written as words, and a key or token in an unusual shape pass through; a URL without a scheme keeps its query; a file name itself can be sensitive; a long ordinary identifier that mixes letters and digits is removed even though harmless. The card shows the redacted text, so what you read is what is sent, but you must read it.
+
+Automated checks: `tools/CloudPlannerCheck.swift` (request shape, redaction table, preview, caps, the 1024 row gate matrix through the real router with a fake transport, hostile replies against the existing decoder, cancellation, deadline, no key, structure scan). No real key, network or Keychain is used by any check.
+
+Residual risk: Anthropic receives and processes what is sent, under its own terms and retention, which Proxa cannot change. A same-user process can write the preferences to turn the switch on, but still needs a key in the Keychain and a person's mouse click on each preview. A process able to post real mouse events (an app with Accessibility permission) could click Send, as it could click any card (4.3). The click-only rule leaves keyboard and switch users unable to approve, which is a deliberate trade for safety and an accessibility cost. The cloud model can still propose a wrong step, and every existing gate then applies as for a local model. The first run with a real key has not been done.
+
 ## 5. Findings from this review
 
 These came out of writing the checks. None is fixed in this change because the files are owned by other work in progress or the fix needs a decision.
@@ -202,6 +224,7 @@ These came out of writing the checks. None is fixed in this change because the f
 - No live adversarial test: no hostile web page, document, caption or app pack has been shown to the real app with a real model.
 - No test with a live microphone for replay, echo, speaker overlap or Proxa hearing itself.
 - No test of any build signed with a Developer ID, notarised or hardened-runtime build. The Keychain behaviour in 4.7 is from code reading and one development Mac.
+- No test of the cloud planner with a real key, the real API, the real preview window or the real Keychain item. See 4.10.
 - No observation of network traffic from the app. "No other outbound traffic" is a reading of the code.
 - No fuzzing of the recogniser transcript path, the pack decoder or the memory file parser beyond the unit tests in `tests/`.
 - No review of crash reports, unified logging, swap, Spotlight or Time Machine exposure of in-memory content.
