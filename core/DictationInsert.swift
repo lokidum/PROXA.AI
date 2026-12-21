@@ -4,6 +4,7 @@ import Foundation
 /// (`proxa.dictation.insert`, off by default). Pure Foundation. It decides what text may go and whether the
 /// target still matches. It writes nothing and presses nothing: the text goes through the existing reviewed and
 /// verified draft insertion (`DraftTransfer`, `WriteIdentity` in Desktop.swift), which also owns undo.
+/// `DictationInsert.gate` is the one place that says insert, ask or refuse for a field read at the moment of asking.
 
 /// The field as it was at speech onset, reduced to what must still match when the person asks to insert.
 struct InsertTarget: Equatable {
@@ -46,9 +47,161 @@ enum DictationInsert {
     enum Decision: Equatable {
         /// This whole text goes to the existing reviewed insertion for the field that was focused at onset.
         case insert(String)
+        /// Same text, but the window has a send or submit control. The review card says so. Nothing is ever sent.
+        case ask(String, warning: String)
         /// Remove the last verified insertion through the existing undo.
         case undo
         case refuse(String)
+    }
+}
+
+/// One app where dictation may be inserted. Data, not code: the bundle id and the signed system path must both
+/// match, and only the listed roles are written. Anything not listed refuses.
+struct InsertApp: Equatable {
+    let bundle: String
+    let name: String
+    let path: String
+    let roles: [String]
+}
+
+/// The field as read at the moment of asking, reduced to values. Native code fills it from the same Accessibility
+/// reads the verified write uses; this file only decides.
+struct InsertField: Equatable {
+    var pid: Int32
+    var context: WritingContext
+    /// The role as the app reports it, for example AXTextField or AXTextArea.
+    var role: String?
+    var secure = false
+    /// False for a read-only or disabled field.
+    var writable = true
+    /// A web text box (a DOM tag, or inside a web area).
+    var web = false
+    /// A sheet is attached to the window now.
+    var sheet = false
+    /// UTF-16 length of the text already in the field.
+    var length = 0
+    /// The app, window and field are the very ones that were bound at speech onset.
+    var sameWindow = true
+    var sameField = true
+    /// A send, post, submit or pay control sits in the same form.
+    var consequentialControl = false
+
+    init(pid:Int32, context:WritingContext, role:String? = nil) {
+        self.pid = pid
+        self.context = context
+        self.role = role ?? context.fieldRole
+    }
+}
+
+extension DictationInsert {
+    /// The most text already in a field that the verified write accepts. `WriteIdentity.maximumLength` is this value.
+    static let documentLimit = 50_000
+    /// The most text one insertion carries. `DraftTransfer.maximumLength` is the existing cap.
+    static var textLimit: Int { DraftTransfer.maximumLength }
+
+    static let textRoles: Set<String> = ["AXTextField", "AXTextArea"]
+
+    /// Native AppKit fields only. A web text box has no row here, because the existing write path has no web support.
+    static let apps: [InsertApp] = [
+        InsertApp(bundle: "com.apple.TextEdit", name: "TextEdit", path: "/System/Applications/TextEdit.app", roles: ["AXTextArea"]),
+        InsertApp(bundle: "com.apple.Notes", name: "Notes", path: "/System/Applications/Notes.app", roles: ["AXTextArea"]),
+        InsertApp(bundle: "com.apple.mail", name: "Mail", path: "/System/Applications/Mail.app", roles: ["AXTextArea", "AXTextField"]),
+        InsertApp(bundle: "com.apple.MobileSMS", name: "Messages", path: "/System/Applications/Messages.app", roles: ["AXTextArea", "AXTextField"]),
+        InsertApp(bundle: "com.apple.reminders", name: "Reminders", path: "/System/Applications/Reminders.app", roles: ["AXTextArea", "AXTextField"]),
+        InsertApp(bundle: "com.apple.iCal", name: "Calendar", path: "/System/Applications/Calendar.app", roles: ["AXTextArea", "AXTextField"])
+    ]
+
+    /// The row for this bundle, matched without regard to case.
+    static func app(bundle:String?) -> InsertApp? {
+        guard let key = bundle?.lowercased() else { return nil }
+        return apps.first { $0.bundle.lowercased() == key }
+    }
+
+    /// The row only when the running app's bundle id and its install path both match.
+    static func app(bundle:String?, path:String?) -> InsertApp? {
+        guard let row = app(bundle: bundle), path == row.path else { return nil }
+        return row
+    }
+
+    private static let browserFragments = ["chrome", "safari", "firefox", "msedge", "brave", "thebrowser", "opera", "vivaldi"]
+    static func isBrowser(_ bundle:String?) -> Bool {
+        guard let key = bundle?.lowercased() else { return false }
+        return browserFragments.contains { key.contains($0) }
+    }
+
+    /// Formats where a send control in the window is expected, so the text may go in behind a warning card.
+    static let composeFormats: Set<WritingFormat> = [.email, .message]
+    /// Formats where a line break could send or submit.
+    static let lineBreakFormats: Set<WritingFormat> = [.message, .query, .entry]
+
+    enum Gate: Equatable {
+        case insert(String)
+        case ask(String, warning: String)
+        case refuse(String)
+    }
+
+    /// The text that may go, or nil: no trailing line break ever, no line break at all in a one line field or where a
+    /// line break could send, plain text only, and within the existing cap.
+    static func finalText(_ text:String, oneLine:Bool) -> String? {
+        var kept = text
+        while let last = kept.last, last.isNewline { kept.removeLast() }
+        guard DraftTransfer.accepts(kept), kept.utf16.count <= textLimit else { return nil }
+        if oneLine, kept.contains(where: { $0.isNewline }) { return nil }
+        return kept
+    }
+
+    /// Whether text may go into the field read now, for a draft that was dictated into `onset`. Pure: it reads
+    /// nothing, writes nothing and never decides to press anything. Every refusal says plainly that nothing was
+    /// inserted. `stopped` is true once Stop has been pressed.
+    static func gate(text:String, format:WritingFormat, onset:InsertTarget, now:InsertField?,
+                     onsetSheet:Bool = false, stopped:Bool = false) -> Gate {
+        let none = " Nothing inserted."
+        if stopped { return .refuse("Stopped." + none) }
+        guard let now else { return .refuse("Could not read the field." + none) }
+        let bundle = now.context.bundle ?? ""
+        if AgentWide.refusedApp(bundle) || AgentWide.refusedApp(onset.bundle ?? "") {
+            return .refuse("This app is protected." + none)
+        }
+        guard let row = app(bundle: bundle) else {
+            if now.web || now.context.host != nil || isBrowser(bundle) {
+                return .refuse("Web text boxes are not supported yet." + none)
+            }
+            return .refuse("Insert is not set up for this app yet." + none)
+        }
+        if now.web || now.context.host != nil { return .refuse("Web text boxes are not supported yet." + none) }
+        let secretRole = now.role?.contains("Secure") == true
+        if now.secure || secretRole || WritingContext.isSensitive(now.context) ||
+            WritingContext.isSensitive(WritingContext(bundle: onset.bundle, fieldRole: onset.fieldRole, fieldLabel: onset.fieldLabel)) {
+            return .refuse("This looks like a secret field." + none)
+        }
+        guard let role = now.role, textRoles.contains(role), row.roles.contains(role) else {
+            return .refuse("This is not a text field Proxa can write to." + none)
+        }
+        guard now.writable else { return .refuse("This field is read only." + none) }
+        guard now.pid == onset.pid, onset.bundle?.lowercased() == bundle.lowercased(), now.sameWindow, now.sameField,
+              InsertTarget(pid: now.pid, context: now.context) == onset else {
+            return .refuse("The field changed. Click back into it and ask again." + none)
+        }
+        if now.sheet || onsetSheet { return .refuse("A sheet is open in this window." + none) }
+        guard now.length <= documentLimit else { return .refuse("There is too much text in this field." + none) }
+        let oneLine = role == "AXTextField" || onset.singleLine || now.context.singleLine
+        guard text.utf16.count <= textLimit else { return .refuse("The draft is too long for one insertion." + none) }
+        let breaks = oneLine || lineBreakFormats.contains(format)
+        guard let final = finalText(text, oneLine: breaks) else {
+            return .refuse((breaks ? "A line break could send this, or this field takes one line. Insert it yourself." :
+                "Use plain text and line breaks in your draft.") + none)
+        }
+        let control = now.consequentialControl || now.context.nearbyButtons.contains {
+            RiskTier.label($0) >= .consequential || AgentWide.consequentialWording($0)
+        }
+        let compose = AgentWide.consequentialBundles.contains(bundle.lowercased())
+        if control || compose {
+            guard compose, composeFormats.contains(format) else {
+                return .refuse("This window has a send or submit control." + none)
+            }
+            return .ask(final, warning: "Proxa only inserts the text. It never sends. Check it, then send it yourself.")
+        }
+        return .insert(final)
     }
 }
 
@@ -96,6 +249,19 @@ struct DictationInsertion: Equatable {
         guard DraftTransfer.accepts(text) else { return .refuse("Use plain text and line breaks in your draft") }
         if breaksSubmit, text.contains("\n") { return .refuse("A line break could send this. Insert it yourself") }
         return .insert(text)
+    }
+
+    /// `plan` first (key, version, draft and the onset match), then the gate for the field read now. `now` is nil when
+    /// the field could not be read. The text may differ from the draft only by losing trailing line breaks.
+    func decide(_ phrase:DictationInsert.Phrase, enabled:Bool, now:InsertField?, draft:String,
+                onsetSheet:Bool = false, stopped:Bool = false) -> DictationInsert.Decision {
+        let planned = plan(phrase, enabled:enabled, now:now.map { InsertTarget(pid:$0.pid, context:$0.context) }, draft:draft)
+        guard case .insert(let text) = planned else { return planned }
+        switch DictationInsert.gate(text:text, format:format, onset:onset, now:now, onsetSheet:onsetSheet, stopped:stopped) {
+        case .insert(let kept): return .insert(kept)
+        case .ask(let kept, let warning): return .ask(kept, warning:warning)
+        case .refuse(let reason): return .refuse(reason)
+        }
     }
 
     /// Call only after the existing insertion verified the text.

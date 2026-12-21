@@ -157,6 +157,17 @@ private func formatCases() -> [FormatCase] {
     return list
 }
 
+/// True when a protected token, a fact or a verbatim text came out different from what was said.
+private func protectedChange(_ item:FormatCase, _ result:DictationResult, _ text:String) -> Bool {
+    var changed = false
+    // Every listed protected token survives as the same exact text, and the facts match.
+    for token in item.protected where !text.contains(token) { changed = true }
+    if !ProtectedTokens.sameFacts(item.said, text) { changed = true }
+    if result.format != .literal, !ProtectedTokens.preserved(raw:item.said, shaped:text) { changed = true }
+    if result.format == .literal, text != item.said { changed = true }
+    return changed
+}
+
 func checkDictationFormats() {
     let cases = formatCases()
     var perFormat = [WritingFormat: Int]()
@@ -166,12 +177,7 @@ func checkDictationFormats() {
         check(result.format == item.format, "format for: " + item.said)
         check(result.shaped == item.expected, "shaped text for: " + item.said)
         check(!result.sensitive && result.transforms.isEmpty, "ordinary field, no style phrase: " + item.said)
-        var changed = false
-        // Every listed protected token survives as the same exact text, and the facts match.
-        for token in item.protected where !result.shaped.contains(token) { changed = true }
-        if !ProtectedTokens.sameFacts(item.said, result.shaped) { changed = true }
-        if result.format != .literal, !ProtectedTokens.preserved(raw:item.said, shaped:result.shaped) { changed = true }
-        if result.format == .literal, result.shaped != item.said { changed = true }
+        let changed = protectedChange(item, result, result.shaped)
         if changed { changes += 1 }
         check(!changed, "protected tokens unchanged: " + item.said)
         perFormat[item.format, default:0] += 1
@@ -180,4 +186,35 @@ func checkDictationFormats() {
     for format in eight { check(perFormat[format] == 5, "five cases for " + format.rawValue) }
     check(cases.count == 40 && changes == 0, "forty cases with no protected-token change")
     print("Dictation formats: \(cases.count) cases, \(changes) protected-token changes")
+    checkInsertKeepsProtectedTokens(cases)
+}
+
+/// The same forty cases through the insert gate. Whatever the gate lets go in must be exactly the shaped text, with
+/// the same protected-token check as above. A case in a web page or a protected app must refuse.
+private func checkInsertKeepsProtectedTokens(_ cases:[FormatCase]) {
+    var inserted = 0
+    var refused = 0
+    var changes = 0
+    for item in cases {
+        let result = DictationPipeline.run(item.said, context:item.context)
+        let onset = InsertTarget(pid:100, context:item.context)
+        guard let held = DictationInsertion(draft:result.shaped, result:result, onset:onset) else { continue }
+        var now = InsertField(pid:100, context:item.context)
+        now.web = item.context.host != nil
+        let decision = held.decide(.insert, enabled:true, now:now, draft:result.shaped)
+        var text: String?
+        switch decision {
+        case .insert(let kept): text = kept
+        case .ask(let kept, _): text = kept
+        default: text = nil
+        }
+        guard let text else { refused += 1; continue }
+        inserted += 1
+        check(text == result.shaped, "the gate inserts the shaped text unchanged: " + item.said)
+        if protectedChange(item, result, text) { changes += 1 }
+        check(item.context.host == nil, "no web case is inserted: " + item.said)
+    }
+    check(changes == 0, "no protected token changes through the insert gate")
+    check(inserted > 0 && refused > 0 && inserted + refused <= 40, "some cases insert and the rest refuse")
+    print("Dictation insert: \(inserted) of \(cases.count) cases pass the gate with \(changes) protected-token changes, \(refused) refused")
 }

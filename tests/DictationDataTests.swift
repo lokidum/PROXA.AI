@@ -27,6 +27,8 @@ func checkDictationData() {
     checkWritingRulesFile()
     checkSnippets()
     checkInsertDecision()
+    checkInsertGateTable()
+    checkInsertGateRules()
 }
 
 // MARK: Rules as data
@@ -264,4 +266,196 @@ private func checkInsertDecision() {
     for decision in [item.plan(.insert, enabled:true, now:onset, draft:draftText), item.plan(.undo, enabled:true, now:onset, draft:draftText)] {
         if case .insert(let text) = decision { check(!text.hasSuffix("\n"), "inserted text never ends with a line break") }
     }
+}
+
+// MARK: The gate, as a table
+
+private func gateOnset(_ bundle:String, role:String, single:Bool) -> InsertTarget {
+    var context = WritingContext(bundle:bundle, fieldRole:role)
+    context.singleLine = single
+    return InsertTarget(pid:100, context:context)
+}
+
+private func gateField(_ bundle:String, role:String, single:Bool) -> InsertField {
+    var context = WritingContext(bundle:bundle, fieldRole:role)
+    context.singleLine = single
+    return InsertField(pid:100, context:context, role:role)
+}
+
+private func kind(_ gate:DictationInsert.Gate) -> String {
+    switch gate {
+    case .insert: return "insert"
+    case .ask: return "ask"
+    case .refuse: return "refuse"
+    }
+}
+
+private struct GateRow {
+    var name = ""
+    var bundle = "com.apple.Notes"
+    var role = "AXTextArea"
+    var single = false
+    var secure = false
+    var sheet = false
+    var changed = false
+    var length = 10
+    var text = "Hello there"
+    var format = WritingFormat.document
+    var expect = "insert"
+}
+
+private func runGate(_ row:GateRow) -> DictationInsert.Gate {
+    let onset = gateOnset(row.bundle, role:row.role, single:row.single)
+    var field = gateField(row.bundle, role:row.role, single:row.single)
+    field.secure = row.secure
+    field.sheet = row.sheet
+    field.length = row.length
+    if row.changed { field.sameField = false }
+    return DictationInsert.gate(text:row.text, format:row.format, onset:onset, now:field)
+}
+
+private func checkInsertGateTable() {
+    var rows: [GateRow] = []
+    func add(_ name:String, _ expect:String, _ change:(inout GateRow) -> Void) {
+        var row = GateRow()
+        row.name = name
+        row.expect = expect
+        change(&row)
+        rows.append(row)
+    }
+    // App and role.
+    add("Notes body", "insert") { _ in }
+    add("Mail body", "ask") { $0.bundle = "com.apple.mail"; $0.format = .email }
+    add("Mail subject", "ask") { $0.bundle = "com.apple.mail"; $0.role = "AXTextField"; $0.single = true; $0.format = .email }
+    add("Messages compose", "ask") { $0.bundle = "com.apple.MobileSMS"; $0.format = .message }
+    add("Reminders title", "insert") { $0.bundle = "com.apple.reminders"; $0.role = "AXTextField"; $0.single = true; $0.format = .entry }
+    add("Calendar title", "insert") { $0.bundle = "com.apple.iCal"; $0.role = "AXTextField"; $0.single = true; $0.format = .entry }
+    add("TextEdit body", "insert") { $0.bundle = "com.apple.TextEdit" }
+    add("Pages is not in scope", "refuse") { $0.bundle = "com.apple.iWork.Pages" }
+    add("Notes has no single line field", "refuse") { $0.role = "AXTextField"; $0.single = true }
+    add("combo box", "refuse") { $0.role = "AXComboBox" }
+    add("static text", "refuse") { $0.role = "AXStaticText" }
+    add("button", "refuse") { $0.role = "AXButton" }
+    // Secure, protected, sheet.
+    add("secure field", "refuse") { $0.secure = true }
+    add("secure role", "refuse") { $0.role = "AXSecureTextField" }
+    add("Terminal is protected", "refuse") { $0.bundle = "com.apple.Terminal" }
+    add("password manager is protected", "refuse") { $0.bundle = "com.1password.1password" }
+    add("keychain is protected", "refuse") { $0.bundle = "com.apple.keychainaccess" }
+    add("sheet attached now", "refuse") { $0.sheet = true }
+    // Identity.
+    add("field changed", "refuse") { $0.changed = true }
+    // Length.
+    add("ten thousand units is the cap", "insert") { $0.text = String(repeating:"a", count:10_000) }
+    add("one over the cap", "refuse") { $0.text = String(repeating:"a", count:10_001) }
+    add("field at its limit", "insert") { $0.length = 50_000 }
+    add("field over its limit", "refuse") { $0.length = 50_001 }
+    add("empty text", "refuse") { $0.text = "" }
+    add("control character", "refuse") { $0.text = "a\u{7}b" }
+    // Line breaks.
+    add("Notes keeps inner line breaks", "insert") { $0.text = "One\nTwo" }
+    add("Notes drops a trailing line break", "insert") { $0.text = "One\n" }
+    add("single line refuses a line break", "refuse") { $0.bundle = "com.apple.reminders"; $0.role = "AXTextField"; $0.single = true; $0.format = .entry; $0.text = "a\nb" }
+    add("message refuses a line break", "refuse") { $0.bundle = "com.apple.MobileSMS"; $0.format = .message; $0.text = "a\nb" }
+    add("Mail body keeps a paragraph", "ask") { $0.bundle = "com.apple.mail"; $0.format = .email; $0.text = "Hi\n\nThanks" }
+    add("Mail subject refuses a line break", "refuse") { $0.bundle = "com.apple.mail"; $0.role = "AXTextField"; $0.single = true; $0.format = .email; $0.text = "a\nb" }
+    for row in rows {
+        let outcome = kind(runGate(row))
+        check(outcome == row.expect, "gate table: " + row.name + " gave " + outcome)
+    }
+    check(rows.count >= 30, "the gate table has its rows")
+}
+
+private func checkInsertGateRules() {
+    // The inserted text never ends with a line break, in any field.
+    var notes = GateRow()
+    notes.text = "One\nTwo\n\n"
+    check(runGate(notes) == .insert("One\nTwo"), "trailing line breaks are dropped, inner ones kept")
+    var title = GateRow()
+    title.bundle = "com.apple.reminders"
+    title.role = "AXTextField"
+    title.single = true
+    title.format = .entry
+    title.text = "Call Sam\n"
+    check(runGate(title) == .insert("Call Sam"), "a single line field gets text only, with no trailing newline")
+    var mail = GateRow()
+    mail.bundle = "com.apple.mail"
+    mail.format = .email
+    mail.text = "Hi Sam\n"
+    if case .ask(let text, let warning) = runGate(mail) {
+        check(text == "Hi Sam" && warning.contains("never sends"), "Mail asks, with the text and a warning, and no trailing newline")
+    } else { check(false, "Mail asks") }
+    check(DictationInsert.finalText("a\n", oneLine:true) == "a" && DictationInsert.finalText("a\nb", oneLine:true) == nil, "final text rule")
+    check(DictationInsert.pressesReturn == false, "the gate never presses Return")
+
+    // Reasons are plain and always say that nothing was inserted.
+    var web = GateRow()
+    web.bundle = "com.google.Chrome"
+    var chrome = gateField("com.google.Chrome", role:"AXTextArea", single:false)
+    chrome.web = true
+    let webGate = DictationInsert.gate(text:"Hello", format:.document, onset:gateOnset("com.google.Chrome", role:"AXTextArea", single:false), now:chrome)
+    if case .refuse(let reason) = webGate { check(reason.contains("Web text boxes") && reason.contains("Nothing inserted"), "a web text box refuses plainly") }
+    else { check(false, "a web text box refuses") }
+    // A page host alone is enough to refuse, even from an app that reports no web flag.
+    var hosted = gateField("com.apple.Notes", role:"AXTextArea", single:false)
+    hosted.context.host = "docs.google.com"
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:gateOnset("com.apple.Notes", role:"AXTextArea", single:false), now:hosted)) == "refuse", "a host refuses")
+
+    // Read only, secret label, sheet at onset, unreadable field, Stop.
+    let onset = gateOnset("com.apple.Notes", role:"AXTextArea", single:false)
+    var readOnly = gateField("com.apple.Notes", role:"AXTextArea", single:false)
+    readOnly.writable = false
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:onset, now:readOnly)) == "refuse", "a read only field refuses")
+    var secret = WritingContext(bundle:"com.apple.Notes", fieldRole:"AXTextArea", fieldLabel:"Password")
+    secret.singleLine = false
+    var labelled = InsertField(pid:100, context:secret, role:"AXTextArea")
+    labelled.length = 0
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:onset, now:labelled)) == "refuse", "a secret label refuses")
+    let plainField = gateField("com.apple.Notes", role:"AXTextArea", single:false)
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:onset, now:plainField, onsetSheet:true)) == "refuse", "a sheet at onset refuses")
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:onset, now:nil)) == "refuse", "an unreadable field refuses")
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:onset, now:plainField, stopped:true)) == "refuse", "nothing is inserted after Stop")
+    check(DictationInsert.gate(text:"Hello", format:.document, onset:onset, now:plainField, stopped:true) ==
+          .refuse("Stopped. Nothing inserted."), "Stop says so")
+    var otherWindow = plainField
+    otherWindow.sameWindow = false
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:onset, now:otherWindow)) == "refuse", "another window refuses")
+    var otherProcess = plainField
+    otherProcess.pid = 101
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:onset, now:otherProcess)) == "refuse", "another process refuses")
+    var otherLabel = gateField("com.apple.Notes", role:"AXTextArea", single:false)
+    otherLabel.context.fieldLabel = "Title"
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:onset, now:otherLabel)) == "refuse", "another label refuses")
+
+    // A send or submit control: only Mail and Messages compose formats may go in, and only behind a warning.
+    var withSend = gateField("com.apple.Notes", role:"AXTextArea", single:false)
+    withSend.context.nearbyButtons = ["Send"]
+    let sendOnset = gateOnset("com.apple.Notes", role:"AXTextArea", single:false)
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:sendOnset, now:withSend)) == "refuse", "a send control in a document refuses")
+    var consequential = gateField("com.apple.Notes", role:"AXTextArea", single:false)
+    consequential.consequentialControl = true
+    check(kind(DictationInsert.gate(text:"Hello", format:.document, onset:sendOnset, now:consequential)) == "refuse", "a flagged control refuses")
+    var mailPrompt = GateRow()
+    mailPrompt.bundle = "com.apple.mail"
+    mailPrompt.format = .prompt
+    check(kind(runGate(mailPrompt)) == "refuse", "Mail with a format the table does not allow refuses")
+
+    // Through the insertion: the key, the draft, the version and the gate, in that order.
+    let context = WritingContext(bundle:"com.apple.Notes", fieldRole:"AXTextArea")
+    let said = DictationResult(format:.document, transcript:"the plan", spoken:"the plan", body:"the plan",
+                               shaped:"The plan is to launch on 12 May\n", sensitive:false)
+    guard var item = DictationInsertion(draft:"Earlier. " + said.shaped, result:said, onset:InsertTarget(pid:100, context:context)) else {
+        check(false, "a draft with a trailing line break is held"); return
+    }
+    let clean = "Earlier. The plan is to launch on 12 May"
+    let now = InsertField(pid:100, context:context, role:"AXTextArea")
+    check(item.decide(.insert, enabled:false, now:now, draft:item.shaped) == .refuse("Dictation insert is off"), "off by default, so nothing is decided")
+    check(item.decide(.insert, enabled:true, now:now, draft:item.shaped) == .insert(clean), "decide drops the trailing line break")
+    check(item.decide(.useWhatISaid, enabled:true, now:now, draft:item.shaped) == .insert(item.raw), "use what I said goes through the gate too")
+    check(item.decide(.insert, enabled:true, now:now, draft:"changed") == .refuse("The draft changed. Nothing inserted"), "a changed draft refuses")
+    item.didInsert(.shaped)
+    check(item.decide(.undo, enabled:true, now:nil, draft:item.shaped) == .undo, "undo goes to the existing undo")
+    check(item.decide(.insert, enabled:true, now:now, draft:item.shaped) == .refuse("Already inserted. Say undo that first"), "no second insert")
+    item.didUndo()
+    check(item.decide(.useWhatISaid, enabled:true, now:now, draft:item.shaped) == .insert(item.raw), "after undo the heard words can go in")
 }

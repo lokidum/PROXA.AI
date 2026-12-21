@@ -14,7 +14,7 @@ private func freshDefaults() -> UserDefaults {
 
 private func checkExperimentalTable() {
     let expected = ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide", "proxa.routines",
-                    "proxa.guide.loop", "proxa.guide.hints", "proxa.dictation.rewrite", "proxa.meeting.routing",
+                    "proxa.guide.loop", "proxa.guide.hints", "proxa.dictation.rewrite", "proxa.dictation.insert", "proxa.meeting.routing",
                     "proxa.presence.display", "proxa.presence.voice",
                     "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud", "proxa.meeting.followup"]
     check(ExperimentalFlags.keys.count == Set(ExperimentalFlags.keys).count, "every experimental key appears once")
@@ -29,12 +29,13 @@ private func checkExperimentalTable() {
     }
     let parents: [String: String?] = ["proxa.agent.loop.continue": "proxa.agent.loop", "proxa.agent.act.wide": "proxa.agent.loop",
                                        "proxa.routines": "proxa.agent.loop", "proxa.planner.cloud": "proxa.agent.loop", "proxa.guide.hints": "proxa.guide.loop",
-                                       "proxa.agent.loop": nil, "proxa.guide.loop": nil, "proxa.dictation.rewrite": nil,
+                                       "proxa.agent.loop": nil, "proxa.guide.loop": nil, "proxa.dictation.rewrite": nil, "proxa.dictation.insert": nil,
                                        "proxa.meeting.routing": nil, "proxa.presence.display": nil, "proxa.presence.voice": nil]
     for (key, parent) in parents { check(ExperimentalFlags.flag(key)?.parent == parent, "dependency of \(key)") }
     let acting = Set(ExperimentalFlags.actingKeys)
     var actingExpected: Set<String> = ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide"]
     actingExpected.formUnion(["proxa.routines", "proxa.guide.loop", "proxa.planner.cloud", "proxa.meeting.followup"])
+    actingExpected.insert("proxa.dictation.insert")
     check(acting == actingExpected, "keys that let Proxa act need a confirmation")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.parent == "proxa.agent.loop", "follow-up is a child of the agent")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.otherParents == ["proxa.meeting.routing"], "and of meeting commands")
