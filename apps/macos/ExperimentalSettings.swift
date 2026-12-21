@@ -142,6 +142,7 @@ enum LocalModelCheck: Equatable {
             Text(flag.summary).font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             Text("Risk: " + flag.risk).font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             if let reason { Text(reason).font(.callout.weight(.semibold)).foregroundStyle(palette.textSecondary) }
+            if flag.key == EmailCompose.key, on { EmailContactsRow() }
             if flag.key == WakeListener.key, on {
                 Text("Status: " + WakeListener.status).font(.callout.weight(.semibold)).foregroundStyle(palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

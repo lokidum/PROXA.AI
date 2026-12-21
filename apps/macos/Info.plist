@@ -10,6 +10,7 @@
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSAudioCaptureUsageDescription</key><string>Transcribe the selected meeting app or, when you start live captions, all Mac audio including calls and notifications. Speech stays on this Mac.</string>
+<key>NSContactsUsageDescription</key><string>Look up the name of a person you ask Proxa to email, in your Contacts on this Mac. Proxa asks only when you click Allow Contacts in Settings. Names and addresses stay on this Mac and are not stored.</string>
 <key>NSMicrophoneUsageDescription</key><string>Listen for a single command or keep listening in Drive until you stop.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Transcribe commands on this Mac. Proxa requires offline recognition.</string>
 </dict></plist>

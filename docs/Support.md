@@ -21,6 +21,7 @@ Short forms in the table: **Verified**, **Automated**, **Experimental**, **Not s
 | Wider actions (needs Agent) | `proxa.agent.act.wide` |
 | Ask Claude (cloud) (needs Agent) | `proxa.planner.cloud` |
 | Guide me through | `proxa.guide.loop` |
+| Email by voice | `proxa.dictation.email` |
 
 Other switches (Carry on after a switch, Routines, Hint after a pause, Tidy dictated drafts, Meeting commands, Show state in words, Sleep and wake by voice, Always listen for Proxa, Learn my corrections) are listed in `docs/Drive.md`. "Wider actions" is read by the executor (`AgentWideMac.enabled` in `apps/macos/AgentWideNative.swift`, through `ExperimentalFlags.effective`), so it is off whenever Agent is off. "Ask Claude (cloud)" is read by the planner router (`core/CloudGate.swift`, `apps/macos/ClaudePlanner.swift`). Neither has been turned on in a running app. Every row below that says Experimental is automated only unless a note says otherwise.
 
@@ -125,5 +126,6 @@ From the code, not from intent.
 - `docs/Security.md` section 4.7 now lists what is stored: the encrypted memory file, plain `vocabulary.json` for saved spellings, and seven days of activity labels in preferences. Earlier wording said the encrypted file was the only thing stored. Saved spellings are not encrypted, and the spoken Forget everything card removes them only when its box is ticked (open storage item in `docs/Security.md` section 5).
 - `docs/ManualTests.md` still names Safari in several agent trials (Planner items 1, 3, 8, 9 and the Press line of item 10). The code refuses Safari for the agent (`SnapshotReader.privateBundles`), so use Finder or TextEdit for those.
 - `proxa.dictation.insert` is connected (`apps/macos/DictationInsertFlow.swift`) and is Experimental. It has never been run live.
+- `proxa.dictation.email` (“Email by voice”) is connected (`apps/macos/EmailComposeFlow.swift`) and is Experimental. “Proxa, email Sam that Thursday works” opens a filled in email in your default mail app (Mail, or Gmail in Chrome only if Chrome handles mailto: links) after you click Open in Mail on a review card, and never sends. Contacts is read only if you click Allow Contacts access in Settings. “Reply saying” is understood but not carried out. It has never been run live.
 - "Always listen for Proxa" has a switch, tested decision logic and a native armer (`apps/macos/WakeArmer.swift`) that has only been checked with fakes. If Settings says "Not listening", the microphone or recogniser kept failing. It tries again by itself once after 5 minutes and again when the screen unlocks or a capture ends; turn the switch off and on to try at once. With the switch on, Stop and "Proxa sleep" leave the microphone indicator on: only the switch closes it.
 - No test with a person using VoiceOver, Switch Control, a physical switch or an outside tester has been run.

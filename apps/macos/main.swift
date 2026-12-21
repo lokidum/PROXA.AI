@@ -43,6 +43,8 @@ final class Strip: NSPanel {
     var driveRecovery = DriveRecovery()
     var draftCapture: (ticket:UUID, revision:UUID)?
     let dictationCapture = DictationCapture()
+    /// "Proxa, email Sam that ..." while `proxa.dictation.email` is on. Stop cancels it at every stage.
+    let emailFlow = EmailComposeFlow()
     /// The latest shaped phrase that "Proxa, insert it" may put into the field it was dictated into. Only while
     /// `proxa.dictation.insert` is on, and never held across Stop.
     var dictationInsertion: DictationInsertion?
@@ -1138,6 +1140,7 @@ final class Strip: NSPanel {
         dictationInsertion = nil
         dictationBinding = nil
         dictationPending = nil
+        emailFlow.stop()
         desktop.cancel(clearUndo:true)
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }

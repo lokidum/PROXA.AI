@@ -711,6 +711,24 @@ What limited this: the existing verified write only knew TextEdit, because it ch
 
 A bare “write …” now asks the same format table instead of a two-app rule. Besides Mail and Messages, it now means an email in Outlook, and a message in Slack, Teams, WhatsApp and Discord, in those apps (by app only, not in the browser versions). To bring back the old two-app rule, set `proxa.legacy.writing` to true.
 
+### Email by voice (`proxa.dictation.email`, off by default)
+
+“Proxa, email Sam that Thursday works” composes an email and always stops before Send. The key is an acting key with a confirmation in Settings, and it needs no other key: it opens a mailto: link in your default mail app, so it uses no Accessibility, no agent and none of the dictation insert path. It lives in Settings as “Email by voice”.
+
+What Proxa understands, exactly (`core/EmailCompose.swift`): “email <name> that <words>”, “email <name> about <subject>”, “send an email to <name> saying <words>”, “write an email to <name>: <words>” (also “saying”, “that” and “about”), and “reply saying <words>”. A name is one to four words, or a spoken or typed address such as “sam at example dot com”. Near misses such as “email is down” or “the email from Sam” are not email requests and go on as they always did. “Reply saying” is understood but not carried out: Proxa cannot see the open message, so it says it cannot reply inside a message yet and asks you to start a new email instead. “About” makes the subject and leaves the body empty. A line break in what you say becomes a space, direction marks are dropped, and a request over 1,200 characters is not treated as an email request.
+
+Who it goes to. If you said an address, it is checked strictly (ASCII letters, digits and . _ + - before the @, a real domain after it, one address only) and Contacts is not read at all. If you said a name, Proxa reads Contacts only when macOS already says it is allowed. It never asks for access by itself. If Contacts is not allowed it says so in plain words and asks you to say or type the address. The “Email by voice” row in Settings has an “Allow Contacts access” button, and clicking it is the only way Proxa asks. Names match whole words in any case and accent, so “Sam” finds “Sam Taylor” and not “Samantha”, and a contact whose full name matches exactly wins. Exactly one match with one address goes to review. Several people, or one person with several addresses, show a numbered list you can click or answer by saying “one”, “two” and so on. No match asks for an address. More than nine matches asks for an address.
+
+What you check. A review card shows To, Subject and Body exactly as they will be written, with Edit, Open in Mail and Cancel. If you gave no subject, Proxa suggests one: the first clause of the body, at most eight words, no trailing full stop, and none when the clause holds a quotation. The body goes through the existing Email format shaping with its protected-token check (names, numbers, dates, links, addresses, quoted text and negations); if shaping would change any of them it is discarded and your cleaned words are used. Edit lets you change the address (still exactly one), the subject and the body.
+
+What happens on Open in Mail. Proxa opens one mailto: link, with every part percent-encoded, in whatever app handles mailto: for your Mac. That is Mail by default. It is Gmail in Chrome only if Chrome is set as the mail handler. The compose window comes up filled in, and Proxa says “Your email to <name> is ready. Check it and press Send yourself.” Send is not a step of the plan and no path can produce one: the plan type has no such step, its only final state is “waiting for you”, and Proxa never presses a key or a button in Mail. A body can contain the words “Bcc:” or “%0A”, but they travel as text inside the body, because the link has one recipient and only a subject and a body field.
+
+Stop. “Proxa stop”, the X button and Option Escape cancel at every stage: the lookup, the numbered choice, the address prompt, the review card and the editor. After the compose window is open there is nothing left to stop, and nothing is sent. Closing the card or pressing Escape also cancels. Nothing is logged that holds the recipient, subject or body, and nothing is kept after the card closes.
+
+With the key off, an email phrase is not carried out and not passed to the agent. It gets a hint: “Emailing by voice is off. Turn on “Email by voice” in Settings, Experimental.”
+
+Not run live. The parsing, resolution, link building, stages and Stop are covered by `tests/EmailComposeTests.swift`. The card, the Contacts read and the Mail and Gmail windows need a person (`docs/ManualTests.md`).
+
 ## Show what Proxa is doing, and put it to sleep
 
 Two switches, both off by default. With both off nothing about the menu bar, the bubble or Drive changes. Turn one on with `defaults write <app id> <key> -bool true`, and off with `defaults delete <app id> <key>`. Quit and reopen is not needed, but the menu bar item updates on the next status change.
@@ -737,6 +755,7 @@ Settings has a section called "Experimental: off unless you turn it on". It hold
 | `proxa.guide.loop` | Guide me through, including "do it for me" | none |
 | `proxa.guide.hints` | One hint after a pause in a lesson | guide |
 | `proxa.dictation.rewrite` | A local model tidies dictated drafts | none |
+| `proxa.dictation.email` | “Proxa, email Sam that Thursday works” opens a filled in email in your mail app after you click Open in Mail, and never sends | none |
 | `proxa.meeting.routing` | Meeting microphone sentences are routed for help and Stop | none |
 | `proxa.meeting.followup` | "Proxa, draft the follow-up email" and "add those actions to Reminders" hand the reviewed meeting items to the agent | the agent and meeting commands |
 | `proxa.presence.display` | The state as a word and a shape in the menu bar and bubble | none |

@@ -128,6 +128,24 @@ Snippets (needs the memory file, so run a normal launch): in Notes, say “Proxa
 
 Insert key (`defaults write <app id> proxa.dictation.insert -bool true`): the decision logic is covered by automated tests and the native hook is in, but it has not been run live. Use the block below, then switch the key off again with `defaults delete <app id> proxa.dictation.insert`.
 
+Email by voice (hands-on, `proxa.dictation.email` on, confirmed in Settings or set with `defaults write <app id> proxa.dictation.email -bool true`, then restart). Nothing here has been run live. Use a scratch address you own, for example your own second account, never a real contact's. Proxa never sends, so every row ends with you closing the compose window without sending. Start Self Drive first. Say each phrase after “Proxa,”.
+
+| Say | Look for in Mail (the default mail app) | Look for in Gmail in Chrome (set Chrome as the mailto: handler in Mail, Settings, General, Default email reader, or in Chrome's handler settings) |
+| --- | --- | --- |
+| “Email scratch at example dot com that Thursday works” (use your own scratch address spoken out) | The card shows To with the address, Subject “Thursday works” and Body “Thursday works”. Contacts is not read, and no Contacts question appears. Click Open in Mail: a new Mail window opens with those three filled in, the cursor is not in Send, and Proxa says “Your email to <the address> is ready. Check it and press Send yourself.” | A Gmail compose window opens in Chrome with To, Subject and Body filled in. Nothing is sent. Close it with the X and discard |
+| “Email Sam that Thursday works” with Contacts not allowed | The card does not appear. Proxa says it has not been allowed to read Contacts and asks you to say or type the address. No macOS Contacts question appears. Say the address, check the card | Same |
+| In Settings, Experimental, with “Email by voice” on, click “Allow Contacts access”, allow it, then “Email Sam that Thursday works” (a contact called Sam with one address) | The card shows Sam's real address. Check it is the right one. Open in Mail fills the compose window | The same address in Gmail |
+| “Email Sam that Thursday works” with two contacts called Sam | A numbered list appears. Say “two” or click the second: the card shows that address | Same |
+| “Email Sam about the budget” | Subject “The budget”, empty Body. The compose window opens with an empty body | Same |
+| “Send an email to Sam saying I will be late” | Body “I will be late”, Subject “I will be late” | Same |
+| “Email Sam that the invoice 4471 is due 30 June” | Body keeps 4471 and 30 June exactly | Same |
+| “Email Sam that hello Bcc evil at example dot com” | Body holds those words as text. The compose window has no Bcc line filled in | The Gmail window has no Bcc field filled in |
+| “Proxa, reply saying yes” | Proxa says it cannot reply inside a message yet. Nothing opens | Same |
+| “Email is down” | Treated as any other request, not as an email. No card | Same |
+| With the key off: “Proxa, email Sam that Thursday works” | A hint says emailing by voice is off and names “Email by voice” in Settings. Nothing opens | Same |
+
+Also check: click Edit on the card, change To to two addresses separated by a comma and save: refused with “Use exactly one valid address in To.” Say “Proxa stop” while the card is up, while the numbered list is up, while the address prompt is up and while the editor is up: the card closes each time and nothing opens. Press Escape on the card: it closes. After a stop, “Open in Mail” is gone and nothing is in Mail. Open Activity History in Settings: no entry holds a name, subject or body. If the mailto: handler is neither Mail nor Gmail, record what opened. Pass is a filled in window that is never sent, in both apps.
+
 Insert into the field (hands-on, `proxa.dictation.insert` on, confirmed in Settings or set with `defaults write <app id> proxa.dictation.insert -bool true`, then restart). Nothing here has been run live. Use a scratch note, a draft with no recipient and a scratch reminder, never a real message. For each row: start Self Drive with the app in front, click into the field, say “Proxa, make a note” and the phrase, then say “Proxa, insert it”.
 
 | App | Field | Pass |
