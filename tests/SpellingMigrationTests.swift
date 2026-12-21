@@ -178,7 +178,13 @@ private func checkFileBranches() {
     // Too many entries.
     dir = folder()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let many = (0..<101).map { (String(UnicodeScalar(UInt8(97 + $0 % 26))) + String(repeating: "x", count: $0 / 26 + 1), "S\($0)") }
+    var many: [(String, String)] = []
+    for n in 0..<101 {
+        let letter: UInt8 = UInt8(97 + n % 26)
+        let head: String = String(UnicodeScalar(letter))
+        let tail: String = String(repeating: "x", count: n / 26 + 1)
+        many.append((head + tail, "S\(n)"))
+    }
     put(legacyJSON(many.map { ($0.0, "Sp") }), in: dir)
     check(run(dir, Counting()) == .failed(.malformed(.tooMany)), "over the limit refuses")
 
