@@ -134,7 +134,6 @@ enum WakeRecognitionEvent {
         current = id
         currentStarted = now()
         lastReading = nil
-        policy.started(at: currentStarted)
     }
 
     private func follow(_ restart: WakeRestart) {
@@ -287,6 +286,8 @@ final class WakeFeed: @unchecked Sendable {
     /// key off no audio object is made.
     static private(set) var enginesMade = 0
     static let locales = ["en-AU", "en-US"]
+    /// Deliberately empty: see `startTask`.
+    static let contextualStrings: [String] = []
     static let unavailable = "Not listening. On-device English speech recognition is not available on this Mac, and Proxa never sends audio off it."
 
     private static var cachedLocale: (checked: TimeInterval, available: Bool)?
@@ -365,7 +366,10 @@ final class WakeFeed: @unchecked Sendable {
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
-        request.contextualStrings = ["Proxa", "Proxa stop", "Proxa sleep", "Proxa wake up"]
+        // No contextual strings. A hint for "Proxa" would push ordinary speech towards the name, and this
+        // recogniser hears everyone in the room all day, so it would raise false wakes. Missed wakes are measured
+        // live instead (docs/ManualTests.md, "Wake armer, hands-on").
+        request.contextualStrings = Self.contextualStrings
         nextID += 1
         let id = nextID
         let deliver: @MainActor @Sendable (WakeRecognitionEvent) -> Void = { [weak self] event in self?.events?(event) }

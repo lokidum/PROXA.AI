@@ -29,7 +29,8 @@ import Foundation
 @MainActor final class WakeListener {
     static let key = "proxa.wake.listen"
     static let listening = "Listening for its name on this Mac. Audio is not stored."
-    static let gaveUp = "Not listening. The microphone or speech recognition kept failing. Turn Always listen for Proxa off and on to try again."
+    static let gaveUp = "Not listening. The microphone or speech recognition kept failing. Proxa tries again in 5 minutes, and when the screen unlocks or a capture ends. Turn Always listen for Proxa off and on to try now."
+    static let gaveUpAgain = "Not listening. The microphone or speech recognition kept failing. Proxa tries again when the screen unlocks or a capture ends. Turn Always listen for Proxa off and on to try now."
     /// What Settings shows under the switch. Plain words, never a transcript.
     static private(set) var status = "Off."
 
@@ -46,6 +47,11 @@ import Foundation
     var applyPhrase: (PresenceEvent) -> Bool = { _ in false }
     /// Set by the app around the Mac sleeping and waking.
     var systemSleeping = false
+    /// The displays are asleep (`NSWorkspace.screensDidSleepNotification` until `screensDidWake`). Best effort.
+    var displaysAsleep = false
+    /// The screen lock reported by the distributed `com.apple.screenIsLocked` and `com.apple.screenIsUnlocked`
+    /// notifications. Undocumented, so best effort: confirmed only by a live check.
+    var screenLockSignal = false
 
     private let makeArmer: @MainActor () -> WakeArming
     private var armer: WakeArming?
@@ -54,6 +60,11 @@ import Foundation
     private(set) var armed = false
     private(set) var reason: String? = "Off."
     private var armerRefused = false
+    private var refusal = "Off."
+    private var recovery = WakeRecovery()
+    private var armedAt: TimeInterval?
+    private var wasBlocked = false
+    private var lockObservers: [NSObjectProtocol] = []
     private var armPending = false
     private var observer: NSObjectProtocol?
     private var ticker: Timer?
@@ -75,7 +86,39 @@ import Foundation
 
     deinit {
         if let observer { NotificationCenter.default.removeObserver(observer) }
+        for token in lockObservers { DistributedNotificationCenter.default().removeObserver(token) }
         ticker?.invalidate()
+    }
+
+    /// Watch the screen lock notifications. Called by the app only once the key is on.
+    func observeScreenLock() {
+        guard lockObservers.isEmpty else { return }
+        let center = DistributedNotificationCenter.default()
+        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            lockObservers.append(center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screenLockChanged(locked) }
+            })
+        }
+    }
+
+    /// The screen locked or unlocked. Releases at once on a lock.
+    func screenLockChanged(_ locked: Bool) {
+        screenLockSignal = locked
+        reconcile()
+    }
+
+    /// The displays slept or woke. Releases at once when they sleep.
+    func displaysChanged(asleep: Bool) {
+        displaysAsleep = asleep
+        reconcile()
+    }
+
+    /// The app's facts, with the listener's own lock and display signals folded in.
+    private func facts() -> WakeEligibility? {
+        guard var facts = eligibility?() else { return nil }
+        if screenLockSignal { facts.screenLocked = true }
+        if displaysAsleep || systemSleeping { facts.systemSleeping = true }
+        return facts
     }
 
     /// The hand-off phase, for checks and Settings.
@@ -86,32 +129,46 @@ import Foundation
     /// It never opens the microphone itself: an allowed arm is scheduled, so callers on the Stop path return
     /// at once.
     func reconcile() {
-        guard let eligibility else { setOff("Off."); return }
-        let facts = eligibility()
+        guard let facts = facts() else { setOff("Off."); return }
         if let blocked = facts.blockedReason {
             run(handoff.cancel())
             if armed { release() }
-            if !facts.keyOn { armerRefused = false }
+            if !facts.keyOn {
+                armerRefused = false
+                recovery.reset()
+            }
+            wasBlocked = true
             publish(blocked)
             return
         }
+        if wasBlocked {
+            // Eligibility changed: unlocked, woke, a capture ended. One more try after a refusal or give-up.
+            wasBlocked = false
+            if armerRefused {
+                _ = recovery.eligibilityChanged()
+                armerRefused = false
+            }
+        }
         if armed { publish(Self.listening); return }
-        guard !armerRefused, handoff.mayArm, !armPending else { return }
+        if armerRefused { publish(refusal); return }
+        guard handoff.mayArm, !armPending else { return }
         armPending = true
         schedule { [weak self] in self?.armNow() }
     }
 
     private func armNow() {
         armPending = false
-        guard let eligibility, eligibility().allowed, !armed, !armerRefused, handoff.mayArm else { return }
+        guard let facts = facts(), facts.allowed, !armed, !armerRefused, handoff.mayArm else { return }
         let armer = self.armer ?? makeArmer()
         self.armer = armer
-        if let refusal = armer.arm(heard: { [weak self] heard in self?.receive(heard) },
+        if let refused = armer.arm(heard: { [weak self] heard in self?.receive(heard) },
                                    failed: { [weak self] in self?.armerFailed() }) {
             armerRefused = true
-            publish(refusal)
+            refusal = refused
+            publish(refused)
         } else {
             armed = true
+            armedAt = now()
             publish(Self.listening)
         }
     }
@@ -119,9 +176,12 @@ import Foundation
     /// The app's timer. Moves the hand-off on, lets the armer restart and recycle, and re-checks the facts so a
     /// secure input field or a lost route is noticed without another event.
     func tick() {
-        guard let eligibility else { return }
-        let captureOpen = eligibility().microphoneInUse
-        run(handoff.tick(now: now(), captureOpen: captureOpen))
+        // Blockers first: a lock, secure input or the key going off cancels a hand-off still waiting for quiet
+        // before that hand-off can start a capture on this tick.
+        reconcile()
+        guard let facts = facts() else { return }
+        if armerRefused, recovery.timedRetry(now: now()) { armerRefused = false }
+        run(handoff.tick(now: now(), captureOpen: facts.microphoneInUse))
         if armed { armer?.tick() }
         reconcile()
     }
@@ -196,23 +256,36 @@ import Foundation
         for effect in effects {
             switch effect {
             case .disarm: release()
-            case .startCapture: onWake?()
+            case .startCapture:
+                // Checked again here, so no blocker can be bypassed by a hand-off that was waiting.
+                if facts()?.allowed == true {
+                    onWake?()
+                } else {
+                    handoff.abandon()
+                    reconcile()
+                }
             case .recycle: if armed { armer?.recycle() }
             }
         }
     }
 
     private func armerFailed() {
+        let since = armedAt
         release()
         armerRefused = true
-        publish(Self.gaveUp)
+        recovery.gaveUp(at: now(), armedAt: since)
+        refusal = recovery.timedRetryUsed ? Self.gaveUpAgain : Self.gaveUp
+        publish(refusal)
     }
 
     private func release() {
         guard armed else { return }
         armed = false
+        armedAt = nil
         armer?.disarm()
-        gate = WakeGate(settings: gate.settings)
+        // The utterance is forgotten. Whether Proxa is speaking, and its echo tail, are kept, so a release during
+        // read aloud cannot let Proxa wake itself when the armer comes back.
+        gate.newUtterance()
     }
 
     private func setOff(_ text: String) {

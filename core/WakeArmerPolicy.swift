@@ -31,20 +31,25 @@ enum WakeTaskEnd: Equatable {
 enum WakeRestart: Equatable {
     case now
     case after(TimeInterval)
-    /// Stop trying and show that Proxa is not listening. Only turning the switch off and on tries again.
+    /// Stop trying and show that Proxa is not listening. `WakeRecovery` decides when the owner tries again.
     case giveUp
 }
 
 /// When to start the next recognition task after one ends or the audio route changes. Capped backoff, and a
 /// visible give-up after repeated failure instead of spinning.
+///
+/// Failures are counted only while they come close together. Any utterance, no-speech or duration-limit end
+/// shows the recogniser working and clears the count, and so does a stretch of `quietReset` with no failure.
+/// Recognition tasks are recycled every few seconds, so the length of one task says nothing about health: the
+/// count is measured from the last failure instead.
 struct WakeRestartPolicy {
     struct Settings: Equatable {
         var firstDelay: TimeInterval = 0.5
         var maximumDelay: TimeInterval = 8
-        /// Failures in a row before giving up.
+        /// Failures close together before giving up.
         var maximumFailures = 5
-        /// A task that ran this long clears the failure count.
-        var healthyRun: TimeInterval = 20
+        /// This long with no failure clears the count.
+        var quietReset: TimeInterval = 60
         /// More restarts than this inside `burstWindow`, for any reason, count as a failure.
         var burstLimit = 15
         var burstWindow: TimeInterval = 10
@@ -55,55 +60,95 @@ struct WakeRestartPolicy {
     let settings: Settings
     private(set) var failures = 0
     private(set) var gaveUp = false
-    private var startedAt: TimeInterval?
+    private var lastFailureAt: TimeInterval?
     private var recent: [TimeInterval] = []
 
     init(settings: Settings = Settings()) { self.settings = settings }
 
     /// The delay before the given failure's retry: doubling from `firstDelay`, never above `maximumDelay`.
     func delay(afterFailure count: Int) -> TimeInterval {
-        let steps = Double(max(count, 1) - 1)
+        let steps = Double(min(max(count, 1) - 1, 30))
         return min(settings.firstDelay * pow(2, steps), settings.maximumDelay)
     }
 
-    mutating func started(at time: TimeInterval) { startedAt = time }
-
     mutating func ended(_ end: WakeTaskEnd, at time: TimeInterval) -> WakeRestart {
         if gaveUp { return .giveUp }
-        if let start = startedAt, time - start >= settings.healthyRun { failures = 0 }
-        startedAt = nil
+        forgive(at: time)
         let burst = note(time)
-        if end == .failure || burst { return fail() }
+        if end == .failure || burst { return fail(at: time) }
+        // The recogniser delivered an ordinary end: it is working.
+        failures = 0
         return .now
     }
 
     /// The audio route or the engine's configuration changed. The microphone is closed and opened again after
-    /// a short settle. Each change counts like a failure until the reopened microphone has run for
-    /// `healthyRun`, so one plugged-in headset costs nothing and a route that keeps flapping gives up.
+    /// a short settle. Each change counts like a failure, and the count clears after `quietReset`, so one
+    /// plugged-in headset an hour costs nothing and a route that keeps flapping gives up.
     mutating func routeChanged(at time: TimeInterval) -> WakeRestart {
         if gaveUp { return .giveUp }
-        if let start = startedAt, time - start >= settings.healthyRun { failures = 0 }
-        startedAt = nil
+        forgive(at: time)
         _ = note(time)
-        let restart = fail()
+        let restart = fail(at: time)
         guard case .after(let delay) = restart else { return restart }
         return .after(max(delay, settings.routeSettle))
     }
 
+    private mutating func forgive(at time: TimeInterval) {
+        if let last = lastFailureAt, time - last >= settings.quietReset { failures = 0 }
+    }
+
     private mutating func note(_ time: TimeInterval) -> Bool {
-        recent = recent.filter { time - $0 < settings.burstWindow }
+        recent = recent.filter { time - $0 < settings.burstWindow && time >= $0 }
         recent.append(time)
         return recent.count > settings.burstLimit
     }
 
-    private mutating func fail() -> WakeRestart {
+    private mutating func fail(at time: TimeInterval) -> WakeRestart {
         failures += 1
+        lastFailureAt = time
         if failures >= settings.maximumFailures {
             gaveUp = true
             return .giveUp
         }
         return .after(delay(afterFailure: failures))
     }
+}
+
+/// What happens after the armer gave up. It never spins: one timed retry after `retryAfter`, then one retry
+/// each time eligibility changes (the screen unlocks, a capture ends, a blocker clears). Turning the switch off
+/// and on clears everything.
+struct WakeRecovery: Equatable {
+    static let retryAfter: TimeInterval = 300
+    /// Armed this long before a give-up earns a fresh timed retry.
+    static let healthyArming: TimeInterval = 600
+
+    private(set) var gaveUpAt: TimeInterval?
+    private(set) var timedRetryUsed = false
+
+    var waiting: Bool { gaveUpAt != nil }
+
+    /// The armer gave up. `armedAt` is when it last started listening.
+    mutating func gaveUp(at time: TimeInterval, armedAt: TimeInterval?) {
+        if let armedAt, time - armedAt >= Self.healthyArming { timedRetryUsed = false }
+        gaveUpAt = time
+    }
+
+    /// True once, `retryAfter` after the first give-up.
+    mutating func timedRetry(now: TimeInterval) -> Bool {
+        guard let at = gaveUpAt, !timedRetryUsed, now - at >= Self.retryAfter else { return false }
+        timedRetryUsed = true
+        gaveUpAt = nil
+        return true
+    }
+
+    /// Eligibility changed from blocked to allowed. True when that should try again.
+    mutating func eligibilityChanged() -> Bool {
+        guard gaveUpAt != nil else { return false }
+        gaveUpAt = nil
+        return true
+    }
+
+    mutating func reset() { self = WakeRecovery() }
 }
 
 enum WakeRecycle: Equatable {
@@ -154,15 +199,16 @@ enum WakeRetention {
 /// together: the armer is released before the capture starts, and the armer may arm again only after the
 /// capture has fully closed and settled.
 ///
-/// The words said in the same breath as the name are not carried over (the armer passes on no text). When the
-/// waking reading is only the name, or is final, the hand-off is immediate. When more words follow the name in
-/// a partial, the armer waits for the person to pause first, so a fragment of that sentence is never the first
-/// thing the command capture hears and runs.
+/// The words said in the same breath as the name are not carried over (the armer passes on no text), so the
+/// capture must never open mid-sentence. Every wake waits, with the armer still holding the microphone, until
+/// no reading has arrived for `settleQuiet`. Only then is the armer released and the capture started. If the
+/// person is still talking `settleCap` after the wake, the wake is dropped silently and the armer goes on
+/// listening: no capture ever opens on a timer alone.
 struct WakeHandoff {
     enum Phase: Equatable {
         /// No hand-off. The armer may hold the microphone.
         case idle
-        /// Woken mid-sentence. The armer still holds the microphone and waits for a pause.
+        /// Woken. The armer still holds the microphone and waits for real quiet.
         case settling
         /// The armer was released and the capture was asked to start.
         case handingOver
@@ -182,7 +228,9 @@ struct WakeHandoff {
     }
 
     struct Settings: Equatable {
+        /// Quiet after the last reading needed before the capture may open.
         var settleQuiet: TimeInterval = 0.6
+        /// Still talking this long after the wake: the wake is dropped.
         var settleCap: TimeInterval = 2.5
         /// A capture that has not opened by then never will (it was refused). Back to idle.
         var startTimeout: TimeInterval = 3
@@ -199,15 +247,9 @@ struct WakeHandoff {
     /// The armer may open the microphone.
     var mayArm: Bool { phase == .idle }
 
-    /// True when the reading holds the wake name and nothing else.
-    static func nameOnly(_ text: String) -> Bool {
-        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }
-        return words.count == 1 && words[0] == "proxa"
-    }
-
+    /// The gate woke. Never hands over at once: the buffer is dropped and the armer waits for quiet.
     mutating func woke(_ heard: WakeHeard) -> [Effect] {
         guard phase == .idle else { return [] }
-        if heard.final || Self.nameOnly(heard.text) { return handOver(at: heard.at) }
         phase = .settling
         since = heard.at
         lastHeard = heard.at
@@ -216,7 +258,7 @@ struct WakeHandoff {
 
     /// Any reading while settling shows the person is still talking.
     mutating func heard(at time: TimeInterval) {
-        if phase == .settling { lastHeard = time }
+        if phase == .settling { lastHeard = max(lastHeard, time) }
     }
 
     /// `captureOpen` is true while any capture or card holds the microphone or the person's attention.
@@ -225,13 +267,16 @@ struct WakeHandoff {
         case .idle:
             return []
         case .settling:
-            if now - lastHeard >= settings.settleQuiet || now - since >= settings.settleCap { return handOver(at: now) }
+            // Talking past the cap: drop the wake, keep listening. Never hand over on the cap.
+            if lastHeard - since >= settings.settleCap { phase = .idle; return [.recycle] }
+            if now - lastHeard >= settings.settleQuiet { return handOver(at: now) }
+            // A clock that jumped far ahead with no reading still means quiet, which the check above covers.
         case .handingOver:
-            if captureOpen { phase = .capturing } else if now - since >= settings.startTimeout { phase = .idle }
+            if captureOpen { phase = .capturing } else if now - since >= settings.startTimeout || now < since { phase = .idle }
         case .capturing:
             if !captureOpen { phase = .closing; since = now }
         case .closing:
-            if captureOpen { phase = .capturing } else if now - since >= settings.closeSettle { phase = .idle }
+            if captureOpen { phase = .capturing } else if now - since >= settings.closeSettle || now < since { phase = .idle }
         }
         return []
     }
@@ -243,6 +288,12 @@ struct WakeHandoff {
         guard phase == .settling else { return [] }
         phase = .idle
         return [.recycle]
+    }
+
+    /// The capture was about to be started but a blocker had arrived. Nothing was started, so nothing is
+    /// waited for.
+    mutating func abandon() {
+        if phase == .handingOver || phase == .settling { phase = .idle }
     }
 
     private mutating func handOver(at time: TimeInterval) -> [Effect] {

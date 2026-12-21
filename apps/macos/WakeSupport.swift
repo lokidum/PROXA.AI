@@ -58,6 +58,7 @@ import Speech
             wakeListener.onWake = { [weak self] in self?.start(handsFree: true) }
             ReadAloud.onSpeech = { [weak self] on in self?.wakeListener.proxaSpeech(on) }
             Voice.willOpenMicrophone = { [weak self] in self?.wakeListener.releaseForCapture() }
+            wakeListener.observeScreenLock()
         }
         wakeListener.setTicking(keyOn)
         wakeListener.reconcile()

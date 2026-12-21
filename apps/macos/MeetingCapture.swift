@@ -134,6 +134,9 @@ import AppKit
     }
 
     func startMeeting() {
+        // A click on Start meeting ends the Record view's listener first, so its capture and the meeting's
+        // never share the microphone.
+        meetingRecords.endListening()
         guard island.page == .meeting, model.meetingConsent, !model.meetingLive, !voice.active,
               !model.practice, !model.guided, !model.continuous, !model.checking,
               meeting == nil, model.meetingText.isEmpty, let locale = voice.installed else { return }

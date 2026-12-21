@@ -40,7 +40,8 @@ private func checkExperimentalTable() {
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.parent == "proxa.agent.loop", "follow-up is a child of the agent")
     let wakeRisk = ExperimentalFlags.flag("proxa.wake.listen")?.risk ?? ""
     check(wakeRisk.contains("microphone indicator") && wakeRisk.contains("on this Mac only"), "the wake risk names the indicator and on-device recognition")
-    check(wakeRisk.contains("anyone's voice"), "the wake risk says any voice can start it")
+    check(wakeRisk.lowercased().contains("anyone's voice"), "the wake risk says any voice can start it")
+    check(wakeRisk.contains("even after Stop"), "the wake risk says Stop leaves the microphone open")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.otherParents == ["proxa.meeting.routing"], "and of meeting commands")
     check(ExperimentalFlags.descendants(of: "proxa.agent.loop").count == 5, "agent has five dependants")
     check(ExperimentalFlags.descendants(of: "proxa.guide.loop") == ["proxa.guide.hints"], "guide has hints as a dependant")

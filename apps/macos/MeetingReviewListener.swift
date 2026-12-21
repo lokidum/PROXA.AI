@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 
 /// The Record view's click-opened listener. Thin: the decisions are in `core/MeetingReviewListen.swift`.
 ///
@@ -15,9 +15,11 @@ import Foundation
     /// The person clicked "Listen for a command".
     func listenOnRecord() {
         model.refreshVoiceAccess()
+        // Access is read, never requested: without it the click shows a plain message and opens nothing.
+        let granted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         let refusal = MeetingReviewListen.openRefusal(recordOnScreen: meetingRecordOnScreen != nil,
                                                       meetingLive: model.meetingLive,
-                                                      microphoneBusy: meetingListenBusy, voiceReady: model.ready)
+                                                      microphoneBusy: meetingListenBusy, voiceReady: model.ready && granted)
         if let refusal {
             meetingRecords.notice = refusal.message + "."
             return
@@ -48,11 +50,21 @@ import Foundation
         meetingRecords.notice = MeetingReviewListen.listeningStatus
         // Marked as listening first, so the wake armer (if on) sees the microphone in use and stays released.
         meetingRecords.startListening(capture)
+        // Leaving the Record view (another page, Source, closing the review) closes the listener.
+        meetingRecords.leaveWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.closeRecordListenIfLeft() }
+        }
         capture.begin(handsFree: true)
         if !capture.active, meetingRecords.capture === capture {
             meetingRecords.endListening()
             meetingRecords.notice = "Could not start listening. Nothing was recorded."
         }
+    }
+
+    /// Closes the listener when the Record view is no longer on screen or a meeting has started.
+    func closeRecordListenIfLeft() {
+        guard meetingRecords.listening, meetingRecordOnScreen == nil || model.meetingLive else { return }
+        stopRecordListen()
     }
 
     /// The person chose Stop listening. Only the listener closes. The record stays on screen.

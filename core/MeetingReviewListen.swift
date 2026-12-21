@@ -7,6 +7,8 @@ enum MeetingReviewListen {
     static let buttonLabel = "Listen for a command"
     static let stopLabel = "Stop listening"
     static let listeningStatus = "Listening for a meeting command. Say Stop or choose Stop listening to cancel."
+    /// The main key was pressed while the Record view's listener is open.
+    static let keyRefused = "Listening on the meeting record. Say Stop or choose Stop listening first"
     static let notACommand = "Not a meeting command"
     static let needsKey = "Turn on “Act on a finished meeting” in Settings, Experimental, to use this."
     static let incomplete = "Did not hear a whole command. Nothing was done."

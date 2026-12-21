@@ -150,6 +150,13 @@ import Foundation
         checkKeyOffMidSession()
         checkOtherCaptures()
         checkNoText()
+        checkSpreadErrors()
+        checkGiveUpRecovery()
+        checkBlockersDuringWait()
+        checkEchoAcrossRelease()
+        checkTalkerNeverPauses()
+        checkLockSignals()
+        checkReviewerProbes()
         print("Wake listener: \(count) checks, \(failures) failed")
         if failures != 0 { exit(1) }
     }
@@ -217,9 +224,14 @@ import Foundation
         }
         check(made == 1, "one armer is made and reused")
 
-        // A wake: releases the microphone first, then starts, and re-arms only after the capture has closed.
+        // A wake: waits for quiet holding the microphone, then releases first, then starts, and re-arms only
+        // after the capture has closed.
         let disarmsBefore = armer.disarms
         listener.receive(WakeHeard(text: "Proxa open Safari", final: true, confidence: nil, at: time))
+        check(wakes == 0 && listener.armed && listener.handoffPhase == .settling, "a wake waits for quiet first")
+        time += 0.5; listener.tick()
+        check(wakes == 0, "not before the quiet")
+        time += 0.5; listener.tick()
         check(wakes == 1 && armer.disarms == disarmsBefore + 1 && !listener.armed, "a wake releases the microphone then hands over once")
         listener.reconcile()
         check(!listener.armed, "not re-armed while the capture is open")
@@ -323,6 +335,8 @@ import Foundation
         check(rig.position("capture") == nil, "one partial does not wake")
         rig.time += 0.2
         rig.recogniser.say("Proxa")
+        check(rig.position("capture") == nil && rig.recogniser.isOpen, "two name-only partials wait for quiet")
+        rig.advance(1)
         guard let closed = rig.position("close"), let captured = rig.position("capture") else {
             check(false, "the name wakes and hands over")
             return
@@ -629,4 +643,224 @@ import Foundation
         check(!labels.contains { label in banned.contains { label.lowercased().contains($0) } }, "no text, transcript or audio field")
         check(!WakeListener.status.contains("sentence"), "the status never echoes what was heard")
     }
+
+    // MARK: review fixes
+
+    /// One error every ten minutes for a day never gives up, through the real armer driver.
+    static func checkSpreadErrors() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        var gaveUp = false
+        for _ in 0..<(6 * 24) {
+            rig.time += 600
+            rig.listener.tick()
+            rig.recogniser.end("com.example.recogniser", 1)
+            rig.advance(2)
+            if !rig.listener.armed { gaveUp = true }
+        }
+        check(!gaveUp && rig.listener.armed, "an error every ten minutes for a day never gives up")
+        // A real storm still does.
+        rig.advance(600)
+        for _ in 0..<5 {
+            rig.recogniser.end("com.example.recogniser", 1)
+            rig.advance(5)
+        }
+        check(!rig.listener.armed && WakeListener.status == WakeListener.gaveUp, "a real storm still gives up visibly")
+    }
+
+    /// After a give-up: one try after five minutes, then one per eligibility change. Never a loop.
+    static func checkGiveUpRecovery() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.recogniser.refuseOpen = "busy"
+        rig.recogniser.routeChange()
+        rig.advance(60)
+        check(!rig.listener.armed && WakeListener.status.contains("5 minutes"), "the give-up says when it tries again")
+        let opens = rig.recogniser.opens
+        rig.advance(240)
+        check(rig.recogniser.opens == opens && !rig.listener.armed, "nothing is tried before five minutes")
+        rig.recogniser.refuseOpen = nil
+        rig.advance(61)
+        check(rig.listener.armed && rig.recogniser.opens == opens + 1, "it recovers after five minutes")
+
+        // Fails again: no more timed retries, but a capture ending tries once.
+        rig.recogniser.refuseOpen = "busy"
+        rig.recogniser.routeChange()
+        rig.advance(60)
+        check(!rig.listener.armed && WakeListener.status == WakeListener.gaveUpAgain, "the second give-up names only the event retry")
+        let later = rig.recogniser.opens
+        rig.advance(900)
+        check(rig.recogniser.opens == later, "only one timed retry, so no spinning")
+        rig.recogniser.refuseOpen = nil
+        rig.facts.microphoneInUse = true
+        rig.advance(1)
+        rig.facts.microphoneInUse = false
+        rig.advance(1)
+        check(rig.listener.armed, "a capture ending tries again")
+
+        // An unlock tries again too.
+        rig.recogniser.refuseOpen = "busy"
+        rig.recogniser.routeChange()
+        rig.advance(60)
+        check(!rig.listener.armed, "given up once more")
+        rig.recogniser.refuseOpen = nil
+        rig.listener.screenLockChanged(true)
+        rig.advance(1)
+        check(!rig.listener.armed, "locked: not listening")
+        rig.listener.screenLockChanged(false)
+        rig.advance(1)
+        check(rig.listener.armed, "an unlock tries again")
+    }
+
+    /// Every blocker arriving while a hand-off waits for quiet cancels it: no capture ever opens.
+    static func checkBlockersDuringWait() {
+        var cases: [(String, (inout WakeEligibility) -> Void)] = []
+        cases.append(("secure input", { $0.secureInput = true }))
+        cases.append(("microphone access lost", { $0.microphoneGranted = false }))
+        cases.append(("speech access lost", { $0.speechGranted = false }))
+        cases.append(("meeting start", { $0.meetingLive = true }))
+        cases.append(("lock", { $0.screenLocked = true }))
+        cases.append(("sleep", { $0.systemSleeping = true }))
+        cases.append(("key off", { $0.keyOn = false }))
+        for (name, block) in cases {
+            let rig = Rig()
+            rig.listener.reconcile()
+            rig.time += 0.1
+            rig.recogniser.say("Proxa open")
+            rig.time += 0.1
+            rig.recogniser.say("Proxa open my")
+            check(rig.listener.handoffPhase == .settling, "\(name): waiting for quiet")
+            rig.listener.tick()
+            block(&rig.facts)
+            rig.advance(5)
+            check(rig.position("capture") == nil && rig.listener.handoffPhase == .idle, "\(name) during the wait: no capture")
+            check(!rig.recogniser.isOpen, "\(name) during the wait: the microphone is released")
+        }
+        // The blocker arrives between the tick's reconcile and the hand-off itself: the effect checks again.
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.time += 0.1
+        rig.recogniser.say("Proxa open")
+        rig.time += 0.1
+        rig.recogniser.say("Proxa open my")
+        var reads = 0
+        rig.listener.eligibility = { [unowned rig] in
+            reads += 1
+            var facts = rig.facts
+            if reads > 1 { facts.secureInput = true }
+            return facts
+        }
+        rig.time += 1
+        rig.listener.tick()
+        check(rig.position("capture") == nil, "a blocker that arrives at the hand-off itself still stops the capture")
+        check(rig.listener.handoffPhase == .idle && !rig.recogniser.isOpen, "and nothing is left waiting")
+        for (name, signal) in [("lock signal", true), ("display sleep", false)] {
+            let lock = Rig()
+            lock.listener.reconcile()
+            lock.time += 0.1
+            lock.recogniser.say("Proxa open")
+            lock.time += 0.1
+            lock.recogniser.say("Proxa open my")
+            if signal { lock.listener.screenLockChanged(true) } else { lock.listener.displaysChanged(asleep: true) }
+            lock.advance(5)
+            check(lock.position("capture") == nil && !lock.recogniser.isOpen, "\(name) during the wait: no capture")
+        }
+    }
+
+    /// The reviewer's sequence: Proxa speaks, a blocker releases the armer, it clears while Proxa still speaks.
+    static func checkEchoAcrossRelease() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.listener.proxaSpeech(true)
+        rig.facts.secureInput = true
+        rig.advance(0.5)
+        rig.facts.secureInput = false
+        rig.advance(0.5)
+        check(rig.listener.armed, "re-armed while Proxa still speaks")
+        rig.time += 0.1
+        rig.recogniser.say("Proxa open Safari")
+        rig.time += 0.1
+        rig.recogniser.say("Proxa open Safari", final: true)
+        rig.advance(3)
+        check(rig.position("capture") == nil, "Proxa never wakes itself after a release")
+        // Speech ends while released: the echo tail still applies on re-arm.
+        rig.facts.secureInput = true
+        rig.advance(0.5)
+        rig.listener.proxaSpeech(false)
+        rig.facts.secureInput = false
+        rig.advance(0.5)
+        rig.recogniser.say("Proxa open Safari", final: true)
+        rig.advance(3)
+        check(rig.position("capture") == nil, "the echo tail applies on re-arm")
+    }
+
+    /// A talker who never pauses: no capture ever opens, and the armer keeps listening.
+    static func checkTalkerNeverPauses() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.time += 0.1
+        rig.recogniser.say("Proxa delete")
+        for _ in 0..<40 {
+            rig.time += 0.25
+            rig.recogniser.say("Proxa delete everything and keep talking")
+            rig.listener.tick()
+        }
+        check(rig.position("capture") == nil && rig.listener.armed, "a talker who never pauses never opens a capture")
+        check(rig.listener.handoffPhase == .idle, "the wake is dropped and listening goes on")
+    }
+
+    /// The lock and display signals release the microphone on their own and re-arm when cleared.
+    static func checkLockSignals() {
+        let rig = Rig()
+        rig.listener.reconcile()
+        rig.listener.screenLockChanged(true)
+        check(!rig.recogniser.isOpen && WakeListener.status.contains("locked"), "the lock notification releases at once")
+        rig.advance(5)
+        check(rig.recogniser.opens == 1, "never armed while the lock signal holds")
+        rig.listener.screenLockChanged(false)
+        rig.advance(0.5)
+        check(rig.listener.armed, "an unlock re-arms")
+        rig.listener.displaysChanged(asleep: true)
+        check(!rig.recogniser.isOpen && WakeListener.status.contains("sleeps"), "display sleep releases at once")
+        rig.listener.displaysChanged(asleep: false)
+        rig.advance(0.5)
+        check(rig.listener.armed, "display wake re-arms")
+    }
+
+    /// The reviewer's probe files, case by case (ArmerProbe.swift, ArmerProbe2.swift, PolicyProbe.swift).
+    static func checkReviewerProbes() {
+        // ArmerProbe 1: an error every 10 minutes with ticks in between never gives up.
+        let sporadic = Rig()
+        sporadic.listener.reconcile()
+        for _ in 1...6 {
+            sporadic.advance(600)
+            sporadic.recogniser.end("x", 1)
+        }
+        sporadic.advance(2)
+        check(sporadic.listener.armed, "probe 1: six errors ten minutes apart keep listening")
+        // ArmerProbe 2: a route change once an hour.
+        let hourly = Rig()
+        hourly.listener.reconcile()
+        for _ in 1...6 {
+            hourly.advance(3600)
+            hourly.recogniser.routeChange()
+            hourly.advance(2)
+        }
+        check(hourly.listener.armed, "probe 2: an hourly route change keeps listening")
+        // ArmerProbe2 B: two name-only partials mid-sentence do not hand over at once.
+        let twice = Rig()
+        twice.listener.reconcile()
+        twice.time += 0.1
+        twice.recogniser.say("Proxa")
+        twice.time += 0.1
+        twice.recogniser.say("Proxa")
+        check(twice.position("capture") == nil && twice.recogniser.isOpen, "probe B: no hand-off on two partials")
+        // ArmerProbe2 D: Stop does not release the armer. That is by design and documented: the armer keeps
+        // listening for the name after Stop.
+        let stop = Rig()
+        stop.listener.reconcile()
+        stop.listener.stopPressed()
+        check(stop.listener.armed && stop.recogniser.isOpen, "probe D: Stop leaves the armer listening, as documented")
+    }
 }
+

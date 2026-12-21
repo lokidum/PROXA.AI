@@ -89,6 +89,15 @@ struct WakeGate {
         if on { speaking = true; speechEndedAt = nil } else if speaking { speaking = false; speechEndedAt = time }
     }
 
+    /// The microphone was released. Forget the utterance in progress, and keep what is not about one utterance:
+    /// whether Proxa is speaking, when it stopped (the echo tail) and the time of the last action (refractory).
+    mutating func newUtterance() {
+        lastHeardAt = nil
+        utteranceEnded = true
+        stable = 0
+        acted = false
+    }
+
     private func inEchoWindow(_ time: TimeInterval) -> Bool {
         if speaking { return true }
         guard let ended = speechEndedAt else { return false }

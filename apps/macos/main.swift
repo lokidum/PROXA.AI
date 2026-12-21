@@ -1049,6 +1049,10 @@ final class Strip: NSPanel {
         stop()
         wakeListener.systemSleeping = notification.name == NSWorkspace.willSleepNotification ||
             (wakeListener.systemSleeping && notification.name != NSWorkspace.didWakeNotification)
+        // Display sleep often comes with a lock that sends no session notification. Best effort.
+        wakeListener.displaysAsleep = notification.name == NSWorkspace.screensDidSleepNotification ||
+            (wakeListener.displaysAsleep && notification.name != NSWorkspace.screensDidWakeNotification &&
+             notification.name != NSWorkspace.didWakeNotification)
         if notification.name == NSWorkspace.sessionDidResignActiveNotification { presence.setLocked(true) }
         if notification.name == NSWorkspace.sessionDidBecomeActiveNotification { presence.setLocked(false) }
         wakeListener.reconcile()
@@ -1256,6 +1260,13 @@ final class Strip: NSPanel {
 
     func start(handsFree: Bool = false) {
         guard island.page != .welcome else { return }
+        // The Record view's listener holds the microphone. Refused, so two engines never share the input and one
+        // utterance never reaches two handlers. Its own Stop or Stop listening ends it.
+        if meetingRecords.listening {
+            meetingRecords.notice = MeetingReviewListen.keyRefused + "."
+            report(MeetingReviewListen.keyRefused)
+            return
+        }
         if island.page == .video { listenForCaption(held:!handsFree); return }
         if island.page == .drive && model.mode.teaching && !model.continuous {
             report("Use the lesson microphone")

@@ -112,8 +112,13 @@ import UniformTypeIdentifiers
         let open = capture
         capture = nil
         listening = false
+        leaveWatch?.invalidate()
+        leaveWatch = nil
         open?.cancel()
     }
+
+    /// While the listener is open, a short timer that closes it once the Record view is no longer on screen.
+    @ObservationIgnored var leaveWatch: Timer?
 
     /// A text-only answer from the numbered lines held now. Never spoken.
     func runHelp(_ kind: MeetingIsolation.Help, text: String) {

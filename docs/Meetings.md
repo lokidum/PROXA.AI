@@ -65,7 +65,9 @@ How the follow-up keeps meeting words as data, with no gate weakened:
 
 ## Record view listener
 
-The Record view has a button, "Listen for a command", under the record and its status line. Nothing listens until the person clicks it. One click opens one short command capture, then it closes.
+The Record view has a button, "Listen for a command", under the record and its status line. Nothing listens until the person clicks it. One click opens one short command capture, then it closes. It is in every build and needs no experimental switch: being click-only, it is new behaviour in the default build. It reads microphone and speech access and never requests either; without them the click shows "Voice is not set up. Allow microphone and speech in Settings first." and opens nothing.
+
+While it listens, the main Proxa key is refused with "Listening on the meeting record. Say Stop or choose Stop listening first." so two engines never share the input and one utterance never reaches two handlers. Leaving the Record view (another page, Source, closing the review) closes it within a quarter of a second (`App.closeRecordListenIfLeft`), and Start meeting closes it before the meeting's capture opens.
 
 | Step | What happens | Where |
 | --- | --- | --- |
