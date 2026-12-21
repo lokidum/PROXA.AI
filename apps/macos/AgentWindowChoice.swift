@@ -123,6 +123,17 @@ import Carbon
         return Proof(origin,binding,onset,entries,index)
     }
 
+    /// The window this step would raise, read from the same window list and
+    /// ordinal that `prepare` uses. Used only to name the plan loop's transit
+    /// target: it grants nothing, and a list that changes before `prepare`
+    /// gives a different window, so the transit check then fails closed.
+    static func expected(_ step:AgentStep,origin:AppIdentity,binding:ScreenBinding) -> ScreenBinding.Window? {
+        guard step.op == .nextWindow || step.op == .chooseWindow, ready(origin,binding),
+              let windows = stack(origin,binding), windows.first == binding.window,
+              let index = ordinal(step.op,step.arguments,count:windows.count) else { return nil }
+        return windows[index]
+    }
+
     /// nil means no dispatch. A timeout may be a late success, so never
     /// issue a second raise or send a generic window-switch shortcut.
     static func perform(_ proof:Proof,current:@MainActor () -> Bool) async -> Bool? {

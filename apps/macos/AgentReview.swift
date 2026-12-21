@@ -21,11 +21,14 @@ import SwiftUI
         answer?.resume(returning:accepted)
     }
 
-    func ask(_ op:AgentStep.Op,detail:String,deadline:ContinuousClock.Instant) async -> Bool {
+    /// `replay` is set only for a step of a saved routine (`proxa.routines`).
+    /// It adds a card for a press, which a planned or spoken step never shows.
+    func ask(_ op:AgentStep.Op,detail:String,deadline:ContinuousClock.Instant,replay:Bool = false) async -> Bool {
         guard pending == nil, !Task.isCancelled, ContinuousClock.now < deadline,
               detail.count <= 240, !detail.isEmpty else { return false }
         let title:String
         switch op {
+        case .press where replay: title = "Press this control?"
         case .closeWindow: title = "Close this window?"
         case .type: title = "Insert this text?"
         case .clear: title = "Clear this selection?"
@@ -42,6 +45,17 @@ import SwiftUI
         case .findInApp: title = "Search this app?"
         default: return false
         }
+        return await present(title:title,detail:detail,deadline:deadline)
+    }
+
+    /// The whole saved routine, shown before its first replay.
+    func askRoutine(detail:String,deadline:ContinuousClock.Instant) async -> Bool {
+        guard pending == nil, !Task.isCancelled, ContinuousClock.now < deadline,
+              detail.count <= RoutineReplay.reviewLimit, !detail.isEmpty else { return false }
+        return await present(title:"Run this routine?",detail:detail,deadline:deadline)
+    }
+
+    private func present(title:String,detail:String,deadline:ContinuousClock.Instant) async -> Bool {
         let request = UUID()
         id = request
         return await withTaskCancellationHandler {

@@ -10,6 +10,8 @@ import Carbon
     var router = PlannerRouter()
     /// The last question asked, for 30 seconds, so a spoken answer can follow.
     var followUp = AgentFollowUp()
+    /// The last offer to save a finished task as a routine (`proxa.routines`), for 30 seconds.
+    var saveOffer = RoutineSaveHold()
 
     /// One step per turn: perceive, plan, then the existing executor gates,
     /// reviews, acts and verifies. Nothing here can authorise a step.
@@ -18,11 +20,21 @@ import Carbon
     func run(goal: String, joined: AgentFollowUp.Joined? = nil, held: AgentFollowUp.Pending? = nil,
              origin: AppIdentity, binding: ScreenBinding, onset: GuideOnset, app: App,
              valid: @escaping @MainActor () -> Bool) async {
+        // Read once per loop. Off: the context is never replaced and no transit
+        // is ever set, so every check below is the original one.
+        let continues = AgentContinuity.enabled
+        let records = RoutineFlow.enabled
+        let context = AgentLoopContext(origin: origin, binding: binding, onset: onset)
         let live: @MainActor () -> Bool = {
-            valid() && app.agentLoopAllowed && Self.enabled && !Task.isCancelled && !IsSecureEventInputEnabled() &&
+            let origin = context.origin, binding = context.binding, onset = context.onset
+            return valid() && app.agentLoopAllowed && Self.enabled && !Task.isCancelled && !IsSecureEventInputEnabled() &&
                 !DirectControl.isProtected(origin.bundle) && MacWorkspace().active == origin &&
                 binding.isCurrent(for: origin.pid) && onset.current(origin)
         }
+        // The original authorisation, without the front checks, for the transit allowance only.
+        let allowed: @MainActor () -> Bool = { valid() && app.agentLoopAllowed && Self.enabled && !Task.isCancelled }
+        let authorised: @MainActor () -> Bool = continues ?
+            { live() || AgentContinuity.transitAllows(context, valid: allowed) } : live
         guard live(), let planner = await router.resolve(), live() else {
             if valid() { app.bubble.showRetryCue("No local planner is ready. Try a Drive command") }
             return
@@ -36,9 +48,11 @@ import Carbon
             host = first?.host
             if held.hostMatches(host) { goal = joined.goal; answer = joined.answer }
         }
+        var capture = RoutineCapture()
         let effects = AgentLoopEffects(
             live: live,
             read: { op in
+                let origin = context.origin, binding = context.binding, onset = context.onset
                 if let op { return await SnapshotReader.forAction(op, origin: origin, binding: binding, onset: onset) }
                 let screen = await SnapshotReader.read(origin, binding: binding, onset: onset)
                 host = screen?.host
@@ -46,8 +60,15 @@ import Carbon
             },
             model: { prompt, deadline in try await planner.next(prompt: prompt, deadline: deadline) },
             perform: { step, screen, source in
-                switch await app.agentExecutor.perform(step, screen: screen, origin: origin, binding: binding,
-                                                       onset: onset, app: app, authorised: live, source: source) {
+                // Only this loop's own front-changing step may set a transit target.
+                let target = continues && step.changesFront ? await AgentContinuity.target(step, context: context) : nil
+                let origin = context.origin, binding = context.binding, onset = context.onset
+                context.begin(target)
+                let result = await app.agentExecutor.perform(step, screen: screen, origin: origin, binding: binding,
+                                                             onset: onset, app: app, authorised: authorised, source: source)
+                if case .verified = result { context.end(verified: true) } else { context.end(verified: false) }
+                if records, case .verified = result { capture.record(step, in: screen) }
+                switch result {
                 case .verified(let detail): return .verified(detail)
                 case .refused: return .refused
                 case .uncertain: return .uncertain
@@ -56,14 +77,19 @@ import Carbon
             },
             tell: { line in app.bubble.showRetryCue(line, duration: .seconds(4)) },
             pack: { AppPacks.builtIn.pack(bundle: $0.bundle, host: $0.host) },
+            rebind: { _ in continues ? await AgentContinuity.rebind(context, valid: allowed) : false },
             // Stop, task cancellation or the original authorisation failing. Any rebuilt live check must keep both.
             cancelled: { !valid() || Task.isCancelled })
         let result = await AgentPlanLoop.run(goal: goal, answer: answer, effects: effects)
+        // Bound to the context current when the loop ended, which is where any question was asked.
+        let ended = AgentFollowUp.Binding(bundle: context.origin.bundle, pid: context.origin.pid,
+                                          window: context.binding.window.id, mode: app.model.mode.rawValue)
         // Only a question that was shown, in a loop still wanted, is remembered.
         if result.reason == .done, let question = result.question, valid() {
-            let binding = AgentFollowUp.Binding(bundle: origin.bundle, pid: origin.pid, window: binding.window.id,
-                                                mode: app.model.mode.rawValue)
-            followUp.ask(goal: answer.map { goal + " " + $0 } ?? goal, question: question, binding: binding, host: host)
+            followUp.ask(goal: answer.map { goal + " " + $0 } ?? goal, question: question, binding: ended, host: host)
+        }
+        if records, result.reason == .done, result.question == nil, valid(), live() {
+            RoutineFlow.offer(capture, binding: ended, loop: self, app: app)
         }
     }
 }

@@ -5,7 +5,7 @@ import AppKit
         if agentWork != nil || clear { agentExecutor.cancel() }
         agentWork?.cancel()
         agentWork = nil
-        if clear { agentLoop.followUp.clear() }
+        if clear { agentLoop.followUp.clear(); agentLoop.saveOffer.clear() }
     }
 
     func handleAgentCommand(_ command:String) -> Bool {

@@ -187,7 +187,10 @@ import Carbon
                 guard let marked = AgentPlan.reviewDetail(prompt) else { return .refused }
                 prompt = marked
             }
-            reviewed = await review.ask(step.op,detail:prompt,deadline:deadline)
+            // Only a routine replay sends an ungrounded press: the plan loop always grounds one.
+            var replay = false
+            if case .planner(false,_) = source, step.op == .press { replay = RoutineFlow.enabled }
+            reviewed = await review.ask(step.op,detail:prompt,deadline:deadline,replay:replay)
             guard reviewed else { return .cancelled }
         }
         await beforeRecheck?()

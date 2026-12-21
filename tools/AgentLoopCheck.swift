@@ -526,6 +526,356 @@ import Foundation
         return cases.count + 4
     }
 
+    /// Native continuity, as pure decisions (`LoopTransit`) and composed with
+    /// the real plan loop over a simulated front app. No screen is touched.
+    @MainActor static func transit() async -> Int {
+        typealias F = LoopTransit.Front
+        typealias T = LoopTransit.Target
+        var count = 0
+        let finder = AppIdentity(pid:41,path:"/System/Library/CoreServices/Finder.app",bundle:"com.apple.finder",launched:Date(timeIntervalSince1970:2))
+        let editor = AppIdentity(pid:42,path:"/System/Applications/TextEdit.app",bundle:"com.apple.TextEdit",launched:Date(timeIntervalSince1970:3))
+        let safari = AppIdentity(pid:43,path:"/Applications/Safari.app",bundle:"com.apple.Safari",launched:Date(timeIntervalSince1970:4))
+        let keychain = AppIdentity(pid:44,path:"/System/Applications/Utilities/Keychain Access.app",bundle:"com.apple.keychainaccess",launched:Date(timeIntervalSince1970:5))
+        let reborn = AppIdentity(pid:41,path:finder.path,bundle:finder.bundle,launched:Date(timeIntervalSince1970:9))
+        let me = AppIdentity(pid:getpid(),path:"/Applications/Proxa.app",bundle:"co.nunik.proxa.local",launched:Date(timeIntervalSince1970:6))
+        let ok = LoopTransit.Guards.clear
+        func with(_ change:(inout LoopTransit.Guards) -> Void) -> LoopTransit.Guards { var g = ok; change(&g); return g }
+
+        // Targets, worked out before the step runs.
+        let targets:[(AgentStep.Op,AppIdentity,UInt32,String?,UInt32?,T?,String)] = [
+            (.open,finder,5,editor.bundle,nil,.app(bundle:editor.bundle),"open names the app"),
+            (.switchTo,finder,5,safari.bundle,nil,.app(bundle:safari.bundle),"switch names the app"),
+            (.switchTo,finder,5,keychain.bundle,nil,nil,"a protected target has no transit"),
+            (.open,keychain,5,editor.bundle,nil,nil,"a protected origin has no transit"),
+            (.open,finder,5,finder.bundle,nil,nil,"the same app is not a change"),
+            (.open,finder,5,nil,nil,nil,"an unresolved app has no transit"),
+            (.open,finder,0,editor.bundle,nil,nil,"no origin window"),
+            (.nextWindow,finder,5,nil,7,.window(finder,id:7),"next window names the window"),
+            (.chooseWindow,finder,5,nil,8,.window(finder,id:8),"chosen window names the window"),
+            (.chooseWindow,finder,5,nil,5,nil,"the same window is not a change"),
+            (.nextWindow,finder,5,nil,nil,nil,"an unknown window has no transit"),
+            (.desktop,finder,5,nil,nil,.otherWindow(finder,leaving:5),"a desktop keeps the app")]
+        for (op,origin,window,bundle,chosen,want,name) in targets {
+            expect(LoopTransit.target(op,origin:origin,window:window,bundle:bundle,chosen:chosen) == want,name)
+            count += 1
+        }
+        for op in AgentStep.Op.allCases where ![.open,.switchTo,.nextWindow,.chooseWindow,.desktop].contains(op) {
+            expect(LoopTransit.target(op,origin:finder,window:5,bundle:editor.bundle,chosen:7) == nil,"\(op) never sets transit")
+        }
+        count += 1
+
+        // While the step is in flight. Every guard still holds; only the front may differ.
+        let app = T.app(bundle:editor.bundle)
+        let allows:[(T?,F?,LoopTransit.Guards,Bool,String)] = [
+            (app,F(app:editor,window:9),ok,true,"the targeted app in front"),
+            (app,F(app:editor,window:0),ok,true,"a launched app before its first window"),
+            (app,F(app:safari,window:9),ok,false,"a different app than targeted appears"),
+            (app,F(app:finder,window:5),ok,false,"the origin is not the target"),
+            (app,F(app:editor,window:9),with { $0.enabled = false },false,"the flag is off"),
+            (app,F(app:editor,window:9),with { $0.valid = false },false,"Stop during the switch"),
+            (app,F(app:editor,window:9),with { $0.cancelled = true },false,"task cancelled during the switch"),
+            (app,F(app:editor,window:9),with { $0.secureInput = true },false,"secure input during the switch"),
+            (app,F(app:editor,window:9),with { $0.protected = true },false,"a protected app"),
+            (app,F(app:editor,window:9),with { $0.ownProcess = true },false,"Proxa itself"),
+            (.app(bundle:me.bundle),F(app:me,window:9),with { $0.ownProcess = true },false,"Proxa as the target"),
+            (.app(bundle:keychain.bundle),F(app:keychain,window:9),ok,false,"the targeted app is protected"),
+            (.window(finder,id:7),F(app:finder,window:7),ok,true,"the chosen window in front"),
+            (.window(finder,id:7),F(app:finder,window:8),ok,false,"another window of the app"),
+            (.window(finder,id:7),F(app:safari,window:7),ok,false,"a window of another process takes focus"),
+            (.window(finder,id:7),F(app:reborn,window:7),ok,false,"a relaunched process with the same pid"),
+            (.window(finder,id:7),F(app:finder,window:0),ok,false,"no window"),
+            (.otherWindow(finder,leaving:5),F(app:finder,window:6),ok,true,"the app on the new desktop"),
+            (.otherWindow(finder,leaving:5),F(app:finder,window:5),ok,false,"the old window is not a change"),
+            (.otherWindow(finder,leaving:5),F(app:finder,window:0),ok,false,"no window on the new desktop"),
+            (.otherWindow(finder,leaving:5),F(app:safari,window:6),ok,false,"another app on the new desktop"),
+            (nil,F(app:editor,window:9),ok,false,"no step in flight"),
+            (app,nil,ok,false,"an unknown front")]
+        for (target,front,guards,want,name) in allows {
+            expect(LoopTransit.allows(target,origin:finder,front:front,guards:guards) == want,"transit: " + name)
+            count += 1
+        }
+
+        // The rebind: the target, twice, a short interval apart, with every guard at both samples.
+        let at = F(app:editor,window:9)
+        let rebinds:[(F?,LoopTransit.Guards,F?,LoopTransit.Guards,Bool,String)] = [
+            (at,ok,at,ok,true,"stable target rebinds"),
+            (at,ok,F(app:editor,window:10),ok,false,"the window changed between samples"),
+            (at,ok,F(app:safari,window:9),ok,false,"another app between samples"),
+            (F(app:editor,window:0),ok,F(app:editor,window:0),ok,false,"a rebind needs a window"),
+            (at,with { $0.valid = false },at,ok,false,"Stop at the first sample"),
+            (at,ok,at,with { $0.valid = false },false,"Stop at the second sample"),
+            (at,ok,at,with { $0.cancelled = true },false,"cancelled at the second sample"),
+            (at,with { $0.enabled = false },at,ok,false,"flag off at the rebind"),
+            (at,ok,at,with { $0.secureInput = true },false,"secure input at the rebind"),
+            (at,ok,at,with { $0.protected = true },false,"protected at the rebind"),
+            (nil,ok,at,ok,false,"no first sample")]
+        for (first,g1,second,g2,want,name) in rebinds {
+            expect(LoopTransit.rebind(app,origin:finder,first:first,firstGuards:g1,second:second,secondGuards:g2) == want,"rebind: " + name)
+            count += 1
+        }
+        expect(!LoopTransit.rebind(nil,origin:finder,first:at,firstGuards:ok,second:at,secondGuards:ok),"rebind without a verified target")
+        count += 1
+
+        // Composed with the real loop. The simulated executor reports a front
+        // change as verified only if the original check or the transit holds,
+        // exactly as the native authorised closure does.
+        @MainActor final class Desk {
+            var origin:AppIdentity, window:UInt32, front:F
+            var guards = LoopTransit.Guards.clear
+            var landing:F?, second:F?
+            var stopAt:String?
+            var halted = false
+            var verified:T?
+            var rebinds = 0, prompts = 0, performed = 0
+            var screens:[S] = (0..<6).map { n in AgentLoopCheck.buttons(["Back","Forward"] + (0..<n).map { "Page \($0)" }) }
+            init(_ origin:AppIdentity,_ window:UInt32) { self.origin = origin; self.window = window; front = F(app:origin,window:window) }
+            var current:S { screens[min(performed,screens.count-1)] }
+            func now() -> LoopTransit.Guards {
+                var g = guards
+                g.valid = g.valid && !halted
+                g.protected = g.protected || DirectControl.isProtected(origin.bundle) || DirectControl.isProtected(front.app.bundle)
+                g.ownProcess = front.app.pid == getpid()
+                return g
+            }
+            func live() -> Bool { now().valid && !now().cancelled && front == F(app:origin,window:window) }
+        }
+        let bundles = ["TextEdit":editor.bundle,"Safari":safari.bundle,"Keychain Access":keychain.bundle]
+        func play(_ desk:Desk,_ first:String,_ args:[Any],chosen:UInt32? = nil) async -> AgentLoopResult {
+            func done(_ s:S) -> String { wire(s,"done",["Finished the task"]) }
+            var turn = 0
+            let replies:[(S) -> String] = [{ wire($0,first,args) },{ wire($0,"read",[0]) },done]
+            let effects = AgentLoopEffects(
+                live: { desk.live() },
+                read: { _ in desk.current },
+                model: { _,_ in desk.prompts += 1; defer { turn += 1 }; return replies[min(turn,replies.count-1)](desk.current) },
+                perform: { step,_,_ in
+                    let target = desk.guards.enabled && step.changesFront ?
+                        LoopTransit.target(step.op,origin:desk.origin,window:desk.window,
+                                           bundle:step.text.flatMap { bundles[$0] },chosen:chosen) : nil
+                    if desk.stopAt == "perform" { desk.halted = true }
+                    if desk.stopAt == "secure" { desk.guards.secureInput = true }
+                    if step.changesFront, let landing = desk.landing { desk.front = landing }
+                    let authorised = desk.live() || LoopTransit.allows(target,origin:desk.origin,front:desk.front,guards:desk.now())
+                    desk.performed += 1
+                    guard authorised else { return .cancelled }
+                    if target != nil { desk.verified = target }
+                    return .verified("Change verified")
+                },
+                tell: { _ in },
+                rebind: { _ in
+                    guard desk.guards.enabled, let target = desk.verified else { return false }
+                    desk.verified = nil
+                    if desk.stopAt == "first" { desk.halted = true }
+                    let first = desk.front, g1 = desk.now()
+                    if desk.stopAt == "second" { desk.halted = true }
+                    let second = desk.second ?? desk.front, g2 = desk.now()
+                    let fine = LoopTransit.rebind(target,origin:desk.origin,first:first,firstGuards:g1,second:second,secondGuards:g2)
+                    if fine { desk.origin = second.app; desk.window = second.window; desk.rebinds += 1 }
+                    if desk.stopAt == "after" { desk.halted = true }
+                    return fine
+                },
+                cancelled: { desk.halted })
+            return await AgentPlanLoop.run(goal:"open TextEdit then read", effects:effects)
+        }
+        struct Case { let name:String; let op:String; let args:[Any]; var chosen:UInt32? = nil
+            var landing:F?; var second:F? = nil; var stopAt:String? = nil; var flag = true; let continues:Bool }
+        let composed:[Case] = [
+            Case(name:"Finder to TextEdit continues",op:"open",args:["TextEdit"],landing:F(app:editor,window:9),continues:true),
+            Case(name:"switch continues",op:"switchTo",args:["Safari"],landing:F(app:safari,window:3),continues:true),
+            Case(name:"flag off ends as today",op:"open",args:["TextEdit"],landing:F(app:editor,window:9),flag:false,continues:false),
+            Case(name:"a different app than targeted ends",op:"open",args:["TextEdit"],landing:F(app:safari,window:3),continues:false),
+            Case(name:"a protected target ends",op:"open",args:["Keychain Access"],landing:F(app:keychain,window:3),continues:false),
+            Case(name:"next window continues",op:"nextWindow",args:[],chosen:7,landing:F(app:finder,window:7),continues:true),
+            Case(name:"another process's window ends",op:"nextWindow",args:[],chosen:7,landing:F(app:safari,window:7),continues:false),
+            Case(name:"an unexpected window of the app ends",op:"chooseWindow",args:[2],chosen:7,landing:F(app:finder,window:8),continues:false),
+            Case(name:"desktop with the same app continues",op:"desktop",args:["next"],landing:F(app:finder,window:6),continues:true),
+            Case(name:"desktop with another app ends",op:"desktop",args:["next"],landing:F(app:safari,window:6),continues:false),
+            Case(name:"Stop during the switch",op:"open",args:["TextEdit"],landing:F(app:editor,window:9),stopAt:"perform",continues:false),
+            Case(name:"secure input during the switch",op:"open",args:["TextEdit"],landing:F(app:editor,window:9),stopAt:"secure",continues:false),
+            Case(name:"Stop at the first sample",op:"open",args:["TextEdit"],landing:F(app:editor,window:9),stopAt:"first",continues:false),
+            Case(name:"Stop at the second sample",op:"open",args:["TextEdit"],landing:F(app:editor,window:9),stopAt:"second",continues:false),
+            Case(name:"Stop just after the rebind",op:"open",args:["TextEdit"],landing:F(app:editor,window:9),stopAt:"after",continues:false),
+            Case(name:"an unstable front ends",op:"open",args:["TextEdit"],landing:F(app:editor,window:9),second:F(app:safari,window:3),continues:false)]
+        for c in composed {
+            let desk = Desk(finder,5)
+            desk.guards.enabled = c.flag
+            desk.landing = c.landing
+            desk.second = c.second
+            desk.stopAt = c.stopAt
+            let result = await play(desk,c.op,c.args,chosen:c.chosen)
+            if c.continues {
+                expect(result.reason == .done && result.steps == 2 && desk.rebinds == 1 && desk.prompts == 3,"loop: " + c.name)
+                expect(desk.origin == c.landing?.app && desk.window == c.landing?.window,"loop binds to the target: " + c.name)
+            } else {
+                expect(result.reason == .cancelled && desk.prompts == 1 && desk.performed == 1,"loop: " + c.name)
+                // A Stop just after a good rebind still ends the loop; only then may the origin have moved.
+                expect(c.stopAt == "after" || (desk.origin == finder && desk.window == 5),"loop keeps its origin: " + c.name)
+            }
+            count += 1
+        }
+        return count
+    }
+
+    /// Routines: what is offered, how a name is heard, how a stored step is
+    /// bound to a fresh screen and how a replay moves. No storage or screen.
+    @MainActor static func routines() async -> Int {
+        var count = 0
+        func check(_ ok:Bool,_ name:String) { expect(ok,"routine: " + name); count += 1 }
+        func index(_ s:S,_ label:String) -> Int { s.elements.firstIndex { $0.label == label }! }
+        func step(_ s:S,_ op:String,_ args:[Any]) -> AgentStep { try! AgentStep.decode(Data(wire(s,op,args).utf8)) }
+        func other(_ s:S,bundle:String = "test.other",host:String? = nil) -> S {
+            S(app:"Other",bundle:bundle,pid:origin.pid,window:window,host:host,candidates:s.elements.enumerated().map { i,e in
+                .init(role:e.role,label:e.label,enabled:e.enabled,focused:e.focused,frame:e.frame,source:e.source,path:[i])
+            },partial:false)!
+        }
+        let page = buttons(["Back","Forward","Share"])
+
+        // Spoken names.
+        for (said,name) in [("run Morning tidy","Morning tidy"),("Run routine Morning tidy.","Morning tidy"),("run  Tidy  2 ","Tidy 2")] {
+            check(RoutineSpeech.runName(said) == name,"run name '\(said)'")
+        }
+        for said in ["running late","run","run ../tidy","run tidy!now","open Safari","run \u{202E}tidy","run " + String(repeating:"a",count:61)] {
+            check(RoutineSpeech.runName(said) == nil,"not a run name '\(said)'")
+        }
+        for (said,name) in [("save as Morning tidy","Morning tidy"),("save it as Tidy","Tidy"),("Save this as Tidy.","Tidy")] {
+            check(RoutineSpeech.saveName(said) == name,"save name '\(said)'")
+        }
+        for said in ["save Tidy","save as","save as a/b","save as a\u{202E}b","please save as Tidy","run Tidy"] {
+            check(RoutineSpeech.saveName(said) == nil,"not a save name '\(said)'")
+        }
+
+        // The offer: only a done loop, no question, one app, two or more steps that can be rebuilt.
+        func captured(_ steps:[(S,AgentStep)]) -> RoutineCapture {
+            var capture = RoutineCapture()
+            for (s,step) in steps { capture.record(step,in:s) }
+            return capture
+        }
+        let back = step(page,"press",[index(page,"Back")])
+        let forward = step(page,"press",[index(page,"Forward")])
+        let menu = step(page,"menu",[["View","Show Sidebar"]])
+        let empty = RoutineBook()
+        check(captured([(page,back),(page,forward)]).shouldOffer(done:true,asked:false,book:empty),"two presses are offered")
+        check(captured([(page,menu),(page,back)]).shouldOffer(done:true,asked:false,book:empty),"a menu and a press are offered")
+        check(!captured([(page,back),(page,forward)]).shouldOffer(done:false,asked:false,book:empty),"not done")
+        check(!captured([(page,back),(page,forward)]).shouldOffer(done:true,asked:true,book:empty),"ended with a question")
+        check(!captured([(page,back)]).shouldOffer(done:true,asked:false,book:empty),"one step")
+        check(!captured([]).shouldOffer(done:true,asked:false,book:empty),"no steps")
+        check(!captured([(page,back),(page,step(page,"open",["Safari"])),(page,forward)]).shouldOffer(done:true,asked:false,book:empty),"a front change spoils it")
+        check(!captured([(page,back),(other(page),forward)]).shouldOffer(done:true,asked:false,book:empty),"another app spoils it")
+        check(!captured([(page,back),(page,step(page,"scroll",[index(page,"Share"),"down",3]))]).shouldOffer(done:true,asked:false,book:empty),"a scroll cannot be rebuilt")
+        check(!captured([(page,back),(page,step(page,"wait",["Share",3]))]).shouldOffer(done:true,asked:false,book:empty),"a wait cannot be rebuilt")
+        let field = screen([(.field,"Title"),(.button,"Back")],focused:0)
+        let typed = captured([(field,step(field,"press",[index(field,"Back")])),(field,step(field,"type",[0,"my secret"])),(field,step(field,"press",[index(field,"Back")]))])
+        check(!typed.shouldOffer(done:true,asked:false,book:empty) && typed.turns.allSatisfy { $0.text == nil },"typed text is never kept or offered")
+        check(!captured([(page,back),(page,step(page,"closeWindow",[]))]).shouldOffer(done:true,asked:false,book:empty),"a refused op spoils it")
+        var full = RoutineBook()
+        for n in 0..<RoutineBook.maxRoutines { _ = full.save(Routine(name:"Routine \(n)",bundle:origin.bundle,host:nil,created:Date(),steps:[.init(op:"press",target:"button:Back",text:nil,words:[])])) }
+        check(!captured([(page,back),(page,forward)]).shouldOffer(done:true,asked:false,book:full),"a full book")
+        check(captured((0..<13).map { _ in (page,back) }).spoiled,"more than twelve steps")
+        let draft = captured([(page,back),(page,forward)]).draft!
+        check(draft.bundle == origin.bundle && draft.steps.map(\.target) == ["button:Back","button:Forward"],"the draft keeps role and label only")
+
+        // The held offer: the next wake-addressed utterance, same screen, 30 seconds.
+        let here = AgentFollowUp.Binding(bundle:origin.bundle,pid:origin.pid,window:window.id,mode:"Self-drive")
+        let start = ContinuousClock.Instant.now
+        var hold = RoutineSaveHold()
+        hold.offer(draft,binding:here,now:start)
+        let pending = hold.take()
+        check(pending != nil && hold.take() == nil,"taking the offer removes it")
+        check(pending?.routine("save as Morning tidy",binding:here,at:start + .seconds(5))?.name == "Morning tidy","a spoken name saves")
+        check(pending?.routine("save as Morning tidy",binding:here,at:start + .seconds(31)) == nil,"too late")
+        check(pending?.routine("save as Morning tidy",binding:here,at:start - .seconds(1)) == nil,"before the offer")
+        let moved = AgentFollowUp.Binding(bundle:origin.bundle,pid:origin.pid,window:window.id + 1,mode:"Self-drive")
+        check(pending?.routine("save as Morning tidy",binding:moved,at:start + .seconds(5)) == nil,"another window")
+        check(pending?.routine("open Safari",binding:here,at:start + .seconds(5)) == nil,"any other words never save")
+        hold.offer(draft,binding:AgentFollowUp.Binding(bundle:"",pid:1,window:1,mode:"Self-drive"))
+        check(hold.pending == nil,"no app, no offer")
+        hold.offer(draft,binding:here)
+        hold.clear()
+        check(hold.pending == nil,"Stop clears the offer")
+
+        // Binding a stored step to a fresh screen, by role and exact label.
+        let saved = Routine(name:"Tidy",bundle:origin.bundle,host:nil,created:Date(),steps:[
+            .init(op:"press",target:"button:Back",text:nil,words:[]),
+            .init(op:"menu",target:nil,text:nil,words:["View","Show Sidebar"]),
+            .init(op:"press",target:"button:Forward",text:nil,words:[])])
+        let fresh = buttons(["Share","Forward","Back"])
+        let bound = RoutineMatch.step(saved.steps[0],of:saved,in:fresh)
+        check(bound?.op == .press && bound?.target == index(fresh,"Back") && bound?.generation == fresh.generation,"found again by label")
+        check(RoutineMatch.step(saved.steps[1],of:saved,in:fresh)?.path == ["View","Show Sidebar"],"a menu path")
+        check(RoutineMatch.step(saved.steps[0],of:saved,in:buttons(["Back","Back"])) == nil,"two matches stop")
+        check(RoutineMatch.step(saved.steps[0],of:saved,in:buttons(["Forward"])) == nil,"no match stops")
+        check(RoutineMatch.step(saved.steps[0],of:saved,in:screen([(.link,"Back")])) == nil,"another role stops")
+        let disabled = S(app:"Editor",bundle:origin.bundle,pid:origin.pid,window:window,candidates:[
+            .init(role:.button,label:"Back",enabled:false,focused:false,frame:CGRect(x:10,y:10,width:80,height:16),source:.ax,path:[0])],partial:false)!
+        check(RoutineMatch.step(saved.steps[0],of:saved,in:disabled) == nil,"a disabled control stops")
+        check(RoutineMatch.step(saved.steps[0],of:saved,in:other(fresh)) == nil,"another app stops")
+        check(RoutineMatch.step(saved.steps[0],of:saved,in:other(fresh,bundle:origin.bundle,host:"example.com")) == nil,"another host stops")
+        let content = Routine.Step(op:"press",target:"row:",text:nil,words:[],reviewFirst:true)
+        check(!RoutineMatch.replayable(content) && RoutineMatch.step(content,of:saved,in:fresh) == nil,"a content row is never rebuilt")
+        let risky = Routine(name:"Risky",bundle:origin.bundle,host:nil,created:Date(),steps:[.init(op:"press",target:"button:Delete",text:nil,words:[])])
+        check(RoutineMatch.step(risky.steps[0],of:risky,in:buttons(["Delete"])) == nil,"a risky label is never bound")
+
+        // The replay state machine.
+        check(RoutineReplay(saved,needsReview:true,bundle:origin.bundle,host:nil)?.next == .review,"first replay is reviewed")
+        check(RoutineReplay(saved,needsReview:false,bundle:origin.bundle,host:nil)?.next == .step(0),"later replays start at once")
+        check(RoutineReplay(saved,needsReview:false,bundle:"test.other",host:nil) == nil,"another app")
+        check(RoutineReplay(saved,needsReview:false,bundle:origin.bundle,host:"example.com") == nil,"another host")
+        check(RoutineReplay(risky,needsReview:false,bundle:origin.bundle,host:nil) == nil,"an invalid routine")
+        var declined = RoutineReplay(saved,needsReview:true,bundle:origin.bundle,host:nil)!
+        declined.performed(.verified("x"))
+        check(declined.next == .review,"nothing runs before the review")
+        declined.reviewed(false)
+        check(declined.next == .stopped(.declined) && declined.message == nil && !declined.completed,"declined review")
+        var stopped = RoutineReplay(saved,needsReview:true,bundle:origin.bundle,host:nil)!
+        stopped.cancel()
+        stopped.reviewed(true)
+        check(stopped.next == .stopped(.cancelled),"Stop during the review")
+        for (outcome,want) in [(AgentOutcome.refused,RoutineReplay.Stop.refused(1)),(.uncertain,.unverified(1)),(.cancelled,.cancelled)] {
+            var run = RoutineReplay(saved,needsReview:false,bundle:origin.bundle,host:nil)!
+            run.performed(.verified("ok"))
+            run.performed(outcome)
+            run.performed(.verified("ok"))
+            check(run.next == .stopped(want) && !run.completed,"stops on the first \(outcome)")
+        }
+        var lost = RoutineReplay(saved,needsReview:false,bundle:origin.bundle,host:nil)!
+        lost.unbound()
+        check(lost.next == .stopped(.unbound(0)) && lost.message?.contains("step 1") == true,"cannot bind")
+        var whole = RoutineReplay(saved,needsReview:true,bundle:origin.bundle,host:nil)!
+        whole.reviewed(true)
+        for _ in saved.steps { whole.performed(.verified("ok")) }
+        check(whole.completed && whole.message == "Routine finished","complete and verified")
+        whole.cancel()
+        check(!whole.completed,"Stop after the last step is never counted")
+        let summary = RoutineReplay.summary(saved)
+        check(summary?.contains("1. press “Back”") == true && summary?.contains("2. choose View > Show Sidebar") == true,"the review lists every step")
+        let long = Routine(name:"Long",bundle:origin.bundle,host:nil,created:Date(),steps:(0..<12).map { n in
+            .init(op:"press",target:"button:" + String(repeating:"Label",count:11) + "\(n)",text:nil,words:[]) })
+        check(long.isValid && RoutineReplay.summary(long) == nil,"too long to show in full is never shown in part")
+
+        // Through the same gate as the loop, with an ungrounded planner source.
+        for approve in [true,false] {
+            let world = World([buttons(["Back","Forward"]),buttons(["Forward","Back","Later"]),buttons(["Back","Forward","More"])])
+            world.navigation = true
+            world.approve = approve
+            var run = RoutineReplay(saved,needsReview:false,bundle:origin.bundle,host:nil)!
+            let plain = Routine(name:"Plain",bundle:origin.bundle,host:nil,created:Date(),steps:[saved.steps[0],saved.steps[2]])
+            run = RoutineReplay(plain,needsReview:false,bundle:origin.bundle,host:nil)!
+            loop: while true {
+                switch run.next {
+                case .step(let i):
+                    guard let next = RoutineMatch.step(plain.steps[i],of:plain,in:world.current) else { run.unbound(); continue }
+                    run.performed(world.perform(next,world.current,.planner(grounded:false,until:.now + .seconds(60))))
+                case .review: run.reviewed(true)
+                default: break loop
+                }
+            }
+            check(world.reviewed.count == (approve ? 2 : 1) && world.sources.allSatisfy { $0 != .person },"every replayed step is reviewed")
+            check(run.completed == approve && world.ran.count == (approve ? 2 : 0),approve ? "approved steps run" : "a declined step stops the replay")
+        }
+        return count
+    }
+
     @MainActor static func planners() async {
         // A model that ignores cancellation still times out promptly.
         let clock = ContinuousClock()
@@ -583,10 +933,12 @@ import Foundation
         let goals = await scripted()
         let hostile = await injections() + hostilePacks()
         let moves = await continuity()
+        let transits = await transit()
+        let routines = await routines()
         await planners()
-        expect(goals >= 30 && hostile >= 40 && moves >= 14,"coverage")
+        expect(goals >= 30 && hostile >= 40 && moves >= 14 && transits >= 60 && routines >= 60,"coverage")
         if failures == 0 {
-            print("Agent loop: \(goals) scripted goals and \(hostile) injection fixtures passed, \(moves) continuity cases")
+            print("Agent loop: \(goals) scripted goals and \(hostile) injection fixtures passed, \(moves) continuity cases, \(transits) transit cases, \(routines) routine cases")
         } else {
             print("Agent loop: \(failures) failures")
             exit(1)
