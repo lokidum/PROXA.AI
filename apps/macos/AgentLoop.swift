@@ -5,7 +5,7 @@ import Carbon
 /// fixed command becomes a goal for the guarded plan loop.
 @MainActor final class AgentLoop {
     static let flag = "proxa.agent.loop"
-    static var enabled: Bool { UserDefaults.standard.bool(forKey: flag) }
+    static var enabled: Bool { ExperimentalFlags.effective(flag) }
 
     var router = PlannerRouter()
     /// The last question asked, for 30 seconds, so a spoken answer can follow.

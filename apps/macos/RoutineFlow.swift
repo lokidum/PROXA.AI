@@ -7,7 +7,7 @@ import Carbon
 /// source so every step gets the strictest review.
 @MainActor enum RoutineFlow {
     static let flag = "proxa.routines"
-    static var enabled:Bool { UserDefaults.standard.bool(forKey:flag) }
+    static var enabled:Bool { ExperimentalFlags.effective(flag) }
 
     static var store:RoutineStore? { Memory.shared.map { RoutineStore(memory:$0) } }
 

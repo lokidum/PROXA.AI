@@ -603,3 +603,30 @@ Two switches, both off by default. With both off nothing about the menu bar, the
 How it is fed. The state comes from the same bubble state the app already shows, the existing session inactive and active notifications (treated as the screen being locked or unlocked), the secure input check the app already makes, and the existing Stop. No new observer and no new permission is added. Presence only describes and gates. It never cancels work and never opens the microphone, so the existing Stop and the existing guards stay the only things that cancel. While Proxa is asleep Drive still needs to be listening to hear "Proxa wake up", exactly as before. An automatic hold (a lock or a password field) changes the display only. It does not swallow speech, because the existing actions already refuse under those conditions.
 
 Limits. Only Drive's command parsing is gated. Other voice routes (a hold-to-talk key, dictation outside Drive, Guide) are unchanged. The lock is read from the session inactive notification, which also fires when another user takes the session, and the locked-screen notification is not observed.
+
+## Experimental switches in Settings
+
+Settings has a section called "Experimental: off unless you turn it on". It holds one switch for each key below, so the command line is no longer needed. Each switch reads and writes the same key the code checks. Each row shows the title, a one-sentence description, its main risk and a word, On or Off, so the state never depends on colour. The keys, text and dependency rules are one table in `core/ExperimentalFlags.swift`; the view in `apps/macos/ExperimentalSettings.swift` only draws it.
+
+| Key | What it does | Needs |
+| --- | --- | --- |
+| `proxa.agent.loop` | The agent plans and acts on requests no fixed command took | none |
+| `proxa.agent.loop.continue` | The agent carries on after it has itself switched app or window | the agent |
+| `proxa.agent.act.wide` | Wider pressing, menus, shortcuts and typing, always with a review card | the agent |
+| `proxa.routines` | Save and replay routines | the agent |
+| `proxa.guide.loop` | Guide me through, including "do it for me" | none |
+| `proxa.guide.hints` | One hint after a pause in a lesson | guide |
+| `proxa.dictation.rewrite` | A local model tidies dictated drafts | none |
+| `proxa.meeting.routing` | Meeting microphone sentences are routed for help and Stop | none |
+| `proxa.presence.display` | The state as a word and a shape in the menu bar and bubble | none |
+| `proxa.presence.voice` | "Proxa sleep" and "Proxa wake up" | none |
+
+A switch that needs another is disabled, with the reason shown, while the other is off. Turning a switch off also turns off everything that needs it, so a dependent cannot come back on by itself when its parent is turned on again. Turning on any switch that lets Proxa act (the agent, carry on, wider actions, routines and guide) shows a confirmation sheet naming what it allows. Cancel is the default button, so pressing Return or Escape leaves the feature off. The sheet shows each time such a switch is turned on, not once ever. "Turn all experimental features off" clears every key in the table.
+
+`ExperimentalFlags.effective(key)` is the check: a key is on only when it and every parent above it are on. These check sites use it: `AgentLoop.enabled`, `AgentContinuity.enabled` (`apps/macos/AgentLoopContinuity.swift`), `RoutineFlow.enabled`, `GuideLoop.enabled` and `GuideHint.enabled` (`core/GuideVoice.swift`). `proxa.agent.act.wide` has no check site in this branch yet because the code that reads it is being written separately. That code should read `ExperimentalFlags.effective("proxa.agent.act.wide")`, not the raw preference. `proxa.dictation.rewrite` is read in `apps/macos/DictationFormatter.swift` and has no parent, so the raw read there is equal to `effective`.
+
+### Local model picker
+
+Under the switches, the Settings pane can show whether a local Ollama is reachable and which models it has. Nothing contacts Ollama until you press "Check for local Ollama", and never in the background. The check makes one request to `127.0.0.1:11434/api/tags` through the existing loopback client (`apps/macos/LoopbackHTTP.swift`) and asks the Apple on-device model whether it is available. It lists each installed model with its size. Any model with `remote_host` or `remote_model` set, or a name that `OllamaPlanner.validName` refuses (which includes any name containing "cloud"), is never listed and cannot be chosen. Choosing a model stores its name in `proxa.planner.ollama`; "Use the default model" removes the key so `qwen3:8b` applies. The pane states the planner order (Apple on-device model first, then the chosen local Ollama model) and that nothing leaves the Mac. The chosen model applies from the next request.
+
+The pinned list is `LocalModels.pinned` in `core/LocalModels.swift`: a model name and the digest the owner checked. It ships with `qwen3:8b` and an empty digest, because the digest has to be pinned on the owner's machine. To pin it, run `ollama list` there and put the full digest into that entry. Until then the picker warns "on the pinned list, but its digest has not been pinned yet". The picker warns and does not block when the chosen model is not listed, has no pinned digest yet or has a different digest from the one pinned.

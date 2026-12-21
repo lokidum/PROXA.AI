@@ -40,7 +40,7 @@ import Carbon
 
 @MainActor enum AgentContinuity {
     static let flag = "proxa.agent.loop.continue"
-    static var enabled:Bool { UserDefaults.standard.bool(forKey:flag) }
+    static var enabled:Bool { ExperimentalFlags.effective(flag) }
 
     /// The front app and its front window (0 when it has none on screen), or nil when the app is unknown.
     static func front() -> LoopTransit.Front? {

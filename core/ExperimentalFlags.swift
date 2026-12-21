@@ -1,0 +1,158 @@
+import Foundation
+
+/// The experimental switches, in one table. Every capability that is off by default sits behind one
+/// `UserDefaults` key; this file lists those keys, what each does, its main risk and what it needs.
+/// Settings renders this table and nothing else decides which keys exist. A child key reads as off when
+/// its parent is off (`effective`), so a dependent capability can never run on its own.
+struct ExperimentalFlag: Equatable {
+    let key: String
+    let title: String
+    /// One sentence on what it does.
+    let summary: String
+    /// One sentence on the main risk.
+    let risk: String
+    /// The key that must be on first, if any.
+    let parent: String?
+    /// True when turning it on lets Proxa act on the Mac, so a person must confirm first.
+    let acts: Bool
+    /// What the confirmation names, for keys that act.
+    let allows: String
+}
+
+enum ExperimentalFlags {
+    static let all: [ExperimentalFlag] = [
+        ExperimentalFlag(key: "proxa.agent.loop", title: "Agent",
+            summary: "Proxa plans and carries out requests that no fixed command took, one checked step at a time.",
+            risk: "It can press controls in the app in front, so read each review card before you continue.",
+            parent: nil, acts: true,
+            allows: "plan and press controls in the app in front, one step at a time, with a review card for risky steps"),
+        ExperimentalFlag(key: "proxa.agent.loop.continue", title: "Carry on after a switch",
+            summary: "The agent carries on after it has itself switched to another app or window.",
+            risk: "It can keep working in a second app, so check which app is in front when it carries on.",
+            parent: "proxa.agent.loop", acts: true,
+            allows: "keep acting in a different app or window after the agent itself switched to it"),
+        ExperimentalFlag(key: "proxa.agent.act.wide", title: "Wider actions",
+            summary: "The agent may also press more kinds of control, use menus and shortcuts and type, always behind a review card.",
+            risk: "It reaches more of what an app can do, so a mistaken review could change or send something.",
+            parent: "proxa.agent.loop", acts: true,
+            allows: "press more kinds of control, choose menu items, use shortcuts and type text, each only after you approve a review card"),
+        ExperimentalFlag(key: "proxa.routines", title: "Routines",
+            summary: "You can save a finished agent task by name and replay it later.",
+            risk: "A replay acts again on whatever is on screen, so only replay a routine where it was saved.",
+            parent: "proxa.agent.loop", acts: true,
+            allows: "replay saved routines, which act on the screen one step at a time with the strictest review"),
+        ExperimentalFlag(key: "proxa.guide.loop", title: "Guide me through",
+            summary: "Proxa points at the next control and you do each step. Saying “do it for me” hands that one step to Proxa.",
+            risk: "“Do it for me” lets Proxa press or type that one step, after the usual checks and review card.",
+            parent: nil, acts: true,
+            allows: "carry out the one step a lesson is teaching when you say “Proxa, do it for me”, after the usual checks and review card"),
+        ExperimentalFlag(key: "proxa.guide.hints", title: "Hint after a pause",
+            summary: "In a guided lesson, Proxa shows one reminder after about three seconds of quiet.",
+            risk: "A hint can show text from the lesson on screen at a moment you did not ask for it.",
+            parent: "proxa.guide.loop", acts: false, allows: ""),
+        ExperimentalFlag(key: "proxa.dictation.rewrite", title: "Tidy dictated drafts",
+            summary: "A local model tidies the prose of a dictated draft and is ignored if it changes a fact.",
+            risk: "Your dictated words go to the on-device model or your own Ollama on this Mac, and the tidied text can read differently.",
+            parent: nil, acts: false, allows: ""),
+        ExperimentalFlag(key: "proxa.meeting.routing", title: "Meeting commands",
+            summary: "During a meeting, sentences from your microphone are checked for help requests and Stop.",
+            risk: "Your spoken sentences are read for a wake word while the meeting is captured, though nothing is run.",
+            parent: nil, acts: false, allows: ""),
+        ExperimentalFlag(key: "proxa.presence.display", title: "Show state in words",
+            summary: "The menu bar item and bubble show what Proxa is doing as a word and a shape.",
+            risk: "The state is visible to anyone looking at your screen.",
+            parent: nil, acts: false, allows: ""),
+        ExperimentalFlag(key: "proxa.presence.voice", title: "Sleep and wake by voice",
+            summary: "“Proxa sleep” and “Proxa wake up” put Drive to sleep and wake it.",
+            risk: "A misheard phrase can leave Proxa asleep, though Stop always still works.",
+            parent: nil, acts: false, allows: "")
+    ]
+
+    static var keys: [String] { all.map(\.key) }
+    static var actingKeys: [String] { all.filter(\.acts).map(\.key) }
+
+    static func flag(_ key: String) -> ExperimentalFlag? { all.first { $0.key == key } }
+    static func children(of key: String) -> [ExperimentalFlag] { all.filter { $0.parent == key } }
+
+    /// Every key below this one, nearest first.
+    static func descendants(of key: String) -> [String] {
+        var found: [String] = []
+        var queue = children(of: key).map(\.key)
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard !found.contains(next) else { continue }
+            found.append(next)
+            queue += children(of: next).map(\.key)
+        }
+        return found
+    }
+
+    /// True when every parent names a real key and following parents from any key reaches a root.
+    static var acyclic: Bool {
+        for item in all {
+            var cursor = item.parent
+            var steps = 0
+            while let current = cursor {
+                guard let up = flag(current), steps < all.count else { return false }
+                cursor = up.parent
+                steps += 1
+            }
+        }
+        return true
+    }
+
+    /// On only when its own value is on and every parent above it is on. An unknown key is off.
+    static func effective(_ key: String, stored: (String) -> Bool) -> Bool {
+        guard let item = flag(key) else { return false }
+        guard stored(key) else { return false }
+        guard let parent = item.parent else { return true }
+        return effective(parent, stored: stored)
+    }
+
+    static func effective(_ key: String, _ defaults: UserDefaults = .standard) -> Bool {
+        effective(key, stored: { defaults.bool(forKey: $0) })
+    }
+
+    /// Why a switch cannot be changed, or nil when it can.
+    static func disabledReason(_ key: String, stored: (String) -> Bool) -> String? {
+        guard let parent = flag(key)?.parent, let upper = flag(parent) else { return nil }
+        return effective(parent, stored: stored) ? nil : "Needs “\(upper.title)” to be on first."
+    }
+
+    /// The state as words, so it never relies on colour.
+    static func stateWord(_ key: String, stored: (String) -> Bool) -> String {
+        effective(key, stored: stored) ? "On" : "Off"
+    }
+
+    static func confirmationTitle(_ key: String) -> String {
+        "Let Proxa act: turn on “\(flag(key)?.title ?? "this feature")”?"
+    }
+
+    static func confirmationBody(_ key: String) -> String {
+        guard let item = flag(key), item.acts else { return "" }
+        return "This lets Proxa \(item.allows). You can turn it off here at any time, and Stop always works."
+    }
+
+    /// Whether turning this on needs the confirmation sheet.
+    static func needsConfirmation(_ key: String) -> Bool { flag(key)?.acts == true }
+
+    /// Writes one switch. Turning a switch off also turns off everything that depends on it, so a child
+    /// is never left on in storage to come back by itself when its parent is turned on later. Turning
+    /// one on is refused while its parent is off.
+    @discardableResult
+    static func set(_ key: String, _ on: Bool, _ defaults: UserDefaults = .standard) -> Bool {
+        guard flag(key) != nil else { return false }
+        if on {
+            if disabledReason(key, stored: { defaults.bool(forKey: $0) }) != nil { return false }
+            defaults.set(true, forKey: key)
+        } else {
+            defaults.set(false, forKey: key)
+            for child in descendants(of: key) { defaults.set(false, forKey: child) }
+        }
+        return true
+    }
+
+    static func turnAllOff(_ defaults: UserDefaults = .standard) {
+        for key in keys { defaults.set(false, forKey: key) }
+    }
+}

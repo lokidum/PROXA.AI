@@ -6,6 +6,6 @@ jobs:
   local:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0, from gh api repos/actions/checkout/git/ref/tags/v4
       - run: ./test.sh
       - run: ./build.sh "$RUNNER_TEMP/Proxa.app"

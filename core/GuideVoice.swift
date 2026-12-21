@@ -40,7 +40,7 @@ struct GuideHint: Sendable {
     static let key = "proxa.guide.hints"
     static let idle: Duration = .seconds(3)
 
-    static func enabled(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
+    static func enabled(_ defaults: UserDefaults = .standard) -> Bool { ExperimentalFlags.effective(key, defaults) }
 
     private var lastInput: ContinuousClock.Instant?
     private var hinted = false

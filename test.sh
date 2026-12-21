@@ -42,4 +42,6 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core
 build.nosync/injection-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift tools/StopMatrixCheck.swift -o build.nosync/stop-matrix-check
 build.nosync/stop-matrix-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/LoopbackHTTP.swift apps/macos/Planner.swift tools/ModelPickerCheck.swift -o build.nosync/model-picker-check
+build.nosync/model-picker-check
 tools/check-logs.sh

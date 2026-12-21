@@ -343,6 +343,8 @@ func checkGuidePlan() {
     let defaults = UserDefaults(suiteName:"proxa.guide.test.\(UUID().uuidString)")!
     check(!GuideHint.enabled(defaults) && GuideHint.key == "proxa.guide.hints","hints are off by default")
     defaults.set(true,forKey:GuideHint.key)
+    check(!GuideHint.enabled(defaults),"hints stay off while guide mode is off")
+    defaults.set(true,forKey:"proxa.guide.loop")
     check(GuideHint.enabled(defaults),"hints can be turned on")
     let t0 = ContinuousClock.now
     var hint = GuideHint()

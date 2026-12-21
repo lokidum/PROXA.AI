@@ -10,7 +10,7 @@ import Carbon
 /// never this one. Stop, sleep, mode off, an app change and every guard still end it at once.
 @MainActor final class GuideLoop {
     static let flag = "proxa.guide.loop"
-    static var enabled: Bool { UserDefaults.standard.bool(forKey: flag) }
+    static var enabled: Bool { ExperimentalFlags.effective(flag) }
 
     private struct Context {
         let origin: AppIdentity
