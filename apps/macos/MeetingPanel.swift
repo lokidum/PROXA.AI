@@ -11,6 +11,46 @@ import SwiftUI
 
     private var assistant:MeetingAssistant { owner.meetingAssistant }
 
+    /// Raw words stay in the model and the record. Corrected spellings show here only, and never change a number.
+    private var shownText:String { MeetingVocabulary.display(model.meetingText,with:model.vocabulary) }
+
+    private var helpChoices:[(String,MeetingIsolation.Help)] {
+        var choices:[(String,MeetingIsolation.Help)] = []
+        choices.append(("Last question",.lastQuestion))
+        choices.append(("Summary so far",.summary))
+        choices.append(("Suggest a reply",.reply))
+        return choices
+    }
+
+    /// Text-only live help. Nothing here is spoken, and nothing is sent into the call.
+    private var helpRow:some View {
+        HStack(spacing:6) {
+            ForEach(helpChoices,id:\.0) { entry in
+                Button { owner.meetingRecords.runHelp(entry.1,text:model.meetingText) } label: {
+                    Text(entry.0).font(.callout.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(maxWidth:.infinity,minHeight:44).contentShape(.rect)
+                }
+                .buttonStyle(PanelActionStyle(.secondary))
+                .disabled(!hasText)
+                .accessibilityLabel(entry.0 + ", text only")
+                .accessibilityHint("Shows an answer from the numbered captions. It is not spoken and is not sent to the call.")
+            }
+        }
+    }
+
+    @ViewBuilder private var helpResult:some View {
+        if let help = owner.meetingRecords.help {
+            VStack(alignment:.leading,spacing:4) {
+                Text(help.title).font(.headline)
+                ForEach(Array(help.lines.enumerated()),id:\.offset) { _,line in Text(verbatim:line) }
+                Text("Text only. Not spoken or sent to the call.").font(.callout).foregroundStyle(palette.textSecondary)
+            }
+            .accessibilityElement(children:.combine)
+            .accessibilityLabel("Live help")
+            Divider()
+        }
+    }
+
     private var notice:String {
         if !model.meetingLive && !hasText {
             if model.probing { return "Checking for local speech…" }
@@ -133,10 +173,12 @@ import SwiftUI
             Picker("Meeting tools",selection:$assistant.section) {
                 ForEach(MeetingAssistant.Section.allCases,id: \.self) { item in Text(item.rawValue).tag(item) }
             }.pickerStyle(.segmented).controlSize(.large).labelsHidden()
+            if assistant.section != .context { helpRow }
             if assistant.section == .context { contextField }
             else {
                 ScrollView {
                     VStack(alignment:.leading,spacing:8) {
+                        helpResult
                         if assistant.section == .summary {
                             Text(model.meetingOverview.isEmpty ? "Waiting for the first caption." : model.meetingOverview)
                         } else if let evidence = assistant.evidence {
@@ -193,7 +235,7 @@ import SwiftUI
                 ScrollViewReader { reader in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(hasText ? model.meetingText : "Listening for speech…")
+                            Text(hasText ? shownText : "Listening for speech…")
                                 .font(.system(size: textSize)).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Color.clear.frame(height: 1).id("latest")

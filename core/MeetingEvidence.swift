@@ -15,6 +15,9 @@ struct MeetingChannels {
         for part in updated.dropFirst(shared) { lines.append(.init(source:source,text:part)) }
         return lines.map(\.text).joined(separator:"\n")
     }
+
+    /// Which input heard each line, in the same order as the joined text. Used to number a record.
+    var channelsInOrder:[MeetingChannel] { lines.map { $0.source == .mic ? .microphone : .appAudio } }
 }
 
 struct MeetingEvidence: Equatable, Sendable {

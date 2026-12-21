@@ -13,8 +13,15 @@ import AppKit
     private var lastBuffer:TimeInterval = 0
     private var now:TimeInterval { ProcessInfo.processInfo.systemUptime }
 
+    /// Which input heard each line of the current captions, for numbering a record. Empty without a call app.
+    var channelTags:[MeetingChannel]? { callStop == nil ? nil : channels.channelsInOrder }
+    private var lastRouted = ""
+    /// Off by default. When on, a final microphone sentence is routed for display and Stop only.
+    static var routingEnabled:Bool { UserDefaults.standard.bool(forKey:"proxa.meeting.routing") }
+
     func start(locale:Locale,source:NSRunningApplication?,firstSound:@escaping @MainActor ()->Void,
                caption:@escaping (String)->Void,
+               routed:@escaping @MainActor (MeetingRoute,String)->Void = { _,_ in },
                hardStop:@escaping ()->Void,ended:@escaping (String)->Void) {
         #if compiler(>=6.2)
         if #available(macOS 26, *) {
@@ -43,11 +50,18 @@ import AppKit
             guard format.sampleRate > 0, format.channelCount > 0 else { ended("Check your microphone."); return }
             let transcriber = LocalTranscriber(locale:locale,mode:.meetingMic,interruptSegment:{ segment in
                 Self.interruptMicrophone(segment,hardStop:hardStop)
-            }) { [weak self] text,_,failed in
+            }) { [weak self] text,final,failed in
                 if failed { ended("Transcription ended. Check the last caption.") }
                 else if Self.requestsStop(text) { hardStop() }
-                else if source != nil, let self { caption(self.channels.update(text,from:.mic)) }
-                else { caption(text) }
+                else {
+                    // Display and Stop only. Goals, confirmations and deletes are never connected from here.
+                    if final, Self.routingEnabled, let heard = MeetingMicRouting.route(text) {
+                        if heard.route == .stop { hardStop(); return }
+                        if let self, self.lastRouted != heard.sentence { self.lastRouted = heard.sentence; routed(heard.route,heard.sentence) }
+                    }
+                    if source != nil, let self { caption(self.channels.update(text,from:.mic)) }
+                    else { caption(text) }
+                }
             }
             cancelSpeech = { transcriber.cancel() }
             let tap = AudioSink(consume:{ transcriber.append($0) }) { [weak self] _,_ in
@@ -127,6 +141,7 @@ import AppKit
         let capture = MeetingCapture()
         meeting = capture
         model.meetingLive = true
+        meetingRecords.begin(consented:true)
         meetingAssistant.callSoundDetected = false
         model.meetingNotice = meetingAssistant.source.map { "Waiting for sound from " + ($0.localizedName ?? "call app") } ?? "Microphone only"
         item.button?.image = NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"Meeting microphone on")
@@ -137,6 +152,9 @@ import AppKit
         },caption:{ [weak self,weak capture] text in
             guard let self, let capture, self.meeting === capture else { return }
             self.updateMeeting(text,checkStop:false)
+        },routed:{ [weak self,weak capture] route,sentence in
+            guard let self, let capture, self.meeting === capture else { return }
+            if let note = self.meetingRecords.heard(route,sentence,text:self.model.meetingText) { self.model.meetingNotice = note }
         },hardStop:{ [weak self,weak capture] in
             guard let capture else { return }
             self?.stopFromMeetingMicrophone(capture)
@@ -168,7 +186,8 @@ import AppKit
             meetingAssistant.update(text, live:model.meetingLive)
         }
         model.meetingText = text
-        subtitles.mirror(text)
+        meetingRecords.captured(text,tags:meeting?.channelTags)
+        subtitles.mirror(MeetingVocabulary.display(text,with:model.vocabulary))
         guard meetingRefresh == nil else { return }
         let delay = 1.2 - (ProcessInfo.processInfo.systemUptime - meetingUpdated)
         guard delay > 0 else { refreshMeetingNotes(); return }
@@ -405,6 +424,18 @@ import AppKit
         precondition(MeetingIsolation.route("Proxa, open Mail",meetingLive:true,channel:.appAudio) == .captionsOnly)
         precondition(MeetingIsolation.route("Proxa, open Mail",meetingLive:true,channel:.microphone) == .needsOnScreenConfirmation)
         precondition(MeetingIsolation.route("Proxy settings need updating by Friday.",meetingLive:true,channel:.microphone) == .captionsOnly)
+        // The record session holds a numbered record in memory only. Nothing is written, spoken or kept after discard.
+        let session = MeetingRecordSession()
+        session.begin(consented:true)
+        session.prepare(source:"When is the proof due? Mia will send the invoice by Monday.")
+        precondition(session.record?.excerpts.count == 2 && session.record?.summary.actions.count == 1)
+        precondition(session.retention.informed != nil && !session.retention.saved && session.retention.persistable == nil)
+        session.save()
+        precondition(session.retention.saved)
+        session.runHelp(.lastQuestion,text:"When is the proof due? Mia will send the invoice by Monday.")
+        precondition(session.help?.citations == [1] && session.help?.speakAloud == false)
+        session.discard()
+        precondition(session.record == nil && session.help == nil && session.source == nil && !session.retention.saved)
         print("Meeting consent, cumulative captions, command isolation, local review and Stop passed")
     }
 }

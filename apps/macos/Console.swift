@@ -12,6 +12,7 @@ import AVFoundation
     var editorPrompt = ""
     var meetingDraft = false
     var viewingMeetingSource = false
+    var viewingMeetingRecord = false
     var compactMeeting = false
     var followCaptions = true
     var showMeetingCues = false

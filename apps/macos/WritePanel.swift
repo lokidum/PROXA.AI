@@ -13,7 +13,7 @@ import SwiftUI
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 WaveMark().frame(width: 36, height: 22).accessibilityHidden(true)
-                Text(model.viewingMeetingSource ? "Original wording" : model.writingKind.isEmpty ? "Review your draft" : model.writingKind)
+                Text(model.viewingMeetingRecord ? "Meeting record" : model.viewingMeetingSource ? "Original wording" : model.writingKind.isEmpty ? "Review your draft" : model.writingKind)
                     .font(.system(size: 23, weight: .semibold)).tracking(-0.5)
                     .lineLimit(2).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
@@ -27,7 +27,12 @@ import SwiftUI
                     format("Follow-up email") { owner.reformat(.followUp) }
                     WritingFormatChoice(hint:"Shows the original numbered sentences without changing your edits.",
                                         title:"Source", selected:model.viewingMeetingSource) {
+                        model.viewingMeetingRecord = false
                         model.viewingMeetingSource = true
+                    }
+                    WritingFormatChoice(hint:"Shows decisions, actions, open questions and items to check, each with its numbered lines.",
+                                        title:"Record", selected:model.viewingMeetingRecord) {
+                        owner.showMeetingRecord()
                     }
                 } else {
                     format("Email") { owner.reformat(.email) }
@@ -38,7 +43,9 @@ import SwiftUI
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Writing format")
-            if model.viewingMeetingSource {
+            if model.viewingMeetingRecord {
+                recordView
+            } else if model.viewingMeetingSource {
                 Text("Match each number to its reference in your notes. Choose a format to return to editing.")
                     .font(.body).fixedSize(horizontal:false, vertical:true)
                 let lines = MeetingEvidence.lines(model.writingSource)
@@ -96,13 +103,85 @@ import SwiftUI
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
                 .buttonStyle(PanelActionStyle(.primary))
-                .disabled(model.viewingMeetingSource || model.writing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(model.viewingMeetingSource || model.viewingMeetingRecord || model.writing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.font(.system(size: 16, weight: .semibold))
         }
         .buttonStyle(.plain)
         .padding(20)
         .frame(width: 460, height: 530)
         .glass(24, adaptive: true)
+    }
+
+    private var recordView: some View {
+        let session = owner.meetingRecords
+        let blocks = session.record.map { MeetingRecordPresentation.blocks($0, extraction: session.extraction) } ?? []
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Each item cites numbered lines from Source. Unsupported items are flagged, never hidden. Nothing is written until you choose Export Markdown.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            if let note = MeetingRecordPresentation.note(session.extraction) {
+                Label(note, systemImage: "exclamationmark.triangle")
+                    .font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(block.title).font(.headline).accessibilityAddTraits(.isHeader)
+                            if block.rows.isEmpty { Text(block.emptyNote).font(.callout).foregroundStyle(palette.textSecondary) }
+                            ForEach(Array(block.rows.enumerated()), id: \.offset) { _, row in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: row.text).font(.body)
+                                    if !row.detail.isEmpty { Text(verbatim: row.detail).font(.callout) }
+                                    Text(verbatim: row.numbers).font(.callout.monospacedDigit()).foregroundStyle(palette.accent)
+                                    if let flag = row.flag {
+                                        Label(flag, systemImage: "exclamationmark.triangle.fill")
+                                            .font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }.accessibilityElement(children: .combine)
+                            }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            }
+            .accessibilityLabel("Meeting record")
+            .background(palette.surfaceRaised, in: .rect(cornerRadius: 12))
+            .frame(maxHeight: .infinity)
+            if !session.notice.isEmpty {
+                Text(session.notice).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Record status. " + session.notice)
+            }
+            HStack(spacing: 8) {
+                Button { session.save() } label: {
+                    Text("Save").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(PanelActionStyle(.secondary))
+                .disabled(session.record == nil)
+                .accessibilityHint("Keeps a fixed copy in Proxa only. Nothing is written to disk.")
+                Button { session.exportMarkdown() } label: {
+                    Text("Export Markdown").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(PanelActionStyle(.secondary))
+                .disabled(session.record == nil)
+                .accessibilityHint("Opens a save panel so you choose where. The file is plain text and is not encrypted.")
+                if session.confirmingDelete {
+                    Button { session.confirmingDelete = false } label: {
+                        Text("Keep").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                    }.buttonStyle(PanelActionStyle(.secondary))
+                    Button { session.discard(); owner.stop() } label: {
+                        Text("Delete now").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(PanelActionStyle(.destructive))
+                    .accessibilityHint("Deletes the transcript, summary and any saved copy. This cannot be undone.")
+                } else {
+                    Button { session.confirmingDelete = true } label: {
+                        Text("Delete").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(PanelActionStyle(.destructive))
+                    .disabled(session.record == nil)
+                    .accessibilityHint("Asks you to confirm before deleting the transcript, summary and any saved copy.")
+                }
+            }.font(.system(size: 15, weight: .semibold))
+        }
     }
 
     private var border: Color {
@@ -113,6 +192,6 @@ import SwiftUI
         let selected = owner.model.writingKind.localizedCaseInsensitiveContains(name)
         let hint = owner.model.meetingDraft ? "Shows this version and keeps your other edits." :
             "Rebuilds the text from your original words."
-        return WritingFormatChoice(hint:hint, title:name, selected:selected && !owner.model.viewingMeetingSource, action:action)
+        return WritingFormatChoice(hint:hint, title:name, selected:selected && !owner.model.viewingMeetingSource && !owner.model.viewingMeetingRecord, action:action)
     }
 }

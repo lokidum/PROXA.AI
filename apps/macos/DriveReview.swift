@@ -11,6 +11,7 @@ struct DrivePreference:View {
 @MainActor extension App {
     func reformat(_ style:DriveWriting) {
         model.viewingMeetingSource = false
+        model.viewingMeetingRecord = false
         model.writingError = ""
         model.writingKind = style.rawValue
         let template = style.format(model.writingSource,signature:model.signature)
@@ -22,7 +23,7 @@ struct DrivePreference:View {
     }
 
     func keepWriting() {
-        guard island.page == .writing, !model.viewingMeetingSource, writingRevision == model.revision, !model.practice, !model.guided else { return }
+        guard island.page == .writing, !model.viewingMeetingSource, !model.viewingMeetingRecord, writingRevision == model.revision, !model.practice, !model.guided else { return }
         let text = model.writing.trimmingCharacters(in:.whitespacesAndNewlines)
         var candidate = draft
         guard candidate.append(text) else {
@@ -30,6 +31,7 @@ struct DrivePreference:View {
             return
         }
         meetingEdits = MeetingEdits()
+        meetingRecords.discard()
         model.meetingDraft = false
         model.writingSource = ""
         model.writing = ""
