@@ -123,7 +123,10 @@ import Carbon
             }
         }
         guard live(), let planner = await router.resolve(), live() else {
-            if valid() { app.bubble.showRetryCue("No local planner is ready. Try a Drive command") }
+            if valid() {
+                let line = await app.explainNoPlanner()
+                if valid() { app.bubble.showRetryCue(line, duration: .seconds(6)) }
+            }
             return
         }
         session = resuming ?? GuideSession(goal: goal)

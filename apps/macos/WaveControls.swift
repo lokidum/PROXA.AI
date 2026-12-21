@@ -242,9 +242,13 @@ private struct StopCross:Shape {
             ScrollView {
                 SetupContent(practise: { owner.chooseSetup(practise: true) },
                              skip: { owner.chooseSetup(practise: false) }, probing: model.probing,
-                             extra: AnyView(LoginOfferRow()))
+                             extra: AnyView(VStack(alignment: .leading, spacing: 24) {
+                                 AccessOfferRow(owner: owner)
+                                 LoginOfferRow()
+                             }))
                     .padding(24)
             }.frame(width:400, height:500).glass(24, adaptive:true)
+        case .permission: PermissionRecoveryPage(owner:owner)
         case .drive: DrivePanel(owner:owner)
         case .preferences: ProxaSettings(owner:owner)
         case .console:
@@ -254,7 +258,7 @@ private struct StopCross:Shape {
         case .inspector: inspector
         case .compact:
             switch state.phase {
-            case .idle: Color.clear
+            case .idle: if state.showsAccessNotice(model) { AccessNeededCard(owner:owner) } else { Color.clear }
             case .approval:
                 if let request = state.request {
                     if let route = state.route, case .switchApp = request.action {
@@ -273,7 +277,9 @@ private struct StopCross:Shape {
             case .working: working.transition(entrance)
             case .completed: completed.transition(entrance)
             default:
-                if let list = model.wordings, list.shown, list.ticket == owner.ticket {
+                if state.showsAccessNotice(model) {
+                    AccessNeededCard(owner:owner)
+                } else if let list = model.wordings, list.shown, list.ticket == owner.ticket {
                     SpokenWordingCard(owner:owner,list:list,recording:model.recording).id(list.id)
                 } else if let list = state.results, model.continuous {
                     ResultCard(list:list, recording:model.recording && !owner.bubble.partial, requiresWake:model.requireWake || NSWorkspace.shared.isVoiceOverEnabled, hint:owner.listeningRetryCue, choose:owner.chooseResult)
@@ -366,7 +372,7 @@ private struct StopCross:Shape {
                 .font(.headline).foregroundStyle(state.outcome == .failed ? navy : .white)
                 .frame(width:31,height:31).background(state.outcome == .failed ? Ink.honey : sky,in:Circle())
                 .accessibilityHidden(true)
-            Text(state.result).font(.system(size:18,weight:.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+            Text(state.result).font(.system(size:18,weight:.semibold)).lineLimit(state.result.count > 44 ? 3 : 2).minimumScaleFactor(0.8)
             if let list = model.wordings, !model.continuous {
                 Button {
                     guard model.wordings?.id == list.id, state.phase == .completed else { return }

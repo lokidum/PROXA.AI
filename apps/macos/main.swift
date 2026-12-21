@@ -191,6 +191,7 @@ final class Strip: NSPanel {
     }
     var appWorkspace: AppWorkspace = MacWorkspace()
     var lastRevocation: UInt64?
+    let permissions = PermissionWatch()
     #if DEBUG
     var lastSpeechCancellation: UInt64?
     var driveSequence: DriveSequenceTest?
@@ -662,6 +663,7 @@ final class Strip: NSPanel {
             else if self.startedByKey { (self.video.capture ?? self.numberVoice ?? self.rehearsal ?? self.voice).release() }
         }
         model.failed = failed
+        permissions.observe(self)
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
                      NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(sessionBoundary),name:name,object:nil)
@@ -712,6 +714,7 @@ final class Strip: NSPanel {
             precondition(DictationRulesFile.loaded.usedFile, "packs/writing.json missing or invalid in the bundle")
             checkBubbleState()
             checkVoiceSetup()
+            checkPermissionRecovery()
             present(.idle)
             precondition(rail.isVisible && rail.frame.height == 70 && !panel.isVisible)
             logo()

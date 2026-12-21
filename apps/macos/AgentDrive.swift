@@ -36,6 +36,8 @@ import AppKit
         guard let request else { return false }
         guard let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
               speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed else {
+            // One line and one button for a missing Accessibility grant. Other causes keep their wording.
+            if holdForAccessibility() { return true }
             waitForDrive()
             bubble.showRetryCue("Focus a supported window and repeat")
             return true

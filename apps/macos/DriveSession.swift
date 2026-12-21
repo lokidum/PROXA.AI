@@ -38,6 +38,7 @@ import Cocoa
         driveTask?.cancel()
         driveTask = nil
         model.continuous = false
+        island.accessNotice = false
         pointLesson.cancel()
         voice.directSpeech = false
         voice.renewSilence = nil
@@ -92,6 +93,7 @@ import Cocoa
         voice.inputLost = { [weak self] in self?.discardDriveTargets() }
         voice.recoverEmptyDrive = { [weak self] in self?.recoverDrive() ?? false }
         listenAgain()
+        noteDriveStart()
     }
 
     func listenAgain() {
@@ -245,6 +247,7 @@ import Cocoa
         if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
            model.mode == .selfDrive, handleAgentCommand(addressed) { return }
         if model.mode == .selfDrive, guideLoop.handle(raw,app:self) { waitForDrive(); return }
+        if let addressed, Drive.validWake(raw), explainGuideMode(addressed:addressed,raw:raw) { return }
         let label = PointLesson.orientation(command,raw:raw)
         let goal = label == nil && !tutor.library.attached ? ScreenGoal.parse(command,raw:raw) : nil
         if label != nil || goal != nil {
@@ -415,11 +418,13 @@ import Cocoa
         }
         if DirectControl.parse(command) != nil {
             supersedeSearch()
+            if holdForAccessibility() { return }
             if handleDirectControl(command) { return }
         }
         if model.mode == .selfDrive, let label = SpokenLabel.buttonRequest(raw),
            let origin = speechOrigin, let screen = speechScreen, speechScreenMatches(origin) {
             supersedeSearch()
+            if holdForAccessibility() { return }
             requestVisibleButton(label,origin:origin,screen:screen)
             return
         }
@@ -447,6 +452,7 @@ import Cocoa
             // Off by default. Only speech that starts with exactly “Proxa” reaches here.
             if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
                model.mode == .selfDrive, startGuideLoop(addressed,raw:raw) || startAgentRequest(addressed,raw:raw,held:heldQuestion,save:heldSave) { return }
+            if let addressed, explainRefusal(addressed:addressed,raw:raw) { return }
             report("Try a Drive command")
             finish("Try “Proxa, show grid”")
             return
@@ -501,13 +507,7 @@ import Cocoa
                 guard let end, area.contains(end) else { finish("Outside the screen"); return }
                 detail = "From the pointer " + String(abs(x+y)) + " points " + (x == 0 ? (y > 0 ? "up" : "down") : (x > 0 ? "right" : "left"))
             }
-            guard AXIsProcessTrusted() else {
-                endDrive()
-                show()
-                drawer(.settings)
-                report("Allow desktop control in Settings, then try again.")
-                return
-            }
+            if holdForAccessibility() { return }
             let source:PointerDriver.Source = fromVoice ? .spoken(speechTargets?.pointer) : .resolved
             guard pid == front, let plan = pointerDriver.prepare(start:point,end:end,pid:pid,source:source) else {
                 finish("Choose a front window")

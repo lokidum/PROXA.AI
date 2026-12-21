@@ -3,7 +3,7 @@ import AppKit
 
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
-    enum Page { case welcome, video, preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
+    enum Page { case welcome, permission, video, preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
     enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
     struct Request: Identifiable {
         let id = UUID()
@@ -32,6 +32,10 @@ import AppKit
     var results: DriveResults?
     var phase = Phase.idle
     var page = Page.compact
+    /// Lost permissions waiting for a recovery page, first lost first. Shown on `.permission`.
+    var recovery: PermissionRecoveryQueue?
+    /// The non-blocking "Proxa can listen but cannot act in other apps yet" card, shown while Drive runs.
+    var accessNotice = false
     var expanded = false
     var planRun: PlanRun?
     var imageImport: ImageImport?
@@ -62,10 +66,15 @@ import AppKit
     var timer = UUID()
     var canPause: Bool { reading || queued != nil || planRun != nil }
     var exclusive: Bool { page == .video || page == .meeting || page == .writing }
-    var hasCard: Bool { phase != .idle || page != .compact }
+    var hasCard: Bool { phase != .idle || page != .compact || accessNotice }
+    func showsAccessNotice(_ model: ConsoleState) -> Bool {
+        accessNotice && page == .compact && results == nil && model.wordings?.shown != true &&
+            [.idle, .listening, .thinking, .held].contains(phase)
+    }
     func size(_ model: ConsoleState) -> CGSize {
         switch page {
         case .welcome: return .init(width:400,height:500)
+        case .permission: return .init(width:400,height:460)
         case .preferences: return .init(width:400,height:530)
         case .numbers:
             if let apps { return .init(width:344,height:CGFloat(min(5,apps.choices.count)*54+160)) }
@@ -99,8 +108,12 @@ import AppKit
                 let long = (request?.detail.count ?? 0) > 100 || (request?.title.count ?? 0) > 36
                 return .init(width:word ? 410 : 352,height:long ? 368 : word ? 288 : 268)
             case .working: return planRun == nil ? .init(width:264,height:118) : .init(width:300,height:170)
-            case .completed: return .init(width:model.wordings != nil && !model.continuous ? 414 : undo == nil ? 280 : 310,height:72)
+            case .completed:
+                // A long line, such as a refusal that explains itself, gets a wider and taller card.
+                if result.count > 44 && model.wordings == nil { return .init(width:340,height:undo == nil ? 96 : 104) }
+                return .init(width:model.wordings != nil && !model.continuous ? 414 : undo == nil ? 280 : 310,height:72)
             default:
+                if showsAccessNotice(model) { return .init(width:380,height:176) }
                 if model.wordings?.shown == true { return .init(width:420,height:420) }
                 if results != nil && model.continuous { return .init(width:410,height:366) }
                 if !model.pointHint.isEmpty && model.continuous { return .init(width:380,height:206) }
@@ -161,7 +174,7 @@ import AppKit
             [.listening, .thinking, .held].contains(island.phase)
         let adaptiveReview = island.page == .compact && island.phase == .approval &&
             island.request?.adaptiveReview == true
-        let adaptive = [.welcome, .drive, .meeting, .writing, .preferences, .words, .history, .console].contains(island.page) || liveLesson || adaptiveReview
+        let adaptive = [.welcome, .permission, .drive, .meeting, .writing, .preferences, .words, .history, .console].contains(island.page) || liveLesson || adaptiveReview
         let appearance = adaptive ? nil : NSAppearance(named: .aqua)
         if panel.appearance?.name != appearance?.name { panel.appearance = appearance }
         guard island.hasCard else { panel.orderOut(nil); return }

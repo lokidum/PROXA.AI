@@ -51,7 +51,10 @@ import Carbon
                       privateWindow: false, authorised: live(), originFront: MacWorkspace().active == context.origin)
         })
         guard live(), let planner = await router.resolve(cloud: shown == nil ? cloud : nil, context: cloudContext), live() else {
-            if valid() { app.bubble.showRetryCue("No local planner is ready. Try a Drive command") }
+            if valid() {
+                let line = await app.explainNoPlanner()
+                if valid() { app.bubble.showRetryCue(line, duration: .seconds(6)) }
+            }
             return
         }
         var goal = asked.goal
