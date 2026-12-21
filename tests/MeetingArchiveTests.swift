@@ -38,6 +38,10 @@ func checkMeetingArchive() {
     checkWording()
     checkEditsRoundTrip()
     checkRefusals()
+    checkResave()
+    checkKeepChange()
+    checkStorageFull()
+    checkConfirmations()
 }
 
 private func checkKeepRule() {
@@ -70,36 +74,156 @@ private func checkExpiry() {
         check(!keep.isExpired(saved: saved, now: saved.addingTimeInterval(-10 * day)), "a clock before the save time never expires \(keep)")
     }
     check(!MeetingKeep.untilDelete.isExpired(saved: saved, now: saved.addingTimeInterval(100_000 * day)), "forever never expires")
-    // The pass over an archive.
+    // The pass over an archive, anchored one day earlier in the same boot so the clock is trusted.
     var archive = MeetingArchive()
+    archive.lastCheck = tick(-day, 50_000)
     let old = meeting("Old", saved: origin.addingTimeInterval(-91 * day))
     let edge = meeting("Edge", saved: origin.addingTimeInterval(-90 * day))
     let fresh = meeting("Fresh", saved: origin.addingTimeInterval(-89 * day))
     for item in [old, edge, fresh] { check(archive.add(item) == .added, "added " + item.title) }
-    let report = archive.applyExpiry(now: origin, keep: .days90)
+    let report = archive.applyExpiry(tick(0, 50_000 + day), keep: .days90)
     check(Set(report.removed) == Set([old.id, edge.id]) && archive.meetings.map(\.title) == ["Fresh"], "the boundary copy goes and the day before stays")
-    check(archive.lastChecked == origin && !report.clockBehind, "the check is stamped")
-    // The clock goes back.
-    let backwards = archive.applyExpiry(now: origin.addingTimeInterval(-30 * day), keep: .days30)
-    check(backwards.clockBehind && backwards.removed.isEmpty && archive.meetings.count == 1, "a clock set back deletes nothing")
-    check(archive.lastChecked == origin.addingTimeInterval(-30 * day), "and re-anchors so later runs work")
-    let later = archive.applyExpiry(now: origin.addingTimeInterval(60 * day), keep: .days30)
-    check(later.removed == [fresh.id] && archive.isEmpty, "a later pass removes what is due")
+    check(archive.lastChecked == origin && archive.lastCheck == tick(0, 50_000 + day) && !report.clockBehind, "the check is stamped with both clocks")
     // A shorter setting reports what it would remove first.
     var two = MeetingArchive()
     _ = two.add(meeting("A", saved: origin.addingTimeInterval(-40 * day)))
     _ = two.add(meeting("B", saved: origin.addingTimeInterval(-5 * day)))
     check(two.wouldExpire(now: origin, keep: .days30) == 1 && two.wouldExpire(now: origin, keep: .days90) == 0 && two.wouldExpire(now: origin, keep: .untilDelete) == 0, "what a shorter keep time would remove")
+    check(two.expiredIDs(now: origin, keep: .days30) == [two.meetings[0].id], "the ids a shorter keep time would remove")
     check(two.meetings.count == 2, "asking changes nothing")
     var forever = two
-    forever.applyExpiry(now: origin.addingTimeInterval(9_999 * day), keep: .untilDelete)
+    forever.lastCheck = tick(-day, 0)
+    forever.applyExpiry(tick(9_999 * day, 9_999 * day + day), keep: .untilDelete)
     check(forever.meetings.count == 2, "until I delete keeps everything at any time")
     // Equal saved times and a repeated pass are stable.
     var again = two
-    again.applyExpiry(now: origin, keep: .days30)
+    again.lastCheck = tick(-60, 100)
+    again.applyExpiry(tick(0, 160), keep: .days30)
     let count = again.meetings.count
-    again.applyExpiry(now: origin, keep: .days30)
+    check(count == 1, "a trusted pass removes what is due")
+    again.applyExpiry(tick(0, 170), keep: .days30)
     check(again.meetings.count == count, "a repeated pass at the same time removes nothing more")
+    checkClockGuard()
+}
+
+/// A clock reading: calendar time relative to `origin`, steady seconds since boot, and the boot's name.
+private func tick(_ wall: TimeInterval, _ steady: TimeInterval, boot: String = "boot-a") -> ExpiryClock {
+    ExpiryClock(wall: origin.addingTimeInterval(wall), monotonic: steady, boot: boot)
+}
+
+private struct ClockRow {
+    let name: String
+    let last: ExpiryClock?
+    let now: ExpiryClock
+    let removed: Bool
+    let behind: Bool
+    let jumped: Bool
+    let deferred: Bool
+}
+
+/// One copy saved 31 days before `origin`, so it is due under 30 days from `origin` on, and one fresh copy.
+private func dueArchive(last: ExpiryClock?) -> (MeetingArchive, UUID) {
+    var archive = MeetingArchive()
+    let due = meeting("Due", saved: origin.addingTimeInterval(-31 * day))
+    _ = archive.add(due)
+    _ = archive.add(meeting("Fresh", saved: origin.addingTimeInterval(-day)))
+    archive.lastCheck = last
+    return (archive, due.id)
+}
+
+private func checkClockGuard() {
+    let anchor = tick(-day, 10_000)
+    let rows: [ClockRow] = [
+        ClockRow(name: "normal ageing in one boot still expires", last: anchor, now: tick(0, 10_000 + day),
+                 removed: true, behind: false, jumped: false, deferred: false),
+        ClockRow(name: "a short check with a few seconds of drift still expires", last: anchor, now: tick(0, 10_000 + day - 30),
+                 removed: true, behind: false, jumped: false, deferred: false),
+        ClockRow(name: "a forward jump within one boot deletes nothing", last: tick(-40 * day, 10_000), now: tick(0, 10_000 + 3600),
+                 removed: false, behind: false, jumped: true, deferred: false),
+        ClockRow(name: "a jump of exactly one day more than the steady clock is allowed", last: anchor, now: tick(0, 10_000),
+                 removed: true, behind: false, jumped: false, deferred: false),
+        ClockRow(name: "a jump just over a day is refused", last: tick(-day - 1, 10_000), now: tick(0, 10_000),
+                 removed: false, behind: false, jumped: true, deferred: false),
+        ClockRow(name: "a backward jump deletes nothing", last: tick(5 * day, 10_000), now: tick(0, 10_000 + 60),
+                 removed: false, behind: true, jumped: false, deferred: false),
+        ClockRow(name: "a long sleep counts on the steady clock and still expires", last: tick(-40 * day, 10_000), now: tick(0, 10_000 + 40 * day),
+                 removed: true, behind: false, jumped: false, deferred: false),
+        ClockRow(name: "a restart within two days expires as normal", last: anchor, now: tick(0, 120, boot: "boot-b"),
+                 removed: true, behind: false, jumped: false, deferred: false),
+        ClockRow(name: "a restart after more than two days waits for a second pass", last: tick(-3 * day, 10_000), now: tick(0, 120, boot: "boot-b"),
+                 removed: false, behind: false, jumped: false, deferred: true),
+        ClockRow(name: "a steady clock lower than before is a restart even with the same name", last: tick(-3 * day, 10_000), now: tick(0, 50),
+                 removed: false, behind: false, jumped: false, deferred: true),
+        ClockRow(name: "no earlier check waits for a second pass", last: nil, now: tick(0, 120),
+                 removed: false, behind: false, jumped: false, deferred: true),
+        ClockRow(name: "a restart with the clock set back deletes nothing", last: tick(5 * day, 10_000), now: tick(0, 120, boot: "boot-b"),
+                 removed: false, behind: true, jumped: false, deferred: false)
+    ]
+    for row in rows {
+        var (archive, dueID) = dueArchive(last: row.last)
+        let report = archive.applyExpiry(row.now, keep: .days30)
+        check(report.removed == (row.removed ? [dueID] : []) && (archive.meeting(dueID) == nil) == row.removed, "clock: " + row.name)
+        check(report.clockBehind == row.behind && report.clockJumped == row.jumped && report.deferred == row.deferred, "clock flags: " + row.name)
+        check(archive.lastCheck == row.now && archive.lastChecked == row.now.wall, "clock re-anchors: " + row.name)
+        check(archive.meetings.contains { $0.title == "Fresh" }, "clock never removes a fresh copy: " + row.name)
+    }
+    // After a forward jump, the anchor moved, so a jump cannot keep blocking later passes.
+    var (jumped, jumpedID) = dueArchive(last: tick(-40 * day, 10_000))
+    jumped.applyExpiry(tick(0, 10_000 + 3600), keep: .days30)
+    check(jumped.applyExpiry(tick(day, 10_000 + 3600 + day), keep: .days30).removed == [jumpedID], "a pass a day after a re-anchor works again")
+    // The second pass: too soon, then after an hour of steady time in the same boot.
+    var (late, lateID) = dueArchive(last: tick(-3 * day, 10_000))
+    check(late.applyExpiry(tick(0, 120, boot: "boot-b"), keep: .days30).deferred && late.pendingSince == tick(0, 120, boot: "boot-b"), "a deferral is remembered")
+    let early = late.applyExpiry(tick(1800, 1920, boot: "boot-b"), keep: .days30)
+    check(early.deferred && early.removed.isEmpty && late.meeting(lateID) != nil, "half an hour later is still too soon")
+    let second = late.applyExpiry(tick(3700, 3820, boot: "boot-b"), keep: .days30)
+    check(second.removed == [lateID] && !second.deferred && late.pendingSince == nil, "the second pass an hour later removes it")
+    // A second pass after the clock was corrected back deletes nothing and clears the deferral.
+    var (corrected, correctedID) = dueArchive(last: tick(-3 * day, 10_000))
+    corrected.applyExpiry(tick(0, 120, boot: "boot-b"), keep: .days30)
+    let fixed = corrected.applyExpiry(tick(-30 * day, 4000, boot: "boot-b"), keep: .days30)
+    check(fixed.clockBehind && fixed.removed.isEmpty && corrected.meeting(correctedID) != nil && corrected.pendingSince == nil, "a corrected clock cancels the deferral")
+    // A restart before the second pass starts the wait again.
+    var (twice, twiceID) = dueArchive(last: tick(-3 * day, 10_000))
+    twice.applyExpiry(tick(0, 120, boot: "boot-b"), keep: .days30)
+    let restarted = twice.applyExpiry(tick(3600, 60, boot: "boot-c"), keep: .days30)
+    check(restarted.deferred && twice.meeting(twiceID) != nil && twice.pendingSince?.boot == "boot-c", "a restart before the second pass waits again")
+    // Nothing due after a long gap: nothing to defer.
+    var quiet = MeetingArchive()
+    _ = quiet.add(meeting("Fresh", saved: origin.addingTimeInterval(-day)))
+    quiet.lastCheck = tick(-3 * day, 10_000)
+    check(!quiet.applyExpiry(tick(0, 120, boot: "boot-b"), keep: .days30).deferred && quiet.pendingSince == nil, "nothing due is never deferred")
+    // A saved time in the future is moved to now, so it cannot outlive its real age.
+    var ahead = MeetingArchive()
+    let future = meeting("Ahead", saved: origin.addingTimeInterval(10 * day))
+    _ = ahead.add(future)
+    ahead.lastCheck = tick(-60, 100)
+    let moved = ahead.applyExpiry(tick(0, 160), keep: .days30)
+    check(moved.restamped == 1 && ahead.meeting(future.id)?.saved == origin, "a saved time in the future is moved to now")
+    check(ahead.applyExpiry(tick(30 * day, 160 + 30 * day), keep: .days30).removed == [future.id], "and it then ages from now")
+    var stamped = ahead
+    stamped.lastCheck = tick(60, 100)
+    _ = stamped.add(meeting("Later", saved: origin.addingTimeInterval(day)))
+    check(stamped.applyExpiry(tick(0, 120), keep: .days30).restamped == 1, "a clock set back still moves future saved times")
+    // Files from before the steady clock was stored: the calendar time alone, trusted within two days.
+    var (legacy, legacyID) = dueArchive(last: nil)
+    legacy.lastChecked = origin.addingTimeInterval(-day)
+    check(legacy.applyExpiry(tick(0, 120), keep: .days30).removed == [legacyID], "an old file checked yesterday expires as normal")
+    var (legacyLate, legacyLateID) = dueArchive(last: nil)
+    legacyLate.lastChecked = origin.addingTimeInterval(-5 * day)
+    let legacyReport = legacyLate.applyExpiry(tick(0, 120), keep: .days30)
+    check(legacyReport.deferred && legacyLate.meeting(legacyLateID) != nil, "an old file checked long ago waits for a second pass")
+    // The clocks round trip in the file, and a file without them still reads.
+    var stored = MeetingArchive()
+    _ = stored.add(meeting())
+    stored.lastCheck = tick(0, 42, boot: "boot-z")
+    stored.pendingSince = tick(-5, 37, boot: "boot-z")
+    check(MeetingArchiveCodec.decode(MeetingArchiveCodec.encode(stored)!) == .archive(stored), "both clocks survive a round trip")
+    var bare = MeetingArchive()
+    _ = bare.add(meeting())
+    let text = String(decoding: MeetingArchiveCodec.encode(bare)!, as: UTF8.self)
+    check(!text.contains("lastCheck\"") && !text.contains("pendingSince"), "an archive with no clocks stores no clock keys, like an older file")
+    check(MeetingArchiveCodec.decode(Data(text.utf8)) == .archive(bare), "and it reads back")
 }
 
 private func checkArchiveList() {
@@ -283,7 +407,7 @@ private func checkWording() {
         check(!MeetingSaveWording.saved(keep: keep).contains("\u{2014}"), "no dashes in the saved line")
     }
     check(MeetingSaveWording.confirmation(keep: .days90, labelled: true).contains("90 days"), "the default says 90 days")
-    let refusals: [MeetingSaveRefusal] = [.nothingToSave, .storeOff, .keyUnavailable, .unreadable, .newerFormat, .full, .invalid, .writeFailed, .busy]
+    let refusals: [MeetingSaveRefusal] = [.nothingToSave, .storeOff, .keyUnavailable, .unreadable, .newerFormat, .full, .invalid, .writeFailed, .busy, .storageFull, .savedCopyGone]
     for refusal in refusals {
         check(refusal.message.hasPrefix("Not saved.") && !refusal.message.contains("\u{2014}") && !refusal.message.contains("\u{2013}"), "refusal wording is plain")
     }
@@ -311,5 +435,90 @@ private func checkRefusals() {
         let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
         check(!text.isEmpty && !text.contains("\u{2014}") && !text.contains("\u{2013}"), path + " has no dashes")
         check(!text.contains("print(") && !text.contains("NSLog") && !text.contains("os_log"), path + " has no log call")
+    }
+}
+
+private func checkResave() {
+    // A meeting saved 80 days ago, renamed in the list, then opened and saved again.
+    let first = meeting("Planning week", saved: origin.addingTimeInterval(-80 * day))
+    var archive = MeetingArchive()
+    _ = archive.add(first)
+    let opened = SavedMeetingOrigin(first)
+    var edited = sampleRecord()
+    edited.add(MeetingItem(text: "A new action by hand", citations: [4]), to: .actions)
+    let now = origin
+    guard let again = MeetingSavePlan.meeting(record: edited, savedID: first.id, origin: opened, started: now, now: now,
+                                              informed: first.informed, edits: []) else { check(false, "plan a re-save"); return }
+    check(again.id == first.id && again.title == "Planning week" && again.saved == first.saved && again.end == first.end && again.start == first.start,
+          "a re-save keeps the id, title, times and saved stamp")
+    archive.rename(first.id, to: "Renamed while open")
+    check(archive.resave(again) == .replaced, "a re-save replaces the stored copy")
+    let stored = archive.meeting(first.id)
+    check(stored?.title == "Renamed while open" && stored?.saved == first.saved && stored?.summary.actions.contains { $0.text == "A new action by hand" } == true,
+          "the stored title and saved time win, the edits are kept")
+    check(archive.wouldExpire(now: origin.addingTimeInterval(11 * day), keep: .days90) == 1, "retention still counts from the first save")
+    // The saved copy expired or was deleted while open.
+    var gone = MeetingArchive()
+    check(gone.resave(again) == .gone && gone.isEmpty, "a copy that has gone is never silently re-added")
+    let fresh = MeetingSavePlan.meeting(record: edited, savedID: nil, origin: opened, started: now, now: now, informed: nil, edits: [])
+    check(fresh != nil && fresh?.id != first.id && fresh?.title == "Planning week" && fresh?.saved == now && fresh?.start == first.start,
+          "after the person confirms again it is a new save, stamped now, with the title they saw")
+    check(gone.add(fresh!) == .added, "and it is added as new")
+    // A first save is stamped now with the dated title.
+    let newOne = MeetingSavePlan.meeting(record: edited, savedID: nil, origin: nil, started: origin.addingTimeInterval(-600), now: now, informed: nil, edits: [])
+    check(newOne?.saved == now && newOne?.end == now && newOne?.title.hasPrefix("Meeting, ") == true, "only a first save is stamped now")
+    var broken = again
+    broken.excerpts[0] = MeetingExcerpt(number: 1, channel: .microphone, speaker: nil, text: " ")
+    var holder = MeetingArchive()
+    _ = holder.add(first)
+    check(holder.resave(broken) == .invalid && holder.meeting(first.id) == first, "an invalid re-save changes nothing")
+}
+
+private func checkKeepChange() {
+    check(MeetingKeep.days30.isShorter(than: .days90) && MeetingKeep.year1.isShorter(than: .untilDelete), "shorter times")
+    check(!MeetingKeep.untilDelete.isShorter(than: .days30) && !MeetingKeep.days90.isShorter(than: .days90) && !MeetingKeep.year1.isShorter(than: .days30), "not shorter")
+    check(!MeetingKeepChange.needsCount(from: .days30, to: .year1), "a longer time needs no count")
+    check(MeetingKeepChange.needsCount(from: .untilDelete, to: .days30), "a shorter time is counted first")
+    check(MeetingKeepChange.decide(from: .days30, to: .days90, affected: 5) == .store, "a longer time is stored at once")
+    check(MeetingKeepChange.decide(from: .days90, to: .days30, affected: 0) == .store, "a shorter time that removes nothing needs no prompt")
+    check(MeetingKeepChange.decide(from: .days90, to: .days30, affected: 3) == .ask(count: 3, message: "This deletes 3 saved meetings now.", keepButton: "Keep", deleteButton: "Delete 3"),
+          "a shorter time that removes meetings asks first")
+    check(MeetingKeepChange.decide(from: .year1, to: .days30, affected: 1) == .ask(count: 1, message: "This deletes 1 saved meeting now.", keepButton: "Keep", deleteButton: "Delete 1"),
+          "one meeting is not pluralised")
+    // The count comes from the real archive rule.
+    var archive = MeetingArchive()
+    _ = archive.add(meeting("Old", saved: origin.addingTimeInterval(-40 * day)))
+    _ = archive.add(meeting("New", saved: origin.addingTimeInterval(-5 * day)))
+    let affected = archive.wouldExpire(now: origin, keep: .days30)
+    if case .ask(let count, _, _, _) = MeetingKeepChange.decide(from: .days90, to: .days30, affected: affected) { check(count == 1, "the prompt counts what would go") }
+    else { check(false, "shortening with an old meeting must ask") }
+}
+
+private func checkStorageFull() {
+    var lines: [(channel: MeetingChannel, speaker: String?, text: String)] = []
+    let long = String(repeating: "word ", count: 1_100)
+    for _ in 0..<MeetingRecord.maxExcerpts { lines.append((.microphone, nil, long)) }
+    var archive = MeetingArchive()
+    _ = archive.add(SavedMeeting(record: MeetingRecord(lines: lines)!, start: origin, end: origin, saved: origin, informed: nil)!)
+    check(archive.isValid && MeetingArchiveCodec.encodeChecked(archive) == .tooLarge, "an archive over the size limit is too large, not invalid")
+    check(MeetingArchiveCodec.encode(archive) == nil, "and nothing is encoded")
+    var bad = MeetingArchive()
+    bad.meetings = [meeting(), meeting()]
+    bad.meetings[1].id = bad.meetings[0].id
+    check(MeetingArchiveCodec.encodeChecked(bad) == .invalid, "an invalid archive is still invalid")
+    check(MeetingSaveRefusal.storageFull.message.contains("storage is full") && MeetingSaveRefusal.storageFull.message.contains("Delete some saved meetings"), "the full message says what to do")
+}
+
+private func checkConfirmations() {
+    check(MeetingConfirmDefault.choose(confirmingSave: true, confirmingDelete: true) == .keep, "with both confirmations showing only Keep is the default")
+    check(MeetingConfirmDefault.choose(confirmingSave: true, confirmingDelete: false) == .saveMeeting, "a save confirmation alone defaults to Save meeting")
+    check(MeetingConfirmDefault.choose(confirmingSave: false, confirmingDelete: true) == .keep, "a delete confirmation alone defaults to Keep")
+    check(MeetingConfirmDefault.choose(confirmingSave: false, confirmingDelete: false) == .none, "nothing showing, no default")
+    let withCopy = MeetingDeletion.spokenNotice(hasSavedCopy: true)
+    check(withCopy.contains("saved copy") && withCopy.contains("Nothing is deleted until you choose Delete now"), "the spoken delete notice says the saved copy goes too")
+    check(!MeetingDeletion.spokenNotice(hasSavedCopy: false).contains("saved copy"), "an unsaved review mentions no saved copy")
+    check(MeetingSaveRefusal.savedCopyGone.message.contains("no longer on this Mac") && MeetingSaveRefusal.savedCopyGone.message.contains("Choose Save again"), "a gone copy is said plainly")
+    for text in [withCopy, MeetingSaveRefusal.savedCopyGone.message, MeetingSaveRefusal.storageFull.message] {
+        check(!text.contains("\u{2014}") && !text.contains("\u{2013}"), "no dashes in the new wording")
     }
 }

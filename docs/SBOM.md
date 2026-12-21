@@ -55,7 +55,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreGraphics | 5 |
 | CoreImage | 1 |
 | CryptoKit | 5 |
-| Darwin | 9 |
+| Darwin | 10 |
 | Foundation | 169 |
 | FoundationModels | 7 |
 | ImageIO | 1 |

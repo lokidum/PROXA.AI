@@ -462,6 +462,22 @@ import AppKit
         precondition(files == [MemoryStore.meetingsFilename])
         let sealed = (try? Data(contentsOf:scratch.appendingPathComponent(MemoryStore.meetingsFilename))) ?? Data()
         precondition(!sealed.isEmpty && sealed.range(of:Data("invoice".utf8)) == nil)
+        // Re-save keeps the title and the keep clock. A copy deleted while open is said plainly, and only the next
+        // confirmed Save makes a new copy.
+        if let memory = session.store(), let firstID = session.savedID, let first = MeetingVault(memory:memory).archive().meeting(firstID) {
+            precondition(MeetingVault(memory:memory).rename(firstID,to:"Smoke title"))
+            precondition(session.askDelete() && session.notice.contains("saved copy"))
+            session.confirmingDelete = false
+            precondition(session.commitSave(edits:[]) == nil && session.savedID == firstID)
+            let again = MeetingVault(memory:memory).archive().meeting(firstID)
+            precondition(again?.title == "Smoke title" && again?.saved == first.saved && again?.end == first.end)
+            precondition(MeetingVault(memory:memory).remove([firstID]))
+            precondition(session.commitSave(edits:[]) == .savedCopyGone && session.savedID == nil && MeetingVault(memory:memory).archive().isEmpty)
+            precondition(session.notice == MeetingSaveRefusal.savedCopyGone.message)
+            session.askSave()
+            precondition(session.confirmingSave && session.commitSave(edits:[]) == nil && session.savedID != nil && session.savedID != firstID)
+            precondition(MeetingVault(memory:memory).archive().meeting(session.savedID!)?.title == first.title)
+        } else { preconditionFailure("the smoke save should be readable") }
         if let id = session.savedID, let memory = session.store() { precondition(MeetingVault(memory:memory).remove([id])) }
         precondition(session.store().map { MeetingVault(memory:$0).archive().isEmpty } == true)
         try? FileManager.default.removeItem(at:scratch)

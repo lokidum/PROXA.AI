@@ -60,6 +60,18 @@ extension Notification.Name {
     }
 
     func meeting(_ id: UUID) -> SavedMeeting? { archive.meeting(id) }
+
+    /// The list closed. Drop every decrypted transcript held for it, and any half-finished rename or delete.
+    /// The next open reads the store again.
+    func clear() {
+        archive = MeetingArchive()
+        rows = []
+        renaming = nil
+        renameText = ""
+        pendingDelete = nil
+        query = ""
+        status = ""
+    }
     func say(_ text: String) { status = text }
 
     func beginRename(_ row: SavedMeetingRow) { renaming = row.id; renameText = row.title }
@@ -120,18 +132,20 @@ extension Notification.Name {
     }
 
     /// The retention pass: at launch, and again when a day has passed. Does nothing, and never asks the Keychain,
-    /// when no meeting was ever saved. Not run in a diagnostic launch.
+    /// when no meeting was ever saved. Not run in a diagnostic launch. The archive applies the clock guard (see
+    /// `MeetingArchive.applyExpiry`). A deferred removal leaves the check due, so the hourly timer runs the second
+    /// pass, which the archive allows only after an hour of steady time.
     func expireSavedMeetings(force: Bool = false) {
         guard let memory = Memory.shared, memory.hasSavedMeetings else { return }
         let defaults = UserDefaults.standard
-        let now = Date()
+        let clock = ExpiryClock.current()
         let last = defaults.object(forKey: "proxa.meeting.lastExpiryCheck") as? Date
-        guard force || MeetingKeep.checkDue(last: last, now: now) else { return }
+        guard force || MeetingKeep.checkDue(last: last, now: clock.wall) else { return }
         let keep = MeetingKeep.stored(defaults.string(forKey: MeetingKeep.storageKey))
         Task { [weak self] in
-            let report = await Task.detached(priority: .utility) { MeetingVault(memory: memory).purge(now: now, keep: keep) }.value
-            if report != nil { defaults.set(now, forKey: "proxa.meeting.lastExpiryCheck") }
-            if let report, !report.removed.isEmpty { self?.savedMeetings.refresh() }
+            let report = await Task.detached(priority: .utility) { MeetingVault(memory: memory).purge(clock: clock, keep: keep) }.value
+            if let report, !report.deferred { defaults.set(clock.wall, forKey: "proxa.meeting.lastExpiryCheck") }
+            if let report, !report.removed.isEmpty || report.restamped > 0 { self?.savedMeetings.refresh() }
         }
     }
 
@@ -156,6 +170,7 @@ extension Notification.Name {
 
     func closeSavedMeetings() {
         model.viewingSavedMeetings = false
+        savedMeetings.clear()
         if !model.meetingDraft { stop() }
     }
 
@@ -171,6 +186,7 @@ extension Notification.Name {
         model.writingSource = meetingRecords.source ?? ""
         writingRevision = model.revision
         model.viewingSavedMeetings = false
+        savedMeetings.clear()
         reformat(.meeting)
         present(.idle, page: .writing)
         model.viewingMeetingSource = false

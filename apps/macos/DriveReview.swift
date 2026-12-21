@@ -13,6 +13,7 @@ struct DrivePreference:View {
         model.viewingMeetingSource = false
         model.viewingMeetingRecord = false
         model.viewingSavedMeetings = false
+        savedMeetings.clear()
         model.writingError = ""
         model.writingKind = style.rawValue
         let template = style.format(model.writingSource,signature:model.signature)

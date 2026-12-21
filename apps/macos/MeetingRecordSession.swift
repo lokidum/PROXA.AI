@@ -25,6 +25,10 @@ import UniformTypeIdentifiers
     private(set) var liveTurns: [LabelledTurn] = []
     /// The saved copy this review is tied to, if it was saved or opened from the saved list.
     private(set) var savedID: UUID?
+    /// The title and times of the saved copy this review came from or made. A later save keeps them, so a re-save
+    /// never wipes the title or restarts the keep time. Kept when the copy turns out to have gone, so the new
+    /// save the person then confirms carries the title they saw.
+    @ObservationIgnored private(set) var origin: SavedMeetingOrigin?
     /// Where saved meetings go. Nil in a diagnostic launch, which saves nothing.
     @ObservationIgnored var store: () -> MemoryStore? = { Memory.shared }
     /// The click-opened command listener is open. Shown in words and a symbol, never by colour alone.
@@ -54,11 +58,13 @@ import UniformTypeIdentifiers
         self.timings = timings
         liveTurns = []
         guard labels.labelled, let timings else { return }
-        liveTurns = SpeakerTurns.turns(timings).map { turn in
-            LabelledTurn(label: labels.label(for: turn.speaker), channel: turn.speaker,
-                         symbol: MeetingTurnPresentation.symbol(for: turn.speaker), text: turn.text,
-                         numbers: turn.lineIDs, overlapped: turn.overlapped)
-        }
+        liveTurns = MeetingTurnPresentation.live(timings, labels: labels)
+    }
+
+    /// Which lines were heard on both inputs at nearly the same moment, when the timings match the tags.
+    private func unsure(for text: String) -> [Bool]? {
+        guard let tags = tags(for: text), let timings, timings.count == tags.count else { return nil }
+        return timings.map(\.unsure)
     }
 
     private func tags(for text: String) -> [MeetingChannel]? { taggedText == text ? tags : nil }
@@ -72,10 +78,12 @@ import UniformTypeIdentifiers
         extraction = MeetingExtraction()
         notice = ""
         confirmingDelete = false
-        for line in MeetingTranscript.lines(text, tags: tags(for: text)) {
+        for line in MeetingTranscript.lines(text, tags: tags(for: text), unsure: unsure(for: text)) {
             retention.append(channel: line.channel, speaker: line.speaker, text: line.text)
         }
         source = text
+        // Tags that do not fit the lines mean the inputs are not known: the record is unlabelled, never all You.
+        labels = MeetingTranscript.labels(labels, text: text, tags: tags(for: text))
         let fit = timings.map { $0.count == retention.record?.excerpts.count } ?? false
         let turned = (labels.labelled && fit) ? SpeakerTurns.turns(timings ?? []) : []
         let names = labels
@@ -112,11 +120,11 @@ import UniformTypeIdentifiers
         guard !saving else { return }
         switch prepareSave(edits: edits) {
         case .refused(let refusal): notice = refusal.message
-        case .ready(let meeting, let memory):
+        case .ready(let meeting, let memory, let again):
             saving = true
             notice = "Saving…"
             Task { [weak self] in
-                let refusal = await Task.detached(priority: .utility) { MeetingVault(memory: memory).save(meeting) }.value
+                let refusal = await Task.detached(priority: .utility) { MeetingVault(memory: memory).save(meeting, again: again) }.value
                 self?.finishSave(meeting, refusal)
             }
         }
@@ -128,29 +136,34 @@ import UniformTypeIdentifiers
         confirmingSave = false
         switch prepareSave(edits: edits) {
         case .refused(let refusal): notice = refusal.message; return refusal
-        case .ready(let meeting, let memory):
-            let refusal = MeetingVault(memory: memory).save(meeting)
+        case .ready(let meeting, let memory, let again):
+            let refusal = MeetingVault(memory: memory).save(meeting, again: again)
             finishSave(meeting, refusal)
             return refusal
         }
     }
 
-    private enum Prepared { case refused(MeetingSaveRefusal), ready(SavedMeeting, MemoryStore) }
+    private enum Prepared { case refused(MeetingSaveRefusal), ready(SavedMeeting, MemoryStore, again: Bool) }
 
     private func prepareSave(edits: [SavedEdit]) -> Prepared {
         guard let held = retention.record else { return .refused(.nothingToSave) }
         guard let memory = store() else { return .refused(.storeOff) }
-        let now = Date()
-        guard let meeting = SavedMeeting(record: held, id: savedID ?? UUID(), start: started, end: now, saved: now,
-                                         informed: retention.informed, edits: edits) else { return .refused(.invalid) }
-        return .ready(meeting, memory)
+        guard let meeting = MeetingSavePlan.meeting(record: held, savedID: savedID, origin: origin, started: started, now: Date(),
+                                                    informed: retention.informed, edits: edits) else { return .refused(.invalid) }
+        return .ready(meeting, memory, again: savedID != nil)
     }
 
     private func finishSave(_ meeting: SavedMeeting, _ refusal: MeetingSaveRefusal?) {
         saving = false
-        if let refusal { notice = refusal.message; return }
+        if let refusal {
+            notice = refusal.message
+            // The copy this review was tied to has gone. The next Save asks again and then saves a new copy.
+            if refusal == .savedCopyGone { savedID = nil }
+            return
+        }
         retention.save()
         savedID = meeting.id
+        if origin?.id != meeting.id { origin = SavedMeetingOrigin(meeting) }
         notice = MeetingSaveWording.saved(keep: currentKeep)
         NotificationCenter.default.post(name: .proxaSavedMeetingsChanged, object: nil)
     }
@@ -175,6 +188,7 @@ import UniformTypeIdentifiers
         self.extraction = MeetingExtractor.extract(held.excerpts)
         source = held.excerpts.map(\.text).joined(separator: "\n")
         savedID = saved.id
+        origin = SavedMeetingOrigin(saved)
         started = saved.start
         retention.save()
         notice = "Opened from your saved meetings."
@@ -231,6 +245,7 @@ import UniformTypeIdentifiers
         liveTurns = []
         labels = SpeakerLabels()
         savedID = nil
+        origin = nil
     }
 
     /// The saved copy is gone (Forget everything or a delete), so this review is no longer tied to it.
@@ -242,7 +257,7 @@ import UniformTypeIdentifiers
     func askDelete() -> Bool {
         guard record != nil else { return false }
         confirmingDelete = true
-        notice = "Heard “delete this meeting”. Nothing is deleted until you choose Delete now. Keep leaves it as it is."
+        notice = MeetingDeletion.spokenNotice(hasSavedCopy: savedID != nil)
         return true
     }
 
@@ -268,7 +283,7 @@ import UniformTypeIdentifiers
 
     /// A text-only answer from the numbered lines held now. Never spoken.
     func runHelp(_ kind: MeetingIsolation.Help, text: String) {
-        let excerpts = MeetingTranscript.excerpts(text, tags: tags(for: text))
+        let excerpts = MeetingTranscript.excerpts(text, tags: tags(for: text), unsure: unsure(for: text))
         switch kind {
         case .lastQuestion: help = MeetingHelp.lastQuestion(excerpts)
         case .summary: help = MeetingHelp.summaryNow(excerpts)

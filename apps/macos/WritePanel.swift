@@ -173,6 +173,8 @@ import SwiftUI
             .buttonStyle(PanelActionStyle(.secondary))
             .font(.system(size: 15, weight: .semibold))
             .accessibilityHint("Opens the list of meetings you chose to save.")
+            // With a save confirmation and a spoken delete confirmation on screen together, only Keep takes Return.
+            let primary = MeetingConfirmDefault.choose(confirmingSave: session.confirmingSave, confirmingDelete: session.confirmingDelete)
             HStack(spacing: 8) {
                 Button {
                     if session.confirmingSave { session.cancelSave() } else { session.askSave() }
@@ -187,7 +189,7 @@ import SwiftUI
                         Text(MeetingSaveWording.confirmButton).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(PanelActionStyle(.primary))
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(primary == .saveMeeting ? .defaultAction : nil)
                     .accessibilityHint("Keeps an encrypted copy on this Mac. Audio is never kept.")
                 }
                 Button { session.exportMarkdown() } label: {
@@ -201,7 +203,7 @@ import SwiftUI
                         Text("Keep").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(PanelActionStyle(.secondary))
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(primary == .keep ? .defaultAction : nil)
                     Button { owner.deleteMeetingRecord() } label: {
                         Text("Delete now").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                     }

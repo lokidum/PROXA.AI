@@ -41,6 +41,13 @@ enum MeetingKeep: String, CaseIterable, Codable, Sendable {
         return now >= due && now >= saved
     }
 
+    /// True when this keeps saved meetings for less time than `other`. "Until I delete" is the longest.
+    func isShorter(than other: MeetingKeep) -> Bool {
+        guard let mine = period else { return false }
+        guard let theirs = other.period else { return true }
+        return mine < theirs
+    }
+
     /// The expiry check runs at launch and then once a day. A clock that moved back is due too, so it re-anchors.
     static func checkDue(last: Date?, now: Date) -> Bool {
         guard let last else { return true }
@@ -190,6 +197,16 @@ struct SavedMeetingRow: Equatable, Sendable {
     let expiry: Date?
 }
 
+/// One reading of the clocks for the expiry pass. `wall` is the calendar clock, which the person or the network
+/// can move. `monotonic` is seconds of steady time since boot, counting sleep, which nothing can set. `boot` names
+/// this boot, so a steady reading from before a restart is never compared with one after it. The app reads the
+/// real clocks and passes them in, so this file stays pure.
+struct ExpiryClock: Equatable, Codable, Sendable {
+    var wall: Date
+    var monotonic: TimeInterval
+    var boot: String
+}
+
 /// All saved meetings. Holds no audio and has no way to reach the network or write a file. The app stores the
 /// encoded value in the encrypted memory store and nowhere else.
 struct MeetingArchive: Equatable, Codable, Sendable {
@@ -197,12 +214,16 @@ struct MeetingArchive: Equatable, Codable, Sendable {
     static let empty = MeetingArchive()
 
     var meetings: [SavedMeeting] = []
-    /// The last time the expiry rule ran. A clock set back never deletes, and re-anchors this.
+    /// The calendar time of the last expiry check. Kept for files written before `lastCheck` existed.
     var lastChecked: Date?
+    /// Both clocks at the last expiry check. A clock set back or jumped forward never deletes, and re-anchors this.
+    var lastCheck: ExpiryClock?
+    /// When a removal was put off for a second pass, or nil.
+    var pendingSince: ExpiryClock?
 
     var isEmpty: Bool { meetings.isEmpty }
 
-    enum AddResult: Equatable, Sendable { case added, replaced, full, invalid }
+    enum AddResult: Equatable, Sendable { case added, replaced, full, invalid, gone }
 
     mutating func add(_ meeting: SavedMeeting) -> AddResult {
         guard meeting.isValid else { return .invalid }
@@ -213,6 +234,22 @@ struct MeetingArchive: Equatable, Codable, Sendable {
         guard meetings.count < Self.maxMeetings else { return .full }
         meetings.append(meeting)
         return .added
+    }
+
+    /// Save again a meeting that is already saved (opened from the list, or saved earlier in this review). The
+    /// stored copy's title, start, end and saved time are kept, so a re-save never resets the retention clock or
+    /// undoes a rename made in the list. Everything else comes from the review on screen. If the copy is no longer
+    /// here (it expired or was deleted while open), nothing is added and the answer is `gone`.
+    mutating func resave(_ meeting: SavedMeeting) -> AddResult {
+        guard let at = meetings.firstIndex(where: { $0.id == meeting.id }) else { return .gone }
+        var copy = meeting
+        copy.title = meetings[at].title
+        copy.start = meetings[at].start
+        copy.end = meetings[at].end
+        copy.saved = meetings[at].saved
+        guard copy.isValid else { return .invalid }
+        meetings[at] = copy
+        return .replaced
     }
 
     func meeting(_ id: UUID) -> SavedMeeting? { meetings.first { $0.id == id } }
@@ -274,28 +311,99 @@ struct MeetingArchive: Equatable, Codable, Sendable {
         var removed: [UUID] = []
         /// The clock was earlier than the last check, so nothing was removed this time.
         var clockBehind = false
+        /// The calendar clock moved more than a day further than the steady clock since the last check in this
+        /// boot, so nothing was removed this time.
+        var clockJumped = false
+        /// Something is due, but the calendar clock cannot be vouched for yet (a restart after a long gap, or no
+        /// earlier check). Nothing was removed. A second pass at least `secondPassWait` of steady time later decides.
+        var deferred = false
+        /// Saved times that were in the future and were moved to now.
+        var restamped = 0
     }
 
-    /// Remove every copy past its keep time. If the clock reads earlier than the last check, nothing is removed
-    /// and the check re-anchors to now, so one wrong clock can neither delete early nor block later runs.
-    @discardableResult
-    mutating func applyExpiry(now: Date, keep: MeetingKeep) -> ExpiryReport {
-        var report = ExpiryReport()
-        if let last = lastChecked, now < last {
-            report.clockBehind = true
-            lastChecked = now
-            return report
+    /// The most the calendar clock may run ahead of the steady clock between two checks in one boot.
+    static let maxJump: TimeInterval = MeetingKeep.day
+    /// Across a restart there is no steady clock to compare. A longer gap than this waits for a second pass.
+    static let rebootGap: TimeInterval = 2 * MeetingKeep.day
+    /// The steady time a deferred removal waits before a second pass may carry it out.
+    static let secondPassWait: TimeInterval = 3600
+
+    private enum ClockVerdict { case trusted, behind, jumped, unproven }
+
+    private func verdict(_ clock: ExpiryClock) -> ClockVerdict {
+        guard let last = lastCheck else {
+            guard let legacy = lastChecked else { return .unproven }
+            if clock.wall < legacy { return .behind }
+            return clock.wall.timeIntervalSince(legacy) > Self.rebootGap ? .unproven : .trusted
         }
-        report.removed = meetings.filter { keep.isExpired(saved: $0.saved, now: now) }.map(\.id)
-        meetings.removeAll { report.removed.contains($0.id) }
-        lastChecked = now
+        if clock.wall < last.wall { return .behind }
+        let wallGap = clock.wall.timeIntervalSince(last.wall)
+        if last.boot == clock.boot && clock.monotonic >= last.monotonic {
+            let steady = clock.monotonic - last.monotonic
+            return wallGap - steady > Self.maxJump ? .jumped : .trusted
+        }
+        return wallGap > Self.rebootGap ? .unproven : .trusted
+    }
+
+    /// Any saved time later than now is moved to now, so a copy saved under a clock that ran fast cannot
+    /// live longer, or go sooner, than its real age. Returns how many moved.
+    private mutating func restampFuture(_ now: Date) -> Int {
+        var moved = 0
+        for at in meetings.indices where meetings[at].saved > now {
+            meetings[at].saved = now
+            moved += 1
+        }
+        return moved
+    }
+
+    /// The ids past their keep time at this calendar time. Changes nothing.
+    func expiredIDs(now: Date, keep: MeetingKeep) -> [UUID] {
+        meetings.filter { keep.isExpired(saved: $0.saved, now: now) }.map(\.id)
+    }
+
+    /// Remove every copy past its keep time, but only when the calendar clock can be trusted. The steady clock
+    /// (counting sleep) and the boot name are kept with the last check. Within one boot, a calendar clock that ran
+    /// more than a day ahead of the steady clock deletes nothing and re-anchors. A clock earlier than the last check
+    /// deletes nothing and re-anchors. After a restart with more than two days since the last check, or with no
+    /// earlier check, removal waits for a second pass at least an hour of steady time later in the same boot.
+    @discardableResult
+    mutating func applyExpiry(_ clock: ExpiryClock, keep: MeetingKeep) -> ExpiryReport {
+        var report = ExpiryReport()
+        report.restamped = restampFuture(clock.wall)
+        let judged = verdict(clock)
+        lastCheck = clock
+        lastChecked = clock.wall
+        let due = expiredIDs(now: clock.wall, keep: keep)
+        switch judged {
+        case .behind:
+            report.clockBehind = true
+            pendingSince = nil
+            return report
+        case .jumped:
+            report.clockJumped = true
+            pendingSince = nil
+            return report
+        case .unproven:
+            pendingSince = due.isEmpty ? nil : clock
+            report.deferred = !due.isEmpty
+            return report
+        case .trusted:
+            break
+        }
+        guard !due.isEmpty else { pendingSince = nil; return report }
+        if let pending = pendingSince {
+            let sameBoot = pending.boot == clock.boot && clock.monotonic >= pending.monotonic
+            if !sameBoot { pendingSince = clock; report.deferred = true; return report }
+            if clock.monotonic - pending.monotonic < Self.secondPassWait { report.deferred = true; return report }
+            pendingSince = nil
+        }
+        meetings.removeAll { due.contains($0.id) }
+        report.removed = due
         return report
     }
 
     /// How many would go if this keep time applied now. Used to warn before the setting is shortened.
-    func wouldExpire(now: Date, keep: MeetingKeep) -> Int {
-        meetings.filter { keep.isExpired(saved: $0.saved, now: now) }.count
-    }
+    func wouldExpire(now: Date, keep: MeetingKeep) -> Int { expiredIDs(now: now, keep: keep).count }
 
     var isValid: Bool {
         guard meetings.count <= Self.maxMeetings else { return false }
@@ -339,6 +447,78 @@ enum MeetingDeletion {
         guard let openID, archive.meeting(openID) != nil else { return [] }
         return [openID]
     }
+
+    /// What the person sees after saying the delete phrase. Says plainly that a saved copy goes too.
+    static func spokenNotice(hasSavedCopy: Bool) -> String {
+        let base = "Heard “delete this meeting”. Nothing is deleted until you choose Delete now. Keep leaves it as it is."
+        return hasSavedCopy ? base + " Delete now also deletes the saved copy on this Mac." : base
+    }
+}
+
+/// Which button Return presses when a confirmation is showing. With a save confirmation and a delete
+/// confirmation on screen together, only Keep is the default, so Return can never delete or save by surprise.
+enum MeetingConfirmDefault: Equatable, Sendable {
+    case none, saveMeeting, keep
+
+    static func choose(confirmingSave: Bool, confirmingDelete: Bool) -> MeetingConfirmDefault {
+        if confirmingDelete { return .keep }
+        return confirmingSave ? .saveMeeting : .none
+    }
+}
+
+/// What choosing a new keep time does. A longer or equal time, or a shorter one that would remove nothing, is
+/// stored at once. A shorter time that would delete saved meetings now asks first, and the setting stays as it
+/// was until the person chooses.
+enum MeetingKeepChange: Equatable, Sendable {
+    case store
+    case ask(count: Int, message: String, keepButton: String, deleteButton: String)
+
+    /// True when the archive must be read (off the main thread) to decide.
+    static func needsCount(from old: MeetingKeep, to new: MeetingKeep) -> Bool { new.isShorter(than: old) }
+
+    static func decide(from old: MeetingKeep, to new: MeetingKeep, affected: Int) -> MeetingKeepChange {
+        guard needsCount(from: old, to: new), affected > 0 else { return .store }
+        let what = affected == 1 ? "1 saved meeting" : "\(affected) saved meetings"
+        return .ask(count: affected, message: "This deletes " + what + " now.", keepButton: "Keep", deleteButton: "Delete \(affected)")
+    }
+}
+
+/// What a review held while open about the saved copy it came from or made.
+struct SavedMeetingOrigin: Equatable, Sendable {
+    let id: UUID
+    let title: String
+    let start: Date
+    let end: Date
+    let saved: Date
+
+    init(_ meeting: SavedMeeting) {
+        id = meeting.id
+        title = meeting.title
+        start = meeting.start
+        end = meeting.end
+        saved = meeting.saved
+    }
+}
+
+/// The copy a Save writes, decided before the store is touched.
+enum MeetingSavePlan {
+    /// A first save gets a new id and is stamped `now`. A save of a review tied to a saved copy keeps that copy's
+    /// id, title, start, end and saved time (the store keeps its own if they differ, see `MeetingArchive.resave`).
+    /// A review whose saved copy has gone (`savedID` nil, `origin` set) is a new save with a new id, stamped now,
+    /// keeping the title and times the person saw.
+    static func meeting(record: MeetingRecord, savedID: UUID?, origin: SavedMeetingOrigin?, started: Date, now: Date,
+                        informed: String?, edits: [SavedEdit], newID: UUID = UUID()) -> SavedMeeting? {
+        if let origin, let savedID, origin.id == savedID {
+            return SavedMeeting(record: record, id: savedID, title: origin.title, start: origin.start, end: origin.end,
+                                saved: origin.saved, informed: informed, edits: edits)
+        }
+        if let origin {
+            return SavedMeeting(record: record, id: newID, title: origin.title, start: origin.start, end: origin.end,
+                                saved: now, informed: informed, edits: edits)
+        }
+        return SavedMeeting(record: record, id: savedID ?? newID, start: started, end: now, saved: now,
+                            informed: informed, edits: edits)
+    }
 }
 
 /// Plain words for the person at each step. No dashes, and nothing here says more than is done.
@@ -361,7 +541,7 @@ enum MeetingSaveWording {
 
 /// Why a save did not happen. Nothing is written in any of these cases, and never as plain text.
 enum MeetingSaveRefusal: Equatable, Sendable {
-    case nothingToSave, storeOff, keyUnavailable, unreadable, newerFormat, full, invalid, writeFailed, busy
+    case nothingToSave, storeOff, keyUnavailable, unreadable, newerFormat, full, invalid, writeFailed, busy, storageFull, savedCopyGone
 
     var message: String {
         switch self {
@@ -374,6 +554,8 @@ enum MeetingSaveRefusal: Equatable, Sendable {
         case .invalid: return "Not saved. This meeting cannot be stored as it is."
         case .writeFailed: return "Not saved. The file could not be written. Nothing was kept."
         case .busy: return "Not saved. Another copy of Proxa is using the saved meetings. Try again in a moment. Nothing was changed."
+        case .storageFull: return "Not saved. Saved meetings storage is full. Delete some saved meetings, then save again."
+        case .savedCopyGone: return "Not saved. The saved copy of this meeting is no longer on this Mac. It expired or was deleted while it was open. Choose Save again to keep it as a new saved meeting."
         }
     }
 }
@@ -404,12 +586,19 @@ enum MeetingArchiveCodec {
         return encoder
     }
 
+    enum Encoded: Equatable { case data(Data), invalid, tooLarge }
+
+    /// The bytes, or why there are none: an invalid archive, or one over the size limit (storage is full).
+    static func encodeChecked(_ archive: MeetingArchive) -> Encoded {
+        guard archive.isValid, let data = try? encoder(pretty: false).encode(Envelope(version: version, archive: archive))
+        else { return .invalid }
+        return data.count <= maxBytes ? .data(data) : .tooLarge
+    }
+
     /// Nil when the archive is invalid or over the size limit.
     static func encode(_ archive: MeetingArchive) -> Data? {
-        guard archive.isValid,
-              let data = try? encoder(pretty: false).encode(Envelope(version: version, archive: archive)),
-              data.count <= maxBytes else { return nil }
-        return data
+        if case .data(let data) = encodeChecked(archive) { return data }
+        return nil
     }
 
     static func decode(_ data: Data) -> Decoded {

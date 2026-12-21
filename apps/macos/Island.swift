@@ -265,6 +265,7 @@ import AppKit
         meetingRecords.discard()
         model.viewingMeetingRecord = false
         model.viewingSavedMeetings = false
+        savedMeetings.clear()
         model.writing = ""
         model.writingSource = ""
         writingRevision = nil

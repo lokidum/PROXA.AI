@@ -32,6 +32,7 @@ func checkSpeakerTurns() {
     checkLabels()
     checkLabelledPresentation()
     checkOthersNeverCommands()
+    checkSpeakerReviewFixes()
 }
 
 private func mergeRows() -> [Row] {
@@ -79,10 +80,12 @@ private func mergeRows() -> [Row] {
                     lines: [mic(1, 0, 1, "A line much longer than the cap allows")], want: "Y:A line much longer than the cap allows", options: tight))
     rows.append(Row(name: "echo led by app audio goes to Others",
                     lines: [mic(2, 1, 3, "We agreed on Friday"), app(1, 0.5, 2, "We agreed on Friday")], want: "O:We agreed on Friday"))
-    rows.append(Row(name: "echo led by the microphone goes to You",
-                    lines: [mic(1, 0, 2, "We agreed on Friday"), app(2, 0.5, 2.5, "We agreed on Friday")], want: "Y:We agreed on Friday"))
-    rows.append(Row(name: "echo starting together goes to You",
-                    lines: [mic(1, 1, 2, "We agreed on Friday"), app(2, 1, 2, "We agreed on Friday")], want: "Y:We agreed on Friday"))
+    rows.append(Row(name: "echo led by the microphone by 0.7 seconds or more goes to You",
+                    lines: [mic(1, 0, 2, "We agreed on Friday"), app(2, 0.7, 2.5, "We agreed on Friday")], want: "Y:We agreed on Friday"))
+    rows.append(Row(name: "echo led by the microphone by less than 0.7 seconds stays on the app audio side",
+                    lines: [mic(1, 0, 2, "We agreed on Friday"), app(2, 0.5, 2.5, "We agreed on Friday")], want: "O:We agreed on Friday"))
+    rows.append(Row(name: "echo starting together stays on the app audio side, never You",
+                    lines: [mic(1, 1, 2, "We agreed on Friday"), app(2, 1, 2, "We agreed on Friday")], want: "O:We agreed on Friday"))
     rows.append(Row(name: "the same words far apart are two utterances",
                     lines: [mic(1, 0, 1, "We agreed on Friday"), app(2, 2, 3, "We agreed on Friday")], want: "Y:We agreed on Friday | O:We agreed on Friday"))
     rows.append(Row(name: "a short phrase is never an echo",
@@ -158,8 +161,12 @@ private func checkChannelsTimeline() {
     check(once == "Please send the report today." && echo.channelsInOrder == [.appAudio], "the same words on both inputs show once, to Others when the call led")
     var mine = MeetingChannels()
     _ = mine.update("Please send the report today.", from: .mic, at: 20)
-    let mineOnce = mine.update("Please send the report today.", from: .call, at: 20.4)
-    check(mineOnce == "Please send the report today." && mine.channelsInOrder == [.microphone], "to You when the microphone led")
+    let mineOnce = mine.update("Please send the report today.", from: .call, at: 20.8)
+    check(mineOnce == "Please send the report today." && mine.channelsInOrder == [.microphone] && mine.unsureInOrder == [false], "to You when the microphone led clearly")
+    var close = MeetingChannels()
+    _ = close.update("Please send the report today.", from: .mic, at: 20)
+    _ = close.update("Please send the report today.", from: .call, at: 20.4)
+    check(close.channelsInOrder == [.appAudio] && close.unsureInOrder == [true], "unsure when the microphone led by less than 0.7 seconds")
     var late = MeetingChannels()
     _ = late.update("Please send the report today.", from: .call, at: 30)
     _ = late.update("Please send the report today.", from: .mic, at: 40)
@@ -305,5 +312,168 @@ private func checkOthersNeverCommands() {
     let archive = (try? String(contentsOfFile: "core/MeetingArchive.swift", encoding: .utf8)) ?? ""
     for banned in ["MeetingIsolation", "MeetingVoice", "URLSession", "http", "FileManager", "Process(", "write(to"] {
         check(!archive.contains(banned), "MeetingArchive.swift never names " + banned)
+    }
+}
+
+/// Echo attribution, re-split captions, reserved names and command routing, from the review's cases.
+func checkSpeakerReviewFixes() {
+    checkUnsureEcho()
+    checkResplitKeepsStarts()
+    checkReservedNames()
+    checkUnfitTags()
+    checkRoutingIgnoresLabels()
+}
+
+private func checkUnsureEcho() {
+    // Call words heard through the speakers: the recogniser stamps the microphone copy a little earlier.
+    let heard = SpeakerTurns.resolveEchoes([app(1, 5.0, 6.5, "Proxa stop the recording now"), mic(2, 4.8, 6.4, "Proxa stop the recording now")])
+    check(heard.count == 1 && heard[0].channel == .appAudio && heard[0].unsure, "call words heard through speakers are unsure, never You")
+    let tie = SpeakerTurns.resolveEchoes([mic(1, 3, 4, "Can everyone see my screen"), app(2, 3, 4, "Can everyone see my screen")])
+    check(tie.count == 1 && tie[0].channel == .appAudio && tie[0].unsure, "a tie is unsure")
+    let clear = SpeakerTurns.resolveEchoes([mic(1, 3, 4, "Can everyone see my screen"), app(2, 3.9, 4.5, "Can everyone see my screen")])
+    check(clear.count == 1 && clear[0].channel == .microphone && !clear[0].unsure, "a clear microphone lead is You")
+    let led = SpeakerTurns.resolveEchoes([app(1, 3, 4, "Can everyone see my screen"), mic(2, 3.1, 4, "Can everyone see my screen")])
+    check(led.count == 1 && led[0].channel == .appAudio && !led[0].unsure, "a call lead is Others, not unsure")
+    // An unsure line never joins a sure turn on either side.
+    let split = SpeakerTurns.turns([app(1, 0, 1, "First point."), TimedLine(id: 2, channel: .appAudio, start: 1.2, end: 2, text: "Echoed words here.", unsure: true),
+                                    app(3, 2.2, 3, "Last point.")])
+    check(split.map(\.lineIDs) == [[1], [2], [3]], "an unsure line is its own turn")
+    // Through the whole capture path into a record, the presentation and the export.
+    var channels = MeetingChannels()
+    _ = channels.update("Who owns the invoice? Mia will send the invoice by Monday.", from: .call, at: 10)
+    let text = channels.update("Who owns the invoice? Mia will send the invoice by Monday.", from: .mic, at: 9.8)
+    check(channels.unsureInOrder == [true, true] && channels.channelsInOrder == [.appAudio, .appAudio], "the capture marks both lines unsure")
+    var record = MeetingRecord(lines: MeetingTranscript.lines(text, tags: channels.channelsInOrder, unsure: channels.unsureInOrder))!
+    record.labels = SpeakerLabels(labelled: true)
+    check(record.setTurns(SpeakerTurns.turns(channels.shown)), "unsure turns fit the record")
+    record.adopt(MeetingExtractor.extract(record.excerpts))
+    check(record.excerpts.allSatisfy { $0.speaker == SpeakerLabels.unsure } && record.label(forLine: 1) == "Unsure", "unsure lines are labelled Unsure")
+    let turns = MeetingTurnPresentation.turns(record)
+    check(turns.count == 1 && turns[0].label == "Unsure" && turns[0].symbol == MeetingTurnPresentation.unsureSymbol, "an unsure turn shows the word and its own shape")
+    check(turns[0].symbol != MeetingTurnPresentation.symbol(for: .microphone) && turns[0].symbol != MeetingTurnPresentation.symbol(for: .appAudio), "the unsure shape differs from both sides")
+    check(turns[0].spoken.hasPrefix("Unsure: "), "VoiceOver reads Unsure first")
+    let live = MeetingTurnPresentation.live(channels.shown, labels: SpeakerLabels(labelled: true))
+    check(live.count == 1 && live[0].label == "Unsure" && live[0].symbol == MeetingTurnPresentation.unsureSymbol, "the live captions show Unsure too")
+    check(MeetingTurnPresentation.live(channels.shown, labels: SpeakerLabels()).isEmpty, "no live turns when unlabelled")
+    let markdown = MeetingExport.markdown(record, informed: nil)
+    check(markdown.contains("said by: Unsure"), "the export says said by: Unsure")
+    check(markdown.contains("1. [Both inputs] Unsure: Who owns the invoice?"), "the transcript line says both inputs and Unsure")
+    check(markdown.contains("Unsure marks words heard on both inputs"), "the export explains Unsure")
+    check(!markdown.contains("You: Who owns"), "an unsure line is never exported as You")
+    let renamed = { () -> MeetingRecord in var copy = record; copy.labels.rename(.appAudio, to: "Client"); return copy }()
+    check(MeetingTurnPresentation.turns(renamed)[0].label == "Unsure", "renaming Others does not relabel unsure lines")
+    // Help treats unsure as possibly someone else.
+    let excerpt = record.excerpts[0]
+    check(MeetingHelp.isOther(excerpt, selfSpeaker: nil) && MeetingHelp.isOther(MeetingExcerpt(number: 1, channel: .microphone, speaker: SpeakerLabels.unsure, text: "x"), selfSpeaker: "You"), "help treats Unsure as possibly someone else")
+    check(MeetingHelp.lastQuestion(record.excerpts).citations == [1], "the last question from someone else can be an unsure line")
+    // Without timings, grouping by side also keeps unsure lines apart.
+    let byside = SpeakerTurns.channelTurns([MeetingExcerpt(number: 1, channel: .appAudio, speaker: nil, text: "One."),
+                                            MeetingExcerpt(number: 2, channel: .appAudio, speaker: SpeakerLabels.unsure, text: "Two.")])
+    check(byside.map(\.lineIDs) == [[1], [2]], "grouping by side keeps unsure lines apart")
+}
+
+private func checkResplitKeepsStarts() {
+    // The review's case: "Bravo two here." first heard at t=1 must keep t=1 when a line is inserted before it at t=60.
+    var channels = MeetingChannels()
+    _ = channels.update("Alpha one. Bravo two here.", from: .call, at: 1)
+    _ = channels.update("Alpha one. Charlie three now. Bravo two here.", from: .call, at: 60)
+    let byText = Dictionary(uniqueKeysWithValues: channels.shown.map { ($0.text, $0.start) })
+    check(byText["Bravo two here."] == 1, "a re-split never moves Bravo from t=1 to t=60")
+    check(byText["Alpha one."] == 1 && byText["Charlie three now."] == 60, "an inserted line is stamped when first heard")
+    // Two sentences merged into one keep the first start.
+    var merged = MeetingChannels()
+    _ = merged.update("We can ship. On Friday maybe.", from: .mic, at: 2)
+    _ = merged.update("We can ship on Friday maybe.", from: .mic, at: 9)
+    check(merged.shown.count == 1 && merged.shown[0].start == 2 && merged.shown[0].end == 9, "a merged line keeps the earlier start")
+    // A line split in two: the first part keeps its start, the new part is new.
+    var split = MeetingChannels()
+    _ = split.update("Send the deck to Mia and the budget to Sam.", from: .mic, at: 3)
+    _ = split.update("Send the deck to Mia. And the budget to Sam.", from: .mic, at: 7)
+    check(split.shown.map(\.start) == [3, 7], "a split keeps the first part's start")
+    // A line dropped from the middle removes only that line.
+    var dropped = MeetingChannels()
+    _ = dropped.update("One thing. Two things. Three things.", from: .call, at: 1)
+    _ = dropped.update("Three things.", from: .call, at: 4)
+    _ = dropped.update("One thing. Three things.", from: .call, at: 5)
+    check(dropped.shown.first { $0.text == "Three things." }?.start == 1, "the surviving line keeps its start")
+    // The matching rule itself.
+    check(MeetingChannels.match(["A b c.", "D e f."], ["A b c.", "X y z.", "D e f."]) == [0, nil, 1], "equal text matches in order")
+    check(MeetingChannels.match(["we agreed on"], ["we agreed on friday"]) == [0], "a partial that grew is the same line")
+    check(MeetingChannels.match(["We agreed on Friday."], ["We agreed on Monday."]) == [0], "a revised word is the same line")
+    check(MeetingChannels.match(["Totally different words."], ["Nothing alike here."]) == [nil], "unrelated text is a new line")
+    check(MeetingChannels.match(["Yes.", "Later words here."], ["Later words here.", "Yes."]) == [1, nil], "order is kept, so no line takes an earlier start")
+    check(MeetingChannels.match([], ["New."]) == [nil] && MeetingChannels.match(["Old."], []).isEmpty, "empty sides")
+}
+
+private func checkReservedNames() {
+    var labels = SpeakerLabels(labelled: true)
+    for name in ["Me", " myself ", "YOU", "  you  ", "mE"] {
+        if case .refused = labels.rename(.appAudio, to: name) { check(labels.others == "Others", "Others cannot be called " + name) }
+        else { check(false, "Others took a name kept for the microphone: " + name) }
+    }
+    for name in ["Unsure", " unsure "] {
+        if case .refused = labels.rename(.appAudio, to: name) { check(true, "Others cannot be called Unsure") } else { check(false, "Others took Unsure") }
+        if case .refused = labels.rename(.microphone, to: name) { check(true, "You cannot be called Unsure") } else { check(false, "You took Unsure") }
+    }
+    check(labels.rename(.microphone, to: "Me") == .renamed && labels.you == "Me", "the microphone side may be called Me")
+    check(labels.rename(.appAudio, to: "Mia") == .renamed, "Others may take an ordinary name")
+    check(!SpeakerLabels.suggestions(owners: ["Me", "Myself", "Unsure", "Zoe"], current: SpeakerLabels(labelled: true)).contains { ["me", "myself", "unsure"].contains($0.lowercased()) }, "suggestions never offer reserved names")
+}
+
+private func checkUnfitTags() {
+    let text = "When is the proof due? The proof is due on Friday."
+    let labelled = SpeakerLabels(labelled: true)
+    check(!MeetingTranscript.fits(text, tags: [.appAudio]) && !MeetingTranscript.fits(text, tags: nil), "tags that do not fit are known not to fit")
+    check(MeetingTranscript.fits(text, tags: [.microphone, .appAudio]), "fitting tags fit")
+    check(!MeetingTranscript.labels(labelled, text: text, tags: [.appAudio]).labelled, "tags that do not fit leave the record unlabelled")
+    check(MeetingTranscript.labels(labelled, text: text, tags: [.microphone, .appAudio]).labelled, "fitting tags keep the labels")
+    var record = MeetingRecord(lines: MeetingTranscript.lines(text, tags: [.appAudio]))!
+    record.labels = MeetingTranscript.labels(labelled, text: text, tags: [.appAudio])
+    check(MeetingTurnPresentation.turns(record).allSatisfy { $0.label == nil } && record.label(forLine: 1) == nil, "no line is called You when the tags do not fit")
+    check(!MeetingExport.markdown(record, informed: nil).contains("You: "), "the export calls no line You when the tags do not fit")
+    check(MeetingTranscript.lines(text, tags: [.microphone, .appAudio], unsure: [true]).allSatisfy { $0.speaker == nil }, "unsure marks that do not fit are ignored")
+}
+
+/// Command routing is decided by the input the words arrived on, never by merged turns, labels or names.
+private func checkRoutingIgnoresLabels() {
+    let phrases = ["Proxa confirm delete", "Proxa, delete this meeting", "Proxa confirm open", "Proxa, open Mail", "Proxa, forget everything",
+                   "Proxa, draft the follow-up email", "Confirm", "Proxa stop"]
+    let reviewed = MeetingRecord(lines: [(.microphone, nil, "We agreed to ship Friday. Mia will send the invoice by Monday.")])!
+    for phrase in phrases {
+        // The call says it, and the microphone hears it through the speakers a full second earlier by its stamps,
+        // so the merged line is a microphone line labelled You.
+        var channels = MeetingChannels()
+        _ = channels.update(phrase, from: .mic, at: 4)
+        let text = channels.update(phrase, from: .call, at: 5)
+        var record = MeetingRecord(lines: MeetingTranscript.lines(text, tags: channels.channelsInOrder, unsure: channels.unsureInOrder))!
+        record.labels = SpeakerLabels(labelled: true)
+        record.labels.rename(.microphone, to: "Proxa")
+        record.labels.rename(.appAudio, to: "Client")
+        let merges = SpeakerTurns.words(phrase).count >= SpeakerTurnOptions.standard.minEchoWords
+        check(!merges || (record.excerpts.count == 1 && record.excerpts[0].channel == .microphone && record.label(forLine: 1) == "Proxa"),
+              "the merged echo is labelled on the microphone side: " + phrase)
+        // The words arrived on the call audio. That input never commands, whatever the merged line is called.
+        for live in [true, false] {
+            check(MeetingIsolation.route(phrase, meetingLive: live, channel: .appAudio) == .captionsOnly, "call audio routes to captions only: " + phrase)
+            let decision = MeetingVoice.decide(phrase, channel: .appAudio, meetingLive: live, record: reviewed,
+                                               followUpEnabled: true, carryOn: true, wideActions: true)
+            check(decision == .ignore || decision == .refuse(.notFromMicrophone), "call audio starts no command and no confirmation: " + phrase)
+        }
+        var retention = MeetingRetention()
+        retention.begin(informed: nil)
+        retention.append(channel: .microphone, speaker: nil, text: "We agreed to ship Friday.")
+        check(retention.handle(phrase, channel: .appAudio, at: 0) == .ignored && !retention.deletePending, "call audio never opens a delete confirmation: " + phrase)
+        check(!ForgetEverything.shouldAsk(phrase, enabled: true, source: .meeting, meetingLive: true), "call audio never asks to forget: " + phrase)
+        // The live microphone route reads only the microphone recogniser's own text. The merged captions, the
+        // label and the renamed sides are not inputs to it: with no microphone words, nothing routes.
+        check(MeetingMicRouting.route("") == nil, "no microphone words, no route: " + phrase)
+    }
+    // Structure: the live route is fed the microphone recogniser's text, and the call captions are never routed.
+    let capture = (try? String(contentsOfFile: "apps/macos/MeetingCapture.swift", encoding: .utf8)) ?? ""
+    check(capture.contains("MeetingMicRouting.route(text)"), "the live route reads the microphone recogniser's text")
+    let callPart = capture.components(separatedBy: "call.start(").dropFirst().first?.components(separatedBy: "},ended:").first ?? "x route"
+    check(!callPart.contains("route") && !callPart.contains("MeetingVoice") && !callPart.contains("handle("), "the call captions are never routed")
+    for banned in ["channels.shown", "channelsInOrder", "labels", "LabelledTurn"] {
+        check(!(capture.components(separatedBy: "MeetingMicRouting.route(").dropFirst().first?.prefix(40).contains(banned) ?? true), "the live route never reads " + banned)
     }
 }

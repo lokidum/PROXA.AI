@@ -1,4 +1,24 @@
+import Darwin
 import Foundation
+
+extension ExpiryClock {
+    /// The real clocks for the expiry pass: the calendar, steady seconds since boot that keep counting through
+    /// sleep (CLOCK_MONOTONIC_RAW, the same source as mach_continuous_time), and this boot's session name.
+    static func current() -> ExpiryClock {
+        let steady = Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
+        return ExpiryClock(wall: Date(), monotonic: steady, boot: bootName())
+    }
+
+    /// The kernel's name for this boot. Changes at every restart. If it cannot be read, a steady clock lower
+    /// than the last one still shows a restart.
+    static func bootName() -> String {
+        var size = 0
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 0, size <= 128 else { return "unknown" }
+        var bytes = [CChar](repeating: 0, count: size + 1)
+        guard sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 else { return "unknown" }
+        return String(cString: bytes)
+    }
+}
 
 /// Saved meetings, held in the encrypted memory store as their own kind. Every call is synchronous and
 /// touches the Keychain, so callers run it off the main thread. Nothing here writes a plain file, sends
@@ -15,21 +35,27 @@ struct MeetingVault: Sendable {
         case .invalid: return .invalid
         case .io: return .writeFailed
         case .busy: return .busy
-        case nil: return error is VaultFull ? .full : .invalid
+        case .tooLarge: return .storageFull
+        case nil:
+            if error is VaultFull { return .full }
+            return error is CopyGone ? .savedCopyGone : .invalid
         }
     }
 
     private struct VaultFull: Error {}
+    private struct CopyGone: Error {}
 
     func archive() -> MeetingArchive { memory.loadMeetings() }
 
-    /// Nil when saved. Otherwise nothing was written.
-    func save(_ meeting: SavedMeeting) -> MeetingSaveRefusal? {
+    /// Nil when saved. Otherwise nothing was written. `again` is a save of a review tied to a saved copy: the
+    /// stored title and times are kept (see `MeetingArchive.resave`), and if the copy has gone nothing is added.
+    func save(_ meeting: SavedMeeting, again: Bool = false) -> MeetingSaveRefusal? {
         do {
             try memory.updateMeetings { archive in
-                switch archive.add(meeting) {
+                switch again ? archive.resave(meeting) : archive.add(meeting) {
                 case .added, .replaced: return
                 case .full: throw VaultFull()
+                case .gone: throw CopyGone()
                 case .invalid: throw MemoryStore.Failure.invalid
                 }
             }
@@ -55,11 +81,34 @@ struct MeetingVault: Sendable {
         do { try memory.updateMeetings { $0.removeAll() }; return true } catch { return false }
     }
 
-    /// The retention pass. It does nothing, and never asks the Keychain, when no meeting was ever saved.
-    func purge(now: Date, keep: MeetingKeep) -> MeetingArchive.ExpiryReport? {
+    /// The retention pass, with the clock guard. It does nothing, and never asks the Keychain, when no meeting
+    /// was ever saved.
+    func purge(clock: ExpiryClock, keep: MeetingKeep) -> MeetingArchive.ExpiryReport? {
         guard memory.hasSavedMeetings else { return nil }
         var report = MeetingArchive.ExpiryReport()
-        do { try memory.updateMeetings { report = $0.applyExpiry(now: now, keep: keep) } } catch { return nil }
+        do { try memory.updateMeetings { report = $0.applyExpiry(clock, keep: keep) } } catch { return nil }
         return report
+    }
+
+    /// How many saved meetings a shorter keep time would delete now. Nil when they cannot be read.
+    func affected(now: Date, keep: MeetingKeep) -> Int? {
+        guard memory.hasSavedMeetings else { return 0 }
+        guard case .available = memory.meetingStatus else { return nil }
+        return memory.loadMeetings().wouldExpire(now: now, keep: keep)
+    }
+
+    /// After the person chose "Delete N" for a shorter keep time: remove what is past that time now, re-read
+    /// under the lock. Returns how many went, or nil when nothing could be changed.
+    func removeExpired(now: Date, keep: MeetingKeep) -> Int? {
+        guard memory.hasSavedMeetings else { return 0 }
+        var removed = 0
+        do {
+            try memory.updateMeetings { archive in
+                let ids = archive.expiredIDs(now: now, keep: keep)
+                for id in ids { archive.remove(id) }
+                removed = ids.count
+            }
+        } catch { return nil }
+        return removed
     }
 }

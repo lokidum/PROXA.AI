@@ -68,6 +68,9 @@ struct FakeLogin: LoginItemService {
         meetings(root)
         spellings(root)
         rotation(root)
+        sharedKey(root)
+        cleanWrites(root)
+        vault(root)
         twoCopies(root)
         login()
         print("\(checks) memory and login item checks passed")
@@ -158,11 +161,19 @@ struct FakeLogin: LoginItemService {
         check(!store.hasSavedMeetings && keys.stored == nil, "forget removes a meetings only store")
         // A symlink in place of the file is refused.
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let target = root.appendingPathComponent("elsewhere")
+        let target = root.appendingPathComponent("meetings-link-target")
         try? Data("x".utf8).write(to: target)
         try? FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
-        check(store.meetingStatus == .unreadable || store.meetingStatus != .available(exists: true), "a symlink is not read")
+        var linkInfo = stat()
+        check(lstat(file.path, &linkInfo) == 0 && linkInfo.st_mode & S_IFMT == S_IFLNK, "the test really put a link in place of the file")
+        check(store.meetingStatus == .unreadable && store.loadMeetings().isEmpty, "a symlink in place of the meetings file is not read")
+        keys.stored = SymmetricKey(size: .bits256)
+        do { try store.updateMeetings { _ = $0.add(one) }; check(false, "saved through a symlink") }
+        catch { check(error as? MemoryStore.Failure == .io, "a save refuses a symlink in place of the meetings file") }
+        check((try? Data(contentsOf: target)) == Data("x".utf8) && lstat(file.path, &linkInfo) == 0 && linkInfo.st_mode & S_IFMT == S_IFLNK,
+              "the link and its target are left as they were")
         try? FileManager.default.removeItem(at: file)
+        keys.stored = nil
     }
 
     static func store(_ root: URL) {
@@ -473,6 +484,155 @@ struct FakeLogin: LoginItemService {
         seed.keys.next = SymmetricKey(size: .bits256)
         do { try seed.store.forgetAll(keepingSpellings: false) } catch { check(false, "forget all") }
         check(seed.keys.stored == nil && seed.keys.next == nil && !FileManager.default.fileExists(atPath: seed.folder.appendingPathComponent(fileName).path), "forget all leaves no file and no key")
+    }
+
+    /// The two sealed files share one key. A write never makes a new key while either file exists, in either
+    /// direction, so neither file can be left sealed with a key that has gone.
+    static func sharedKey(_ root: URL) {
+        let files = FileManager.default
+        // Memory file only, key lost: a meeting save is refused as unreadable and makes no key and no file.
+        var seed = seeded("key-memory-only", root)
+        try? files.removeItem(at: seed.folder.appendingPathComponent(MemoryStore.meetingsFilename))
+        let memoryBytes = try? Data(contentsOf: seed.folder.appendingPathComponent(MemoryStore.filename))
+        seed.keys.stored = nil
+        seed.keys.next = nil
+        let creates = seed.keys.creates
+        do { try seed.store.updateMeetings { _ = $0.add(sampleMeeting("Strand")!) }; check(false, "a meeting was saved under a new key beside a sealed memory file") }
+        catch { check(error as? MemoryStore.Failure == .unreadable, "with only the memory file and no key, a meeting save is unreadable") }
+        check(seed.keys.creates == creates && seed.keys.stored == nil, "no key is made while the memory file exists")
+        check(!seed.store.hasSavedMeetings && (try? Data(contentsOf: seed.folder.appendingPathComponent(MemoryStore.filename))) == memoryBytes, "no meetings file is written and the memory file is untouched")
+        // Meetings file only, key lost: a memory or spelling save is refused as unreadable and makes no key.
+        seed = seeded("key-meetings-only", root)
+        try? files.removeItem(at: seed.folder.appendingPathComponent(MemoryStore.filename))
+        let meetingBytes = try? Data(contentsOf: seed.folder.appendingPathComponent(MemoryStore.meetingsFilename))
+        seed.keys.stored = nil
+        seed.keys.next = nil
+        do { try seed.store.update { _ = $0.saveSnippet(name: "x", text: "y") }; check(false, "memory was saved under a new key beside a sealed meetings file") }
+        catch { check(error as? MemoryStore.Failure == .unreadable, "with only the meetings file and no key, a memory save is unreadable") }
+        do { try MemorySpellingStore(memory: seed.store).update { $0 = [MemorySnapshot.Spelling(heard: "a b", spelling: "AB")] }; check(false, "spellings saved under a new key") }
+        catch { check(error as? SpellingStoreFailure == .unreadable, "a spelling save is refused as unreadable too") }
+        check(seed.keys.creates == creates && seed.keys.stored == nil, "no key is made while the meetings file exists")
+        check(!files.fileExists(atPath: seed.folder.appendingPathComponent(MemoryStore.filename).path) &&
+              (try? Data(contentsOf: seed.folder.appendingPathComponent(MemoryStore.meetingsFilename))) == meetingBytes, "no memory file is written and the meetings file is untouched")
+        // Both files, key lost: both refuse.
+        seed = seeded("key-both", root)
+        seed.keys.stored = nil
+        do { try seed.store.updateMeetings { $0.removeAll() }; check(false, "meetings changed with no key") } catch { check(error as? MemoryStore.Failure == .unreadable, "both files and no key: meetings refuse") }
+        do { try seed.store.save(.empty); check(false, "memory replaced with no key") } catch { check(error as? MemoryStore.Failure == .unreadable, "both files and no key: memory refuses") }
+        // Neither file: the first save of either kind makes the key, once.
+        let empty = FakeKeys()
+        let fresh = MemoryStore(directory: root.appendingPathComponent("key-none", isDirectory: true), keys: empty)
+        do { try fresh.updateMeetings { _ = $0.add(sampleMeeting("First")!) }; try fresh.update { _ = $0.saveSnippet(name: "a", text: "b") } }
+        catch { check(false, "first saves failed \(error)") }
+        check(empty.creates == 1 && fresh.loadMeetings().meetings.count == 1 && fresh.load().snippets.count == 1, "with neither file the first save makes one key for both")
+        // A file of either kind that is damaged does not block the other kind while a key exists.
+        try? Data("junk".utf8).write(to: root.appendingPathComponent("key-none/\(MemoryStore.meetingsFilename)"))
+        do { try fresh.update { _ = $0.saveSnippet(name: "c", text: "d") } } catch { check(false, "a damaged meetings file blocked a memory save \(error)") }
+        check(empty.creates == 1, "and no new key was made")
+        // After a rotation whose promotion failed, the memory file opens only with the second key. A meeting saved
+        // then is sealed with that same key, so finishing the promotion later strands nothing.
+        seed = seeded("key-after-rotation", root)
+        seed.keys.failPromote = true
+        do { try seed.store.forgetAll(keepingSpellings: true) } catch { check(false, "rotation \(error)") }
+        check(seed.keys.stored != nil && seed.keys.next != nil, "the old primary and the new second key are both held")
+        do { try seed.store.updateMeetings { _ = $0.add(sampleMeeting("Between")!) } } catch { check(false, "meeting save between rotation steps \(error)") }
+        seed.keys.failPromote = false
+        do { try seed.keys.promoteNext() } catch { check(false, "promote") }
+        let after = MemoryStore(directory: seed.folder, keys: seed.keys)
+        check(after.meetingStatus == .available(exists: true) && after.loadMeetings().meetings.count == 1, "a meeting saved between rotation steps still opens once the old key is gone")
+        check(after.load().vocabulary.count == 1, "and so do the spellings")
+        // The rotation's own guarantee still holds: Forget removes the meetings before the swap.
+        do { try after.forgetAll(keepingSpellings: true) } catch { check(false, "second rotation \(error)") }
+        check(!after.hasSavedMeetings && after.load().vocabulary.count == 1, "forget keeping spellings still removes the meetings first")
+    }
+
+    /// Writes leave nothing stale behind, keep the folder out of backups and flush fully, like the memory file.
+    static func cleanWrites(_ root: URL) {
+        let files = FileManager.default
+        let folder = root.appendingPathComponent("clean", isDirectory: true)
+        try? files.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let outside = root.appendingPathComponent("outside-target")
+        try? Data("keep me".utf8).write(to: outside)
+        let staleFile = folder.appendingPathComponent(".memory-" + UUID().uuidString)
+        let staleLink = folder.appendingPathComponent(".memory-" + UUID().uuidString)
+        let staleFolder = folder.appendingPathComponent(".memory-" + UUID().uuidString, isDirectory: true)
+        let notOurs = folder.appendingPathComponent(".memory-notauuid")
+        let other = folder.appendingPathComponent("notes.txt")
+        try? Data("old sealed bytes".utf8).write(to: staleFile)
+        try? files.createSymbolicLink(at: staleLink, withDestinationURL: outside)
+        try? files.createDirectory(at: staleFolder, withIntermediateDirectories: false)
+        try? Data("x".utf8).write(to: notOurs)
+        try? Data("x".utf8).write(to: other)
+        let keys = FakeKeys()
+        let store = MemoryStore(directory: folder, keys: keys)
+        do { try store.updateMeetings { _ = $0.add(sampleMeeting("Clean")!) } } catch { check(false, "save in a folder with stale files \(error)") }
+        var info = stat()
+        check(lstat(staleFile.path, &info) != 0, "a stale temporary file is removed at the start of a meetings write")
+        check(lstat(staleLink.path, &info) != 0 && (try? Data(contentsOf: outside)) == Data("keep me".utf8), "a stale link is removed as a link and its target is untouched")
+        check(files.fileExists(atPath: staleFolder.path) && files.fileExists(atPath: notOurs.path) && files.fileExists(atPath: other.path), "folders and names that are not this store's pattern are left alone")
+        let again = folder.appendingPathComponent(".memory-" + UUID().uuidString)
+        try? Data("x".utf8).write(to: again)
+        do { try store.update { _ = $0.saveSnippet(name: "a", text: "b") } } catch { check(false, "memory save \(error)") }
+        check(lstat(again.path, &info) != 0, "a stale temporary file is removed at the start of a memory write too")
+        check(MemoryStore.isTemporaryName(".memory-" + UUID().uuidString) && !MemoryStore.isTemporaryName(".memory-x") && !MemoryStore.isTemporaryName("memory.bin"), "only the store's own pattern counts")
+        let fresh = URL(fileURLWithPath: folder.path, isDirectory: true)
+        check((try? fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup == true, "the data folder is excluded from backups")
+        // The meetings file goes through the same stage and commit as the memory file: F_FULLFSYNC on the file,
+        // an atomic rename, then a flush of the folder.
+        let source = (try? String(contentsOfFile: "apps/macos/MemoryStore.swift", encoding: .utf8)) ?? ""
+        check(source.contains("try write(header + sealed, to: meetingsFile)") && source.contains("let temporary = try stage(bytes)"), "the meetings file is written through stage and commit")
+        check(source.contains("durableSync(out)") && source.contains("if dir >= 0 { durableSync(dir); close(dir) }"), "stage flushes the file and commit flushes the folder")
+        let sync = (try? String(contentsOfFile: "core/LegacySpellingFile.swift", encoding: .utf8)) ?? ""
+        check(sync.contains("fcntl(fd, F_FULLFSYNC)"), "the flush is F_FULLFSYNC, falling back to fsync")
+    }
+
+    /// The vault over the real store: re-save, a copy that has gone, storage full, the keep time prompt and expiry.
+    static func vault(_ root: URL) {
+        let keys = FakeKeys()
+        let memory = MemoryStore(directory: root.appendingPathComponent("vault", isDirectory: true), keys: keys)
+        let vault = MeetingVault(memory: memory)
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        guard let record = MeetingRecord(lines: [(.microphone, nil, "We agreed to ship on Friday."), (.appAudio, nil, "Mia will send the invoice by Monday.")]),
+              let first = SavedMeeting(record: record, title: "Planning week", start: base, end: base.addingTimeInterval(900), saved: base.addingTimeInterval(-80 * MeetingKeep.day), informed: nil)
+        else { check(false, "vault sample"); return }
+        check(vault.save(first) == nil && vault.archive().meetings.count == 1, "a first save")
+        check(vault.rename(first.id, to: "Renamed in the list"), "rename in the list")
+        guard let again = MeetingSavePlan.meeting(record: record, savedID: first.id, origin: SavedMeetingOrigin(first), started: base, now: base,
+                                                  informed: nil, edits: [SavedEdit(style: "Email", text: "Edited")]) else { check(false, "plan"); return }
+        check(vault.save(again, again: true) == nil, "a re-save of a reopened meeting")
+        let stored = vault.archive().meeting(first.id)
+        check(stored?.title == "Renamed in the list" && stored?.saved == first.saved && stored?.end == first.end && stored?.edits.count == 1,
+              "the re-save keeps the title and the keep clock, and stores the edits")
+        check(vault.remove([first.id]), "deleted while open")
+        check(vault.save(again, again: true) == .savedCopyGone && vault.archive().isEmpty, "a re-save of a copy that has gone says so and adds nothing")
+        // Storage full, not invalid.
+        var lines: [(channel: MeetingChannel, speaker: String?, text: String)] = []
+        for _ in 0..<MeetingRecord.maxExcerpts { lines.append((.microphone, nil, String(repeating: "word ", count: 1_100))) }
+        if let huge = SavedMeeting(record: MeetingRecord(lines: lines)!, start: base, end: base, saved: base, informed: nil) {
+            check(vault.save(huge) == .storageFull, "an archive over the size limit is storage full")
+        } else { check(false, "huge sample") }
+        // The keep time prompt counts with the real store, and Delete N removes exactly those.
+        let old = SavedMeeting(record: record, title: "Old", start: base, end: base, saved: base.addingTimeInterval(-40 * MeetingKeep.day), informed: nil)!
+        let young = SavedMeeting(record: record, title: "Young", start: base, end: base, saved: base.addingTimeInterval(-5 * MeetingKeep.day), informed: nil)!
+        _ = vault.save(old)
+        _ = vault.save(young)
+        check(vault.affected(now: base, keep: .days30) == 1 && vault.archive().meetings.count == 2, "counting what a shorter time would delete changes nothing")
+        check(vault.removeExpired(now: base, keep: .days30) == 1 && vault.archive().meetings.map(\.title) == ["Young"], "Delete N removes what the shorter time makes due")
+        check(MeetingVault(memory: MemoryStore(directory: root.appendingPathComponent("vault-none", isDirectory: true), keys: FakeKeys())).affected(now: base, keep: .days30) == 0,
+              "with no saved meetings nothing is counted and no key is asked")
+        keys.broken = true
+        check(vault.affected(now: base, keep: .days30) == nil, "a locked store cannot be counted, so the setting is not changed")
+        keys.broken = false
+        // The expiry pass through the store, with the clock guard.
+        _ = vault.save(old)
+        _ = try? memory.updateMeetings { $0.lastCheck = ExpiryClock(wall: base.addingTimeInterval(-40 * MeetingKeep.day), monotonic: 100, boot: "b1") }
+        let jumped = vault.purge(clock: ExpiryClock(wall: base, monotonic: 200, boot: "b1"), keep: .days30)
+        check(jumped?.clockJumped == true && vault.archive().meeting(old.id) != nil, "a forward clock jump through the store deletes nothing")
+        let aged = vault.purge(clock: ExpiryClock(wall: base.addingTimeInterval(MeetingKeep.day), monotonic: 200 + MeetingKeep.day, boot: "b1"), keep: .days30)
+        check(aged?.removed == [old.id] && vault.archive().meeting(old.id) == nil, "normal ageing through the store still expires")
+        check(vault.archive().lastCheck?.boot == "b1", "the store keeps both clocks")
+        let real = ExpiryClock.current()
+        check(real.monotonic > 0 && !real.boot.isEmpty && real.boot != "unknown" && abs(real.wall.timeIntervalSinceNow) < 5, "the real clocks read")
     }
 
     /// Two copies of the app over one data folder, with the real file lock.

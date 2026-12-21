@@ -48,7 +48,78 @@ extension MemorySummary {
     @Published var memory = MemorySummary()
     @Published var memoryNote = ""
     @Published var firstRunNote = ""
+    /// A shorter keep time that would delete saved meetings now, waiting for Keep or Delete.
+    @Published var keepPrompt: KeepPrompt?
+    @Published var keepNote = ""
+    @Published var keepBusy = false
     private var refreshing = false
+
+    struct KeepPrompt: Equatable {
+        let to: MeetingKeep
+        let message: String
+        let keepButton: String
+        let deleteButton: String
+    }
+
+    private static var storedKeep: MeetingKeep { MeetingKeep.stored(UserDefaults.standard.string(forKey: MeetingKeep.storageKey)) }
+
+    private func storeKeep(_ keep: MeetingKeep) { UserDefaults.standard.set(keep.rawValue, forKey: MeetingKeep.storageKey) }
+
+    /// The picker never writes the setting itself. A longer time is stored at once. A shorter one is counted off
+    /// the main thread first, and if it would delete saved meetings now the person chooses Keep or Delete before
+    /// anything is stored.
+    func chooseKeep(_ raw: String) {
+        let old = Self.storedKeep
+        guard let new = MeetingKeep(rawValue: raw), new != old, !keepBusy else { return }
+        keepPrompt = nil
+        keepNote = ""
+        guard MeetingKeepChange.needsCount(from: old, to: new), let memory = Memory.shared else { storeKeep(new); return }
+        keepBusy = true
+        let now = Date()
+        Task.detached(priority: .utility) {
+            let affected = MeetingVault(memory: memory).affected(now: now, keep: new)
+            await MainActor.run {
+                self.keepBusy = false
+                guard let affected else {
+                    self.keepNote = "Saved meetings could not be read, so the keep time was not changed."
+                    return
+                }
+                switch MeetingKeepChange.decide(from: old, to: new, affected: affected) {
+                case .store: self.storeKeep(new)
+                case .ask(_, let message, let keep, let delete):
+                    self.keepPrompt = KeepPrompt(to: new, message: message, keepButton: keep, deleteButton: delete)
+                }
+            }
+        }
+    }
+
+    func keepCurrent() {
+        keepPrompt = nil
+        keepNote = "The keep time was not changed. Nothing was deleted."
+    }
+
+    /// Delete N: remove what the shorter time makes due, then store it. If nothing could be removed, the
+    /// setting stays as it was.
+    func confirmShorter() {
+        guard let prompt = keepPrompt, let memory = Memory.shared, !keepBusy else { return }
+        keepPrompt = nil
+        keepBusy = true
+        let now = Date()
+        Task.detached(priority: .utility) {
+            let removed = MeetingVault(memory: memory).removeExpired(now: now, keep: prompt.to)
+            await MainActor.run {
+                self.keepBusy = false
+                guard let removed else {
+                    self.keepNote = "Nothing was deleted and the keep time was not changed. Try again."
+                    return
+                }
+                self.storeKeep(prompt.to)
+                self.keepNote = removed == 1 ? "Deleted 1 saved meeting." : "Deleted \(removed) saved meetings."
+                NotificationCenter.default.post(name: .proxaSavedMeetingsChanged, object: nil)
+                self.refreshMemory()
+            }
+        }
+    }
 
     func refreshLogin() { loginState = login.state }
 
@@ -93,11 +164,23 @@ extension MemorySummary {
             if let place = model.memory.keyLocation {
                 Text("Key held in the \(place).").font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
-            Picker(MeetingKeep.settingTitle, selection: $keepMeetings) {
+            Picker(MeetingKeep.settingTitle, selection: Binding(get: { keepMeetings }, set: { model.chooseKeep($0) })) {
                 ForEach(MeetingKeep.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
             }
-            .accessibilityHint("Saved meetings older than this are deleted when Proxa opens and once a day.")
-            Text("Applies only to meetings you choose to save. Changing it to a shorter time deletes older saved meetings at the next check.")
+            .disabled(model.keepBusy || model.keepPrompt != nil)
+            .accessibilityHint("Saved meetings older than this are deleted when Proxa opens and once a day. A shorter time asks first if it would delete any now.")
+            if let prompt = model.keepPrompt {
+                Text(prompt.message).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button(prompt.keepButton) { model.keepCurrent() }.keyboardShortcut(.defaultAction)
+                    Button(prompt.deleteButton, role: .destructive) { model.confirmShorter() }
+                        .accessibilityHint("Deletes those saved meetings now and keeps the shorter time. This cannot be undone.")
+                }
+            }
+            if !model.keepNote.isEmpty {
+                Text(model.keepNote).font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Applies only to meetings you choose to save. A shorter time asks first when it would delete saved meetings now.")
                 .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             Text("Saved spellings (the Dictionary) are in the same encrypted memory file. The activity history is kept separately and is not changed by anything here.")
                 .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)

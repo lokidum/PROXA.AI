@@ -116,9 +116,11 @@ struct MeetingRecord: Equatable, Sendable {
         return true
     }
 
-    /// The label of one numbered line, or nil when the meeting is one unlabelled stream.
+    /// The label of one numbered line, or nil when the meeting is one unlabelled stream. A line heard on both
+    /// inputs at nearly the same moment is "Unsure", never You.
     func label(forLine number: Int) -> String? {
-        excerpt(number).flatMap { labels.label(for: $0.channel) }
+        guard let line = excerpt(number), labels.labelled else { return nil }
+        return line.speaker == SpeakerLabels.unsure ? SpeakerLabels.unsure : labels.name(for: line.channel)
     }
 
     /// The labels behind a list of citations, each once, in citation order. Empty when unlabelled.

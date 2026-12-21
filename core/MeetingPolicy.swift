@@ -116,10 +116,10 @@ enum MeetingHelp {
 
     private static func recent(_ excerpts: [MeetingExcerpt]) -> [MeetingExcerpt] { Array(excerpts.suffix(window)) }
 
-    /// Someone else: app audio, or a labelled speaker who is not the person. Without labels or
-    /// app audio every line comes from the microphone and cannot be attributed.
+    /// Someone else: app audio, an unsure line (it may well be someone else), or a labelled speaker who is not
+    /// the person. Without labels or app audio every line comes from the microphone and cannot be attributed.
     static func isOther(_ excerpt: MeetingExcerpt, selfSpeaker: String?) -> Bool {
-        if excerpt.channel == .appAudio { return true }
+        if excerpt.speaker == SpeakerLabels.unsure || excerpt.channel == .appAudio { return true }
         guard let speaker = excerpt.speaker, let selfSpeaker else { return false }
         return speaker != selfSpeaker
     }

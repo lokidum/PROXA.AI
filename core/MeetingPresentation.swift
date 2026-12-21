@@ -3,23 +3,42 @@ import Foundation
 /// Turns the caption text the panel already holds into the lines of a record, and shapes a record for display.
 /// Pure Foundation. Nothing here writes a file, speaks or logs text.
 enum MeetingTranscript {
+    /// True when there is one tag for every line, so each line's input is known.
+    static func fits(_ text: String, tags: [MeetingChannel]?) -> Bool {
+        guard let tags else { return false }
+        return tags.count == MeetingEvidence.lines(text).count
+    }
+
     /// One line per sentence, the same split the Source view uses, so the numbers match. `tags` says which
-    /// input heard each line. If the tags are missing or do not fit the lines, every line is treated as the
-    /// microphone. That is the "speaker not known" case, never a guess that someone else spoke.
-    static func lines(_ text: String, tags: [MeetingChannel]?) -> [(channel: MeetingChannel, speaker: String?, text: String)] {
+    /// input heard each line, and `unsure` marks lines heard on both inputs at nearly the same moment, which get
+    /// the speaker "Unsure". If the tags are missing or do not fit the lines, the inputs are not known: every line
+    /// is one stream on the microphone channel and the caller must leave the record unlabelled (see `fits`), so no
+    /// line is ever called You by default and none is guessed to be someone else.
+    static func lines(_ text: String, tags: [MeetingChannel]?, unsure: [Bool]? = nil) -> [(channel: MeetingChannel, speaker: String?, text: String)] {
         let sentences = MeetingEvidence.lines(text)
         let fit = tags.map { $0.count == sentences.count } ?? false
+        let marked = fit && unsure?.count == sentences.count
         var built: [(channel: MeetingChannel, speaker: String?, text: String)] = []
         for (index, sentence) in sentences.enumerated() {
             let channel: MeetingChannel = fit ? (tags?[index] ?? .microphone) : .microphone
-            built.append((channel: channel, speaker: nil, text: sentence))
+            let doubt = marked && (unsure?[index] ?? false)
+            built.append((channel: channel, speaker: doubt ? SpeakerLabels.unsure : nil, text: sentence))
         }
         return built
     }
 
+    /// The names for the record of this text. When the tags do not fit the lines, the inputs are not known, so the
+    /// record is unlabelled: no line is called You and none is called Others.
+    static func labels(_ labels: SpeakerLabels, text: String, tags: [MeetingChannel]?) -> SpeakerLabels {
+        guard labels.labelled, !fits(text, tags: tags) else { return labels }
+        var plain = labels
+        plain.labelled = false
+        return plain
+    }
+
     /// The numbered excerpts for live help. Empty when there is no text or it is over the record limit.
-    static func excerpts(_ text: String, tags: [MeetingChannel]?) -> [MeetingExcerpt] {
-        MeetingRecord(lines: lines(text, tags: tags))?.excerpts ?? []
+    static func excerpts(_ text: String, tags: [MeetingChannel]?, unsure: [Bool]? = nil) -> [MeetingExcerpt] {
+        MeetingRecord(lines: lines(text, tags: tags, unsure: unsure))?.excerpts ?? []
     }
 }
 

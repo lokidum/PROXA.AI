@@ -159,7 +159,7 @@ final class MemoryStore: @unchecked Sendable {
         case newer(Int)
     }
 
-    enum Failure: Error, Equatable { case unavailable, unreadable, newer, invalid, io, busy }
+    enum Failure: Error, Equatable { case unavailable, unreadable, newer, invalid, io, busy, tooLarge }
 
     /// Test seam: called between the steps of a key rotation. Throwing stands in for a crash or a failure at that point.
     enum Step { case nextKeyCreated, meetingsRemoved, staged, committed, promoted }
@@ -302,14 +302,49 @@ final class MemoryStore: @unchecked Sendable {
         case .failed(let failure): throw failure
         }
         guard let plain = MemoryCodec.encode(snapshot) else { throw Failure.invalid }
-        let key: SymmetricKey
-        do {
-            guard let made = try keys.key(create: true) else { throw Failure.unavailable }
-            key = made
-        } catch { throw Failure.unavailable }
+        let key = try sealingKey(prefer: .meetings)
         guard let sealed = try? AES.GCM.seal(plain, using: key, authenticating: MemoryFileHeader.current + Self.context).combined
         else { throw Failure.io }
         try write(MemoryFileHeader.current + sealed)
+    }
+
+    private enum Kind { case memory, meetings }
+
+    private func url(_ kind: Kind) -> URL { kind == .memory ? file : meetingsFile }
+
+    /// True when a plain file (not a link, not a folder) of this kind is on disk.
+    private func sealedFileExists(_ kind: Kind) -> Bool {
+        var info = stat()
+        return lstat(url(kind).path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+    }
+
+    /// The candidate key that opens the file of this kind, or nil when none does or the file is absent.
+    private func opener(_ kind: Kind, among found: [SymmetricKey]) -> SymmetricKey? {
+        guard !found.isEmpty, sealedFileExists(kind), let data = try? Data(contentsOf: url(kind)) else { return nil }
+        let parsed = kind == .memory ? MemoryFileHeader.parse(data) : MeetingFileHeader.parse(data)
+        guard case .supported(let body) = parsed, let box = try? AES.GCM.SealedBox(combined: body) else { return nil }
+        let aad = kind == .memory ? MemoryFileHeader.current + Self.context : MeetingFileHeader.current + Self.meetingsContext
+        return found.first { (try? AES.GCM.open(box, using: $0, authenticating: aad)) != nil }
+    }
+
+    /// The key every write is sealed with. Both files share one key, so a write prefers the key that opens the
+    /// other file (`prefer`), then the one that opens its own, then the primary. If no key can be read while
+    /// either sealed file exists, the write is refused as unreadable and no key is made, because a new key would
+    /// leave that file sealed with a key that has gone. A new key is made only when neither file exists.
+    /// Works with the rotation in `forgetAll`: reads try the primary and then the second name, so a file sealed
+    /// with either keeps opening.
+    private func sealingKey(prefer other: Kind) throws -> SymmetricKey {
+        let found: [SymmetricKey]
+        do { found = try keys.candidates() } catch { throw Failure.unavailable }
+        let own: Kind = other == .memory ? .meetings : .memory
+        // With one key there is nothing to choose, and no file needs opening to choose it.
+        if found.count == 1 { return found[0] }
+        if let key = opener(other, among: found) ?? opener(own, among: found) ?? found.first { return key }
+        guard !sealedFileExists(.memory) && !sealedFileExists(.meetings) else { throw Failure.unreadable }
+        do {
+            guard let made = try keys.key(create: true) else { throw Failure.unavailable }
+            return made
+        } catch { throw Failure.unavailable }
     }
 
     /// Read, change, write. The change is discarded if it leaves an invalid record.
@@ -406,12 +441,13 @@ final class MemoryStore: @unchecked Sendable {
             case .failed(let failure): throw failure
             }
             try change(&archive)
-            guard let plain = MeetingArchiveCodec.encode(archive) else { throw Failure.invalid }
-            let key: SymmetricKey
-            do {
-                guard let made = try keys.key(create: true) else { throw Failure.unavailable }
-                key = made
-            } catch { throw Failure.unavailable }
+            let plain: Data
+            switch MeetingArchiveCodec.encodeChecked(archive) {
+            case .data(let data): plain = data
+            case .invalid: throw Failure.invalid
+            case .tooLarge: throw Failure.tooLarge
+            }
+            let key = try sealingKey(prefer: .memory)
             let header = MeetingFileHeader.current
             guard let sealed = try? AES.GCM.seal(plain, using: key, authenticating: header + Self.meetingsContext).combined
             else { throw Failure.io }
@@ -545,6 +581,8 @@ final class MemoryStore: @unchecked Sendable {
         guard lstat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid() else { throw Failure.unavailable }
         // A folder this person owns but left loose is tightened rather than leaving every save to fail.
         if info.st_mode & 0o077 != 0, chmod(directory.path, 0o700) != 0 { throw Failure.unavailable }
+        excludeFromBackup()
+        removeStaleTemporaries()
         let temporary = directory.appendingPathComponent(Self.temporaryPrefix + UUID().uuidString)
         let out = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard out >= 0 else { throw Failure.io }
@@ -553,6 +591,37 @@ final class MemoryStore: @unchecked Sendable {
         do { try handle.write(contentsOf: bytes) } catch { unlink(temporary.path); throw Failure.io }
         durableSync(out)
         return temporary
+    }
+
+    /// Keeps the data folder out of Time Machine and other backups that honour the flag, so a deleted meeting or
+    /// spelling does not live on in a new backup. Backups made before this, or by tools that ignore the flag,
+    /// may still hold an older sealed file, which only the key opens.
+    private func excludeFromBackup() {
+        var folder = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
+    }
+
+    /// True for a name this store gives its own temporary files: the prefix and a UUID, nothing else.
+    static func isTemporaryName(_ name: String) -> Bool {
+        guard name.hasPrefix(temporaryPrefix) else { return false }
+        return UUID(uuidString: String(name.dropFirst(temporaryPrefix.count))) != nil
+    }
+
+    /// Removes temporary files left by a write that stopped part way (a crash or power cut), so no stale sealed
+    /// copy lingers. Runs at the start of every write, under the cross-process lock, so it never removes another
+    /// copy's write in progress. Only this store's own name pattern is touched. Links are removed as links and
+    /// never followed, and folders are left alone.
+    private func removeStaleTemporaries() {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+        for name in names where Self.isTemporaryName(name) {
+            let path = directory.appendingPathComponent(name).path
+            var info = stat()
+            guard lstat(path, &info) == 0 else { continue }
+            let type = info.st_mode & S_IFMT
+            if type == S_IFREG || type == S_IFLNK { unlink(path) }
+        }
     }
 
     /// One atomic rename over the memory file, then a flush of the folder so the rename itself survives a power cut.
@@ -600,6 +669,7 @@ struct MemorySpellingStore: SpellingStoring {
             case .invalid: throw SpellingStoreFailure.invalid
             case .io: throw SpellingStoreFailure.io
             case .busy: throw SpellingStoreFailure.busy
+            case .tooLarge: throw SpellingStoreFailure.invalid
             }
         }
     }

@@ -125,6 +125,9 @@ enum MeetingExport {
         if record.labels.labelled {
             let you = flat(record.labels.you), others = flat(record.labels.others)
             out += ["Speakers: " + you + " is the microphone. " + others + " is everyone on the app audio together. People inside " + others + " are not told apart.", ""]
+            if record.excerpts.contains(where: { $0.speaker == SpeakerLabels.unsure }) {
+                out += ["Unsure marks words heard on both inputs at nearly the same moment, so who said them is not known.", ""]
+            }
         }
         if let informed, !flat(informed).isEmpty {
             out.append("Who was told about the recording: " + flat(informed))
@@ -144,9 +147,10 @@ enum MeetingExport {
         }
         out += ["## Transcript", "", "Verbatim, as recognised on this Mac.", ""]
         for excerpt in record.excerpts {
-            let who = excerpt.channel == .microphone ? "Microphone" : "App audio"
-            let name = excerpt.speaker.map { ", " + flat($0) } ?? ""
-            let label = record.labels.label(for: excerpt.channel).map { flat($0) + ": " } ?? ""
+            let doubt = excerpt.speaker == SpeakerLabels.unsure
+            let who = doubt ? "Both inputs" : (excerpt.channel == .microphone ? "Microphone" : "App audio")
+            let name = doubt ? "" : (excerpt.speaker.map { ", " + flat($0) } ?? "")
+            let label = record.label(forLine: excerpt.number).map { flat($0) + ": " } ?? ""
             out.append("\(excerpt.number). [\(who)\(name)] " + label + flat(excerpt.text))
         }
         return out.joined(separator: "\n") + "\n"

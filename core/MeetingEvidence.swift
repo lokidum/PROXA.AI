@@ -11,24 +11,73 @@ struct MeetingChannels {
     private var clock: TimeInterval = 0
 
     /// `time` is any steady clock in seconds. A time before the last one seen is raised to it, so a clock
-    /// that steps back never reorders speech.
+    /// that steps back never reorders speech. Each new line is matched to the old line it revises by its text
+    /// (see `match`), never by its position, so a re-split caption keeps every line's first-heard time.
     @discardableResult
     mutating func update(_ text: String, from input: Source, at time: TimeInterval? = nil) -> String {
         let source: MeetingChannel = input == .mic ? .microphone : .appAudio
         if let time, time.isFinite { clock = max(clock, time) }
         let updated = MeetingEvidence.lines(text)
         let previous = lines.indices.filter { lines[$0].source == source }
-        let shared = min(previous.count, updated.count)
-        for i in 0..<shared where lines[previous[i]].text != updated[i] {
-            lines[previous[i]].text = updated[i]
-            lines[previous[i]].end = clock
+        let found = Self.match(previous.map { lines[$0].text }, updated)
+        var kept = Set<Int>()
+        var fresh: [Line] = []
+        for (index, part) in updated.enumerated() {
+            if let old = found[index] {
+                let at = previous[old]
+                kept.insert(at)
+                if lines[at].text != part { lines[at].text = part; lines[at].end = clock }
+            } else {
+                serial += 1
+                fresh.append(Line(source: source, text: part, serial: serial, start: clock, end: clock))
+            }
         }
-        for i in previous.dropFirst(shared).reversed() { lines.remove(at: i) }
-        for part in updated.dropFirst(shared) {
-            serial += 1
-            lines.append(Line(source: source, text: part, serial: serial, start: clock, end: clock))
-        }
+        for at in previous.reversed() where !kept.contains(at) { lines.remove(at: at) }
+        lines += fresh
         return shown.map(\.text).joined(separator: "\n")
+    }
+
+    /// Two wordings of one line: one is the start of the other (a partial that grew), or at least half the words
+    /// of the shorter one appear in the longer one (a revised word or two).
+    static func similar(_ a: String, _ b: String) -> Bool {
+        let x = SpeakerTurns.words(a), y = SpeakerTurns.words(b)
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        let (short, long) = x.count <= y.count ? (x, y) : (y, x)
+        if Array(long.prefix(short.count)) == short { return true }
+        let pool = Set(long)
+        return short.filter { pool.contains($0) }.count * 2 >= short.count
+    }
+
+    /// For each new line, the index of the old line it revises, or nil when it is new. Equal text is matched
+    /// first, in order. Then each unmatched new line may take an unmatched old line with similar words that sits
+    /// between the same equal neighbours. Order is always kept, so no line can take another line's start time.
+    static func match(_ old: [String], _ new: [String]) -> [Int?] {
+        var found = [Int?](repeating: nil, count: new.count)
+        var used = [Bool](repeating: false, count: old.count)
+        var from = 0
+        for index in new.indices where from < old.count {
+            guard let at = (from..<old.count).first(where: { old[$0] == new[index] }) else { continue }
+            found[index] = at
+            used[at] = true
+            from = at + 1
+        }
+        // The next equal match after each new line bounds where a similar line may come from.
+        var ceiling = [Int](repeating: old.count, count: new.count)
+        var next = old.count
+        for index in new.indices.reversed() {
+            ceiling[index] = next
+            if let at = found[index] { next = at }
+        }
+        var floor = 0
+        for index in new.indices {
+            if let at = found[index] { floor = at + 1; continue }
+            guard floor < ceiling[index] else { continue }
+            guard let at = (floor..<ceiling[index]).first(where: { !used[$0] && similar(old[$0], new[index]) }) else { continue }
+            found[index] = at
+            used[at] = true
+            floor = at + 1
+        }
+        return found
     }
 
     /// The lines as shown, after echoes are resolved, numbered from 1 in the order shown.
@@ -36,11 +85,14 @@ struct MeetingChannels {
         let raw = lines.map { TimedLine(id: $0.serial, channel: $0.source, start: $0.start, end: $0.end, text: $0.text) }
         let resolved = SpeakerTurns.resolveEchoes(raw)
         return resolved.enumerated().map { TimedLine(id: $0.offset + 1, channel: $0.element.channel, start: $0.element.start,
-                                                     end: $0.element.end, text: $0.element.text) }
+                                                     end: $0.element.end, text: $0.element.text, unsure: $0.element.unsure) }
     }
 
     /// Which input heard each line, in the same order as the joined text. Used to number a record.
     var channelsInOrder: [MeetingChannel] { shown.map(\.channel) }
+
+    /// Which lines were heard on both inputs at nearly the same moment, in the same order.
+    var unsureInOrder: [Bool] { shown.map(\.unsure) }
 }
 
 struct MeetingEvidence: Equatable, Sendable {
