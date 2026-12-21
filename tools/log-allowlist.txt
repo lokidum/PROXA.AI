@@ -20,6 +20,7 @@ apps/macos/LearningCoach.swift[2]:command-line check mode only (--check); prints
 apps/macos/MeetingCapture.swift[1]:command-line check mode only (--check); prints one fixed pass line
 apps/macos/NativeSearch.swift[4]:prints only when the diagnostic flag is set, which only the --agent-notes-trial mode passes; fixed status words and a stage enum
 apps/macos/Numbers.swift[1]:command-line check mode only (--check); prints one fixed pass line
+apps/macos/PermissionRecovery.swift[1]:command-line check mode only (--smoke); prints one fixed pass line
 apps/macos/PlanCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
 apps/macos/PointLesson.swift[1]:command-line check mode only (--check); prints one fixed pass line
 apps/macos/PointerDriver.swift[1]:command-line check mode only (--check); prints one fixed pass line
