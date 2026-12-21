@@ -17,7 +17,7 @@ enum GuideSources {
         if let pack, PackText.plain(pack.name), let recipe = pack.recipe(for: goal) {
             let steps = recipe.steps.enumerated().map { "\($0.offset + 1). " + $0.element }.joined(separator: " ")
             let text = String(AgentPlan.flatten("Recipe: " + recipe.goal + ". " + steps).prefix(textLimit))
-            found.append(GuideReference(source: .appPack(pack.name), text: text))
+            found.append(GuideReference(source: pack.isUserRecipe(recipe.goal) ? .userNotes : .appPack(pack.name), text: text))
         }
         var seen = Set<String>()
         for item in manual {

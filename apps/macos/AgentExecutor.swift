@@ -242,6 +242,7 @@ import Carbon
         var deadline = screen.takenAt.advanced(by:.seconds(8))
         if case .planner(_,let until) = source { deadline = min(deadline,until) }
         if case .routine(let ticket) = source { deadline = min(deadline,ticket.until) }
+        if case .recipe(let until) = source { deadline = min(deadline,until) }
         let live:@MainActor () -> Bool = { [gate] in
             gate.accepts(token) && !Task.isCancelled && authorised() && ContinuousClock.now < deadline &&
             AXIsProcessTrusted() && !IsSecureEventInputEnabled() && NSEvent.pressedMouseButtons == 0 &&
@@ -332,14 +333,14 @@ import Carbon
             guard let proof = AgentWideMac.shortcutProof(step,screen:screen,origin:origin,window:onset.focus.window),
                   current() else { return .refused }
             keyProof = proof
-            evidence.shortcuts = AgentWide.shortcuts(AppPacks.builtIn.pack(bundle:origin.bundle,host:nil),bundle:origin.bundle)
+            evidence.shortcuts = AgentWide.shortcuts(AppPacks.trusted.pack(bundle:origin.bundle,host:nil),bundle:origin.bundle)
             detail = proof.detail
         case .doublePress,.secondaryPress,.hover,.drag,.selectObject,.nudge,.moveObject,.resizeObject:
             // A planner step needs both the loop and the wide key. Only the fixed spoken phrases skip them.
             guard (wide && AgentLoop.enabled) || spokenPointer, let item else { return .refused }
             if let why = AgentPointer.appRefusal(step.op,bundle:origin.bundle) { refusal = why; return .refused }
             guard AgentWideMac.english(origin) else { refusal = AgentWide.englishOnly; return .refused }
-            let pack = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil)
+            let pack = AppPacks.trusted.pack(bundle:origin.bundle,host:screen.host)
             switch pointerMac.prepare(step,screen:screen,item:item,origin:origin,onset:onset,binding:binding,pack:pack,hold:nil) {
             case .refuse(let why): refusal = why; return .refused
             case .ready(let proof):
@@ -422,6 +423,8 @@ import Carbon
         }
         // A saved routine's step is never grounded, so it is always reviewed.
         if case .routine = source { risk = AgentPlan.reviewTier(risk,grounded:false,step:step) }
+        // A recipe step from an app's notes is the same: never grounded, so always reviewed.
+        if case .recipe = source { risk = AgentPlan.reviewTier(risk,grounded:false,step:step) }
         var reviewed = false
         if fixedZoom, wideReview, risk == .consequential {
             // A zoom the person just asked for by its fixed phrase changes only how the view looks and is
@@ -439,6 +442,11 @@ import Carbon
             var replay = false
             if case .routine = source {
                 guard let marked = RoutineReplay.reviewDetail(prompt) else { return .refused }
+                prompt = marked
+                replay = true
+            }
+            if case .recipe = source {
+                guard let marked = PackRecipeRun.reviewDetail(prompt) else { return .refused }
                 prompt = marked
                 replay = true
             }
@@ -551,6 +559,7 @@ import Carbon
             switch moved {
             case .moved: return .verified("Moved " + proof.name)
             case .unseen: return .unverified(AgentPointer.dragUnmoved)
+            case .unconfirmed: return .unverified(AgentPointer.dragUnmoved)
             case .refused(let why): refusal = why; return .refused
             case .cancelled: return .cancelled
             }
@@ -567,6 +576,19 @@ import Carbon
             else { return gate.accepts(token) ? .refused : .cancelled }
             return wideResult(verdict,undo:.none,toggle:nil,noChange:AgentPointer.nudgeUnseen,done:"Object moved",
                               token:token,authorised:authorised)
+        case .resizeObject where pointerProof != nil:
+            guard let proof = pointerProof else { return .refused }
+            dispatching()
+            guard let resized = await pointerMac.resize(proof,origin:origin,screen:screen,onset:onset,binding:binding,current:current)
+            else { return gate.accepts(token) ? .refused : .cancelled }
+            guard gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
+            switch resized {
+            case .moved: return .verified("Size changed")
+            case .unseen: return .unverified(AgentPointer.resizeUnseen)
+            case .unconfirmed: return .unverified(AgentPointer.resizeNoObject)
+            case .refused(let why): refusal = why; return .refused
+            case .cancelled: return .cancelled
+            }
         case .choose where pointerProof != nil:
             guard let proof = pointerProof else { return .refused }
             dispatching()
@@ -676,7 +698,7 @@ import Carbon
         guard case .word(let word)? = step.arguments.first, screen.generation == step.generation else { return .refused }
         AgentMenu.viewOnly = true
         defer { AgentMenu.viewOnly = false }
-        let pack = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil)
+        let pack = AppPacks.trusted.pack(bundle:origin.bundle,host:nil)
         for path in AgentReach.zoomPaths(word,pack:pack) {
             guard let route = try? AgentStep.local(.menu,[path],in:screen),
                   await AgentMenu.prepare(route,origin:origin,binding:binding,onset:onset,wide:true) != nil else { continue }
@@ -684,7 +706,8 @@ import Carbon
                                  authorised:authorised,beforeRecheck:beforeRecheck,source:source)
         }
         if let keys = AgentReach.zoomShortcut(word,pack:pack), let route = try? AgentStep.local(.key,[keys],in:screen),
-           AgentWideMac.shortcutProof(route,screen:screen,origin:origin,window:onset.focus.window) != nil {
+           AgentWideMac.shortcutProof(route,screen:screen,origin:origin,window:onset.focus.window,
+                                      ownerAccepts:{ AgentReach.zoomTitleOK(word,live:$0) }) != nil {
             return await perform(route,screen:screen,origin:origin,binding:binding,onset:onset,app:app,
                                  authorised:authorised,beforeRecheck:beforeRecheck,source:source)
         }
@@ -713,7 +736,7 @@ import Carbon
         guard case .spoken = source else { return false }
         if step.op == .zoom { return true }
         guard step.op == .menu || step.op == .key else { return false }
-        return DefaultCommand.isZoomRoute(step,pack:AppPacks.builtIn.pack(bundle:origin.bundle,host:nil))
+        return DefaultCommand.isZoomRoute(step,pack:AppPacks.trusted.pack(bundle:origin.bundle,host:nil))
     }
 
     /// A wide action is about to be dispatched: from here “undo” can never

@@ -568,17 +568,55 @@ import Carbon
         return (CGKeyCode(code),current.id)
     }
 
-    static func shortcutProof(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,window:AXUIElement) -> ShortcutProof? {
+    /// The live menu item that owns this key in the app's menu bar, read from AXMenuItemCmdChar and
+    /// AXMenuItemCmdModifiers with the bounded 0.05 second reads, under the walk budget in `MenuKeyWalk` (item cap,
+    /// depth and an overall deadline of about 100 ms). A failed read, the cap or the deadline is `.incomplete`.
+    static func menuOwner(pid:pid_t,stroke:AgentWide.Keystroke) -> MenuKeyWalk.Outcome {
+        let app = AXUIElementCreateApplication(pid)
+        guard case .value(let bar) = read(app,"AXMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return .incomplete }
+        var elements = [bar as! AXUIElement]
+        return MenuKeyWalk.owner(stroke:stroke,now:{ ProcessInfo.processInfo.systemUptime },read:{ index in
+            guard elements.indices.contains(index) else { return nil }
+            let node = elements[index]
+            guard let char = text(node,"AXMenuItemCmdChar"), let title = text(node,"AXTitle"),
+                  let kids = Self.elements(node,"AXChildren") else { return nil }
+            var mask = 0
+            switch read(node,"AXMenuItemCmdModifiers") {
+            case .value(let raw): mask = (raw as? NSNumber)?.intValue ?? 0
+            case .absent: mask = 0
+            case .gone,.failed: return nil
+            }
+            var indexes = [Int]()
+            for kid in kids {
+                elements.append(kid)
+                indexes.append(elements.count - 1)
+            }
+            return MenuKeyWalk.Node(char:char,mask:mask,title:title,children:indexes)
+        })
+    }
+
+    /// `ownerAccepts`: when set, the live menu item that owns the key must exist and its title must pass, which is
+    /// how a zoom shortcut proves that the key really is Zoom In, Zoom Out or Actual Size in this app.
+    static func shortcutProof(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,window:AXUIElement,
+                              ownerAccepts:((String) -> Bool)? = nil) -> ShortcutProof? {
         guard step.op == .key, screen.host == nil, origin.pid != getpid(), !AgentWide.refusedApp(origin.bundle),
               let sheet = sheet(window),
               AgentWide.shortcutAllowed(sheet:sheet,secureInput:IsSecureEventInputEnabled(),front:MacWorkspace().active == origin),
-              let pack = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil),
+              let pack = AppPacks.trusted.pack(bundle:origin.bundle,host:nil),
               let choice = AgentWide.shortcut(step.text,pack:pack),
               let stroke = AgentWide.keystroke(choice.canonical),
               let found = key(stroke,canonical:choice.canonical) else { return nil }
+        let walk = menuOwner(pid:origin.pid,stroke:stroke)
+        // A walk that ran out of budget or failed a read says nothing, so the key is refused.
+        guard walk != .incomplete else { return nil }
+        var owner:String?
+        if case .owner(let title) = walk { owner = title }
+        if let ownerAccepts { guard let owner, ownerAccepts(owner) else { return nil } }
+        // A key whose live menu item has risky wording (Eject, Delete, Send and so on) is never sent from notes.
+        if let owner, PackRisk.risky(owner) { return nil }
         let selected = selection(origin,window:window)
         guard let detail = AgentWide.shortcutDetail(app:origin.name ?? screen.app,pack:pack.name,choice:choice,
-                                                    selection:selected.line) else { return nil }
+                                                    selection:selected.line,menuTitle:owner) else { return nil }
         var flags = CGEventFlags()
         if stroke.modifiers.contains("cmd") { flags.insert(.maskCommand) }
         if stroke.modifiers.contains("ctrl") { flags.insert(.maskControl) }

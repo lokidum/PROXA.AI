@@ -1,0 +1,132 @@
+{
+  "bundles": [
+    "com.adobe.premierepro",
+    "com.adobe.premierepro.24",
+    "com.adobe.premierepro.25",
+    "com.adobe.premierepro.26",
+    "com.adobe.premierepro.27",
+    "com.adobe.premierepro.28",
+    "com.adobe.premierepro.29",
+    "com.adobe.premierepro.30"
+  ],
+  "hints": [
+    "Transport buttons are found by their exact names, one control at a time"
+  ],
+  "hosts": [],
+  "id": "premiere-pro",
+  "menus": {},
+  "name": "Adobe Premiere Pro",
+  "recipes": [],
+  "shortcuts": {},
+  "typedRecipes": [
+    {
+      "aliases": [],
+      "goal": "play in premiere",
+      "id": "play",
+      "steps": [
+        {
+          "label": "Play",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "pause in premiere",
+      "id": "pause",
+      "steps": [
+        {
+          "label": "Pause",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "play pause in premiere",
+      "id": "toggle-playback",
+      "steps": [
+        {
+          "label": "Play-Stop Toggle",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "next frame in premiere",
+      "id": "next-frame",
+      "steps": [
+        {
+          "label": "Next Frame",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "previous frame in premiere",
+      "id": "previous-frame",
+      "steps": [
+        {
+          "label": "Previous Frame",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "next edit in premiere",
+      "id": "next-edit",
+      "steps": [
+        {
+          "label": "Go to Next Edit Point",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "previous edit in premiere",
+      "id": "previous-edit",
+      "steps": [
+        {
+          "label": "Go to Previous Edit Point",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "go to in point in premiere",
+      "id": "go-to-in",
+      "steps": [
+        {
+          "label": "Go to In Point",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "go to out point in premiere",
+      "id": "go-to-out",
+      "steps": [
+        {
+          "label": "Go to Out Point",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

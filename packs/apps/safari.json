@@ -1,0 +1,60 @@
+{
+  "bundles" : [
+    "com.apple.Safari"
+  ],
+  "hints" : [
+
+  ],
+  "hosts" : [
+
+  ],
+  "menus" : {
+    "actual size" : [
+      "View",
+      "Actual Size"
+    ],
+    "back" : [
+      "History",
+      "Back"
+    ],
+    "new private window" : [
+      "File",
+      "New Private Window"
+    ],
+    "new tab" : [
+      "File",
+      "New Tab"
+    ],
+    "new window" : [
+      "File",
+      "New Window"
+    ],
+    "reload" : [
+      "View",
+      "Reload Page"
+    ],
+    "zoom in" : [
+      "View",
+      "Zoom In"
+    ],
+    "zoom out" : [
+      "View",
+      "Zoom Out"
+    ]
+  },
+  "name" : "Safari",
+  "recipes" : [
+
+  ],
+  "shortcuts" : {
+    "actual size" : "cmd+0",
+    "find" : "cmd+f",
+    "new private window" : "cmd+shift+n",
+    "new tab" : "cmd+t",
+    "new window" : "cmd+n",
+    "reload" : "cmd+r",
+    "zoom in" : "cmd+=",
+    "zoom out" : "cmd+minus"
+  },
+  "version" : 1
+}

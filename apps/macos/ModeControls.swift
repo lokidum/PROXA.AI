@@ -127,6 +127,7 @@ enum ProxaMode:String,CaseIterable {
                     GazeSettingsView(owner:owner)
                     AlwaysOnSettings(onForget:{ owner.presentForgetCard() },spellingNotice:model.spellingNotice,onStartAgain:{ owner.startFirstRunAgain() })
                     DiagnosticsSettings()
+                    PackSettings()
                     ExperimentalSettings(onModelChanged:{ owner.agentLoop.router = PlannerRouter(); owner.guideLoop.router = PlannerRouter() })
                     row("Voice, permissions and accessibility","accessibility") { owner.show();owner.drawer(.settings) }
                 }.padding(.trailing, 4)

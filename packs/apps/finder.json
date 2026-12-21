@@ -1,0 +1,57 @@
+{
+  "bundles" : [
+    "com.apple.finder"
+  ],
+  "hints" : [
+    "Files are listed as rows or icons; select one before choosing a file command"
+  ],
+  "hosts" : [
+
+  ],
+  "menus" : {
+    "copy" : [
+      "Edit",
+      "Copy"
+    ],
+    "get info" : [
+      "File",
+      "Get Info"
+    ],
+    "new folder" : [
+      "File",
+      "New Folder"
+    ],
+    "new window" : [
+      "File",
+      "New Finder Window"
+    ],
+    "paste" : [
+      "Edit",
+      "Paste"
+    ],
+    "select all" : [
+      "Edit",
+      "Select All"
+    ],
+    "undo" : [
+      "Edit",
+      "Undo"
+    ]
+  },
+  "name" : "Finder",
+  "recipes" : [
+
+  ],
+  "shortcuts" : {
+    "copy" : "cmd+c",
+    "find" : "cmd+f",
+    "get info" : "cmd+i",
+    "go to folder" : "cmd+shift+g",
+    "new folder" : "cmd+shift+n",
+    "new window" : "cmd+n",
+    "paste" : "cmd+v",
+    "select all" : "cmd+a",
+    "undo" : "cmd+z"
+  },
+  "version" : 1
+}

@@ -75,6 +75,10 @@ import Carbon
         canResumeAfterPlayback && model.mode == .selfDrive && island.page == .compact
     }
 
+    /// The same gate the older editor path uses (no approval card showing, not paused, nothing else in flight),
+    /// for a recipe that starts from an editor phrase.
+    var recipeMayStart: Bool { editorEnabled }
+
     func bindEditorOrigin(onset:BrowserManual.ChromeOnset?) {
         guard editorEnabled, speechWindowID != nil, let app = appWorkspace.active,
               app.pid == voiceTarget else { return }

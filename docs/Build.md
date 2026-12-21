@@ -1215,3 +1215,8 @@ These timings start at local event dispatch. They exclude hardware key delivery,
 Run `tools/check-bubble.sh` with Swift 6.2 or later. This test-only SwiftPM package pins [ViewInspector 0.10.5](https://github.com/nalexn/ViewInspector/tree/0.10.5) under the [MIT licence](https://github.com/nalexn/ViewInspector/blob/0.10.5/LICENSE). SwiftPM checks out the licence alongside the dependency. No third-party binary ships with Proxa. The script explicitly supplies the Swift Testing plug-in directory when present because the standalone command line tools can omit it. The tests inspect status labels and compare the real Canvas output at different timestamps, input levels and contrast settings.
 
 On the development Mac, Drive matched 10 of 11 generated phrases. The wake phrase cancelled safely without a confirmed name. Four of five noisy long variants had the same limitation. Standalone Stop passed in all five conditions. The 500 synthetic Escape trials measure event handling, not spoken latency.
+
+## App knowledge packs
+
+`build.sh` copies `packs/apps/*.json` into `Contents/Resources/packs/apps/` (and `packs/writing.json` into `Contents/Resources/packs/`, as before). At launch `PackStore` reads that folder, then the person's `packs-user` folder. `--smoke` checks that every bundled pack loads with no problem and never reads the person's folder. Add an app by adding a file; `tests/DataPackTests.swift` loads every file in `packs/apps` and fails on any problem. See `docs/Packs.md`. Check a build with `ls "$app/Contents/Resources/packs/apps"` and `"$app/Contents/MacOS/Proxa" --smoke`.
+

@@ -125,6 +125,9 @@ cp ThirdPartyNotices.txt "$app/Contents/Resources/"
 # The writing rules as data. The app falls back to its built-in table if this file is missing or invalid.
 mkdir -p "$app/Contents/Resources/packs"
 cp packs/writing.json "$app/Contents/Resources/packs/"
+# App knowledge packs: one JSON file per app, read and checked at launch (docs/Packs.md). Only .json files.
+mkdir -p "$app/Contents/Resources/packs/apps"
+cp packs/apps/*.json "$app/Contents/Resources/packs/apps/"
 cp apps/macos/Info.plist "$app/Contents/"
 # Sealed by the signature that follows: the update channel, the pinned update key and the expected team.
 /usr/libexec/PlistBuddy -c "Add :ProxaChannel string $channel" "$app/Contents/Info.plist"

@@ -434,12 +434,33 @@ enum AgentWide {
     }
 
     static func shortcutDetail(app: String, pack: String, choice: ShortcutChoice,
-                               selection: String = unreadSelection) -> String? {
+                               selection: String = unreadSelection, menuTitle: String? = nil) -> String? {
         guard let owner = AgentPlan.clean(app, limit: 40), let notes = AgentPlan.clean(pack, limit: 40),
               let intent = AgentPlan.clean(choice.intent, limit: 40) else { return nil }
-        let text = "Press \(choice.canonical) in \(owner). The \(notes) notes say it does: \(intent). " + selection +
-            " I will check that something changed."
+        // The live menu item that owns the key, when the app has one, is what the card says will happen. The
+        // notes' wording is only a fallback and is never shown for a key the app's own menu names differently.
+        let does = menuTitle.flatMap { AgentPlan.clean($0, limit: 60) }
+        let text: String
+        if let does {
+            text = "Press \(choice.canonical) in \(owner). The app's menu says it does: \(does). " + selection +
+                " I will check that something changed."
+        } else {
+            text = "Press \(choice.canonical) in \(owner). The \(notes) notes say it does: \(intent). " + selection +
+                " I will check that something changed."
+        }
         return text.count <= 600 && !AgentPlan.impersonates(text) ? text : nil
+    }
+
+    /// True when a live menu item's key (its AXMenuItemCmdChar and AXMenuItemCmdModifiers bit mask) is this
+    /// keystroke. The mask is the Carbon one: shift 1, option 2, control 4, and 8 when Command is NOT used.
+    static func menuKeyMatches(char: String, mask: Int, stroke: Keystroke) -> Bool {
+        // "+" and "=" are one key: Command and equals is what Zoom In shows as Command and plus.
+        func same(_ text: String) -> String { text == "+" ? "=" : text.uppercased() }
+        guard let wanted = stroke.character, char.count == 1, same(String(wanted)) == same(char) else { return false }
+        let wantsCommand = stroke.modifiers.contains("cmd")
+        let hasCommand = mask & 8 == 0
+        return wantsCommand == hasCommand && (mask & 1 != 0) == stroke.modifiers.contains("shift") &&
+            (mask & 2 != 0) == stroke.modifiers.contains("opt") && (mask & 4 != 0) == stroke.modifiers.contains("ctrl")
     }
 
     /// While a sheet is attached to the bound window no shortcut is sent.
@@ -750,7 +771,7 @@ enum AgentWide {
             guard open, case .review = decision else { return false }
             return true
         case .menu:
-            let decision = menu(step.path, appleSigned: appleSigned, builtInPack: pack != nil)
+            let decision = menu(step.path, appleSigned: appleSigned, builtInPack: pack?.vouches == true)
             if decision == .today { return true }
             guard open, !refusedApp(s.bundle), case .review = decision else { return false }
             return true
@@ -774,7 +795,7 @@ enum AgentWide {
             let route = AgentReach.zoomRoute(word, pack: pack, menuExists: { _ in live.zoomMenu })
             switch route {
             case .menu(let path)?:
-                guard case .review = menu(path, appleSigned: appleSigned, builtInPack: pack != nil) else { return false }
+                guard case .review = menu(path, appleSigned: appleSigned, builtInPack: pack?.vouches == true) else { return false }
                 return true
             case .shortcut(let keys)?:
                 guard s.host == nil, shortcutAllowed(sheet: live.sheet, secureInput: live.secure, front: true),
@@ -808,5 +829,57 @@ enum AgentWide {
         default:
             return true
         }
+    }
+}
+
+/// Looking for the live menu item that owns a key, with a fixed budget. The native side supplies two reads; the
+/// policy lives here so it can be tested. A walk that hits the item cap or the deadline, or in which any read
+/// fails, is incomplete and never counts as an answer.
+enum MenuKeyWalk {
+    static let maxItems = 1200
+    static let maxDepth = 6
+    static let deadline: TimeInterval = 0.1
+
+    enum Outcome: Equatable, Sendable {
+        /// The whole menu bar was read and exactly one title owns the key.
+        case owner(String)
+        /// The whole menu bar was read and no item, or items with different titles, own the key.
+        case none
+        /// The cap or deadline was reached, or a read failed. Nothing can be said about the key.
+        case incomplete
+    }
+
+    /// What one menu bar node says: its key (character and modifier mask) and title, and its children.
+    struct Node: Sendable {
+        var char: String
+        var mask: Int
+        var title: String
+        var children: [Int]
+    }
+
+    /// `read` gives the node for an index, or nil when the read failed. Index 0 is the menu bar.
+    static func owner(stroke: AgentWide.Keystroke, count: Int = maxItems, now: () -> TimeInterval,
+                      read: (Int) -> Node?) -> Outcome {
+        let start = now()
+        var titles = Set<String>()
+        var visited = 0
+        var incomplete = false
+        func walk(_ index: Int, depth: Int) {
+            guard !incomplete else { return }
+            guard let node = read(index) else { incomplete = true; return }
+            if !node.char.isEmpty, AgentWide.menuKeyMatches(char: node.char, mask: node.mask, stroke: stroke) {
+                titles.insert(node.title)
+            }
+            guard depth < maxDepth else { return }
+            for child in node.children {
+                if visited >= count || now() - start > deadline { incomplete = true; return }
+                visited += 1
+                walk(child, depth: depth + 1)
+                if incomplete { return }
+            }
+        }
+        walk(0, depth: 0)
+        if incomplete { return .incomplete }
+        return titles.count == 1 ? .owner(titles.first ?? "") : .none
     }
 }

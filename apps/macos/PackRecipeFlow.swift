@@ -1,0 +1,150 @@
+import AppKit
+import Carbon
+
+/// Running a pack recipe through the agent executor. Every step is bound by role and exact label to one control
+/// on a fresh snapshot (core/PackRecipe.swift), goes through `AgentExecutor.perform` as a never-grounded
+/// `.recipe` step (so it gets a review card and is verified like any other step), and ends the run on the first
+/// step that cannot be bound, is refused or is not verified. Stop ends it at once. The risk of each step is decided
+/// by the executor, never by the file.
+@MainActor enum PackRecipeFlow {
+    static let editorKey = "proxa.legacy.editor"
+    static let busy = "I am already doing something. Say Proxa stop first, then ask again."
+    static let notNow = "Finish or answer what is on screen first, then ask again."
+    static let cannotStart = "I can’t run that recipe here. The app in front has to be the one I am listening to, with no password field showing."
+
+    /// The gates every recipe run needs, on top of the legacy key being off for the phrase's flow.
+    static var gates:Bool { AgentLoop.enabled && AgentWideMac.enabled }
+
+    private static func outcome(_ result:AgentExecutor.Result) -> AgentOutcome {
+        switch result {
+        case .verified(let detail): return .verified(detail)
+        case .refused: return .refused
+        case .uncertain: return .uncertain
+        case .cancelled: return .cancelled
+        case .unverified(let note): return .unverified(note)
+        }
+    }
+
+    static func run(_ recipe:AppPack.TypedRecipe,pack:AppPack,slots:[String:String],origin:AppIdentity,
+                    binding:ScreenBinding,onset:GuideOnset,app:App,bundledOnly:Bool,valid:@escaping @MainActor () -> Bool) async {
+        let live:@MainActor () -> Bool = {
+            valid() && app.agentLoopAllowed && gates && !Task.isCancelled && !IsSecureEventInputEnabled() &&
+                !DirectControl.isProtected(origin.bundle) && MacWorkspace().active == origin &&
+                binding.isCurrent(for:origin.pid) && onset.current(origin)
+        }
+        guard live(), var run = PackRecipeRun(recipe,slots:slots,hosts:pack.hosts) else { return }
+        // The pack must still be the one that owns this app, on the table in use now.
+        // An editor's recipes are matched by its pinned identity, because Premiere's bundle id carries a version.
+        let editorPack = EditorTransport.editor(bundle:origin.bundle).flatMap(PackRoutes.editorPackID)
+        guard pack.bundles.contains(origin.bundle) || (editorPack != nil && editorPack == pack.id) else { return }
+        // Same id is not enough: the pack must be exactly the one in the table now, and for a phrase it must be the
+        // bundled one, never a person's file that shares the id.
+        let table = bundledOnly ? AppPacks.trusted : AppPacks.current
+        guard let id = pack.id, table.pack(id:id) == pack else { return }
+        let until = ContinuousClock.now + AgentBudget.wallClock
+        while true {
+            switch run.action(live:live(),timedOut:ContinuousClock.now >= until) {
+            case .end(let message):
+                if let message, valid() { app.bubble.showRetryCue(message,duration:.seconds(4)) }
+                return
+            case .perform(let index):
+                let stored = recipe.steps[index]
+                guard let op = AgentStep.Op(rawValue:stored.op),
+                      let screen = await SnapshotReader.forAction(op,origin:origin,binding:binding,onset:onset), live() else {
+                    if live() { run.unbound() } else { run.cancel() }
+                    continue
+                }
+                guard case .step(let step) = PackRecipeBind.step(stored,in:screen,slots:slots) else { run.unbound(); continue }
+                let result = await app.agentExecutor.perform(step,screen:screen,origin:origin,binding:binding,onset:onset,
+                                                             app:app,authorised:live,source:.recipe(until:until))
+                run.performed(outcome(result))
+            }
+        }
+    }
+}
+
+@MainActor extension App {
+    /// "Proxa, reload packs".
+    func reloadPacks() {
+        pointLesson.cancel()
+        clearResults()
+        pendingDriveLaunch = nil
+        canvaFollowUp = nil
+        waitForDrive()
+        Task { @MainActor [weak self] in
+            let line = await PackStore.reload()
+            self?.bubble.showRetryCue(line,duration:.seconds(4))
+        }
+    }
+
+    /// An editor transport phrase, run from the app's notes when the legacy editor key is off, the agent and the
+    /// wider actions are on and the notes have a recipe for this app and phrase. Returns false when it does not
+    /// apply, so the built in code handles the phrase exactly as before.
+    func startEditorRecipe(_ action:EditorTransport) -> Bool {
+        // Same gate as the old path (never cover an approval, a pause or another request), and only bundled notes.
+        guard !ExperimentalFlags.legacyOn(PackRecipeFlow.editorKey), PackRecipeFlow.gates, model.mode == .selfDrive,
+              recipeMayStart,
+              let origin = editorSession.origin, let editor = EditorTransport.editor(bundle:origin.bundle),
+              let found = PackRoutes.recipe(action,editor:editor,in:AppPacks.trusted) else { return false }
+        return startRecipe(found.recipe,pack:found.pack,slots:[:],requiresEditorInstall:true)
+    }
+
+    /// "Proxa, run recipe <name>": a recipe of the front app's pack that needs no words from the person.
+    func startNamedRecipe(_ name:String) -> Bool {
+        guard PackRecipeFlow.gates, let origin = speechOrigin,
+              let pack = AppPacks.current.pack(bundle:origin.bundle,host:nil),
+              let recipe = PackRoutes.named(name,in:pack) else {
+            waitForDrive()
+            bubble.showRetryCue("I only run recipes from the notes of the app in front, with the Agent and Wider actions on")
+            return true
+        }
+        if let why = recipeRefusal(requiresEditorInstall:false) {
+            waitForDrive()
+            bubble.showRetryCue(why)
+            return true
+        }
+        guard startRecipe(recipe,pack:pack,slots:[:],requiresEditorInstall:false) else {
+            waitForDrive()
+            bubble.showRetryCue(PackRecipeFlow.cannotStart)
+            return true
+        }
+        return true
+    }
+
+    /// Why a recipe cannot start right now, in a plain sentence, or nil when it may.
+    private func recipeRefusal(requiresEditorInstall:Bool) -> String? {
+        if agentWork != nil { return PackRecipeFlow.busy }
+        if !recipeMayStart { return PackRecipeFlow.notNow }
+        return nil
+    }
+
+    private func startRecipe(_ recipe:AppPack.TypedRecipe,pack:AppPack,slots:[String:String],requiresEditorInstall:Bool) -> Bool {
+        let editorOrigin = editorSession.origin
+        guard agentWork == nil, recipeMayStart, agentLoopAllowed, let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
+              speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed, origin.pid == voiceTarget,
+              !DirectControl.isProtected(origin.bundle), !IsSecureEventInputEnabled(),
+              !requiresEditorInstall || (editorOrigin == origin && EditorControls.installIsGenuine(origin)) else { return false }
+        editorSession.cancel()
+        pointLesson.cancel()
+        clearSearchOffer()
+        pendingDriveLaunch = nil
+        canvaFollowUp = nil
+        clearResults()
+        waitForDrive()
+        agentWork = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.agentWork = nil } }
+            let valid:@MainActor () -> Bool = { [weak self] in
+                guard let self else { return false }
+                return !Task.isCancelled && self.agentLoopAllowed && self.voice.recording && self.voice.inputRunning
+            }
+            for _ in 0..<20 {
+                if valid() { break }
+                do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
+            }
+            guard valid() else { return }
+            await PackRecipeFlow.run(recipe,pack:pack,slots:slots,origin:origin,binding:binding,onset:onset,app:self,bundledOnly:requiresEditorInstall,valid:valid)
+        }
+        return true
+    }
+}

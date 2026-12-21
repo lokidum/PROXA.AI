@@ -1,0 +1,43 @@
+{
+  "bundles": [
+    "com.apple.iWork.Keynote"
+  ],
+  "canvas": {
+    "arrowNudge": true,
+    "inspector": {
+      "height": "Height",
+      "width": "Width",
+      "x": "X",
+      "y": "Y"
+    },
+    "moveStep": 10,
+    "nudgeStep": 1
+  },
+  "hints": [
+    "Select an object before moving or resizing it",
+    "The size fields are in the Arrange tab of the sidebar"
+  ],
+  "hosts": [],
+  "id": "keynote",
+  "menus": {
+    "actual size": [
+      "View",
+      "Actual Size"
+    ],
+    "zoom in": [
+      "View",
+      "Zoom In"
+    ],
+    "zoom out": [
+      "View",
+      "Zoom Out"
+    ]
+  },
+  "name": "Keynote",
+  "recipes": [],
+  "shortcuts": {},
+  "traps": [
+    "Arrow keys inside a text box move the text cursor, not the object"
+  ],
+  "version": 1
+}

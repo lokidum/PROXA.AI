@@ -36,14 +36,20 @@ enum AgentPointer {
     static let nudgeAmount = "I move by 1 to 10 points, or by tens up to 200."
     static let nudgeFocus = "The keyboard focus is in a text box or list, so I left the arrow keys alone."
     static let nudgeUnseen = "I pressed the arrow keys but could not see the object move."
-    static let resizeOff = "I can’t resize objects yet, because no app pack names its size fields."
+    static let objectsOff = "Moving and resizing objects is off. Turn on Move and resize objects in Settings."
+    static let resizeOff = "I can only resize objects in apps whose notes name the size fields."
+    static let resizeAmount = "I resize by 1 to 200 points."
+    static let resizeUnit = "The size field is not in points, so I left it alone."
+    static let resizeField = "I couldn’t find that size field exactly once, or it can’t be set."
+    static let resizeUnseen = "I set the size but the object did not change, so I put the old size back."
+    static let resizeNoObject = "I set the size field but can’t confirm the object changed."
     static let hoverNoHelp = "It shows no help text."
 
     /// Every fixed sentence above, for the table test.
     static let all: [String] = [unsafeHere, disabled, notThatKind, needName, ambiguous, noMenu, menuUnread, menuNone, menuStuck,
                                 menuChanged, notInMenu, switchedOff, rowByName, mailRefusal, dragKinds, dragLength, dragAxis,
                                 dragUnmoved, doubleUnseen, selectUnseen, nudgeOff, nudgeSelect, nudgeAmount, nudgeFocus,
-                                nudgeUnseen, resizeOff, hoverNoHelp, PointerVoice.pickHint, PointerVoice.pickLost]
+                                nudgeUnseen, objectsOff, resizeOff, resizeAmount, resizeUnit, resizeField, resizeUnseen, resizeNoObject, hoverNoHelp, PointerVoice.pickHint, PointerVoice.pickLost]
 
     // MARK: Rules
 
@@ -243,6 +249,45 @@ enum AgentPointer {
 
     static func selectDetail(app: String) -> String? {
         AgentPlan.clean(app, limit: 40).map { "Select the object in \($0)." }
+    }
+
+    /// Resize goes through the inspector's own size fields, never a drag on a handle. Right and down make the
+    /// object bigger, left and up smaller. The field the pack names is the width for left and right, the
+    /// height for up and down.
+    struct ResizePlan: Equatable, Sendable {
+        var field: String
+        var width: Bool
+        /// Signed change in points.
+        var delta: Int
+        /// The other inspector fields the pack names (x, y and the paired size). The field is only the right one
+        /// when all of them sit in the same container.
+        var others: [String] = []
+    }
+
+    /// True when every other inspector field is among the field names found together in one container.
+    static func inspectorGroupOK(_ plan: ResizePlan, containerNames: [String]) -> Bool {
+        let have = Set(containerNames.map { PackText.normalised($0) })
+        return !plan.others.isEmpty && plan.others.allSatisfy { have.contains(PackText.normalised($0)) }
+    }
+
+    static func resizePlan(_ pack: AppPack?, direction: String, amount: Int) -> ResizePlan? {
+        guard let pack, pack.isValid, (1...200).contains(amount), let inspector = pack.canvas?.inspector else { return nil }
+        let widthOthers = [inspector.x, inspector.y, inspector.height].compactMap { $0 }
+        let heightOthers = [inspector.x, inspector.y, inspector.width].compactMap { $0 }
+        switch direction {
+        case "right": return inspector.width.map { ResizePlan(field: $0, width: true, delta: amount, others: widthOthers) }
+        case "left": return inspector.width.map { ResizePlan(field: $0, width: true, delta: -amount, others: widthOthers) }
+        case "down": return inspector.height.map { ResizePlan(field: $0, width: false, delta: amount, others: heightOthers) }
+        case "up": return inspector.height.map { ResizePlan(field: $0, width: false, delta: -amount, others: heightOthers) }
+        default: return nil
+        }
+    }
+
+    static func resizeDetail(app: String, name: String, plan: ResizePlan) -> String? {
+        guard let owner = AgentPlan.clean(app, limit: 40), let field = AgentPlan.clean(plan.field, limit: 40) else { return nil }
+        let shown = AgentPlan.clean(name, limit: 60).map { " “" + $0 + "”" } ?? ""
+        let how = plan.delta > 0 ? "bigger" : "smaller"
+        return finish("Make the selected object\(shown) \(abs(plan.delta)) points \(how) in \(owner) by changing its \(field) field. I will check that the object's size changed, and put the old size back if not.")
     }
 
     static func moveDetail(app: String, name: String, direction: String, points: Int) -> String? {
@@ -533,16 +578,21 @@ enum AgentPointer {
         }
     }
 
-    /// Select, nudge and move act on an object the snapshot lists as a row. Nudge and move need a pack that says
-    /// arrow keys move the selected object, the object already selected, and the app in front. Resize is refused.
+    /// Select, nudge, move and resize act on an object the snapshot lists as a row. Nudge and move need a pack that says
+    /// arrow keys move the selected object, the object already selected, and the app in front. Resize needs a pack
+    /// that names the inspector's size fields, and the object already selected.
     static func object(_ op: AgentStep.Op, _ t: Target, direction: String = "", amount: Int = 0, pack: AppPack?) -> Rule {
-        if op == .resizeObject { return .refuse(resizeOff) }
         if let why = basic(t) { return .refuse(why) }
         guard t.role == .row else { return .refuse(notThatKind) }
         switch op {
         case .selectObject: return .run
+        case .resizeObject:
+            guard resizePlan(pack, direction: direction, amount: max(amount, 1)) != nil else { return .refuse(resizeOff) }
+            guard t.selected == true else { return .refuse(nudgeSelect) }
+            guard (1...200).contains(amount) else { return .refuse(resizeAmount) }
+            return .review(consequential: false)
         case .nudge, .moveObject:
-            guard let pack, pack.isValid, pack.arrowNudge == true else { return .refuse(nudgeOff) }
+            guard let pack, pack.isValid, pack.nudgeEnabled else { return .refuse(nudgeOff) }
             guard t.selected == true else { return .refuse(nudgeSelect) }
             guard arrows(op, direction: direction, amount: amount) != nil else { return .refuse(nudgeAmount) }
             return .review(consequential: false)
@@ -558,6 +608,8 @@ enum AgentPointer {
         var wide = false
         var loop = false
         var spoken = false
+        /// `proxa.canvas.objects`: moving and resizing objects needs its own switch on top of the agent switches.
+        var objects = false
     }
 
     /// The whole decision for one pointer or object step, from the snapshot and what native read live. The executor
@@ -581,6 +633,7 @@ enum AgentPointer {
             return drag(t, dx: dx, dy: dy, frame: item.frame, destination: step.destination != nil)
         case .selectObject: return object(.selectObject, t, pack: pack)
         case .nudge, .moveObject, .resizeObject:
+            guard gates.objects else { return .refuse(objectsOff) }
             var direction = "", amount = 0
             if case .word(let word)? = step.arguments.dropFirst().first { direction = word }
             if case .number(let n)? = step.arguments.dropFirst(2).first { amount = n }
@@ -596,7 +649,7 @@ enum AgentPointer {
     /// The planner stand-in used by tests and tools: both keys on, not spoken.
     static func dispatchable(_ step: AgentStep, in s: ScreenSnapshot, pack: AppPack?, hold: Hold? = nil,
                              live: Live = Live()) -> Bool {
-        rule(step, in: s, gates: Gates(wide: true, loop: true, spoken: false), pack: pack, hold: hold, live: live).allowed
+        rule(step, in: s, gates: Gates(wide: true, loop: true, spoken: false, objects: true), pack: pack, hold: hold, live: live).allowed
     }
 }
 

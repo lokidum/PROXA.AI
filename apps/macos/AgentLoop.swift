@@ -102,7 +102,7 @@ import Carbon
                 }
             },
             tell: { line in app.bubble.showRetryCue(line, duration: .seconds(4)) },
-            pack: { AppPacks.builtIn.pack(bundle: $0.bundle, host: $0.host) },
+            pack: { AppPacks.current.pack(bundle: $0.bundle, host: $0.host) },
             rebind: { _ in continues ? await AgentContinuity.rebind(context, valid: allowed) : false },
             // Stop, task cancellation or the original authorisation failing. Any rebuilt live check must keep both.
             cancelled: { !valid() || Task.isCancelled })

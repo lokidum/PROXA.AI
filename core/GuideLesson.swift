@@ -6,6 +6,12 @@ struct GuideLesson: Sendable {
     let guide: PublisherGuide
     let steps: [String]
     let section: String
+    /// The controls each step may point at, by step number, when the lesson came from pack data. Nil means the
+    /// table in `target(at:app:labels:)` below applies.
+    var dataTargets: [Int: [String]]? = nil
+
+    /// The pack that holds the fixed lessons as data (packs/apps/guided-lessons.json).
+    static let dataPackID = "guided-lessons"
 
     private static let names: [(PublisherGuide, [String])] = [
         (.iMovie, ["imovie", "i movie"]), (.finalCut, ["final cut pro", "final cut"]),
@@ -64,7 +70,8 @@ struct GuideLesson: Sendable {
         return !foreign.contains { padded.contains(" " + $0 + " ") }
     }
 
-    static func match(_ question: String, app: String) -> GuideLesson? {
+    static func match(_ question: String, app: String,
+                      data: AppPacks? = PackRegistry.lessonData ? AppPacks.current : nil) -> GuideLesson? {
         guard !question.isEmpty, question.utf8.count <= 2048, app.utf8.count <= 256,
               !question.contains("://") else { return nil }
         let phrase = key(question)
@@ -85,7 +92,14 @@ struct GuideLesson: Sendable {
         }
         if foreground == nil && identify(key(app)).refused { return nil }
         func lesson(_ section: String, _ steps: String...) -> GuideLesson {
-            GuideLesson(guide: guide, steps: steps, section: section)
+            // Which lesson fits is decided above, in Swift. With lesson data on, its words and targets come from the
+            // pack, and a lesson the pack lacks keeps the table's own.
+            if let stored = data?.pack(id: dataPackID)?.lesson(guide: guide.dataKey, section: section) {
+                var targets = [Int: [String]]()
+                for (key, labels) in stored.targets ?? [:] { if let step = Int(key) { targets[step] = labels } }
+                return GuideLesson(guide: guide, steps: stored.steps, section: section, dataTargets: targets)
+            }
+            return GuideLesson(guide: guide, steps: steps, section: section)
         }
         let clip = has("clip", "clips", "movie", "video", "footage", "timeline")
         let trim = has("trim", "trimming", "shorten", "extend")
@@ -174,6 +188,10 @@ extension GuideLesson {
 
     func target(at step:Int,app:String,labels:[String]) -> String? {
         guard PublisherGuide.match(app) == guide, steps.indices.contains(step) else { return nil }
+        if let dataTargets {
+            let visible = labels.filter { (dataTargets[step] ?? []).contains($0) }
+            return visible.count == 1 ? visible[0] : nil
+        }
         let candidates:[String] = switch guide {
         case .iMovie,.finalCut: step == 0 ? ["Timeline"] : step == 2 ? ["Play"] : []
         case .flStudio: step == 0 ? ["Channel rack"] : step == 1 ? ["Kick"] : ["Play"]
@@ -191,5 +209,21 @@ extension GuideLesson {
     static func chapter(for text:String) -> PublisherChapter? {
         guard allowsForeground(in:text), let guide = product(in:text) else { return nil }
         return PublisherChapter.select(guide,question:text)
+    }
+}
+
+extension PublisherGuide {
+    /// The lowercase name a lesson in pack data uses for this guide.
+    var dataKey: String {
+        switch self {
+        case .iMovie: "imovie"
+        case .finalCut: "final-cut"
+        case .ableton: "ableton"
+        case .audacity: "audacity"
+        case .calc: "calc"
+        case .blender: "blender"
+        case .flStudio: "fl-studio"
+        case .vsCode: "vs-code"
+        }
     }
 }

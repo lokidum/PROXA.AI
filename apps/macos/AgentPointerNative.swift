@@ -125,6 +125,8 @@ import Carbon
         let hold:AgentPointer.Hold?
         let presses:AgentPointer.Presses?
         let wanted:String?
+        /// The inspector size field and the change for a resize, decided from the pack before dispatch.
+        var resize:AgentPointer.ResizePlan?
         fileprivate var consumed = false
         init(op:AgentStep.Op,node:AXUIElement,item:ScreenSnapshot.Element,name:String,rule:AgentPointer.Rule,detail:String?,
              destination:(node:AXUIElement,item:ScreenSnapshot.Element)? = nil,offset:(dx:Int,dy:Int)? = nil,
@@ -168,13 +170,15 @@ import Carbon
             menuItems = list.items
         }
         let gates = AgentPointer.Gates(wide:AgentWideMac.enabled,loop:AgentLoop.enabled,
-                                       spoken:Self.spokenName != nil || hold?.spoken == true)
+                                       spoken:Self.spokenName != nil || hold?.spoken == true,
+                                       objects:ExperimentalFlags.effective("proxa.canvas.objects"))
         let rule = AgentPointer.rule(step,in:screen,gates:gates,pack:pack,hold:hold,live:found.live,menu:menuItems)
         if case .refuse(let why) = rule { return .refuse(why) }
         var detail:String?
         var presses:AgentPointer.Presses?
         var offset:(dx:Int,dy:Int)?
         var wanted:String?
+        var resizing:AgentPointer.ResizePlan?
         switch step.op {
         case .doublePress: detail = AgentPointer.doubleDetail(app:app,role:item.role,name:found.name)
         case .secondaryPress: detail = AgentPointer.rightDetail(app:app,role:item.role,name:found.name)
@@ -186,6 +190,14 @@ import Carbon
             if case .number(let n)? = step.arguments.dropFirst(2).first { amount = n }
             detail = AgentPointer.moveDetail(app:app,name:found.name,direction:direction,points:amount)
             presses = AgentPointer.arrows(step.op,direction:direction,amount:amount)
+        case .resizeObject:
+            var direction = "", amount = 0
+            if case .word(let word)? = step.arguments.dropFirst().first { direction = word }
+            if case .number(let n)? = step.arguments.dropFirst(2).first { amount = n }
+            guard let plan = AgentPointer.resizePlan(pack,direction:direction,amount:amount) else { return .refuse(AgentPointer.resizeOff) }
+            guard let line = AgentPointer.resizeDetail(app:app,name:found.name,plan:plan) else { return .refuse(AgentPointer.needName) }
+            detail = line
+            resizing = plan
         case .drag:
             // Only a slider along its own track reaches here: it moves through its value, never a pointer.
             guard step.destination == nil, case .number(let dx)? = step.arguments.dropFirst(2).first,
@@ -198,8 +210,10 @@ import Carbon
         default: return .refuse(AgentPointer.notThatKind)
         }
         if case .review = rule, detail == nil { return .refuse(AgentPointer.needName) }
-        return .ready(Proof(op:step.op,node:found.node,item:item,name:found.name,rule:rule,detail:detail,offset:offset,
-                            hold:step.op == .choose ? hold : nil,presses:presses,wanted:wanted))
+        let proof = Proof(op:step.op,node:found.node,item:item,name:found.name,rule:rule,detail:detail,offset:offset,
+                          hold:step.op == .choose ? hold : nil,presses:presses,wanted:wanted)
+        proof.resize = resizing
+        return .ready(proof)
     }
 
     /// Whether the proof's controls still resolve to the same nodes. Run again just before dispatch.
@@ -502,7 +516,7 @@ import Carbon
                                       sample:{ AgentWideMac.observe(origin,window:window,control:node,watch:true) })
     }
 
-    enum DragResult { case moved, unseen, refused(String), cancelled }
+    enum DragResult { case moved, unseen, unconfirmed, refused(String), cancelled }
 
     /// Moves a slider along its own track by setting its value through Accessibility. No pointer is used. The
     /// value is read back, and the old value is put back if Stop or a failed check comes after the change.
@@ -526,6 +540,133 @@ import Carbon
         guard current(), Self.same(proof,screen:screen,origin:origin,onset:onset,binding:binding) else { restore(); return .cancelled }
         guard let landed = Self.number(node,"AXValue") else { restore(); return .cancelled }
         return landed == old ? .unseen : .moved
+    }
+
+    // MARK: Resize through the inspector
+
+    /// A size as the field shows it: a number, then nothing or a points unit. Anything else is not points.
+    static func points(_ raw:String) -> (value:Double,suffix:String)? {
+        let text = raw.trimmingCharacters(in:.whitespaces)
+        let scanner = Scanner(string:text)
+        scanner.locale = Locale(identifier:"en_AU")
+        guard let value = scanner.scanDouble(), value.isFinite else { return nil }
+        let rest = String(text[scanner.currentIndex...])
+        let unit = rest.trimmingCharacters(in:.whitespaces).lowercased()
+        guard ["","pt","pts","point","points"].contains(unit) else { return nil }
+        return (value,rest)
+    }
+
+    private static func fieldText(_ node:AXUIElement) -> String? {
+        var value:CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node,"AXValue" as CFString,&value) == .success else { return nil }
+        if let text = value as? String { return text }
+        if let number = value as? NSNumber { return number.stringValue }
+        return nil
+    }
+
+    /// The one settable field in the window the app names for this axis, or nil when there are none or several.
+    private static func inspectorField(_ plan:AgentPointer.ResizePlan,in window:AXUIElement) -> AXUIElement? {
+        let name = plan.field
+        var found = [AXUIElement]()
+        var seen = 0
+        func visit(_ node:AXUIElement,depth:Int) {
+            guard depth <= 14, seen < 2500, found.count < 2 else { return }
+            seen += 1
+            let role = AgentWideMac.text(node,"AXRole") ?? ""
+            if ["AXTextField","AXTextArea","AXComboBox","AXIncrementor"].contains(role) {
+                var names = [String]()
+                for key in ["AXTitle","AXDescription","AXHelp","AXPlaceholderValue"] { if let t = AgentWideMac.text(node,key) { names.append(t) } }
+                var linked:CFTypeRef?
+                if AXUIElementCopyAttributeValue(node,"AXTitleUIElement" as CFString,&linked) == .success, let linked,
+                   CFGetTypeID(linked) == AXUIElementGetTypeID(), let t = AgentWideMac.text(linked as! AXUIElement,"AXValue") {
+                    names.append(t)
+                }
+                if names.contains(where:{ $0.trimmingCharacters(in:.whitespaces).caseInsensitiveCompare(name) == .orderedSame }) {
+                    found.append(node)
+                }
+            }
+            for kid in AgentWideMac.elements(node,"AXChildren") ?? [] { visit(kid,depth:depth + 1) }
+        }
+        visit(window,depth:0)
+        // A border or table column also called "Width" is not the inspector: the pack's x, y and paired size
+        // fields must sit in the same container as the one that is named.
+        let grouped = found.filter { sharesContainer($0,plan:plan) }
+        return grouped.count == 1 && found.count == grouped.count ? grouped[0] : nil
+    }
+
+    private static func sharesContainer(_ field:AXUIElement,plan:AgentPointer.ResizePlan) -> Bool {
+        var container = field
+        for _ in 0..<4 {
+            guard case .value(let parent) = AgentWideMac.read(container,"AXParent"), CFGetTypeID(parent) == AXUIElementGetTypeID() else { return false }
+            container = parent as! AXUIElement
+            var names = [String]()
+            var seen = 0
+            func gather(_ node:AXUIElement,depth:Int) {
+                guard depth <= 4, seen < 300 else { return }
+                seen += 1
+                let role = AgentWideMac.text(node,"AXRole") ?? ""
+                if ["AXTextField","AXTextArea","AXComboBox","AXIncrementor"].contains(role) {
+                    for key in ["AXTitle","AXDescription","AXHelp","AXPlaceholderValue"] { if let t = AgentWideMac.text(node,key), !t.isEmpty { names.append(t) } }
+                    if case .value(let linked) = AgentWideMac.read(node,"AXTitleUIElement"), CFGetTypeID(linked) == AXUIElementGetTypeID(),
+                       let t = AgentWideMac.text(linked as! AXUIElement,"AXValue") { names.append(t) }
+                }
+                for kid in AgentWideMac.elements(node,"AXChildren") ?? [] { gather(kid,depth:depth + 1) }
+            }
+            gather(container,depth:0)
+            if AgentPointer.inspectorGroupOK(plan,containerNames:names) { return true }
+        }
+        return false
+    }
+
+    /// Sets one inspector size field named by the app's notes, reads it back, and puts the old text back when it
+    /// did not keep the new one, when Stop arrives, or when the object is no longer the selected one. It never
+    /// drags a handle. The object must be selected, as for the arrow keys.
+    func resize(_ proof:Proof,origin:AppIdentity,screen:ScreenSnapshot,onset:GuideOnset,binding:ScreenBinding,
+                current:@MainActor () -> Bool) async -> DragResult? {
+        guard !proof.consumed, let plan = proof.resize else { return nil }
+        proof.consumed = true
+        let window = onset.focus.window
+        guard quiet(current), !IsSecureEventInputEnabled(), Self.same(proof,screen:screen,origin:origin,onset:onset,binding:binding),
+              AgentWideMac.flag(proof.node,"AXSelected") == true, current() else { return .cancelled }
+        guard let field = Self.inspectorField(plan,in:window) else { return .refused(AgentPointer.resizeField) }
+        var settable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(field,"AXValue" as CFString,&settable) == .success, settable.boolValue,
+              let oldText = Self.fieldText(field) else { return .refused(AgentPointer.resizeField) }
+        guard let old = Self.points(oldText) else { return .refused(AgentPointer.resizeUnit) }
+        let target = old.value + Double(plan.delta)
+        guard target >= 1, target <= 20000 else { return .refused(AgentPointer.resizeAmount) }
+        let shown = target == target.rounded() ? String(Int(target)) : String(target)
+        let newText = shown + old.suffix
+        func restore() { _ = AXUIElementSetAttributeValue(field,"AXValue" as CFString,oldText as CFString) }
+        let before = Self.size(proof.node)
+        guard AXUIElementSetAttributeValue(field,"AXValue" as CFString,newText as CFString) == .success else { return nil }
+        // One last look. Stop, a changed selection or a control that changed under us puts the old text back.
+        guard current(), Self.same(proof,screen:screen,origin:origin,onset:onset,binding:binding),
+              AgentWideMac.flag(proof.node,"AXSelected") == true else { restore(); return .cancelled }
+        // The proof is the object itself, not the field: its own size must move by about the change asked for.
+        guard let before else { restore(); return .unconfirmed }
+        let wanted = CGFloat(plan.delta)
+        var moved = false
+        for _ in 0..<6 {
+            guard await AgentWideMac.sleep(.milliseconds(100)), current() else { restore(); return .cancelled }
+            guard let now = Self.size(proof.node) else { restore(); return .unconfirmed }
+            let change = plan.width ? now.width - before.width : now.height - before.height
+            if abs(change - wanted) <= max(2, abs(wanted) * 0.1) { moved = true; break }
+        }
+        if moved { return .moved }
+        restore()
+        // Read back after the restore: the field must show the old text again.
+        if let again = Self.fieldText(field), let was = Self.points(again), abs(was.value - old.value) < 0.5 { return .unseen }
+        return .unconfirmed
+    }
+
+    private static func size(_ node:AXUIElement) -> CGSize? {
+        var value:CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node,"AXSize" as CFString,&value) == .success, let value,
+              CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var size = CGSize.zero
+        guard AXValueGetValue(value as! AXValue,.cgSize,&size), size.width.isFinite, size.height.isFinite else { return nil }
+        return size
     }
 
     private static func number(_ node:AXUIElement,_ key:String) -> Double? {

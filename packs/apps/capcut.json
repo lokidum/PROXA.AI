@@ -1,0 +1,65 @@
+{
+  "bundles": [
+    "com.lemon.lvoverseas"
+  ],
+  "hints": [
+    "Transport buttons are found by their exact names, one control at a time"
+  ],
+  "hosts": [],
+  "id": "capcut",
+  "menus": {},
+  "name": "CapCut",
+  "recipes": [],
+  "shortcuts": {},
+  "typedRecipes": [
+    {
+      "aliases": [],
+      "goal": "play in capcut",
+      "id": "play",
+      "steps": [
+        {
+          "label": "Play",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "pause in capcut",
+      "id": "pause",
+      "steps": [
+        {
+          "label": "Pause",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "next frame in capcut",
+      "id": "next-frame",
+      "steps": [
+        {
+          "label": "Next Frame",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "previous frame in capcut",
+      "id": "previous-frame",
+      "steps": [
+        {
+          "label": "Previous Frame",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

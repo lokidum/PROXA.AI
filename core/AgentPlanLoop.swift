@@ -22,6 +22,9 @@ enum AgentStepSource: Equatable, Sendable {
     case numbered(Int, clean: Bool)
     case planner(grounded: Bool, until: ContinuousClock.Instant)
     case routine(RoutineReplay.Ticket)
+    /// A step of a typed recipe from an app's notes (core/PackRecipe.swift). Never grounded, always reviewed, and
+    /// ended at `until` like a planned step.
+    case recipe(until: ContinuousClock.Instant)
 }
 
 /// Everything the loop touches is injected. The perform closure is the only

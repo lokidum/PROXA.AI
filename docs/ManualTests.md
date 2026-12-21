@@ -681,3 +681,25 @@ Hands-on, every experimental switch off, Drive in Self drive, Accessibility allo
 | Terminal in front on the way (open Terminal full screen on desktop 2) | “desktop 3” from desktop 1 | Stops at desktop 2 and says a private app is in front. It never sends a key while Terminal is in front |
 | Numbers showing (“show numbers”) | “desktop 3”, then “three” | “Desktop 3” moves desktops. “Three” presses control 3 while numbers show, and does nothing once they are hidden |
 | Any | “click 3” with numbers hidden | The usual click grammar, never a desktop |
+
+## App knowledge packs
+
+Nothing here has been run by a person. Use the trial copy. Record the result, build and date beside each row.
+
+| Where | Do | Pass looks like |
+| --- | --- | --- |
+| Settings, App knowledge | Read the list | Every bundled app is listed as Bundled, nothing is under Skipped files |
+| Settings | Open the folder, make `my-app.json` with only `{"version":1,"name":"My App","bundles":["com.example.myapp"]}`, press Reload | “My App” is listed as Yours |
+| Settings | Put `{"version":1,"name":"X","shell":"ls"}` in `bad.json`, say “Proxa, reload packs” | The bubble says one file was skipped. Settings shows “bad.json: unknown field “shell”” and no text from inside the file |
+| Settings | Export template for Canva, move it up one folder as `canva-mine.json`, add a hint, Reload | Canva is listed as extended by `canva-mine.json` |
+| Settings | Put `"canvas":{"arrowNudge":true}` in a user file for Keynote | The note says object moving is only read from bundled notes |
+| Settings | Turn off “Editor playback uses the built in editor code”, turn on Agent and Wider actions. Premiere Pro or CapCut with a project open | |
+| Premiere Pro | “Proxa, next frame” | A review card says the step is from the app's notes. Click Approve: the frame advances once. Say Stop before approving: nothing happens |
+| CapCut | “Proxa, toggle playback” | The old code runs, because CapCut has no toggle recipe |
+| Premiere Pro | “Proxa, run recipe next frame in premiere” | The same card and result |
+| Keynote | Select a shape, ask the agent to make it 20 points wider with the Wider actions on | A card names the Width field. The field changes by 20 and the shape on the slide follows. If the field label or the row selection is different, record what the Accessibility Inspector shows |
+| Keynote | Say Stop while the card is open | Nothing changes |
+| Keynote | Click into a text box, ask to nudge | Refused: the focus is in a text box |
+| Any other app | “Proxa resize it wider” | “I can only resize objects in apps whose notes name the size fields.” |
+| Settings | Turn off “Practice lessons use the built in lesson tables”, ask “How do I trim a clip in iMovie?” | The same lesson and pointing as before |
+

@@ -1,0 +1,90 @@
+{
+  "bundles": [],
+  "canvas": {
+    "arrowNudge": true,
+    "moveStep": 10,
+    "nudgeStep": 1
+  },
+  "hints": [
+    "Text boxes must be double clicked before typing",
+    "There is no Mac menu bar for the design; use the buttons on the page"
+  ],
+  "hosts": [
+    "canva.com"
+  ],
+  "id": "canva",
+  "menus": {},
+  "name": "Canva",
+  "recipes": [],
+  "shortcuts": {
+    "group": "cmd+g",
+    "redo": "cmd+shift+z",
+    "undo": "cmd+z",
+    "ungroup": "cmd+shift+g"
+  },
+  "traps": [
+    "Canva shows its own page controls as web content, so the Mac menu bar has nothing for the design"
+  ],
+  "typedRecipes": [
+    {
+      "aliases": [
+        "customize this template"
+      ],
+      "goal": "customise this template",
+      "id": "customise-template",
+      "steps": [
+        {
+          "alternates": [
+            "Customise this template"
+          ],
+          "label": "Customize this template",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "show the canva text"
+      ],
+      "goal": "show canva text",
+      "id": "show-text",
+      "steps": [
+        {
+          "label": "Text",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "add a canva heading"
+      ],
+      "goal": "add a heading",
+      "id": "add-heading",
+      "steps": [
+        {
+          "label": "Add a heading",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "add a canva text box"
+      ],
+      "goal": "add a text box",
+      "id": "add-text-box",
+      "steps": [
+        {
+          "label": "Add a text box",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

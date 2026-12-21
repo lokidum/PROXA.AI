@@ -1,0 +1,40 @@
+{
+  "bundles" : [
+    "com.apple.mail"
+  ],
+  "hints" : [
+    "Ask the person before finishing a message"
+  ],
+  "hosts" : [
+
+  ],
+  "menus" : {
+    "get new mail" : [
+      "Mailbox",
+      "Get New Mail"
+    ],
+    "new message" : [
+      "File",
+      "New Message"
+    ],
+    "reply" : [
+      "Message",
+      "Reply"
+    ],
+    "undo" : [
+      "Edit",
+      "Undo"
+    ]
+  },
+  "name" : "Mail",
+  "recipes" : [
+
+  ],
+  "shortcuts" : {
+    "get new mail" : "cmd+shift+n",
+    "new message" : "cmd+n",
+    "reply" : "cmd+r",
+    "undo" : "cmd+z"
+  },
+  "version" : 1
+}

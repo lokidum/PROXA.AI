@@ -1,0 +1,144 @@
+{
+  "hints" : [
+    "Fixed practice lessons. This file has no app of its own: it only holds lesson text and what each step may point at."
+  ],
+  "lessons" : [
+    {
+      "guide" : "imovie",
+      "section" : "Extend or shorten a clip in the timeline by dragging",
+      "steps" : [
+        "In a practice project, find your clip in the timeline. Hover over the end you want to change.",
+        "Drag that edge towards the centre to shorten the clip. Drag outwards to bring back available footage.",
+        "Play across the cut. If the timing feels off, move the same edge a little and listen again."
+      ],
+      "targets" : {
+        "0" : [
+          "Timeline"
+        ],
+        "2" : [
+          "Play"
+        ]
+      }
+    },
+    {
+      "guide" : "final-cut",
+      "section" : "Drag edit points with the Select tool",
+      "steps" : [
+        "Try this on a practice timeline. With the Select tool, hover over the end of the first clip until the trim pointer appears.",
+        "Drag the edge slightly left. The next clip moves with it, so the cut stays closed.",
+        "Play across the cut. Notice that the project is now shorter too. That is a ripple edit."
+      ],
+      "targets" : {
+        "0" : [
+          "Timeline"
+        ],
+        "2" : [
+          "Play"
+        ]
+      }
+    },
+    {
+      "guide" : "ableton",
+      "section" : "20.3.2 Recording Into Session Slots",
+      "steps" : [
+        "In Session View, check the track input and switch on Arm for just that track. Empty slots should show a record button.",
+        "When everyone involved agrees, choose the record button in an empty slot and play a short phrase.",
+        "Choose the clip’s Launch button to hear it loop. Use Clip Stop when you’re finished."
+      ]
+    },
+    {
+      "guide" : "audacity",
+      "section" : "Exporting",
+      "steps" : [
+        "Listen to your recording. From the File menu, choose Export Audio to make a separate playable copy.",
+        "Choose WAV for a full-quality copy or MP3 for a smaller file. Give it a fresh name and check the destination before exporting."
+      ]
+    },
+    {
+      "guide" : "audacity",
+      "section" : "Step 1 · Recording",
+      "steps" : [
+        "Check your input and make sure everyone agrees to recording. Start with a few seconds of your own voice.",
+        "Choose Record on the Transport toolbar, speak a short phrase, then choose Stop.",
+        "Play it back to check the sound. Use Save Project from the File menu to keep an editable copy."
+      ],
+      "targets" : {
+        "1" : [
+          "Record"
+        ],
+        "2" : [
+          "Play"
+        ]
+      }
+    },
+    {
+      "guide" : "calc",
+      "section" : "SUM Function · Examples",
+      "steps" : [
+        "In a blank practice sheet, put 2 in A1 and 3 in A2. Select the empty cell A3 for the total.",
+        "Enter =SUM(A1:A2) and press Return. The colon includes both ends of the range.",
+        "You should see 5. Try changing A1 to 4 and check whether the total becomes 7."
+      ]
+    },
+    {
+      "guide" : "blender",
+      "section" : "Split",
+      "steps" : [
+        "In the Video Sequencer, select just the strip you want to divide. Move the playhead to a frame inside it.",
+        "Choose Split from the Strip menu. You can also press K with the pointer over the Sequencer.",
+        "Look for two neighbouring strips. You can now move either piece on its own."
+      ]
+    },
+    {
+      "guide" : "blender",
+      "section" : "Move",
+      "steps" : [
+        "In the Video Sequencer, drag the middle of a practice strip left or right to change when it plays.",
+        "Drag up or down to change channels. Leave space around the strip so you can see where it lands."
+      ]
+    },
+    {
+      "guide" : "fl-studio",
+      "section" : "Using the Step Sequencer",
+      "steps" : [
+        "Choose a practice pattern. If the Channel Rack is hidden, press F6. Find a drum sound with a row of step buttons.",
+        "On a 16-step row, turn on steps 1, 5, 9 and 13. Each group of four steps gives you one steady beat.",
+        "Listen to the pattern. Try adding a step between two beats and hear how the rhythm changes."
+      ],
+      "targets" : {
+        "0" : [
+          "Channel rack"
+        ],
+        "1" : [
+          "Kick"
+        ],
+        "2" : [
+          "Play"
+        ]
+      }
+    },
+    {
+      "guide" : "vs-code",
+      "section" : "Side by side editing",
+      "steps" : [
+        "Open a file. Find Split Editor near the top right of the editor and select it.",
+        "Choose a different file in the second pane. Drag the divider to give either side more room."
+      ],
+      "targets" : {
+        "0" : [
+          "Split Editor"
+        ]
+      }
+    },
+    {
+      "guide" : "vs-code",
+      "section" : "Command Palette",
+      "steps" : [
+        "On your Mac, press Shift, Command and P together. A search box opens for editor commands.",
+        "Type a few letters of the command you want. Read the matching names and shortcuts. Press Escape to leave without running anything."
+      ]
+    }
+  ],
+  "name" : "Guided lessons",
+  "version" : 1
+}

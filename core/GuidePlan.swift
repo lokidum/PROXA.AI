@@ -9,12 +9,15 @@ import Foundation
 enum GuideSource: Equatable, Sendable {
     case appPack(String)
     case manual(String)
+    /// A line from the person's own pack file, never the app's notes.
+    case userNotes
     /// The model's general knowledge. Not checked against this app.
     case unverified
 
     var label: String {
         switch self {
         case .appPack(let name): return "From the " + (AgentPlan.clean(name, limit: 60) ?? "app") + " notes"
+        case .userNotes: return "From your notes"
         case .manual(let title): return "From the manual: " + (AgentPlan.clean(title, limit: 80) ?? "app help")
         case .unverified: return "Unverified: from general knowledge, not checked against this app"
         }

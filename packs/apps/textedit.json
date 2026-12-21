@@ -1,0 +1,38 @@
+{
+  "bundles" : [
+    "com.apple.TextEdit"
+  ],
+  "hints" : [
+
+  ],
+  "hosts" : [
+
+  ],
+  "menus" : {
+    "new document" : [
+      "File",
+      "New"
+    ],
+    "select all" : [
+      "Edit",
+      "Select All"
+    ],
+    "undo" : [
+      "Edit",
+      "Undo"
+    ]
+  },
+  "name" : "TextEdit",
+  "recipes" : [
+
+  ],
+  "shortcuts" : {
+    "bold" : "cmd+b",
+    "find" : "cmd+f",
+    "make plain text" : "cmd+shift+t",
+    "new document" : "cmd+n",
+    "select all" : "cmd+a",
+    "undo" : "cmd+z"
+  },
+  "version" : 1
+}

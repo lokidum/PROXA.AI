@@ -1,0 +1,28 @@
+{
+  "bundles" : [
+
+  ],
+  "hints" : [
+    "The menus are inside the web page, not in the Mac menu bar"
+  ],
+  "hosts" : [
+    "docs.google.com"
+  ],
+  "menus" : {
+
+  },
+  "name" : "Google Docs",
+  "recipes" : [
+
+  ],
+  "shortcuts" : {
+    "bold" : "cmd+b",
+    "find" : "cmd+f",
+    "italic" : "cmd+i",
+    "redo" : "cmd+shift+z",
+    "select all" : "cmd+a",
+    "underline" : "cmd+u",
+    "undo" : "cmd+z"
+  },
+  "version" : 1
+}

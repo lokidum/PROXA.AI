@@ -135,7 +135,7 @@ import Carbon
     /// with the full path read back. The decision is AgentWide.menu.
     private static func widePrepare(_ step:AgentStep,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
                                     until expiry:ContinuousClock.Instant) async -> Proof? {
-        let packed = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil) != nil
+        let packed = AppPacks.trusted.pack(bundle:origin.bundle,host:nil)?.vouches == true
         guard !AgentWide.refusedApp(origin.bundle) else { return nil }
         let signed = await Task.detached(priority:.userInitiated) { EditorControls.signedSystemApp(origin) }.value
         let selected = AgentWideMac.selection(origin,window:onset.focus.window)
@@ -168,7 +168,7 @@ import Carbon
         guard proof.wide, !proof.consumed else { return nil }
         proof.consumed = true
         let origin = proof.origin, binding = proof.binding, onset = proof.onset
-        let packed = AppPacks.builtIn.pack(bundle:origin.bundle,host:nil) != nil
+        let packed = AppPacks.trusted.pack(bundle:origin.bundle,host:nil)?.vouches == true
         guard reviewed, current(), active(origin,binding,onset),
               await resolve(proof.step.path,origin:origin,binding:binding,onset:onset,until:proof.deadline,
                             wide:true,packed:packed) == proof.branch,

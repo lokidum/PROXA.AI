@@ -288,7 +288,7 @@ import Carbon
 
     /// Pack recipe first, then offline manual excerpts for the front app. Never fetches a page.
     private func gather(goal: String, screen: ScreenSnapshot, ctx: Context, live: @MainActor () -> Bool) async -> [GuideReference] {
-        let pack = AppPacks.builtIn.pack(bundle: screen.bundle, host: screen.host)
+        let pack = AppPacks.current.pack(bundle: screen.bundle, host: screen.host)
         var manual = [(title: String, text: String)]()
         if let url = LearningScreen.resourceApp(ctx.origin.pid),
            let found = await research.evidence(question: goal, appURL: url, appName: screen.app, publisher: nil,

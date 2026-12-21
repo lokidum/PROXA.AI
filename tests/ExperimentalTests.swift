@@ -17,8 +17,12 @@ private func checkExperimentalTable() {
                     "proxa.guide.loop", "proxa.guide.hints", "proxa.dictation.rewrite", "proxa.dictation.insert", "proxa.meeting.routing",
                     "proxa.presence.display", "proxa.presence.voice",
                     "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud", "proxa.meeting.followup", "proxa.dictation.email",
-                    "proxa.numbers.web", "proxa.pointer.dwell", "proxa.browser.safari", "proxa.dictation.insert.web"]
+                    "proxa.numbers.web", "proxa.pointer.dwell", "proxa.browser.safari", "proxa.dictation.insert.web", "proxa.canvas.objects"]
     check(ExperimentalFlags.keys.count == Set(ExperimentalFlags.keys).count, "every experimental key appears once")
+    // The legacy flow keys sit beside the table, not in it: they default ON and the experimental list stays all off.
+    check(ExperimentalFlags.legacyKeys == ["proxa.legacy.canva", "proxa.legacy.editor", "proxa.legacy.lessons"], "the legacy flow keys")
+    check(Set(ExperimentalFlags.legacyKeys).isDisjoint(with: Set(ExperimentalFlags.keys)), "legacy keys are not experimental keys")
+    check(ExperimentalFlags.legacyKeys.allSatisfy { ExperimentalFlags.legacyOn($0, freshDefaults()) }, "every legacy flow is on by default")
     check(Set(ExperimentalFlags.keys) == Set(expected), "the table holds exactly the known keys")
     check(ExperimentalFlags.acyclic, "dependencies are acyclic")
     for item in ExperimentalFlags.all {
@@ -43,6 +47,7 @@ private func checkExperimentalTable() {
     actingExpected.insert("proxa.pointer.dwell")
     actingExpected.insert("proxa.browser.safari")
     actingExpected.insert("proxa.dictation.insert.web")
+    actingExpected.insert("proxa.canvas.objects")
     check(acting == actingExpected, "keys that let Proxa act need a confirmation")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.parent == "proxa.agent.loop", "follow-up is a child of the agent")
     let wakeRisk = ExperimentalFlags.flag("proxa.wake.listen")?.risk ?? ""
@@ -50,7 +55,7 @@ private func checkExperimentalTable() {
     check(wakeRisk.lowercased().contains("anyone's voice"), "the wake risk says any voice can start it")
     check(wakeRisk.contains("even after Stop"), "the wake risk says Stop leaves the microphone open")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.otherParents == ["proxa.meeting.routing"], "and of meeting commands")
-    check(ExperimentalFlags.descendants(of: "proxa.agent.loop").count == 5, "agent has five dependants")
+    check(ExperimentalFlags.descendants(of: "proxa.agent.loop").count == 6, "agent has six dependants")
     check(ExperimentalFlags.descendants(of: "proxa.guide.loop") == ["proxa.guide.hints"], "guide has hints as a dependant")
 }
 

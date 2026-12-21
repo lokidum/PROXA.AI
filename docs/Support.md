@@ -172,3 +172,11 @@ From the code, not from intent.
 - No test with a person using VoiceOver, Switch Control, a physical switch or an outside tester has been run.
 
 **Numbered desktops and macOS updates.** “Desktop 3” counts Spaces by reading the Spaces preferences read-only. That is not a documented interface and may stop working after a macOS update. If that happens Proxa says it cannot confirm, and offers “next desktop” and “previous desktop”.
+
+## App knowledge packs
+
+- **What they are.** What Proxa knows about an app's menus, shortcuts and controls is in small files, one per app (`docs/Packs.md`). Settings, "App knowledge" lists them, with Open the folder, Reload and Export template, and lists any of your own files that were skipped and why.
+- **Your own files.** Put a `.json` file in the folder that Open the folder shows, then say “Proxa, reload packs” or press Reload. A file can add hints and traps to an app Proxa already knows, or describe a new app (hints, traps, recipes you run by name, lessons). It cannot change what a bundled pack says, and menu paths, shortcuts and object settings in a file are ignored and listed as ignored, because only the notes shipped inside Proxa can carry a route Proxa trusts. A file for a protected app, Proxa itself or an id with a wildcard is refused. A bad file is skipped whole and the first problem is shown by file name.
+- **Premiere Pro and CapCut playback, Canva, lessons.** Each has an "older fixed flows" switch in the same page, on by default, so nothing changes until you turn one off. Turning off the editor one makes Proxa run Premiere Pro and CapCut playback phrases through the agent from the app notes, with a review card for every step. It needs the Agent and Wider actions on, or the old code still runs. The Canva switch changes nothing today (Canva is web content). The lessons switch makes the fixed lessons read their words and targets from the lesson data.
+- **Object moves.** The Keynote notes enable moving and resizing a selected object, and the Canva notes enable moving. Neither has been run on a real app, and the web object path is inactive because the pointer path only works on native controls. Say plainly: "I can only resize objects in apps whose notes name the size fields."
+

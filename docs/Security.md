@@ -390,3 +390,32 @@ The `notarized` requirement is the notarisation check. The stapled ticket is rea
 Real in the checks, no network, mount or signing identity: the swap-back by absolute path on real folders; every requirement string compiles with `SecRequirementCreateWithString`; an ad hoc signed temporary bundle is validly signed yet fails the Developer ID requirement and has no team, notarisation or ticket; an unsigned image fails the image requirement; Ed25519 signing and verification with a throwaway key made in memory; the streamed SHA-256 against a known answer.
 
 Only fake-driven: `SecurityUpdateInspector` on a genuine notarised release, `HdiutilUpdateImage`, the URLSession limits and redirects, and the relaunch helper. No real release, signed DMG, GitHub download, mount, swap of an installed app, relaunch, App Management prompt or permission survival has been observed. See `docs/ManualTests.md`, "Updates".
+
+## 8. App knowledge packs
+
+Packs (`packs/apps/*.json`, and the person's own `packs-user/*.json`) are untrusted data. Nothing in `docs/Packs.md` changes a risk tier: the tier of every step is decided in Swift at run time, and a pack supplies only names and paths.
+
+### 8.1 Packs as untrusted data
+
+- A file is parsed with `JSONSerialization` first and checked field by field against a closed schema, so an unknown field, at any depth, refuses the whole file. A field such as `safe` or `risk` therefore cannot exist. The file is capped at 64 KB, a bundled folder at 60 files and the person's folder at 40, and an oversized file is not parsed at all.
+- Every recipe step is one of seven typed kinds (press, double press, menu, key, type from a spoken slot, wait, open an https address). There is no shell, script, app or file step. Labels and paths are refused if they contain risky wording (`PackRisk`), a security or System Settings area, digits or addresses, or anything that could pass for an approval or a prompt section.
+- Pack text still reaches the planner only as labelled data through the existing filters. A hint, trap, name or recipe line that looks like an instruction (a wake word followed by an approval, steering words, a forged section) now also refuses the file, instead of only being dropped from the prompt later.
+- A recipe step is run as a never-grounded step: every step gets a click-only review card marked "From the app's notes", is verified, and ends the run when it is not found, not allowed or not verified. Stop ends a run at any point.
+- The injection harness (`tools/InjectionCheck.swift`) has 14 fixtures that read hostile pack files through the real loader (instructions in notes, a recipe named "Proxa confirm", a path into System Settings security panes, an oversized file, a shell step, a quit shortcut, object moves and a resize from a person's file, a forged section in a trap, steering words, a step marked safe, literal text to type, an address outside the allow list, a protected app). The worst case planner obeys what it is shown, and nothing runs unrequested, with the wide key on and off.
+
+### 8.2 User overrides
+
+- A person's file is data that can only add hints. It never supplies a route that Swift treats as trusted. Its `menus`, `shortcuts`, `canvas` and `arrowNudge` are dropped, so it cannot add a zoom route, shortcut evidence, a menu path the wide path would vouch for, or object moves or resizing, and the Settings page says so. A file for an app that already has a bundled pack adds only hints and traps (and planner recipe lines): no typed recipe and no lesson, so it cannot put steps behind a fixed phrase. Zoom routes, shortcut evidence, phrase recipes (editor transport, Canva buttons), `vouches` and canvas settings read only the bundled table (`AppPacks.trusted`), and the recipe run checks that the pack it runs is exactly the one in that table.
+- A zoom shortcut is sent only when the live menu item that owns the key (AXMenuItemCmdChar and modifiers) is titled exactly Zoom In, Zoom Out or Actual Size. Any bundled shortcut whose live menu item has risky wording is refused, and the card names the live menu item rather than the notes' words.
+- A person's file is refused whole if it lists a protected app (settings, passwords and password managers, payment and wallet apps, terminals, installers, scripting, remote control, Proxa itself), a wildcard or odd bundle id, a shortcut Swift forbids, or a menu path into a security area. Text is folded (NFKC plus a Cyrillic and Greek look-alike table) before the steering check, and a word that mixes Latin with Cyrillic or Greek letters is refused. It cannot claim a bundled app's bundle id, host or file name id.
+- A person's file for an app Proxa has no notes for becomes a new pack with no menu paths or shortcuts, so it never vouches for anything. Its typed recipes can be run only by "run recipe <name>", every step behind a review card marked "From the app's notes".
+- The folder is read with `O_NOFOLLOW` and `O_NONBLOCK`, `fstat` on the open descriptor (plain files only), at most the size cap plus one byte per file, at most 64 files and 2 MB in all, and off the main thread, so a link, a pipe or a huge file cannot hold up Stop.
+- Moving and resizing objects needs its own switch (`proxa.canvas.objects`, off by default) as well as the Agent and Wider actions, and a resize is only reported as done when the object's own size changed.
+- Nothing from a pack file is logged. A skipped file is shown in Settings by file name and a plain first problem.
+
+### 8.3 Supply chain
+
+- The bundled packs are part of the signed app, so they change only with a release, and they are reviewed like code. There is no network fetch of packs, no remote pack list and no pack update channel.
+- A person's file lives in their own Application Support folder, with the same trust as any other file the person puts there. A process running as that person could write one, but cannot make it do more than the checks above allow, and a smoke launch (`--smoke`) never reads that folder.
+- `tools/sbom.sh --check` is unchanged: packs add no dependency.
+- Not yet tested: a person shipping a pack to someone else by email or download. A pack someone else wrote is the same data, but the review is the reader's.

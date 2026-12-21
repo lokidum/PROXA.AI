@@ -1,0 +1,39 @@
+{
+  "bundles" : [
+    "com.apple.Notes"
+  ],
+  "hints" : [
+
+  ],
+  "hosts" : [
+
+  ],
+  "menus" : {
+    "new note" : [
+      "File",
+      "New Note"
+    ],
+    "select all" : [
+      "Edit",
+      "Select All"
+    ],
+    "undo" : [
+      "Edit",
+      "Undo"
+    ]
+  },
+  "name" : "Notes",
+  "recipes" : [
+
+  ],
+  "shortcuts" : {
+    "bold" : "cmd+b",
+    "find" : "cmd+f",
+    "italic" : "cmd+i",
+    "new note" : "cmd+n",
+    "select all" : "cmd+a",
+    "underline" : "cmd+u",
+    "undo" : "cmd+z"
+  },
+  "version" : 1
+}

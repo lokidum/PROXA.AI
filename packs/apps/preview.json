@@ -1,0 +1,41 @@
+{
+  "bundles" : [
+    "com.apple.Preview"
+  ],
+  "hints" : [
+
+  ],
+  "hosts" : [
+
+  ],
+  "menus" : {
+    "actual size" : [
+      "View",
+      "Actual Size"
+    ],
+    "zoom in" : [
+      "View",
+      "Zoom In"
+    ],
+    "zoom out" : [
+      "View",
+      "Zoom Out"
+    ],
+    "zoom to fit" : [
+      "View",
+      "Zoom to Fit"
+    ]
+  },
+  "name" : "Preview",
+  "recipes" : [
+
+  ],
+  "shortcuts" : {
+    "actual size" : "cmd+0",
+    "find" : "cmd+f",
+    "zoom in" : "cmd+=",
+    "zoom out" : "cmd+minus",
+    "zoom to fit" : "cmd+9"
+  },
+  "version" : 1
+}

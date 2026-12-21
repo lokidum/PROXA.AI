@@ -549,6 +549,9 @@ final class Strip: NSPanel {
             }
             return
         }
+        // App notes: bundled files, then the person's own. A smoke launch never reads the person's folder.
+        PackStore.load()
+        if !arguments.contains("--smoke") { Task { await PackStore.reloadAll() } }
         var diagnosticLaunch = arguments.contains("--smoke") || arguments.contains("--stop-benchmark")
         #if DEBUG
         if let index = arguments.firstIndex(of:"--literal-note-test") {
@@ -754,6 +757,7 @@ final class Strip: NSPanel {
         #endif
         if CommandLine.arguments.contains("--smoke") {
             precondition(DictationRulesFile.loaded.usedFile, "packs/writing.json missing or invalid in the bundle")
+            precondition(PackStore.bundledOK && PackStore.library.problems.isEmpty, "packs/apps missing or invalid in the bundle")
             checkBubbleState()
             checkVoiceSetup()
             checkFirstRunPages()
@@ -1270,6 +1274,19 @@ final class Strip: NSPanel {
             return
         }
         pointLesson.invalidateFollowUp()
+        if model.continuous, let command = PackCommand.parse(text) {
+            guard !VoiceSession.interrupts(text,driveInput:true) else { stop(); return }
+            switch command {
+            case .reload:
+                editorSession.cancel()
+                reloadPacks()
+            case .run(let name):
+                // Does nothing but say why unless the Agent and Wider actions are on. Each step then gets a card.
+                if PackRecipeFlow.gates { editorSession.cancel() }
+                if startNamedRecipe(name) == false { bubble.showRetryCue(PackRecipeFlow.cannotStart); waitForDrive() }
+            }
+            return
+        }
         if model.continuous, let download = CanvaExport.parse(text) {
             guard !VoiceSession.interrupts(text,driveInput:true) else { stop(); return }
             guard model.mode == .selfDrive else {
@@ -1311,6 +1328,8 @@ final class Strip: NSPanel {
             return
         }
         if model.continuous, let action = EditorTransport.parse(text) {
+            // With the legacy editor key off and a recipe in the app's notes, the agent runs it. Otherwise as before.
+            if startEditorRecipe(action) { return }
             runEditorTransport(action)
             return
         }

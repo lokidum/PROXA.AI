@@ -40,6 +40,13 @@ enum EditorControls {
         return AXUIElementPerformAction(prepared.button, kAXPressAction as CFString) == .success
     }
 
+    /// The same install and signature checks a playback press makes, for a recipe that runs through the agent.
+    @MainActor static func installIsGenuine(_ origin:AppIdentity) -> Bool {
+        guard let editor = EditorTransport.editor(bundle:origin.bundle), let target = LaunchTarget.resolve(editor.rawValue),
+              target.bundle == origin.bundle, target.url.path == origin.path else { return false }
+        return signed(origin,editor:editor)
+    }
+
     /// Check the running code independently of the installation on disk.
     static func signedSystemApp(_ origin:AppIdentity) -> Bool {
         origin.name != nil && signed(origin,editor:nil)

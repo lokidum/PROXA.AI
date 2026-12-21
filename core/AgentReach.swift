@@ -111,12 +111,19 @@ enum AgentReach {
         ["in": "Zoom In", "out": "Zoom Out", "actual": "Actual Size", "fit": "Zoom to Fit"][word]
     }
 
+    /// A live menu item may stand for this zoom only when its title is exactly the standard one.
+    static func zoomTitleOK(_ word: String, live title: String) -> Bool {
+        zoomTitle(word).map { $0 == title } ?? false
+    }
+
     /// The menu paths a zoom word may mean, in order: the app pack's own path for that intent, then the
     /// standard item in the View menu. Never any other path.
     static func zoomPaths(_ word: String, pack: AppPack?) -> [[String]] {
         guard let intent = zoomIntent(word), let title = zoomTitle(word) else { return [] }
         var paths = [[String]]()
-        if let pack, pack.isValid, let own = pack.menus[intent], AgentWide.menuTitlesValid(own) { paths.append(own) }
+        // The pack's own path counts only when its last title is the zoom item's own name.
+        if let pack, pack.isValid, let own = pack.menus[intent], AgentWide.menuTitlesValid(own),
+           own.last == title { paths.append(own) }
         let standard = ["View", title]
         if !paths.contains(standard) { paths.append(standard) }
         return paths

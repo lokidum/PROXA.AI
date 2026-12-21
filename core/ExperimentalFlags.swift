@@ -22,7 +22,50 @@ struct ExperimentalFlag: Equatable {
     var allParents: [String] { (parent.map { [$0] } ?? []) + otherParents }
 }
 
+/// A switch for an older fixed flow that an app note recipe can now stand in for. Unlike an experimental key it
+/// is ON until the person turns it off, so the default build is the one it always was. It is not an
+/// experiment and "Turn all experimental features off" leaves it alone.
+struct LegacyFlow: Equatable {
+    let key: String
+    let title: String
+    /// One sentence on what it does, on and off.
+    let summary: String
+    /// One sentence on what changes when it is off.
+    let whenOff: String
+    /// False for a switch that changes nothing today, so Settings does not offer it.
+    var shown = true
+}
+
 enum ExperimentalFlags {
+    /// The older fixed flows, each on by default (see `LegacyFlow`). Off means "use the app's notes instead
+    /// where they have a recipe, and the older code where they do not".
+    static let legacy: [LegacyFlow] = [
+        LegacyFlow(key: "proxa.legacy.canva", title: "Canva phrases use the built in Canva code",
+            summary: "The phrases for Canva templates, the Text panel, headings, text boxes, text changes and downloads use the code Proxa has always had for them.",
+            whenOff: "Nothing changes today. The Canva recipes are in the app notes and tested, but Canva’s controls are web page content and the agent only presses native controls, so the built in code still runs. Downloads and text changes stay on the built in code whatever this says.", shown: false),
+        LegacyFlow(key: "proxa.legacy.editor", title: "Editor playback uses the built in editor code",
+            summary: "Phrases such as “Proxa, next frame” and “Proxa, go to the next edit point” in Premiere Pro and CapCut use the code Proxa has always had for them.",
+            whenOff: "With the Agent and Wider actions on, Proxa runs the recipe from the app notes through the agent, and you review each step on a card. With either off, or no recipe, the built in code still runs."),
+        LegacyFlow(key: "proxa.legacy.lessons", title: "Practice lessons use the built in lesson tables",
+            summary: "The fixed practice lessons for iMovie, Final Cut Pro, Ableton Live, Audacity, Calc, Blender, FL Studio and VS Code take their steps and what to point at from tables built into Proxa.",
+            whenOff: "The steps and what to point at come from the lesson data in the app notes, and any lesson the notes lack still uses the built in table.")
+    ]
+
+    static var legacyKeys: [String] { legacy.map(\.key) }
+
+    /// True when the older code should run: the key is unset (the default) or stored on. An unknown key is on.
+    static func legacyOn(_ key: String, _ defaults: UserDefaults = .standard) -> Bool {
+        guard legacyKeys.contains(key), defaults.object(forKey: key) != nil else { return true }
+        return defaults.bool(forKey: key)
+    }
+
+    @discardableResult
+    static func setLegacy(_ key: String, _ on: Bool, _ defaults: UserDefaults = .standard) -> Bool {
+        guard legacyKeys.contains(key) else { return false }
+        defaults.set(on, forKey: key)
+        return true
+    }
+
     static let all: [ExperimentalFlag] = [
         ExperimentalFlag(key: "proxa.agent.loop", title: "Agent",
             summary: "Proxa plans and carries out requests that no fixed command took, one checked step at a time.",
@@ -39,6 +82,12 @@ enum ExperimentalFlags {
             risk: "It reaches more of what an app can do, so a mistaken review could change or send something.",
             parent: "proxa.agent.loop", acts: true,
             allows: "press more kinds of control, choose menu items, use shortcuts and type text, each only after you approve a review card"),
+        ExperimentalFlag(key: "proxa.canvas.objects", title: "Move and resize objects",
+            summary: "In apps whose notes allow it (Keynote), the agent may move a selected object with the arrow keys or change its size through the app's own size fields, behind a review card. Canva's notes list the arrow keys too, but Canva is a web page and web content is refused, so it is inactive there.",
+            risk: "It changes a document you have open, so check which object is selected and the size shown on each card. Proxa puts the old size back if the field does not keep the new one.",
+            parent: "proxa.agent.loop", acts: true,
+            allows: "move a selected object with the arrow keys, or change its size through the size fields the app's notes name, only after you approve a review card, and never drag a handle",
+            otherParents: ["proxa.agent.act.wide"]),
         ExperimentalFlag(key: "proxa.planner.cloud", title: "Ask Claude (cloud)",
             summary: "When no local planner is ready, or you say “use Claude for this”, Proxa can ask Claude over the internet for the next step, after you click Send on a preview each time.",
             risk: "Your goal and the names of the controls on screen leave this Mac and go to Anthropic, and the redaction is a filter that can miss things.",

@@ -143,7 +143,7 @@ private func checkPointerDrag() {
         let data = try! JSONSerialization.data(withJSONObject: [s.generation.uuidString, op] + args)
         return try! AgentStep.decode(data)
     }
-    func rule(_ st: AgentStep, _ g: AgentPointer.Gates = AgentPointer.Gates(wide: true, loop: true, spoken: false)) -> AgentPointer.Rule {
+    func rule(_ st: AgentStep, _ g: AgentPointer.Gates = AgentPointer.Gates(wide: true, loop: true, spoken: false, objects: true)) -> AgentPointer.Rule {
         AgentPointer.rule(st, in: s, gates: g)
     }
     check(AgentPointer.sliderStep(step("drag", [at(0), "offset", 100, 0]), in: s), "slider step is a slider along its track")
@@ -156,6 +156,10 @@ private func checkPointerDrag() {
     check(rule(step("drag", [at(3), at(2)])) == .refuse(AgentPointer.dragKinds), "rule: a row is refused")
     check(!rule(step("drag", [at(0), "offset", 100, 0]), AgentPointer.Gates(wide: true, loop: false, spoken: false)).allowed, "rule: no loop key, no slider move")
     check(!rule(step("drag", [at(0), "offset", 100, 0]), AgentPointer.Gates(wide: false, loop: true, spoken: false)).allowed, "rule: no wide key, no slider move")
+    let noObjects = AgentPointer.Gates(wide: true, loop: true, spoken: false)
+    for op in ["nudge", "moveObject", "resizeObject"] {
+        check(rule(step(op, [at(0), "left", 2]), noObjects) == .refuse(AgentPointer.objectsOff), "rule: no object switch, no " + op)
+    }
     check(!rule(step("drag", [at(0), "offset", 100, 0]), AgentPointer.Gates(wide: false, loop: false, spoken: true)).allowed, "rule: spoken forms never move a slider")
     check(!AgentPointer.dispatchable(step("resizeObject", [at(3), "right", 10]), in: s, pack: nil), "stand-in refuses resize")
     check(tier(step("drag", [at(1), at(2)]), s) == .consequential, "a drag between tabs is consequential")
