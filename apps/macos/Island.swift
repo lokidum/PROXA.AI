@@ -292,6 +292,7 @@ import AppKit
         island.paused = false
         island.progress = 0
         island.undo = nil
+        pageReader.stop()
         speech.stop()
         island.phase = .idle
     }
@@ -454,6 +455,8 @@ import AppKit
     func pauseWork() {
         guard island.canPause else { return }
         editorSession.cancel()
+        // The shared voice is the draft's now, so a page reading cannot still be waiting to be paused or resumed.
+        if island.reading, pageReader.active { pageReader.stop() }
         if island.reading {
             guard island.paused ? speech.resume() : speech.pause() else { return }
             island.paused.toggle()

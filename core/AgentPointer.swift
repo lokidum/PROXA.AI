@@ -656,7 +656,7 @@ enum AgentPointer {
 extension AgentStep.Op {
     /// Steps whose result text is data from the screen (a tooltip, a menu's items). It is cleaned and capped before
     /// anyone hears it, recorded as data for the next prompt, and never parsed as a step.
-    var returnsData: Bool { self == .hover || self == .secondaryPress }
+    var returnsData: Bool { self == .hover || self == .secondaryPress || self == .readPage || self == .lookupManual }
 }
 
 /// Fixed spoken forms for the two pointer steps the person can name themselves.

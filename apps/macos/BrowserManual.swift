@@ -70,10 +70,22 @@ enum BrowserManual {
         func flag(_ node: Node, _ attribute: String) throws -> Bool
         func parent(_ node: Node) throws -> Node?
         func children(_ node: Node, limit: Int) throws -> [Node]
+        /// The first `limit` children, and whether there were more. Unlike `children` it never refuses a long list.
+        func childrenCapped(_ node: Node, limit: Int) throws -> (nodes: [Node], cut: Bool)
         func frame(_ node: Node) throws -> CGRect?
         func writable(_ node: Node) throws -> Bool
     }
 
+}
+
+extension BrowserManual.Tree {
+    /// Fakes without a long list use the plain read, and a refusal there stays a refusal.
+    func childrenCapped(_ node: Node, limit: Int) throws -> (nodes: [Node], cut: Bool) {
+        (try children(node, limit: limit), false)
+    }
+}
+
+extension BrowserManual {
     struct Snapshot<Node: Equatable>: Equatable {
         let window: Node
         let area: Node
@@ -139,7 +151,7 @@ enum BrowserManual {
         throw Failure.rejected
     }
 
-    private static let contentRoles: Set<String> = [
+    static let contentRoles: Set<String> = [
         "AXStaticText", "AXGroup", "AXParagraph", "AXHeading", "AXLink", "AXList", "AXListItem",
         "AXSection", "AXLandmark", "AXArticle", "AXBlockQuote", "AXDescriptionList"
     ]
@@ -267,6 +279,25 @@ enum BrowserManual {
 
         func children(_ node: Node, limit: Int) throws -> [Node] {
             try elements(node,key:"AXChildren",limit:limit)
+        }
+
+        func childrenCapped(_ node: Node, limit: Int) throws -> (nodes: [Node], cut: Bool) {
+            try prepare(node)
+            var count = 0
+            switch AXUIElementGetAttributeValueCount(node, "AXChildren" as CFString, &count) {
+            case .success: break
+            case .attributeUnsupported, .noValue: return ([], false)
+            case .cannotComplete where classifyTimeouts: throw ReadTimeout()
+            default: throw Failure.rejected
+            }
+            if count <= 0 { return ([], false) }
+            let take = min(count, limit)
+            var values: CFArray?
+            try prepare(node)
+            let resultCode = AXUIElementCopyAttributeValues(node, "AXChildren" as CFString, 0, take, &values)
+            if classifyTimeouts && resultCode == .cannotComplete { throw ReadTimeout() }
+            guard resultCode == .success, let result = values as? [Node], result.count == take else { throw Failure.rejected }
+            return (result, count > take)
         }
 
         func elements(_ node:Node, key:String, limit:Int) throws -> [Node] {

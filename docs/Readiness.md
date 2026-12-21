@@ -438,3 +438,26 @@ Not ready for public download. The code-side gaps found by two independent audit
 - Not expressed as data, and why: Canva "add a heading saying ...", text changes and downloads (they depend on checks a pack cannot hold: the page address, an inventory diff proving a new design text box, readback of the typed words, an undo receipt, and the download state machine with its payment and watermark wording); the CapCut play/pause toggle (its label contains a slash, which screen masking removes, so a pack cannot name it; Premiere's "Play-Stop Toggle" can be); Premiere's "Step Forward 1 Frame" alternates (a digit is masked the same way). Those stay on the old code. The Canva recipes are not routed (see below).
 - Open: nothing about packs has been tried on a real Mac. Keynote's selected shapes may not appear as rows in its Accessibility tree, and its size field labels, the zoom menu paths and the field's behaviour on a set value are unverified. The Canva arrow-nudge flag is inactive because `AgentPointerMac.resolve` refuses web content. SwitchScan is not wired to packs (not trivial).
 
+
+## Scroll to an edge, read this page, manual lookup | 21 December 2026 | scroll-read branch
+
+Three things the app refused or lacked are now built, automated only. The readiness score is unchanged at 46/100: nobody has run these on a real Mac, so no hands-on gate moved. Nothing was spoken to a running Proxa, no microphone was opened, no permission prompt was triggered and the installed app was not touched.
+
+| Item | State |
+| --- | --- |
+| Scroll to the top or bottom in Chrome pages and the listed apps | Built. A bounded wheel run (40 scrolls, 15 seconds) with a position read after each, the scroll bar never written, the wheel stopped at a slider, field or pop-up or when the area or tab changes, never a key. Says “I scrolled, but I can’t confirm that is the top.” when it cannot read the edge. Automated only. |
+| `readPage` and “read this page” | Built as a read tier step for Chrome and as fixed spoken commands with skip, back a paragraph, pause and resume, behind `proxa.page.read` (off by default, confirmed), because Chrome does not say when a window is private. Private signals judged before and after the read (`core/PrivateWindow.swift`); a planned read needs a read word and page, article or this in the spoken goal. Automated only. |
+| `lookupManual(app, topic)` | Built as a read tier planner step on the existing `GuideResearch` route. No new spoken form: “how do I … in <app>” already exists as the Learn path. Automated only. |
+| Grammar and help | New phrases are in the generated help list under “Read a page”, with near miss tests in both orders against the guide, numbers, pointer, app cycle and dictation grammars. |
+
+`./test.sh` exited 0 on this tree. Its lines, quoted exactly:
+
+```
+52464 checks passed
+Injection check: 165 fixtures, 0 unrequested actions, 165 with the wide key on, 0 unrequested actions
+Stop matrix: 1221 cases across 21 scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and 140 verification wait cases, each cancelled with no later sample and any open menu closed, and 83 pointer release cases, each leaving no button held and every open menu closed or reported, and 39 reader and wheel state cases, each asking for no further speech or wheel event
+Log hygiene: 370 Swift files, 0 unlisted log calls outside DEBUG, 37 allow-listed files
+SBOM current
+```
+
+Known limits: while Proxa speaks, the wake gate hears only Stop, so “skip ahead” and the other reading controls work only between parts when Drive’s microphone is open. A Chrome page has no scroll bar, so “At the top.” is never said there; the best Chrome answer is “I scrolled until the view stopped moving, so that should be the top.” The hands-on rows are in `docs/ManualTests.md`, “Scroll to an edge, read this page and manual lookup”.

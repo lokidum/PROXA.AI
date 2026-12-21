@@ -401,6 +401,24 @@ import Carbon
             detail = resultProof?.1.absoluteString ?? step.text
         case .findFile,.moveWindow,.resizeWindow,.moveToDisplay,.zoomWindow,.minimise,.fullScreen,
              .desktop,.describeScreen,.read,.findOnPage: break
+        case .readPage:
+            // Read only, and only the front Chrome page (core/PageText.swift). Everything it reads is data.
+            // Behind its own key, off by default, because Chrome does not say when a window is private. A planned
+            // read also has to be grounded in the spoken goal, or it has no card to show and is refused here.
+            guard ExperimentalFlags.effective(PageText.key) else { return .refused }
+            switch source {
+            case .planner(let grounded, _): if !grounded { return .refused }
+            case .routine: return .refused
+            default: break
+            }
+            // A browser that is not Chrome hears why, instead of the generic refusal.
+            guard origin.bundle == "com.google.Chrome" else { return .unverified(PageText.notChrome) }
+        case .lookupManual:
+            // Read only. The card line is shown if the words were not the person's own.
+            guard case .text(let manualApp)? = step.arguments.first, case .text(let manualTopic)? = step.arguments.last,
+                  let line = ManualLookup.reviewDetail(app:manualApp,topic:manualTopic),
+                  ManualLookup.question(app:manualApp,topic:manualTopic) != nil else { return .refused }
+            detail = line
         default: return .refused
         }
         var risk = numberedPress ? RiskTier.assess(step,in:screen,evidence:evidence) :
@@ -522,6 +540,10 @@ import Carbon
             return .verified(AgentReach.selectionLine(raw:value.raw,secure:value.secure))
         case .findOnPage:
             return .verified(AgentReach.find(step.text ?? "",in:screen))
+        case .readPage:
+            return await AgentPageMac.read(origin:origin,app:app,current:current)
+        case .lookupManual:
+            return await AgentPageMac.lookup(step,current:current)
         case .choose:
             guard let choiceProof else { return .refused }
             dispatching()
@@ -718,7 +740,7 @@ import Carbon
     /// The only steps a fixed spoken command may be: its own operations, and the one menu or shortcut route
     /// that a spoken zoom turns into.
     private func spokenAllowed(_ step:AgentStep,origin:AppIdentity) -> Bool {
-        if [.scroll,.zoom,.switchTo,.minimise,.fullScreen,.closeWindow].contains(step.op) { return true }
+        if [.scroll,.zoom,.switchTo,.minimise,.fullScreen,.closeWindow,.readPage].contains(step.op) { return true }
         // Double click and right click by a name the person said, and a pick from the menu that right click opened.
         if [.doublePress,.secondaryPress].contains(step.op), AgentPointerMac.spokenName != nil { return true }
         if step.op == .choose, pointerMac.holding?.spoken == true { return true }

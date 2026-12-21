@@ -13,6 +13,16 @@ final class Strip: NSPanel {
     let model = ConsoleState()
     let speech = ReadAloud()
     let firstRun = FirstRunHost()
+    /// "Read this page": the parts of a page spoken one at a time (apps/macos/PageReader.swift).
+    lazy var pageReader: PageReader = {
+        let reader = PageReader(speech:speech) { [weak self] line,announce in
+            self?.bubble.showRetryCue(line,duration:.seconds(6))
+            // A caption of the words being spoken stays on screen only, so VoiceOver does not say it twice.
+            if announce { self?.report(line) }
+        }
+        reader.watchKey()
+        return reader
+    }()
     let island = Island()
     let bubble = BubbleFeedback()
     let presence = PresenceController()
@@ -1593,6 +1603,8 @@ final class Strip: NSPanel {
             report("Draft · \(draft.text.count) characters")
         case .readDraft:
             guard !draft.text.isEmpty else { report("Draft empty"); return }
+            // The draft takes the shared voice, so a page reading in progress ends here and cannot be resumed by mistake.
+            pageReader.stop()
             island.reading = true
             report("Reading aloud")
             present(.working)

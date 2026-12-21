@@ -103,6 +103,11 @@ enum ExperimentalFlags {
             risk: "This has not been tried on a live Mac. Safari does not say through Accessibility whether a window is private, so Proxa refuses every Safari window it cannot confirm is ordinary and may do nothing at all, and web pages can label a control with anything.",
             parent: nil, acts: true,
             allows: "read the front Safari page through Accessibility and use the same commands there as in Chrome, with every Chrome switch and review card still applying, never in a private window and never in password, passkey, AutoFill, Apple Pay or website permission sheets"),
+        ExperimentalFlag(key: "proxa.page.read", title: "Read pages aloud",
+            summary: "Saying “Proxa, read this page” or “read the article” reads the main text of the Chrome page in front aloud and shows it as captions. The agent may use the same step when you ask it to read a page.",
+            risk: "Chrome does not tell Proxa when a window is private, so do not use it in a private window: the page text would be read aloud and shown. With the cloud planner on, the first 80 characters of a page the agent reads, and up to three manual excerpts it looks up, are part of what the planner sends to Claude.",
+            parent: nil, acts: true,
+            allows: "read the text of the Chrome page in front aloud and show it as captions when you ask by voice, and let the agent do the same when you ask it to read a page. Chrome does not tell Proxa when a window is private, so do not use this in a private window"),
         ExperimentalFlag(key: "proxa.routines", title: "Routines",
             summary: "You can save a finished agent task by name and replay it later.",
             risk: "A replay acts again on whatever is on screen, so only replay a routine where it was saved.",
@@ -244,9 +249,13 @@ enum ExperimentalFlags {
     /// Writes one switch. Turning a switch off also turns off everything that depends on it, so a child
     /// is never left on in storage to come back by itself when its parent is turned on later. Turning
     /// one on is refused while its parent is off.
+    /// Posted after any switch is written or all are turned off, so a running feature can end at once.
+    static let didChange = Notification.Name("proxa.experimental.didChange")
+
     @discardableResult
     static func set(_ key: String, _ on: Bool, _ defaults: UserDefaults = .standard) -> Bool {
         guard flag(key) != nil else { return false }
+        defer { NotificationCenter.default.post(name: didChange, object: nil, userInfo: ["key": key]) }
         if on {
             if disabledReason(key, stored: { defaults.bool(forKey: $0) }) != nil { return false }
             defaults.set(true, forKey: key)
@@ -259,5 +268,6 @@ enum ExperimentalFlags {
 
     static func turnAllOff(_ defaults: UserDefaults = .standard) {
         for key in keys { defaults.set(false, forKey: key) }
+        NotificationCenter.default.post(name: didChange, object: nil)
     }
 }

@@ -19,9 +19,9 @@ private func checkDefaultGrammar() {
         check(!seen.contains(entry.text), "no repeated phrase " + entry.text)
         seen.insert(entry.text)
         check(entry.text == Command.normal(entry.text), "table phrase is already normal " + entry.text)
-        check(DefaultCommand.parse(entry.text) == entry.command, "parses " + entry.text)
-        check(DefaultCommand.parse(entry.text.uppercased() + ".") == entry.command, "case and full stop " + entry.text)
-        check(DefaultCommand.parse("  " + entry.text + "  ") == entry.command, "outer spaces " + entry.text)
+        check(DefaultCommand.parse(entry.text, pageReading: true) == entry.command, "parses " + entry.text)
+        check(DefaultCommand.parse(entry.text.uppercased() + ".", pageReading: true) == entry.command, "case and full stop " + entry.text)
+        check(DefaultCommand.parse("  " + entry.text + "  ", pageReading: true) == entry.command, "outer spaces " + entry.text)
         // The wake name comes first. The grammar sees only what follows it.
         check(Drive.addressed("Proxa, " + entry.text) == entry.text, "wake name then " + entry.text)
         check(Drive.addressed(entry.text) == nil, "no wake name, no command " + entry.text)
@@ -70,7 +70,7 @@ private func checkDefaultSteps() {
         guard let data = try? JSONSerialization.data(withJSONObject: wire) else { return nil }
         return try? AgentStep.decode(data)
     }
-    for entry in DefaultCommand.fixed {
+    for entry in DefaultCommand.fixed where entry.command.step != nil {
         check(decode(entry.command) != nil, "step decodes for " + entry.text)
     }
     check(decode(.switchTo("Mail"))?.op == .switchTo, "switch step")
@@ -132,12 +132,16 @@ private func checkDefaultHelp() {
         check(phrase.text == phrase.text.trimmingCharacters(in: .whitespaces), "no stray space " + phrase.text)
     }
     // Every fixed phrase marked as listed is in the list, so a new command cannot be forgotten.
+    let allListed = DefaultCommand.catalogue(pageReading: true)
     for entry in DefaultCommand.fixed where entry.listed {
-        check(catalogue.contains { $0.text == entry.text && $0.topic == entry.topic }, "listed " + entry.text)
+        check(allListed.contains { $0.text == entry.text && $0.topic == entry.topic }, "listed " + entry.text)
     }
+    // With the reading switch off the list is exactly the ten tasks it was before reading a page existed.
     let titles = DefaultCommand.lines().map(\.title)
-    check(titles == DefaultCommand.Topic.allCases.map(\.rawValue), "every task has a line, in order")
-    check(titles.count == 10, "ten tasks")
+    let before = DefaultCommand.Topic.allCases.filter { $0 != .reading }.map(\.rawValue)
+    check(titles == before, "every task has a line, in order, with no reading line while the switch is off")
+    check(titles.count == 10, "ten tasks while the reading switch is off")
+    check(DefaultCommand.lines(pageReading: true).map(\.title) == DefaultCommand.Topic.allCases.map(\.rawValue), "eleven tasks with it on")
     for task in ["Open and switch", "Windows", "Click", "Scroll", "Zoom", "Search", "Dictation", "Guide", "Meeting", "Stop"] {
         check(titles.contains(task), "task " + task)
     }

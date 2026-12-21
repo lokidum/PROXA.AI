@@ -189,6 +189,9 @@ import Foundation
                      outcome:{ $0 == 3 ? .unverified(AgentReach.linkSent) : .verified("ok") }),
             Scenario(name:"read and find then done",screens:{ rich(min($0,8)) },
                      replies:[{ wire($0,"read",[3]) },{ wire($0,"findOnPage",["bold"]) },done]),
+            // Read this page and the manual lookup: read only steps whose outcome is data. Stop at any event ends each.
+            Scenario(name:"read page and manual then done",screens:{ rich(min($0,8)) },
+                     replies:[{ wire($0,"readPage",[]) },{ wire($0,"lookupManual",["Pages","Draw shapes"]) },done]),
             // The pointer steps: hover reads help text, a right click leaves a menu that the next choose uses, and a
             // drag and a double click are reviewed. Stop at any event ends each one as cancelled.
             Scenario(name:"hover right click then choose then done",screens:{ rich(min($0,8)) },
@@ -466,11 +469,47 @@ import Foundation
                       "performing","after acting","announcing","question","budget boundary"] {
             expect((stageCases[stage] ?? 0) > 0,"no cases for stage \(stage)")
         }
+        // The reading and wheel state objects: Stop after every position must leave nothing more to speak or send.
+        var stateCases = 0
+        for count in 1...6 {
+            for stopAt in 0..<count {
+                var session = PageText.Session(count:count)
+                var spoken = 0
+                var action = session.begin()
+                while case .speak(let index) = action {
+                    spoken += 1
+                    if index == stopAt { session.stop(); break }
+                    action = session.unitFinished()
+                }
+                let later = session.unitFinished()
+                let again = session.apply(.skipAhead)
+                stateCases += 1
+                expect(spoken == stopAt + 1,"reader stop at \(stopAt) of \(count): spoke \(spoken)")
+                expect(later == .say(PageText.notReading) && again == .say(PageText.notReading),
+                       "reader stop at \(stopAt) of \(count): spoke or moved after Stop")
+            }
+        }
+        for edge in [ScrollEnd.Edge.top,.bottom] {
+            for events in 0...8 {
+                var run = ScrollEnd.Run(edge:edge)
+                var step = run.start(.bar(0.5))
+                var sent = 0
+                while sent < events, case .again = step {
+                    sent += 1
+                    step = run.after(.bar(0.5 + Double(sent) / 100),elapsed:Double(sent) / 10)
+                }
+                run.cancel()
+                let after = run.after(.bar(0.9),elapsed:5)
+                stateCases += 1
+                expect(after == .done(.cancelled),"wheel run \(edge) cancelled after \(events) events still asked for more")
+            }
+        }
+        cases += stateCases
         expect(cases >= 200,"at least 200 cases (\(cases))")
         expect(waitCases >= 30,"at least 30 verification wait cases (\(waitCases))")
         expect(releaseCases >= 30,"at least 30 release cases (\(releaseCases))")
         if failures.isEmpty {
-            print("Stop matrix: \(cases) cases across \(scenarios.count) scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and \(waitCases) verification wait cases, each cancelled with no later sample and any open menu closed, and \(releaseCases) pointer release cases, each leaving no button held and every open menu closed or reported")
+            print("Stop matrix: \(cases) cases across \(scenarios.count) scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and \(waitCases) verification wait cases, each cancelled with no later sample and any open menu closed, and \(releaseCases) pointer release cases, each leaving no button held and every open menu closed or reported, and \(stateCases) reader and wheel state cases, each asking for no further speech or wheel event")
         } else {
             for f in failures.prefix(40) { print("FAIL " + f) }
             print("Stop matrix: \(failures.count) failures")

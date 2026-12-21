@@ -17,7 +17,8 @@ private func checkExperimentalTable() {
                     "proxa.guide.loop", "proxa.guide.hints", "proxa.dictation.rewrite", "proxa.dictation.insert", "proxa.meeting.routing",
                     "proxa.presence.display", "proxa.presence.voice",
                     "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud", "proxa.meeting.followup", "proxa.dictation.email",
-                    "proxa.numbers.web", "proxa.pointer.dwell", "proxa.browser.safari", "proxa.dictation.insert.web", "proxa.canvas.objects"]
+                    "proxa.numbers.web", "proxa.pointer.dwell", "proxa.browser.safari", "proxa.dictation.insert.web", "proxa.canvas.objects",
+                    "proxa.page.read"]
     check(ExperimentalFlags.keys.count == Set(ExperimentalFlags.keys).count, "every experimental key appears once")
     // The legacy flow keys sit beside the table, not in it: they default ON and the experimental list stays all off.
     check(ExperimentalFlags.legacyKeys == ["proxa.legacy.canva", "proxa.legacy.editor", "proxa.legacy.lessons"], "the legacy flow keys")
@@ -48,6 +49,7 @@ private func checkExperimentalTable() {
     actingExpected.insert("proxa.browser.safari")
     actingExpected.insert("proxa.dictation.insert.web")
     actingExpected.insert("proxa.canvas.objects")
+    actingExpected.insert("proxa.page.read")
     check(acting == actingExpected, "keys that let Proxa act need a confirmation")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.parent == "proxa.agent.loop", "follow-up is a child of the agent")
     let wakeRisk = ExperimentalFlags.flag("proxa.wake.listen")?.risk ?? ""

@@ -14,6 +14,8 @@ enum DefaultCommand: Equatable, Sendable {
     /// "Next app", "mission control" and "desktop 3" (core/AppCycle.swift, MissionControl.swift, DesktopJump.swift).
     /// Not agent steps: native code reads the facts, core decides, and the guarded routes do the work.
     case cycleApp(AppCycle.Direction), missionControl(MissionControl.Kind), desktop(Int)
+    /// "Read this page" and its controls (core/PageText.swift). Only the first is an agent step.
+    case readPage(PageText.Voice)
 
     /// A plain sideways nudge matches the wheel step of "scroll up". A lot is four of them.
     static let plainPoints = 360
@@ -39,8 +41,9 @@ enum DefaultCommand: Equatable, Sendable {
     }
 
     /// The wheel movement for a scroll phrase, in pixels. Vertical is positive upwards and horizontal positive to
-    /// the left, as the existing "scroll up" wheel step has it. Nil for top and bottom: a wheel event cannot say
-    /// "all the way" without guessing the length of the page, so those are refused instead.
+    /// the left, as the existing "scroll up" wheel step has it. Nil for top and bottom: one wheel event cannot say
+    /// "all the way", so those are a bounded run of wheel events with the position read after each
+    /// (`ScrollEnd`, `wheelScrollToEdge`), not one move.
     static func wheel(_ kind: Scroll, windowHeight: Double) -> (horizontal: Int, vertical: Int)? {
         let page = Int(max(120, min(2000, windowHeight * 0.9)))
         switch kind {
@@ -61,7 +64,8 @@ enum DefaultCommand: Equatable, Sendable {
 
     enum Topic: String, CaseIterable, Sendable {
         case openAndSwitch = "Open and switch", windows = "Windows", click = "Click", scroll = "Scroll"
-        case zoom = "Zoom", search = "Search", dictation = "Dictation", guide = "Guide", meeting = "Meeting", stop = "Stop"
+        case zoom = "Zoom", search = "Search", reading = "Read a page", dictation = "Dictation", guide = "Guide"
+        case meeting = "Meeting", stop = "Stop"
     }
 
     struct Entry: Sendable {
@@ -70,6 +74,7 @@ enum DefaultCommand: Equatable, Sendable {
         let topic: Topic
         /// The one spelling the help list shows. Other spellings still parse.
         let listed: Bool
+        var isReading: Bool { topic == .reading }
         init(_ text: String, _ command: DefaultCommand, _ topic: Topic, listed: Bool = false) {
             self.text = text
             self.command = command
@@ -78,11 +83,23 @@ enum DefaultCommand: Equatable, Sendable {
         }
     }
 
-    static let fixed: [Entry] = [
+    private static let basic: [Entry] = [
         Entry("scroll to top", .scroll(.top), .scroll, listed: true),
         Entry("scroll to the top", .scroll(.top), .scroll),
         Entry("scroll to bottom", .scroll(.bottom), .scroll, listed: true),
         Entry("scroll to the bottom", .scroll(.bottom), .scroll),
+        Entry("go to the top", .scroll(.top), .scroll),
+        Entry("go to top", .scroll(.top), .scroll),
+        Entry("top of page", .scroll(.top), .scroll),
+        Entry("top of the page", .scroll(.top), .scroll),
+        Entry("scroll all the way up", .scroll(.top), .scroll),
+        Entry("scroll all the way to the top", .scroll(.top), .scroll),
+        Entry("go to the bottom", .scroll(.bottom), .scroll),
+        Entry("go to bottom", .scroll(.bottom), .scroll),
+        Entry("bottom of page", .scroll(.bottom), .scroll),
+        Entry("bottom of the page", .scroll(.bottom), .scroll),
+        Entry("scroll all the way down", .scroll(.bottom), .scroll),
+        Entry("scroll all the way to the bottom", .scroll(.bottom), .scroll),
         Entry("scroll left", .scroll(.left), .scroll, listed: true),
         Entry("scroll right", .scroll(.right), .scroll, listed: true),
         Entry("page up", .scroll(.pageUp), .scroll, listed: true),
@@ -98,6 +115,16 @@ enum DefaultCommand: Equatable, Sendable {
         Entry("exit full screen", .window(.exitFullScreen), .windows, listed: true),
         Entry("close window", .window(.close), .windows, listed: true)
     ]
+
+    private static func readingEntries() -> [Entry] {
+        var found = [Entry]()
+        for phrase in PageText.phrases {
+            found.append(Entry(phrase.text, .readPage(phrase.voice), .reading, listed: phrase.listed))
+        }
+        return found
+    }
+
+    static let fixed: [Entry] = basic + readingEntries()
 
     private static let helpPhrases = ["help", "what can i say", "show commands", "commands"]
 
@@ -124,10 +151,12 @@ enum DefaultCommand: Equatable, Sendable {
 
     /// `numbersShowing` is true only while the numbered overlay is on screen. A bare number, a number word and
     /// "number 14" mean something only then.
-    static func parse(_ raw: String, numbersShowing: Bool = false) -> DefaultCommand? {
+    /// `pageReading` is true only while `proxa.page.read` is on. Off, the reading phrases are not in the grammar at
+    /// all, so every one of them falls through exactly as it did before they existed.
+    static func parse(_ raw: String, numbersShowing: Bool = false, pageReading: Bool = false) -> DefaultCommand? {
         guard let words = normal(raw) else { return nil }
         if helpPhrases.contains(words) { return .help }
-        if let entry = fixed.first(where: { $0.text == words }) { return entry.command }
+        if let entry = fixed.first(where: { $0.text == words && (pageReading || !$0.isReading) }) { return entry.command }
         // Precedence, in this order: the fixed phrases, then the app, Mission Control and desktop phrases, then
         // the numbers grammar, then "switch to". "Desktop 3" starts with a word the numbers grammar never
         // reads, a bare "three" is only a number while the numbers show, and "click 3" is never a desktop.
@@ -138,6 +167,19 @@ enum DefaultCommand: Equatable, Sendable {
         let prefix = "switch to "
         guard words.hasPrefix(prefix), let name = appName(String(words.dropFirst(prefix.count))) else { return nil }
         return .switchTo(name)
+    }
+
+    /// The edge phrases that did not exist before "scroll to top" was made to work. Only these choose among several
+    /// scroll areas by the pointer; the older phrases keep the older rule.
+    static let edgeAliases: Set<String> = [
+        "go to the top", "go to top", "top of page", "top of the page", "scroll all the way up",
+        "scroll all the way to the top", "go to the bottom", "go to bottom", "bottom of page", "bottom of the page",
+        "scroll all the way down", "scroll all the way to the bottom"
+    ]
+
+    static func isEdgeAlias(_ raw: String) -> Bool {
+        guard let words = normal(raw) else { return false }
+        return edgeAliases.contains(words)
     }
 
     // MARK: Native steps
@@ -165,6 +207,7 @@ enum DefaultCommand: Equatable, Sendable {
             case .exitFullScreen: return (.fullScreen, ["exit"])
             case .close: return (.closeWindow, [])
             }
+        case .readPage(let voice): return voice == .read ? (.readPage, []) : nil
         case .help, .numbers, .cycleApp, .missionControl, .desktop: return nil
         }
     }
@@ -229,14 +272,18 @@ enum DefaultCommand: Equatable, Sendable {
     ]
 
     /// Every listed phrase, in the order of `Topic.allCases`, fixed ones first inside each topic.
-    static var catalogue: [Phrase] { catalogue(dwellOn: ExperimentalFlags.effective(GazeSettings.dwellKey)) }
+    static var catalogue: [Phrase] { catalogue(pageReading: false) }
+
+    static func catalogue(pageReading: Bool) -> [Phrase] {
+        catalogue(dwellOn: ExperimentalFlags.effective(GazeSettings.dwellKey), pageReading: pageReading)
+    }
 
     /// The pointer's own phrases (owner `.gaze`) are listed only while dwell is effectively on, because each
     /// listed phrase must work with every switch off. With it off the list is exactly what it was before.
-    static func catalogue(dwellOn: Bool) -> [Phrase] {
+    static func catalogue(dwellOn: Bool, pageReading: Bool = false) -> [Phrase] {
         var found = [Phrase]()
         for topic in Topic.allCases {
-            found += fixed.filter { $0.topic == topic && $0.listed }.map { Phrase(text: $0.text, owner: .fixed, topic: topic) }
+            found += fixed.filter { $0.topic == topic && $0.listed && (pageReading || !$0.isReading) }.map { Phrase(text: $0.text, owner: .fixed, topic: topic) }
             found += others.filter { $0.topic == topic && ($0.owner != .gaze || dwellOn) }
         }
         return found
@@ -248,9 +295,11 @@ enum DefaultCommand: Equatable, Sendable {
     }
 
     /// Whether the phrase's own grammar accepts it. The help list is only ever made of phrases that do.
-    static func parses(_ phrase: Phrase) -> Bool {
+    static func parses(_ phrase: Phrase) -> Bool { parses(phrase, pageReading: false) }
+
+    static func parses(_ phrase: Phrase, pageReading: Bool) -> Bool {
         switch phrase.owner {
-        case .fixed: return parse(phrase.text) != nil
+        case .fixed: return parse(phrase.text, pageReading: pageReading) != nil
         case .window: return AgentCommand.window(phrase.text) != nil
         case .direct: return DirectControl.parse(phrase.text) != nil
         case .pointer: return PointerCommand.parse(phrase.text) != nil
@@ -272,8 +321,9 @@ enum DefaultCommand: Equatable, Sendable {
     }
 
     /// Phrases per topic for the on-screen list.
-    static func lines(dwellOn: Bool = ExperimentalFlags.effective(GazeSettings.dwellKey)) -> [(title: String, text: String)] {
-        let all = catalogue(dwellOn: dwellOn).filter(parses)
+    static func lines(dwellOn: Bool = ExperimentalFlags.effective(GazeSettings.dwellKey),
+                      pageReading: Bool = false) -> [(title: String, text: String)] {
+        let all = catalogue(dwellOn: dwellOn, pageReading: pageReading).filter { parses($0, pageReading: pageReading) }
         return Topic.allCases.compactMap { topic in
             let phrases = all.filter { $0.topic == topic }.map(\.text)
             if !phrases.isEmpty { return (topic.rawValue, phrases.joined(separator: " · ")) }
@@ -282,8 +332,8 @@ enum DefaultCommand: Equatable, Sendable {
     }
 
     /// One short sentence for the result line and the announcement: the first phrase of each topic.
-    static func shortHelp() -> String {
-        let all = catalogue.filter(parses)
+    static func shortHelp(pageReading: Bool = false) -> String {
+        let all = catalogue(pageReading: pageReading).filter { parses($0, pageReading: pageReading) }
         let firsts = Topic.allCases.compactMap { topic in all.first(where: { $0.topic == topic })?.text }
         return "You can say: " + firsts.joined(separator: ", ") + "."
     }

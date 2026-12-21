@@ -823,7 +823,13 @@ enum AgentWide {
             // Each goes through core/AgentPointer.swift. Resize is always refused there with its reason.
             guard open, !refusedApp(s.bundle) else { return false }
             return AgentPointer.dispatchable(step, in: s, pack: pack, hold: nil, live: pointer)
-        case .pageZoom, .missionControl, .readPage, .lookupManual, .recallRoutine:
+        case .readPage:
+            // Reads the front Chrome page through its accessibility web area, read only. Chrome pages only.
+            return s.bundle.lowercased() == "com.google.chrome" && !refusedApp(s.bundle) && !live.secure
+        case .lookupManual:
+            // Read only help text from the app's own manual, never a private app and never at a secure field.
+            return !refusedApp(s.bundle) && !live.secure
+        case .pageZoom, .missionControl, .recallRoutine:
             // No guarded agent path exists for these, so the executor refuses them, key on or off.
             return false
         default:

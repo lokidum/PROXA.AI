@@ -89,7 +89,8 @@ enum AgentPrompt {
         }
         switch op {
         case .listApps, .minimise, .fullScreen, .closeWindow, .nextWindow, .missionControl,
-             .pageZoom, .revealInFinder, .readPage, .undo: return line()
+             .pageZoom, .revealInFinder, .undo: return line()
+        case .readPage: return line("", "reads the main text of the front Chrome page aloud, only when the goal asks to read the page or article")
         case .readSelection: return line("", "read aloud the text selected in the focused field")
         case .zoomWindow: return line("", "the window's green zoom button, not magnification")
         case .describeScreen: return line("", "says the window title and the names of the controls on the screen")
@@ -121,7 +122,7 @@ enum AgentPrompt {
         case .openFile: return line("\"/absolute/path\"")
         case .openURL: return line("\"https://host/path\"", "http or https only, opens in the browser, only an address the goal says")
         case .openResult: return line("2", "the result's number, first is 1")
-        case .lookupManual: return line("\"app\",\"topic\"")
+        case .lookupManual: return line("\"app\",\"topic\"", "look in the app's own manual, only an app and a task the goal names")
         case .recallRoutine: return line("\"name\"")
         case .ask: return line("\"Which Save button?\",[\"First\",\"Second\"]", "a short question, choices optional")
         case .wait: return line("3,5", "control id, seconds")
@@ -414,12 +415,14 @@ extension AgentPlan {
 
     /// Operations whose free-text arguments could otherwise come from screen text.
     static let groundedOps: Set<AgentStep.Op> = [.open, .quit, .hide, .switchTo, .findInApp, .findFile, .openFile,
-        .searchWeb, .openURL, .findOnPage, .type, .menu, .key, .lookupManual, .recallRoutine]
+        .searchWeb, .openURL, .findOnPage, .type, .menu, .key, .lookupManual, .recallRoutine, .readPage]
 
     /// Every word of each free-text argument must appear in the spoken goal.
     /// A menu title may instead match a current menu or Accessibility label.
     static func grounded(_ step: AgentStep, goal: String, snapshot: ScreenSnapshot) -> Bool {
         guard groundedOps.contains(step.op) else { return true }
+        // A planned read of the page is tied to the spoken goal: it must ask to read a page or an article.
+        if step.op == .readPage { return PageText.goalAsksToRead(goal) }
         let spoken = Set(words(goal))
         func covered(_ text: String) -> Bool {
             let parts = words(text)

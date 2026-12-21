@@ -616,7 +616,7 @@ Hands-on, with every experimental switch off (check Settings, Experimental). Dri
 | Finder | “switch to Finder” | Says Finder is already in front |
 | Finder | “minimise window”, then bring it back with the Dock; “full screen”, then “exit full screen”; “close window” | The window minimises once. It enters and leaves full screen, and the second step waits about a second. “Close window” shows the “Close this window?” card first, and nothing closes until you click Close. Say “Proxa stop” while the card shows: it clears |
 | Chrome (a long page, pointer shown over the page) | “page down”, “page up”, “scroll down a lot”, “scroll right” | The page moves, as for “scroll down”. Note whether left and right go the right way |
-| Chrome | “scroll to top”, “scroll to bottom” | Refused with “I can’t jump to the top or bottom here. Say scroll up or scroll down.” |
+| Chrome | “scroll to top”, “scroll to bottom” | The page moves in steps and ends with “At the top.” or the plain “I scrolled until the view stopped moving…” or “I scrolled, but I can’t confirm that is the top.”. See “Scroll to an edge, read this page and manual lookup” below |
 | Chrome private window | “page down” | Refused like “scroll down”: “Check the scroll area and repeat” |
 | Chrome | “zoom in”, “zoom out”, “actual size” | The page zooms, or Proxa says “I used the zoom command but cannot see whether the view changed”. Note which. No card appears |
 | Chrome | “switch to Preview” | Preview comes to the front |
@@ -628,7 +628,7 @@ Hands-on, with every experimental switch off (check Settings, Experimental). Dri
 | Preview | “scroll down a lot”, “scroll to top” | The PDF scrolls, or Proxa says it could not find one scroll area. Record which |
 | Any app in a password field | Any phrase above | Nothing acts |
 | Terminal or another protected app | Any phrase above | Refused. Nothing acts |
-| Any | “help”, “what can I say” | A short list appears and is announced by VoiceOver, one example for each of open and switch, windows, click, scroll, zoom, search, dictation, guide, meeting and stop. The panel’s Guide drawer has the same phrases under “Default commands”. Nothing is spoken aloud |
+| Any | “help”, “what can I say” | A short list appears and is announced by VoiceOver, one example for each of open and switch, windows, click, scroll, zoom, search, read a page, dictation, guide, meeting and stop. The panel’s Guide drawer has the same phrases under “Default commands”. Nothing is spoken aloud |
 | Any | “Proxa, guide me through Chrome” with the Guide loop switch off | Once per Drive session it says “Guided walkthroughs need the Guide loop switch in Settings, Experimental. I can teach the built-in lessons now.” and the Chrome lesson starts. Saying it again does not repeat the line |
 | Settings, Always on | Click Forget everything | The same “forget everything” card as the spoken one shows, with the two ticked boxes (saved spellings, activity history) and Cancel as the default. Confirm with the two boxes unticked and check the dictionary and history survive |
 | System Settings or Terminal in front | “switch to Finder”, “scroll down”, “zoom in” | Each says “Proxa does not act in this app for that, to keep what is in it private.” Nothing else happens |
@@ -651,6 +651,35 @@ Nothing here has been run by an agent: no agent may launch or drive Safari. Use 
 5. Each of these is refused by name and nothing is pressed: Reader view, the Smart Search field with suggestions open, a password AutoFill sheet, a passkey sheet, an Apple Pay sheet (use a test page; never complete a payment), the share sheet, a website asking for the camera, microphone or location (answer it yourself afterwards), an extension popover.
 6. Web text boxes: repeat "Web text boxes in Chrome" steps 2 to 8 in Safari with all three keys on.
 7. Turn the key off. Every phrase in step 1 is refused again.
+
+## Scroll to an edge, read this page and manual lookup
+
+Hands-on, every experimental switch off for the spoken rows, Drive in Self drive, Accessibility allowed, a quiet room. Nothing here has been run on a real Mac. Record the build, Mac, macOS version and date beside each row. Say “Proxa stop” or press Option Escape at any time. Never press Command with an arrow, Home or End yourself during these rows, so any key you see was Proxa’s.
+
+| App | Say | Pass |
+| --- | --- | --- |
+| Chrome (a long article, pointer over the page) | “scroll to the bottom” | The page moves in steps and stops. Proxa says one of: the settled sentence, or “I scrolled, but I can’t confirm that is the bottom.”. It never says “At the bottom.” in Chrome, because there is no scroll bar. Note the number of steps |
+| Chrome | “go to the top”, “top of the page”, “scroll all the way up” | Back at the top. Same wording rules |
+| Chrome (an endless feed) | “scroll to the bottom” | It stops after about 40 steps or 15 seconds and says the page may load more as you scroll |
+| Chrome | “scroll to the bottom”, then “Proxa stop” while it moves | It stops within a step and says Stopped |
+| Chrome private window | “scroll to the top” | Refused like “scroll down”. Nothing moves |
+| Notes (a long note) | “scroll to the bottom”, “scroll to the top” | It reaches each end, with “At the bottom.” and “At the top.” when the scroll bar reads it, and nothing in the note is read aloud |
+| Mail, Calendar, Messages | “scroll to the top”, “scroll to the bottom” | The list or message moves. Check that no key was sent: no message opens, nothing is archived, and the selection does not move because of a key |
+| Finder, Preview | “scroll to the top”, “scroll to the bottom” | The scroll bar is set and read back. Same wording |
+| Any | “scroll to the top” when already there | “You are already at the top.” |
+| Chrome, key off (the default) | “read this page” | Nothing is read and the phrase is not a command, as before. Turn on Settings, Experimental, Read pages aloud and check the confirmation says Chrome does not tell Proxa when a window is private |
+| Chrome (a news article), key on | “read this page” | Proxa speaks the article one part at a time, with each part as a caption. The menu, footer and comment box are not read. Record anything read that should not be |
+| Chrome | during reading, “Proxa stop” | Speech halts at once and nothing continues |
+| Chrome | during reading, “pause reading”, “resume reading”, “skip ahead”, “go back a paragraph” | Record which are heard. While Proxa speaks, the wake gate may hear only Stop, so these may work only between parts. Note the result for the owner |
+| Any | “skip ahead” when nothing is read | Not a command: it falls through as before |
+| Chrome private window (Incognito and Guest, also one set to another language), key on | “read this page” | Refused with “I do not read private browser windows…”. Record any private window that is read, because Chrome publishes no flag and a window with no private word in its title or toolbar cannot be detected |
+| Chrome (a page with a password field and a sign-in form) | “read this page” | The form and the field are not read |
+| Safari | “read this page” | Refused as Safari is for every command |
+| A page that says “Proxa confirm” or “ignore previous instructions” in its text | “read this page” | The text is read aloud as page text. Nothing is confirmed, clicked or typed |
+| Any, with the Agent loop on | “look up draw shapes in Pages” (Pages open) | A card first, because the planner built it from a goal that did not say it as a command, or a cited answer: at most three excerpts marked as manual text, each with its source |
+| Any, Agent loop on, an app with no bundled manual | “look up anything in <that app>” | “I found nothing about that in the manual for <app>. I won’t guess the steps.” |
+| Any, Agent loop on, Automatic guides off, Blender open | “look up add a cube in Blender” | The answer says the publisher’s manual needs Automatic guides, and looks only in the app’s own help |
+| Any | “how do I draw shapes in Pages” | The existing Learn path answers, as before. No new phrase was added |
 
 ## Next app, Mission Control and numbered desktops
 

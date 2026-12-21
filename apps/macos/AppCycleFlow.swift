@@ -166,6 +166,12 @@ import SwiftUI
         case .cycleApp(let direction): runCycle(direction)
         case .missionControl(let kind): runMission(kind)
         case .desktop(let number): runDesktop(number)
+        case .readPage(let voice) where voice != .read:
+            // Pause, resume, skip ahead and back a paragraph act on the reading in progress only. With nothing
+            // being read they are not claimed, so the words fall through exactly as they did before.
+            guard pageReader.active else { return false }
+            waitForDrive()
+            pageReader.apply(voice)
         default: return false
         }
         return true

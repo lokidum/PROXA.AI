@@ -137,6 +137,11 @@ extension RiskTier {
         switch step.op {
         case .read,.point,.hover,.describeScreen,.listApps,.wait,.ask,.done,.recallRoutine:
             return tier
+        case .readPage,.lookupManual:
+            // Read only: the page's own text through its web area, or help text from an app's manual. Nothing is
+            // dispatched into either, so a partial snapshot does not stop them. A planned lookup whose words the
+            // person did not say is still raised to a card by AgentPlan.reviewTier.
+            return tier
         case .findOnPage,.readSelection:
             // Read only: the snapshot's own labels, or the selected text of the one focused native field.
             // Nothing is dispatched, so a partial view or Mail does not need a card for it.
@@ -170,10 +175,10 @@ extension RiskTier {
         case .drag:
             // A slider moving along its own track is the one drag that can be undone by itself.
             return AgentPointer.sliderStep(step,in:snapshot) ? max(.reversible,tier) : .consequential
-        case .clear,.searchWeb,.lookupManual: return .consequential
+        case .clear,.searchWeb: return .consequential
         // Always a card: a list choice, a View menu or pack shortcut for zoom, and a link opened in the browser.
         case .choose,.zoom: return max(.consequential,tier)
-        case .readPage,.findFile: return tier
+        case .findFile: return tier
         default: break
         }
         return max(.reversible,tier)

@@ -72,11 +72,23 @@ enum AgentReach {
     }
 
     /// The scroll area a step without a control id means: the one focused scroll area, otherwise the one
-    /// native scroll area on screen. Two or none means no answer, so nothing is guessed.
-    static func scrollArea(in snapshot: ScreenSnapshot) -> Int? {
+    /// native scroll area on screen. Two or none means no answer, so nothing is guessed. That is the rule for every
+    /// scroll phrase and planned step that existed before the edge aliases.
+    ///
+    /// `edge` is true only for the edge aliases ("go to the top", "bottom of the page" and the rest, see
+    /// `DefaultCommand.edgeAliases`). They add one rule first: the scroll area under the real pointer wins when
+    /// exactly one smallest area holds it. Otherwise the same rule as above applies, and two areas with no focus
+    /// stay unanswered, so the caller says `ScrollEnd.askWhich`.
+    static func scrollArea(in snapshot: ScreenSnapshot, edge: Bool = false, pointer: CGPoint? = nil) -> Int? {
         let areas = snapshot.elements.indices.filter {
             let item = snapshot.elements[$0]
             return item.role == .scrollArea && item.enabled && item.source == .ax
+        }
+        if edge, areas.count > 1, let pointer {
+            let frames = areas.map { snapshot.elements[$0].frame }
+            if case .one(let pick) = ScrollEnd.choose(frames, pointer: pointer), frames[pick].contains(pointer) {
+                return areas[pick]
+            }
         }
         let focused = areas.filter { snapshot.elements[$0].focused }
         if focused.count == 1 { return focused[0] }
@@ -84,11 +96,12 @@ enum AgentReach {
     }
 
     /// A scroll step with its control id filled in, or nil. A step that already has one is returned as it is.
-    static func bindScroll(_ step: AgentStep, in snapshot: ScreenSnapshot) -> AgentStep? {
+    static func bindScroll(_ step: AgentStep, in snapshot: ScreenSnapshot, edge: Bool = false,
+                           pointer: CGPoint? = nil) -> AgentStep? {
         guard step.op == .scroll else { return nil }
         if step.target != nil { return step }
         guard step.arguments.count == 2, step.generation == snapshot.generation,
-              let index = scrollArea(in: snapshot) else { return nil }
+              let index = scrollArea(in: snapshot, edge: edge, pointer: pointer) else { return nil }
         var tuple: [Any] = [step.generation.uuidString, step.op.rawValue, index]
         for argument in step.arguments {
             switch argument {

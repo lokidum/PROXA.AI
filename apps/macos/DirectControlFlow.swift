@@ -261,6 +261,127 @@ extension ScreenBinding {
         if horizontal == 0 { observeAction(observation) }
     }
 
+    /// "Scroll to the top" and "scroll to the bottom" for a web page or an app Proxa does not read. The same gates
+    /// as the one wheel step, then a bounded run of wheel events, one at a time, with the position read after each and
+    /// the run ended by core/ScrollEnd.swift. A scroll bar is never written. Stop ends it between events, and so does
+    /// a control under the pointer that a wheel could change, or a different scroll area or tab. It never sends a key.
+    func wheelScrollToEdge(_ edge:ScrollEnd.Edge,origin:AppIdentity) {
+        desktop.cancel()
+        guard canDirect(origin) else { finish(AXIsProcessTrusted() ? "Check the front app" : "Allow Accessibility in Settings"); return }
+        if case .refuse(let line) = ScrollEnd.route(bundle:origin.bundle,secureInput:IsSecureEventInputEnabled()) { finish(line); return }
+        guard speechScreen?.matchesPointer(pointerPoint,visible:model.pointerVisible) == true else {
+            finish("Pointer changed. Please repeat")
+            return
+        }
+        guard speechTargets?.scroll != nil else { finish("Check the scroll area and repeat"); return }
+        let app = AXUIElementCreateApplication(origin.pid)
+        guard let window = ControlLookup.window(app), let rect = ControlLookup.frame(window),
+              let top = NSScreen.screens.first?.frame.maxY else { finish("Choose a window"); return }
+        guard let screen = speechScreen, rect.integral == screen.window.bounds.integral else {
+            finish("Window changed. Please repeat")
+            return
+        }
+        let location = screen.scrollLocation
+        let point = CGPoint(x:location.x,y:top-location.y)
+        guard !(rail.isVisible && rail.frame.contains(point)), !(panel.isVisible && panel.frame.contains(point)),
+              let hit = ControlLookup.hit(location,app:app,window:window,allowWindow:true),
+              let plan = pointerDriver.prepare(start:point,end:nil,pid:origin.pid,source:.spoken(speechTargets?.scroll)),
+              plan.matches(origin,binding:speechScreen,hit:hit) else {
+            pointerDriver.cancel()
+            finish("Choose a visible scroll area")
+            return
+        }
+        pointerDriver.cancel()
+        let chrome = origin.bundle == "com.google.Chrome"
+        // The scroll area or web area the run began in. A run that cannot name one does not start.
+        func ax(_ element:AXUIElement,_ key:String) -> CFTypeRef? {
+            var value:CFTypeRef?
+            AXUIElementSetMessagingTimeout(element,0.025)
+            return AXUIElementCopyAttributeValue(element,key as CFString,&value) == .success ? value : nil
+        }
+        /// The roles from an element up to the first scroll area or web area, and that area if there was one.
+        func chain(_ element:AXUIElement) -> (roles:[String],area:AXUIElement?) {
+            var roles = [String]()
+            var current = element
+            for _ in 0..<24 {
+                let role = ax(current,"AXRole") as? String ?? ""
+                roles.append(role)
+                if role == "AXScrollArea" || role == "AXWebArea" { return (roles,current) }
+                guard let parent = ax(current,"AXParent"), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+                current = parent as! AXUIElement
+            }
+            return (roles,nil)
+        }
+        guard let original = chain(hit).area else { pointerDriver.cancel(); finish("Choose a visible scroll area"); return }
+        // Listed apps (Notes, Mail, Calendar, Reminders, Messages) are scrolled by wheel only: Proxa never writes
+        // their scroll bars. The bar is read, not set, to know where the view is.
+        let observation = chrome ? nil : DriveObservation.capture(origin:origin,id:speechWindowID,window:window,hit:hit,
+                                                                  point:location,down:edge == .bottom)
+        present(.working)
+        agentWork?.cancel()
+        agentWork = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.agentWork = nil } }
+            let started = ContinuousClock.now
+            var stamp:String?
+            var tabChanged = false
+            /// Everything that must still hold before each event and each read. Any change ends the run quietly.
+            @MainActor func steady() -> Bool {
+                guard !Task.isCancelled, !tabChanged, self.canDirect(origin), !IsSecureEventInputEnabled(),
+                      let current = ControlLookup.window(app), CFEqual(current,window),
+                      let frame = ControlLookup.frame(current), frame.integral == screen.window.bounds.integral,
+                      !(self.rail.isVisible && self.rail.frame.contains(point)),
+                      !(self.panel.isVisible && self.panel.frame.contains(point)),
+                      let under = ControlLookup.hit(location,app:app,window:current,allowWindow:true) else { return false }
+                // The element under the pointer must still be plain content of the same scroll area or web area.
+                let now = chain(under)
+                let inside = now.area.map { CFEqual($0,original) } ?? false
+                return ScrollEnd.wheelMayContinue(roles:now.roles,web:chrome,insideOriginal:inside)
+            }
+            @MainActor func read() async -> ScrollEnd.Reading {
+                if chrome {
+                    let found = await BrowserManual.readPage(pid:origin.pid,chromeOnly:true) { try BrowserManual.viewFingerprint($0) }
+                    guard let seen = found.flatMap({ $0 }) else { return .none }
+                    if let first = stamp, first != seen.address { tabChanged = true } else { stamp = seen.address }
+                    return .view(seen.print)
+                }
+                if let observation, case .scroll(let value)? = await observation.read() { return .bar(value) }
+                return .none
+            }
+            @MainActor func end(_ outcome:ScrollEnd.Outcome) {
+                guard !Task.isCancelled, self.model.continuous else { return }
+                // A change of window, pointer or tab ends the run with fixed wording and never claims an edge.
+                let line = outcome == .cancelled ? "Window changed. Scrolling stopped" : ScrollEnd.say(outcome,edge)
+                self.report(line)
+                self.finish(line,outcome:outcome.confirmed ? .verified : .notice)
+            }
+            var run = ScrollEnd.Run(edge:edge)
+            let first = await read()
+            /// Any change of window, pointer, tab or control, and Stop, end the run through the same state object
+            /// that the tests drive, so that it asks for nothing more.
+            @MainActor func halt() {
+                run.cancel()
+                if case .done(let outcome) = run.after(.none,elapsed:0) { end(outcome) }
+            }
+            guard steady() else { return halt() }
+            var step = run.start(first)
+            while case .again = step {
+                guard steady(), let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
+                                                    wheel1:Int32(edge.wheel),wheel2:0,wheel3:0) else { return halt() }
+                event.location = location
+                event.flags = []
+                event.postToPid(origin.pid)
+                do { try await Task.sleep(for:.milliseconds(140)) } catch { run.cancel(); return }
+                let elapsed = started.duration(to:.now)
+                let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+                let reading = await read()
+                guard steady() else { return halt() }
+                step = run.after(reading,elapsed:seconds)
+            }
+            if case .done(let outcome) = step { end(outcome) }
+        }
+    }
+
     func requestVisibleButton(_ label:String,origin:AppIdentity,screen:ScreenBinding) {
         guard canDirect(origin) else { finish("Check the front window and Accessibility access"); return }
         guard let onset = guideOnset else { finish("Focus the control and repeat"); return }

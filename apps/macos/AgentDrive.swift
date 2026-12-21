@@ -10,10 +10,13 @@ import AppKit
 
     func handleAgentCommand(_ command:String) -> Bool {
         // "Show numbers" and "click 14" for the front window of another app (core/NumberOverlay.swift).
-        if case .numbers(let spoken)? = DefaultCommand.parse(command,numbersShowing:numberOverlay.live) {
+        let pageRead = ExperimentalFlags.effective(PageText.key)
+        // With the key off nothing may go on being read, even if the switch was turned off a moment ago.
+        if !pageRead, pageReader.active { pageReader.stop() }
+        if case .numbers(let spoken)? = DefaultCommand.parse(command,numbersShowing:numberOverlay.live,pageReading:pageRead) {
             return handleNumbers(spoken,clean:NumberOverlay.isClean(command))
         }
-        if let found = DefaultCommand.parse(command), handleSpaceCommand(found) { return true }
+        if let found = DefaultCommand.parse(command,pageReading:pageRead), handleSpaceCommand(found) { return true }
         var request = AgentCommand.window(command)
         var source = AgentStepSource.person
         var fixed:DefaultCommand?
@@ -34,7 +37,7 @@ import AppKit
         case nil: break
         }
         // The fixed default commands. Exact phrases only, and the executor refuses any step they do not mean.
-        if request == nil, let found = DefaultCommand.parse(command) {
+        if request == nil, let found = DefaultCommand.parse(command,pageReading:pageRead) {
             if found == .help {
                 showDefaultHelp()
                 return true
@@ -102,6 +105,11 @@ import AppKit
             canvaFollowUp = nil
             clearResults()
             waitForDrive()
+            if kind == .top || kind == .bottom {
+                // A bounded run of wheel events with the position read after each (core/ScrollEnd.swift).
+                wheelScrollToEdge(kind == .top ? .top : .bottom,origin:origin)
+                return true
+            }
             let height = Double(speechScreen?.window.bounds.height ?? 0)
             guard let move = DefaultCommand.wheel(kind,windowHeight:height) else {
                 spokenCue(DefaultCommand.noTopBottom)
@@ -186,8 +194,15 @@ import AppKit
             }
             if request.0 == .scroll, fixed != nil {
                 // The one focused or only native scroll area, or nothing. Web pages have none to bind.
-                guard let bound = AgentReach.bindScroll(step,in:snapshot) else {
-                    return self.spokenCue(DefaultCommand.noScrollArea)
+                // The edge aliases alone also use the real pointer to pick among several areas (core/AgentReach.swift).
+                let edge = DefaultCommand.isEdgeAlias(command)
+                var tip:CGPoint?
+                if edge, self.model.pointerVisible, let top = NSScreen.screens.first?.frame.maxY {
+                    tip = CGPoint(x:self.pointerPoint.x,y:top-self.pointerPoint.y)
+                }
+                guard let bound = AgentReach.bindScroll(step,in:snapshot,edge:edge,pointer:tip) else {
+                    let several = snapshot.elements.filter { $0.role == .scrollArea && $0.source == .ax }.count > 1
+                    return self.spokenCue(edge && several ? ScrollEnd.askWhich : DefaultCommand.noScrollArea)
                 }
                 step = bound
             }
@@ -200,7 +215,11 @@ import AppKit
             guard valid(), outcome != .cancelled else { return }
             var said = outcome.message
             if outcome == .refused, let why = self.agentExecutor.refusal { said = why }
-            if fixed != nil || pointerFixed { self.spokenCue(said) } else { self.bubble.showRetryCue(said) }
+            if case .readPage? = fixed, case .verified = outcome {
+                // The page is being spoken and captioned. Announce only the fixed intro: no start of the text, and no
+                // bubble that would replace the caption.
+                self.report(PageText.introOnly(said))
+            } else if fixed != nil || pointerFixed { self.spokenCue(said) } else { self.bubble.showRetryCue(said) }
         }
         return true
     }
@@ -215,8 +234,9 @@ import AppKit
     /// and announced, not spoken aloud, because Drive keeps the microphone open and must not hear itself.
     private func showDefaultHelp() {
         waitForDrive()
-        bubble.showRetryCue(DefaultCommand.shortHelp(),duration:.seconds(10))
-        report(DefaultCommand.shortHelp())
+        let help = DefaultCommand.shortHelp(pageReading:ExperimentalFlags.effective(PageText.key))
+        bubble.showRetryCue(help,duration:.seconds(10))
+        report(help)
     }
 
     #if DEBUG

@@ -82,6 +82,10 @@ private let recordedRefusedPhrases: [String] = [
 private let recordedUntouchedPhrases: [String] = [
     "mission control", "desktop 3", "help", "what can i say", "hide numbers", "next numbers",
     "draft a reply to sam", "find the manual", "read this aloud please",
+    // Not in main's grammar at all, so untouched there. They stay untouched here while proxa.page.read is off.
+    "read this page", "read the page", "read page", "read this article", "read the article", "read article",
+    "skip ahead", "skip paragraph", "next paragraph", "go back a paragraph", "previous paragraph", "pause reading",
+    "resume reading", "continue reading",
 ]
 
 private func checkSafariGolden() {
@@ -90,10 +94,15 @@ private func checkSafariGolden() {
         let result: SafariWeb.Spoken = SafariWeb.spoken(phrase, enabled: false)
         check(result == .refused(recordedRefusal), "recorded: key off refuses " + phrase)
     }
-    // Every phrase in today's table, which may have grown, is refused the same way.
+    // Every phrase in today's table, which may have grown. The reading phrases are not in the grammar while
+    // proxa.page.read is off, so they fall through exactly as on main (untouched); the rest are refused.
     for entry in DefaultCommand.fixed {
         let result: SafariWeb.Spoken = SafariWeb.spoken(entry.text, enabled: false)
-        check(result == .refused(recordedRefusal), "key off refuses " + entry.text)
+        if entry.isReading {
+            check(result == .untouched, "key off, reading phrase falls through as on main: " + entry.text)
+        } else {
+            check(result == .refused(recordedRefusal), "key off refuses " + entry.text)
+        }
     }
     for phrase in recordedRefusedPhrases {
         let result: SafariWeb.Spoken = SafariWeb.spoken(phrase, enabled: false)
