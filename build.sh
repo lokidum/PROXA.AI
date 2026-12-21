@@ -72,10 +72,9 @@ mkdir -p "$app/Contents/MacOS"
 export MACOSX_DEPLOYMENT_TARGET=14.0
 flags=()
 if [[ "${PROXA_AGENT_DEBUG:-0}" == 1 ]]; then flags=(-D DEBUG); fi
-# swiftc ignores MACOSX_DEPLOYMENT_TARGET, so the default binary records the build Mac's own macOS as
-# its minimum. A release names the floor explicitly so the binary, LSMinimumSystemVersion and docs agree.
-target=()
-if [[ "$release" == 1 ]]; then target=(-target "$(uname -m)-apple-macos14.0"); fi
+# swiftc ignores MACOSX_DEPLOYMENT_TARGET and would record the build Mac's own macOS as the minimum,
+# so every build names the floor explicitly. The binary, LSMinimumSystemVersion and docs then agree.
+target=(-target "$(uname -m)-apple-macos14.0")
 swiftc ${flags[@]+"${flags[@]}"} ${target[@]+"${target[@]}"} -j 4 -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift apps/macos/DesignSystem/*.swift -o "$app/Contents/MacOS/Proxa"
 mkdir -p "$app/Contents/Resources"
 work=$(mktemp -d)

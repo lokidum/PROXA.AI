@@ -325,7 +325,7 @@ Commits on this branch: injection check and stop matrix `1c085ad`, log hygiene `
 - [x] `./test.sh` passes with the new checks. Done, run on this branch on 21 December 2026.
 - [x] Signed build verifies and starts. Done, `./build.sh` to a fresh path, `codesign --verify --strict`, `Proxa --smoke`. Ad hoc signature only.
 - [x] Dependency and model record generated from the tree. Done, `docs/SBOM.md`. Regenerate with `tools/sbom.sh > docs/SBOM.md`; `tools/sbom.sh --check` detects drift and has been the last line of `test.sh` since the unattended build session (below).
-- [ ] Default build records the build Mac's macOS as its minimum. `build.sh` exports `MACOSX_DEPLOYMENT_TARGET=14.0` but `swiftc` ignores it (`vtool -show-build` printed `minos 27.2`). The release path passes `-target` explicitly; the default path was left unchanged. Decide whether the default build should too (`docs/Build.md`, "Release build").
+- [x] Every build now names the macOS 14.0 floor. `swiftc` ignored `MACOSX_DEPLOYMENT_TARGET`, so earlier builds recorded the build Mac's own macOS (27.2) and could not start on an older Mac. `build.sh` now passes `-target` on every build, and `vtool -show-build` on a default build reads `minos 14.0`. Not yet started on a Mac running macOS 14.
 - [ ] CI green on the exact revision. Not run: the branch is not pushed. CI needs no change, the new checks run through `test.sh`, and none needs Ollama, a microphone or Accessibility.
 - [ ] Reproducible build and a pinned CI action. Open (`docs/Security.md` section 4.5).
 - [ ] Update `docs/Build.md` and the build number for this branch when it merges. Not done here.
