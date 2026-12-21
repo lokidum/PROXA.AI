@@ -6,7 +6,7 @@
 
 ## The short version
 
-Proxa has no account, no server of its own, no analytics and no crash reporting that sends anything. A search of the Swift source and build scripts found no analytics, telemetry, upload or tracking code. One optional switch, off by default, saves crash and hang reports on this Mac only (see "Crash and hang reports" below). Speech recognition is on the Mac. The network calls the code makes are to a local Ollama model on your own Mac (127.0.0.1), a web request for a fixed public manual page when you ask for a manual lesson, and, only if you turn on the optional Claude planner and add your own key, one request to Anthropic each time you click Send on a preview (see "The optional Claude feature" below). The Claude planner is off by default.
+Proxa has no account, no server of its own, no analytics and no crash reporting that sends anything. A search of the Swift source and build scripts found no analytics, telemetry, upload or tracking code. One optional switch, off by default, saves crash and hang reports on this Mac only (see "Crash and hang reports" below). Speech recognition is on the Mac. The network calls the code makes are to a local Ollama model on your own Mac (127.0.0.1), a web request for a fixed public manual page when you ask for a manual lesson, and, only if you turn on the optional Claude planner and add your own key, one request to Anthropic each time you click Send on a preview (see "The optional Claude feature" below). The Claude planner is off by default. Proxa also asks GitHub for its latest version number, at most once a day, and downloads an update only when you click Install (see "Update checks" below). You can turn the automatic check off.
 
 macOS itself may send its own diagnostics and crash reports under your system settings. Proxa does not control that and nobody has reviewed it.
 
@@ -77,6 +77,7 @@ Settings has a Diagnostics switch, "Save crash and hang reports", with the text 
 3. Links Proxa opens in Chrome on your request (a Google search, a Canva page). Google and Canva then apply their own policies. Do not include private information in a search.
 4. Links that open System Settings.
 5. Optional: an HTTPS POST to `api.anthropic.com` for the Claude planner, described below. Off by default.
+6. Update checks: an HTTPS GET to `api.github.com` for the latest version number, and, only after you click Install, the signed manifest and the download from `github.com` (redirected to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`). The notarisation and Gatekeeper checks on the download may make macOS contact Apple. Described below. The automatic check is on by default and can be turned off.
 
 ## The optional Claude feature
 
@@ -90,6 +91,16 @@ The Claude planner is in this build (`core/CloudGate.swift`, `core/CloudRequest.
 - **What masking does not catch.** It matches patterns, not meaning. A name, address, health detail, amount or any other free text in your goal or a label is sent as written, as are the names of the front app, window and files. Short numbers, numbers written as words, and keys in unusual shapes can pass. Read the card.
 - **Network behaviour.** One attempt, a 12 second limit, no retry. The request ignores system proxies. The User-Agent is the fixed word "Proxa". Anthropic also sees your IP address, as any web request does. If the model you named cannot answer, the service may answer with a different Claude model, and the card says so.
 - **After it leaves.** Anthropic then handles the request under its own terms and retention, which Proxa cannot change. Proxa logs nothing from the reply, and the reply can only propose one step from Proxa's fixed list, which still goes through the usual checks and review cards.
+
+## Update checks
+
+- **What the check sends.** One anonymous HTTPS GET to `api.github.com` asking for the latest Proxa release. It carries no account, cookie, key, identifier, setting or usage data, and the only identifying header is the fixed User-Agent `Proxa-Updater`. It does not say which version you have. GitHub sees your IP address and the time, like any download, and handles that under its own terms. With "Include beta releases" on, the request asks for the release list instead of the latest release, so GitHub can tell from the request that a beta list was requested; it is otherwise the same kind of request.
+- **When.** At most once a day, automatically, and never while a meeting, a capture or an agent task is running, and never on a connection macOS marks as expensive or low data. "Check for Updates…" in the menu bar and "Check now" in Settings check on request.
+- **Downloading.** Nothing downloads until you click Install. The download comes from GitHub only, goes into a private temporary folder, is checked and is deleted after installing or on any failure or Stop. Proxa keeps the previous version beside the new one as one hidden rollback copy (`.Proxa-previous.noindex`). Folders left by a crash are checked and cleaned up at the next launch, on this Mac only.
+- **Release notes** are shown as plain text, labelled as coming from the release page and not checked by Proxa, are kept out of screen captures, and are never passed to a model, the agent, the cloud planner or a log.
+- **Apple.** After you click Install, the notarisation and Gatekeeper checks on the downloaded update (the `notarized` requirement and `spctl`) are made by macOS and may contact Apple to look up the update's notarisation ticket or revocation status. Apple then sees your IP address and which notarised build is checked, under its own terms. Proxa sends Apple nothing itself.
+- **Stored.** Only the date of the last check (`proxa.updates.lastCheck`), the version you chose to skip (`proxa.updates.skipped`) and your two switches (`proxa.updates.auto`, `proxa.updates.beta`), in Proxa's preferences on this Mac.
+- **How to turn it off.** Settings, Updates, switch off "Check for updates automatically". Proxa then contacts GitHub only when you choose "Check for Updates…" or "Check now". Nobody has watched this traffic on the wire yet; this is a reading of the code.
 
 ## Children, sharing and law
 

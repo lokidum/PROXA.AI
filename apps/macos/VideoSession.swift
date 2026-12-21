@@ -429,7 +429,10 @@ import UniformTypeIdentifiers
         guard !jobs.isEmpty else { return .terminateNow }
         Task { @MainActor in
             for job in jobs { await job.value }
-            sender.reply(toApplicationShouldTerminate:true)
+            let proceed = true
+            sender.reply(toApplicationShouldTerminate:proceed)
+            // A deferred quit answered with cancel must undo a pending update swap.
+            UpdateController.shared.quitAnswered(proceed)
         }
         return .terminateLater
     }

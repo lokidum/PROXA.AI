@@ -20,6 +20,13 @@
 #                           DMG, and run spctl on both. Contacts Apple's notary service.
 #   PROXA_DMG               Where to write the DMG. Default: the bundle path with .dmg in place of .app.
 #                           An existing file is never overwritten. Ignored without PROXA_NOTARY_PROFILE.
+#   PROXA_UPDATE_PUBLIC_KEY The update signing public key that tools/update-key.sh printed: 44 characters
+#                           of base64 for 32 bytes. Written to Info.plist as ProxaUpdateKey. Without it the
+#                           app can check for updates but never installs one. A public key, not a secret.
+#   PROXA_CHANNEL           stable (default) or beta, sealed as ProxaChannel. beta needs a prerelease
+#                           CFBundleShortVersionString such as 0.121.0-beta.1, stable needs a plain one.
+# The release path also writes the signing certificate's Team ID to Info.plist as ProxaTeamID; the updater
+# installs only when the running app's own signature satisfies the Developer ID requirement for that team.
 # See docs/Build.md, "Release build".
 set -eu
 cd "$(dirname "$0")"
@@ -46,6 +53,31 @@ fi
 if [[ -n "$notary_profile" && "$release" != 1 ]]; then
     echo "PROXA_NOTARY_PROFILE needs PROXA_SIGN_IDENTITY set to a Developer ID Application certificate (developer-id or its SHA-1). Nothing was built." >&2
     exit 2
+fi
+update_key=${PROXA_UPDATE_PUBLIC_KEY-}
+if [[ -n "$update_key" ]]; then
+    if [[ ! "$update_key" =~ ^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$ ]] || [[ "$(printf '%s' "$update_key" | base64 -D 2>/dev/null | wc -c | tr -d ' ')" != 32 ]]; then
+        echo "PROXA_UPDATE_PUBLIC_KEY must be the 44 character public key that tools/update-key.sh printed. Nothing was built." >&2
+        exit 2
+    fi
+fi
+channel=${PROXA_CHANNEL:-stable}
+short_version=$(plutil -extract CFBundleShortVersionString raw -o - apps/macos/Info.plist)
+if [[ "$channel" != stable && "$channel" != beta ]]; then
+    echo "PROXA_CHANNEL must be stable or beta. Nothing was built." >&2
+    exit 2
+fi
+if [[ "$channel" == beta && "$short_version" != *-* ]] || [[ "$channel" == stable && "$short_version" == *-* ]]; then
+    echo "PROXA_CHANNEL=$channel does not match version $short_version: a beta has a prerelease such as -beta.1, a stable release has none. Nothing was built." >&2
+    exit 2
+fi
+team_id=""
+if [[ "$release" == 1 ]]; then
+    team_id=$(grep -Fi -- "$identity" <<< "$found" | sed -n 's/.*(\([A-Z0-9]\{10\}\))".*/\1/p' | head -n 1)
+    if [[ ! "$team_id" =~ ^[A-Z0-9]{10}$ ]]; then
+        echo "Could not read the Team ID from the Developer ID certificate's name. Nothing was built." >&2
+        exit 2
+    fi
 fi
 dmg=""
 if [[ -n "$notary_profile" ]]; then
@@ -94,6 +126,14 @@ cp ThirdPartyNotices.txt "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/packs"
 cp packs/writing.json "$app/Contents/Resources/packs/"
 cp apps/macos/Info.plist "$app/Contents/"
+# Sealed by the signature that follows: the update channel, the pinned update key and the expected team.
+/usr/libexec/PlistBuddy -c "Add :ProxaChannel string $channel" "$app/Contents/Info.plist"
+if [[ -n "$update_key" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :ProxaUpdateKey string $update_key" "$app/Contents/Info.plist"
+fi
+if [[ -n "$team_id" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :ProxaTeamID string $team_id" "$app/Contents/Info.plist"
+fi
 # Release path only. Signs every nested Mach-O file and nested bundle first, deepest first, then the
 # bundle, each with the hardened runtime, a secure timestamp and the entitlements file.
 release_sign() {

@@ -1,2 +1,9 @@
 build.nosync/
 .DS_Store
+# Signing keys never belong in the repository (tools/update-key.sh keeps the update key offline).
+*.key
+*.pem
+*.p8
+*.p12
+*.ed25519
+proxa-update-key*

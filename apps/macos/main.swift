@@ -657,14 +657,27 @@ final class Strip: NSPanel {
         item.button?.image = WaveMark.menuImage()
         item.button?.toolTip = "Proxa"
         let menu = NSMenu()
-        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Voice setup",#selector(showVoiceSetup)),("Live captions",#selector(openCaptions)),("Commands and draft",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Settings…",#selector(openSettings)),("About Proxa",#selector(showAbout)),("Quit Proxa",#selector(quit))] {
+        for (title,action) in [("Proxa Drive",#selector(openDrive)),("Voice setup",#selector(showVoiceSetup)),("Live captions",#selector(openCaptions)),("Commands and draft",#selector(show)),("Running apps",#selector(openRunningApps)),("Scan running apps",#selector(scanRunningApps)),("Scan panels",#selector(openScan)),("Scan window controls",#selector(openWindowScan)),("Show draft",#selector(showDraft)),("Read image",#selector(chooseImage)),("Stop",#selector(stop)),("Commands",#selector(help)),("Settings…",#selector(openSettings)),("Check for Updates…",#selector(checkForUpdates)),("About Proxa",#selector(showAbout)),("Quit Proxa",#selector(quit))] {
             menu.addItem(withTitle:title,action:action,keyEquivalent:"").target = self
         }
         #if DEBUG
         // The older clip studio is for development builds only.
-        menu.insertItem(withTitle:"Legacy clip studio",action:#selector(openVideo),keyEquivalent:"",at:menu.numberOfItems-5).target = self
+        menu.insertItem(withTitle:"Legacy clip studio",action:#selector(openVideo),keyEquivalent:"",at:menu.numberOfItems-6).target = self
         #endif
         item.menu = menu
+        UpdateController.shared.activity = { [weak self] in
+            guard let self else { return (false, false, false) }
+            let capture = self.voice.active || self.video.capture != nil || self.subtitles.phase != .off
+            return (self.meeting != nil, capture, self.agentWork != nil)
+        }
+        UpdateController.shared.exporting = { [weak self] in
+            guard let self else { return false }
+            return self.video.exporting || !self.video.draining.isEmpty
+        }
+        // An export still draining means applicationShouldTerminate answered terminateLater, not cancel.
+        UpdateController.shared.quitPending = { [weak self] in !(self?.video.draining.isEmpty ?? true) }
+        // Never in a smoke or check launch: those make no network request.
+        if !diagnosticLaunch { UpdateController.shared.startSchedule() }
         setupPanels()
         desktop.insertionBounds = { [weak self] bounds, pid in
             guard let self, self.front == pid else { return }
@@ -732,6 +745,9 @@ final class Strip: NSPanel {
             checkBubbleState()
             checkVoiceSetup()
             checkPermissionRecovery()
+            // The updater is wired but idle: a smoke launch makes no network request.
+            precondition(item.menu?.item(withTitle:"Check for Updates…") != nil)
+            precondition(UpdateController.shared.state == .idle && !UpdateController.shared.engine.busy)
             present(.idle)
             precondition(rail.isVisible && rail.frame.height == 70 && !panel.isVisible)
             logo()
@@ -1211,7 +1227,8 @@ final class Strip: NSPanel {
         if recordStop { note(.stopped) }
     }
     @objc func clear() { interrupt("Ready") }
-    @objc func stop() { presence.stopPressed(); interrupt("Stopped") }
+    @objc func stop() { presence.stopPressed(); UpdateController.shared.stop(); interrupt("Stopped") }
+    @objc func checkForUpdates() { UpdateController.shared.checkNow() }
     func routeVoiceFinal(_ text:String) {
         if ContextSearch.transferDestination(text) == nil { clearSearchOffer() }
         if Command.parse(text) == .stop { stop(); return }

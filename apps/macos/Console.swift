@@ -446,6 +446,7 @@ struct Console: View {
                 VStack(spacing:10) {
                     DrivePreference()
                     AppearanceSettings()
+                    UpdateSettings()
                     HStack {
                         Label(model.engineName,systemImage:"waveform").font(.headline)
                         Spacer()

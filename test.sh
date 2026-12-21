@@ -50,6 +50,23 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core
 build.nosync/wake-listener-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/LoopbackHTTP.swift apps/macos/Planner.swift apps/macos/ClaudePlanner.swift tools/CloudPlannerCheck.swift -o build.nosync/cloud-planner-check
 build.nosync/cloud-planner-check
+# The updater engine with a fake network, disk image and inspector over real temporary files. No network.
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/Updater.swift tools/UpdateSigner.swift tools/UpdaterCheck.swift -o build.nosync/updater-check
+build.nosync/updater-check
+# The owner's key scripts: instructions only, and refusals before anything is built or generated.
+tools/update-key.sh >/dev/null
+if tools/update-key.sh generate relative/key >/dev/null 2>&1; then echo "update-key.sh accepted a relative path" >&2; exit 1; fi
+if tools/update-key.sh generate "$PWD/build.nosync/key" >/dev/null 2>&1; then echo "update-key.sh accepted a path inside the repository" >&2; exit 1; fi
+if tools/update-sign.sh >/dev/null 2>&1; then echo "update-sign.sh ran without arguments" >&2; exit 1; fi
+if tools/update-sign.sh relative/key x.dmg 1.2.0 4 >/dev/null 2>&1; then echo "update-sign.sh accepted a relative key path" >&2; exit 1; fi
+if tools/update-sign.sh "$PWD/build.nosync/key" x.dmg 1.2.0 4 >/dev/null 2>&1; then echo "update-sign.sh accepted a key inside the repository" >&2; exit 1; fi
+if out=$(tools/update-sign.sh "$PWD/build.nosync/key" x.dmg 1.2.0 4 2>&1); then :; fi
+case "$out" in *"inside the repository"*) ;; *) echo "update-sign.sh did not name the repository refusal" >&2; exit 1 ;; esac
+if out=$(EXPECTED_PUBLIC_KEY=short tools/update-sign.sh "${TMPDIR:-/tmp}/proxa-no-such-key" x.dmg 1.2.0 4 2>&1); then
+    echo "update-sign.sh accepted a malformed EXPECTED_PUBLIC_KEY" >&2; exit 1
+fi
+case "$out" in *"EXPECTED_PUBLIC_KEY"*) ;; *) echo "update-sign.sh did not check EXPECTED_PUBLIC_KEY first" >&2; exit 1 ;; esac
+echo "Update key scripts: instructions printed, relative and in-repository key paths refused by both scripts, malformed EXPECTED_PUBLIC_KEY refused before signing, nothing generated"
 tools/check-logs.sh
 tools/release-check.sh --self-test
 tools/sbom.sh --check

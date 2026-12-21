@@ -46,7 +46,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | AVFoundation | 26 |
 | AVKit | 1 |
 | Accelerate | 1 |
-| AppKit | 93 |
+| AppKit | 94 |
 | Carbon | 51 |
 | Cocoa | 24 |
 | Combine | 2 |
@@ -54,21 +54,21 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreAudio | 1 |
 | CoreGraphics | 5 |
 | CoreImage | 1 |
-| CryptoKit | 4 |
-| Darwin | 8 |
-| Foundation | 161 |
+| CryptoKit | 5 |
+| Darwin | 9 |
+| Foundation | 164 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
 | MetricKit | 1 |
-| Network | 1 |
+| Network | 2 |
 | Observation | 6 |
 | PDFKit | 1 |
 | QuartzCore | 1 |
 | ScreenCaptureKit | 1 |
-| Security | 8 |
+| Security | 9 |
 | ServiceManagement | 1 |
 | Speech | 8 |
-| SwiftUI | 61 |
+| SwiftUI | 63 |
 | UniformTypeIdentifiers | 7 |
 | Vision | 2 |
 | os | 1 |
@@ -99,6 +99,7 @@ Model references in `docs/Intelligence.md` that no code uses yet:
 | --- | --- | --- |
 | Ollama server | `apps/macos/ExperimentalSettings.swift`, `apps/macos/LoopbackHTTP.swift`, `apps/macos/Planner.swift` | not bundled and not installed by Proxa. Reached only at `http://127.0.0.1:11434` through `LoopbackHTTP`. Its own licence is not stated in this repository |
 | Claude API (`api.anthropic.com`) | `apps/macos/ClaudePlanner.swift`, `apps/macos/CloudSettings.swift`, `apps/macos/CloudTransport.swift`, `core/CloudRequest.swift` | optional cloud planner, off by default. No SDK or package is used: one HTTPS POST to a fixed URL, only after a click on a preview card each time. The person supplies their own key, kept in the Keychain. Anthropic's terms and data handling apply to what is sent. See `docs/Security.md` 4.11 |
+| GitHub Releases (`api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | `apps/macos/Updater.swift`, `core/UpdateCheck.swift` | in-app update check and download, no SDK or package: one anonymous GET for the latest version at most once a day, and the signed manifest and download only after a click on Install. Every update needs a manifest signed with the owner's Ed25519 key (CryptoKit, part of macOS) and must be Developer ID signed and notarised by the same team. `hdiutil` and `spctl` are run for mounting and as an extra refusal, exit status only. See `docs/Security.md` section 7 |
 | `swiftc`, `codesign`, `iconutil`, `say`, `plutil`, `security` | `build.sh` | Xcode and macOS tools on the build Mac |
 | `spctl`, `ditto`, `hdiutil`, `xcrun notarytool`, `xcrun stapler` | `build.sh` release path, `tools/release-check.sh` | Apple tools used only when `PROXA_SIGN_IDENTITY` names a Developer ID certificate. Notarisation sends the built app to Apple's notary service. Never run in CI or by default |
 | fontTools 4.69.1 | `ThirdPartyNotices.txt` | used once, outside this repository, to outline the wordmark. Not a dependency of any script here |
@@ -111,8 +112,10 @@ Public manuals and sites the app reads on request or opens in Chrome. Their cont
 | Host | Named in |
 | --- | --- |
 | api.anthropic.com | `core/CloudRequest.swift` |
+| api.github.com | `core/UpdateCheck.swift` |
 | code.visualstudio.com | `core/PublisherGuide.swift` |
 | docs.blender.org | `apps/macos/PublisherManual.swift`, `core/ChapterIndex.swift`, `core/PublisherChapter.swift`, `core/PublisherGuide.swift` |
+| github.com | `core/UpdateCheck.swift` |
 | help.libreoffice.org | `core/PublisherGuide.swift` |
 | manual.audacityteam.org | `core/ChapterIndex.swift`, `core/PublisherChapter.swift`, `core/PublisherGuide.swift` |
 | news.google.com | `core/BrowserCommand.swift` |
@@ -131,5 +134,6 @@ Public manuals and sites the app reads on request or opens in Chrome. Their cont
 - Ollama model `qwen3:8b`: licence of the weights is not stated in this repository. Record the publisher, licence and pinned digest before recommending it to anyone.
 - Ollama (runtime the person installs): licence not stated in this repository. It is not distributed with Proxa.
 - Claude API: Anthropic's terms, retention and any zero data retention arrangement for the person's own key have not been reviewed here, and no live request has been made.
+- GitHub Releases: GitHub's terms for API and release downloads have not been reviewed here, and no live update has been made.
 - Online reference hosts in section 6: terms of use for fetching and quoting their pages have not been reviewed.
 

@@ -191,6 +191,10 @@ claude = sorted({p for p in swift_app if "CloudEndpoint" in read(p)})
 if claude:
     w(f"| Claude API (`api.anthropic.com`) | {where(claude)} | optional cloud planner, off by default. No SDK or package is used: one HTTPS POST to a fixed URL, only after a click on a preview card each time. The person supplies their own key, kept in the Keychain. Anthropic's terms and data handling apply to what is sent. See `docs/Security.md` 4.11 |")
     open_items.append("Claude API: Anthropic's terms, retention and any zero data retention arrangement for the person's own key have not been reviewed here, and no live request has been made.")
+updater = sorted({p for p in swift_app if "UpdateSource.latest" in read(p) or "api.github.com" in read(p)})
+if updater:
+    w(f"| GitHub Releases (`api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | {where(updater)} | in-app update check and download, no SDK or package: one anonymous GET for the latest version at most once a day, and the signed manifest and download only after a click on Install. Every update needs a manifest signed with the owner's Ed25519 key (CryptoKit, part of macOS) and must be Developer ID signed and notarised by the same team. `hdiutil` and `spctl` are run for mounting and as an extra refusal, exit status only. See `docs/Security.md` section 7 |")
+    open_items.append("GitHub Releases: GitHub's terms for API and release downloads have not been reviewed here, and no live update has been made.")
 w("| `swiftc`, `codesign`, `iconutil`, `say`, `plutil`, `security` | `build.sh` | Xcode and macOS tools on the build Mac |")
 w("| `spctl`, `ditto`, `hdiutil`, `xcrun notarytool`, `xcrun stapler` | `build.sh` release path, `tools/release-check.sh` | Apple tools used only when `PROXA_SIGN_IDENTITY` names a Developer ID certificate. Notarisation sends the built app to Apple's notary service. Never run in CI or by default |")
 w("| fontTools 4.69.1 | `ThirdPartyNotices.txt` | used once, outside this repository, to outline the wordmark. Not a dependency of any script here |")

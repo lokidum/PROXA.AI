@@ -119,6 +119,18 @@ Said in a protected app, every fixed command answers “Proxa does not act in th
 | Safari | Refused | Refused |
 | Xcode and protected apps | Refused | Refused |
 
+## Updates
+
+| Copy of Proxa | Check for updates | Install an update |
+| --- | --- | --- |
+| Developer ID signed and notarised, built with the update key, in a folder you can write to (for example `/Applications`) | Automated (once a day at most, or on request) | Automated only. Never run with a real release |
+| Developer ID signed without the update key (`PROXA_UPDATE_PUBLIC_KEY` unset) | Automated | Not supported: "Open the download page" |
+| Developer ID signed, but translocated, run from the DMG or in a folder you cannot write to | Automated | Not supported: "Open the download page" |
+| Ad hoc build from `./build.sh`, CI or source | Automated | Not supported: nothing can be verified, so only "Open the download page" |
+| Beta releases | Experimental ("Include beta releases" in Settings, Updates, off by default) | As above |
+
+Updates come from the repository's GitHub Releases. Settings, Updates has "Check for updates automatically" (on by default, sends nothing but a version request to GitHub), "Include beta releases", Check now, the current version and the last check. The menu bar has "Check for Updates…". Stop cancels a check, download or verification, or discards a verified update that is waiting. Install waits while a meeting, capture, agent task or video export runs. To go back to the previous version after an update, quit Proxa and in `/Applications` run `mv Proxa.app ~/.Trash/Proxa-bad.app && mv .Proxa-previous.noindex Proxa.app`, then check it before opening it: `codesign --verify --strict --deep -R '=anchor apple generic and identifier "co.nunik.proxa.local" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[subject.OU] = "TEAMID"' Proxa.app` and `spctl -a -t exec -vv Proxa.app` must both pass (TEAMID is the Team ID of the Developer ID certificate that signs Proxa releases, as in `docs/Build.md`). Open Proxa only if both pass; otherwise move that folder to the Trash and install the previous version from the download page. If Proxa says it may be damaged after an update, reinstall it from the download page. See `docs/Build.md`, "Publishing an update", `docs/Privacy.md`, "Update checks" and `docs/Security.md` section 7.
+
 ## What Proxa will not do
 
 From the code, not from intent.
@@ -135,6 +147,7 @@ From the code, not from intent.
 - **Running without limit.** 12 steps, 60 seconds, two failed steps.
 - **Deleting files.** No file deletion is enabled (`docs/Drive.md`).
 - **Saving audio or identifying speakers.** No audio file is written. Lines are labelled You and Others only (microphone and call audio). Proxa does not tell apart the people inside Others, and has no diarisation.
+- **Installing an update you did not choose, or one it cannot verify.** Nothing downloads or installs without a click on Install. An update that is not signed and notarised by the same developer team, or is not newer, is refused and deleted. Installer packages and scripts are never run, and administrator rights are never requested.
 - **Doing more than Stop allows.** "Proxa stop", the X button and Option Escape always cancel pending work. A press already sent to another app cannot be recalled.
 
 ## Saved spellings

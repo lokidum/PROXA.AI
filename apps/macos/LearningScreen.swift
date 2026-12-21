@@ -278,7 +278,9 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         let region = proof.frame.intersection(strip)
         guard !region.isNull, !region.isEmpty else { return nil }
         let content = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
-        guard permitted(), let match = content.windows.first(where:{
+        // Never one of Proxa's own windows: the update panel shows untrusted release notes and must not
+        // reach OCR. The panel is also sharingType none, so no capture includes it.
+        guard permitted(), window.owner.pid != getpid(), let match = content.windows.first(where:{
             $0.windowID == window.id && $0.owningApplication?.processID == window.owner.pid &&
             $0.frame == window.frame && $0.windowLayer == 0 && $0.isOnScreen
         }) else { return nil }

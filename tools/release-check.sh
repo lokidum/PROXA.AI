@@ -6,6 +6,17 @@
 #   tools/release-check.sh --strict [Proxa.app]  the same report, but exit 1 when it says NOT READY
 #   tools/release-check.sh --self-test           check this script's own parsing on small fixtures
 #
+# Publishing an update (docs/Build.md, "Publishing an update"). The in-app updater reads the repository's
+# GitHub Releases and accepts a release only when all of these hold, so this check prints the exact names:
+#   1. Build with PROXA_SIGN_IDENTITY=developer-id, PROXA_NOTARY_PROFILE, PROXA_UPDATE_PUBLIC_KEY, PROXA_CHANNEL
+#      (beta only for a version such as 0.121.0-beta.1) and PROXA_DMG=.../Proxa-<version>.dmg.
+#   2. tools/release-check.sh --strict <app> says READY.
+#   3. tools/update-sign.sh <key> <dmg> <version> <build> writes the signed manifest and its signature.
+#   4. Create a GitHub release tagged v<version> (for example v0.120.0 or v0.121.0-beta.1) and attach the
+#      DMG, Proxa-<version>.manifest.json and Proxa-<version>.manifest.json.sig, one of each. Mark a beta as
+#      a prerelease.
+# This script never creates a tag or a release and never contacts GitHub.
+#
 # Without --strict it always exits 0 after printing a report, so it never fails an ordinary test run. A missing bundle
 # exits 2. A failed self-test exits 1. READY means every item below passed. It is a checklist for the
 # owner before notarisation. It does not prove that Apple will accept the build or that Gatekeeper
@@ -63,6 +74,24 @@ required_usage_keys() {
         if grep -rEq --include='*.swift' "$pattern" "$root/apps/macos" "$root/core" 2>/dev/null; then echo "$key"; fi
     done
 }
+
+# "v<version> Proxa-<version>.dmg" for MAJOR.MINOR.PATCH with an optional prerelease such as -beta.1, or
+# nothing. The updater compares only such versions, so anything else cannot be offered as an update.
+update_names() {
+    local n='(0|[1-9][0-9]{0,8})' id='(0|[1-9][0-9]{0,8}|[0-9]*[A-Za-z-][0-9A-Za-z-]{0,19})'
+    if [[ "$1" =~ ^$n\.$n\.$n(-$id(\.$id)*)?$ ]]; then echo "v$1 Proxa-$1.dmg"; fi
+}
+
+# The only channel a version may be sealed with: beta for a prerelease, stable otherwise.
+channel_for() { if [[ "$1" == *-* ]]; then echo beta; else echo stable; fi; }
+
+# True for the 44 character base64 form of a 32 byte public key.
+update_key_valid() {
+    [[ "$1" =~ ^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$ ]] && [[ "$(printf '%s' "$1" | base64 -D 2>/dev/null | wc -c | tr -d ' ')" == 32 ]]
+}
+
+# The TeamIdentifier line of codesign -dvv output, or nothing.
+signature_team() { sed -n 's/^TeamIdentifier=\([A-Z0-9]\{10\}\)$/\1/p' <<< "$1" | head -n 1; }
 
 # The exit status for a finished report: 1 only when --strict was given and some item failed.
 verdict_status() { # verdict_status strict failed
@@ -131,11 +160,31 @@ check_bundle() {
     if [[ -n "$short" && "$build" =~ ^[0-9]+$ ]]; then item PASS "version and build" "$short (build $build)"
     else item FAIL "version and build" "version '${short}' build '${build}': need a version and a whole number build"; fi
 
+    local names
+    names=$(update_names "$short")
+    if [[ -n "$names" ]]; then item PASS "update version" "$short can be offered by the in-app updater"
+    else item FAIL "update version" "'${short}' is not MAJOR.MINOR.PATCH (optionally -beta.N), so the in-app updater cannot compare it"; fi
+
+    local channel
+    channel=$(plist_string "$plist" ProxaChannel)
+    if [[ -n "$channel" && "$channel" == "$(channel_for "$short")" ]]; then item PASS "update channel" "$channel"
+    else item FAIL "update channel" "ProxaChannel '${channel}' but version $short needs $(channel_for "$short"). Set PROXA_CHANNEL."; fi
+
+    if update_key_valid "$(plist_string "$plist" ProxaUpdateKey)"; then item PASS "update key" "ProxaUpdateKey pinned"
+    else item FAIL "update key" "ProxaUpdateKey missing or malformed. Set PROXA_UPDATE_PUBLIC_KEY (tools/update-key.sh)."; fi
+
+    local team sealed
+    team=$(signature_team "$sig")
+    sealed=$(plist_string "$plist" ProxaTeamID)
+    if [[ -n "$team" && "$team" == "$sealed" ]]; then item PASS "update team" "ProxaTeamID $sealed equals the signature's team"
+    else item FAIL "update team" "ProxaTeamID '${sealed}' does not equal the signature's team '${team}'"; fi
+
     if xcrun stapler validate "$app" >/dev/null 2>&1; then item PASS "stapled ticket" "present"
     else item FAIL "stapled ticket" "none. Notarise and staple (docs/Build.md, Release build)."; fi
 
     if [[ "$failed" == 0 ]]; then
         echo "READY: all $total items passed."
+        echo "Publish as an update: run tools/update-sign.sh, then a GitHub release tagged ${names% *} with the assets ${names#* }, Proxa-$short.manifest.json and Proxa-$short.manifest.json.sig (docs/Build.md, Publishing an update)."
     else
         echo "NOT READY: $failed of $total items failed."
     fi
@@ -209,6 +258,26 @@ PLIST
     echo 'let tap = AudioHardwareCreateProcessTap(a, &b)' > "$dir/src/apps/macos/Tap.swift"
     text=$(required_usage_keys "$dir/src" | tr '\n' ' ')
     expect "usage keys from source" "NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSAudioCaptureUsageDescription " "$text"
+    expect "update names" "v0.119.2 Proxa-0.119.2.dmg" "$(update_names 0.119.2)"
+    expect "update names 1.10.0" "v1.10.0 Proxa-1.10.0.dmg" "$(update_names 1.10.0)"
+    expect "two part version" "" "$(update_names 1.10)"
+    expect "leading zero" "" "$(update_names 01.2.3)"
+    expect "beta bundle version" "v0.121.0-beta.1 Proxa-0.121.0-beta.1.dmg" "$(update_names 0.121.0-beta.1)"
+    expect "empty prerelease" "" "$(update_names 1.2.3-)"
+    expect "odd prerelease" "" "$(update_names '1.2.3-be$ta')"
+    expect "prerelease leading zero" "" "$(update_names 1.2.3-beta.01)"
+    expect "build in bundle version" "" "$(update_names 1.2.3+4)"
+    expect "beta channel" "beta" "$(channel_for 0.121.0-beta.1)"
+    expect "stable channel" "stable" "$(channel_for 0.121.0)"
+    update_key_valid "$(printf 'A%.0s' {1..43})=" && text=yes || text=no
+    expect "update key format" "yes" "$text"
+    update_key_valid "short=" && text=yes || text=no
+    expect "short update key" "no" "$text"
+    update_key_valid "$(printf 'A%.0s' {1..42})B=" && text=yes || text=no
+    expect "non canonical update key" "no" "$text"
+    expect "signature team" "ABCDE12345" "$(signature_team $'Identifier=x\nTeamIdentifier=ABCDE12345')"
+    expect "ad hoc team" "" "$(signature_team $'Identifier=x\nTeamIdentifier=not set')"
+    expect "path trick" "" "$(update_names '1.2.3/../x')"
     expect "strict and ready" "0" "$(verdict_status 1 0)"
     expect "strict and not ready" "1" "$(verdict_status 1 2)"
     expect "not strict and not ready" "0" "$(verdict_status 0 2)"
