@@ -295,3 +295,43 @@ Needs a person, a paid Apple Developer account with a Developer ID Application c
 5. **Keychain memory key on a signed build.** Save a snippet, quit, reopen. Pass: memory reads back. Open Settings, Always on, and record which keychain holds the key. Then replace the app with the second build. Pass: memory still reads and no Keychain prompt appears. Record whether it used the data protection keychain or the login keychain (`docs/Security.md`, 4.7).
 6. **System audio capture under the hardened runtime.** Start Live captions with Mac audio on the signed build. Pass: the system audio prompt appears and captions run. A failure here may need an entitlement the file does not have.
 7. **Crash reports, if the switch is on.** Turn on Settings, Diagnostics, then force a crash of the signed build the next day or later. Pass: after macOS delivers it, a report file appears, "Show in Finder" opens it, it holds no typed or spoken text, and Delete reports removes it. Record that macOS did not deliver any, if that is what happened.
+
+## Permissions and recovery
+
+Built, not run live. This needs a person at a Mac and a clean macOS user account. Do not use the installed copy for the first block. Record the app version, macOS version and which rows were not run.
+
+First run on a clean user account (no Proxa permissions granted before):
+
+| Trial | Say or do | Pass |
+| --- | --- | --- |
+| Welcome step | Open Proxa for the first time | The Welcome card shows "Allow desktop control" with "Desktop control is off" in words and a symbol, an Allow desktop control button, a Check again button and the line "Skipping is fine. Proxa can listen and write, but cannot act in other apps." Nothing is requested yet |
+| Allow | Choose Allow desktop control and allow Proxa in System Settings, Privacy & Security, Accessibility | Back in Proxa, Check again reads "Desktop control is on" and the Allow button disappears |
+| Skip | On another clean account choose Skip for now without touching the step | Drive opens. No Accessibility prompt appeared |
+| Keyboard and VoiceOver | Tab through the card, then repeat with VoiceOver on | Every control is reached, has a spoken label and hint, and the on or off state is spoken |
+| Drive without Accessibility | With Accessibility off, choose Start Drive | A card says "Proxa can listen but cannot act in other apps yet" with Open Accessibility settings and Dismiss. Drive keeps listening. The button opens the Accessibility list. Dismiss hides it |
+| One consistent line | With Accessibility off say "Proxa, click Share", "Proxa, scroll down", "Proxa, window left" and a free request such as "Proxa, make this bigger" | Each answers with the same line and card. None says "Focus a supported window and repeat" |
+| Stop on the card | With the card showing, say "Proxa stop", then repeat with the X and with Option Escape | Each stops at once and the card goes |
+
+Revoking each permission while Drive runs (System Settings, Privacy & Security). Start Drive with all four allowed, then in turn:
+
+| Revoke | Pass |
+| --- | --- |
+| Accessibility | Return to Proxa. Drive has stopped and a page says Accessibility was turned off, with Open Settings, Check again and Continue without it. Open Settings opens the Accessibility list. Check again before re-allowing says "still off". Re-allow and Check again closes the page. Drive does not restart by itself |
+| Microphone | Likewise. macOS may close the app when this is revoked, so note whether Proxa reopens cleanly and which page shows. There is no Continue without it, because Proxa cannot listen without the microphone |
+| Speech Recognition | Likewise, only on a Mac that needs the classic grant. No Continue without it |
+| Screen Recording | Allow it first through "Read creative app controls visually". Revoke it. A page shows with Continue without it, which closes the page and says what still works |
+| Two at once | Revoke Accessibility and Screen Recording together. Two pages show one after the other. Continuing past the first shows the second |
+| Stop on a page | On any page say "Proxa stop", press the X or Option Escape | The page closes at once and nothing restarts |
+| Keyboard and VoiceOver | Tab through a page with VoiceOver on | Each button is reached with its label and hint, and the state is spoken as words ("Accessibility is off") |
+| During a meeting | Revoke Accessibility while a meeting is recording | The meeting is not discarded. The status line says a permission changed. Finish the meeting, then check again |
+
+Unexplained refusals (needs `proxa.agent.loop`, and `proxa.guide.loop` for the last row):
+
+| Trial | Say or do | Pass |
+| --- | --- | --- |
+| Agent switch off | Turn the Agent switch off, then say "Proxa, make this bigger" twice | The first says "That needs the Agent switch in Settings, Experimental." The second, in the same Drive session, does not repeat it. Start a new Drive session and it says it once more |
+| Protected app, secure typing, meeting | Say a free request in Terminal, in a password field, and during a meeting | Each gives its own plain sentence, not "Try Proxa, show grid" |
+| Window changed | Say a free request and switch windows before it starts | It says the window changed |
+| No model ready | Quit Ollama and turn the Apple model off (or use a Mac without it), then ask for a free request | It says the Apple on-device model is unavailable, or Ollama is not running, and points to the model picker in Settings, Experimental |
+| Guide in the wrong mode | With `proxa.guide.loop` on, switch to Learning mode and say "Proxa, guide me through opening a file" | It says to switch to Self-drive mode and does not send it to the tutor. With the switch off, behaviour is as before |
+
