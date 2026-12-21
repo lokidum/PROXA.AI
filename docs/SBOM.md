@@ -46,7 +46,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | AVFoundation | 24 |
 | AVKit | 1 |
 | Accelerate | 1 |
-| AppKit | 87 |
+| AppKit | 88 |
 | Carbon | 49 |
 | Cocoa | 23 |
 | Combine | 2 |
@@ -55,9 +55,10 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreImage | 1 |
 | CryptoKit | 3 |
 | Darwin | 7 |
-| Foundation | 144 |
+| Foundation | 146 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
+| MetricKit | 1 |
 | Network | 1 |
 | Observation | 5 |
 | PDFKit | 1 |
@@ -66,7 +67,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | Security | 8 |
 | ServiceManagement | 1 |
 | Speech | 7 |
-| SwiftUI | 56 |
+| SwiftUI | 58 |
 | UniformTypeIdentifiers | 5 |
 | Vision | 2 |
 | os | 1 |
@@ -77,10 +78,10 @@ No model weight is stored in this repository or bundled in the app. Each row is 
 
 | Model or engine | Where named | How it is obtained | Licence known from this repository |
 | --- | --- | --- | --- |
-| Ollama `llama3.2:3b` (named in a developer comparison tool only, never loaded by the app) | `tests/ExperimentalTests.swift:104`, `tests/ExperimentalTests.swift:116`, `tests/ExperimentalTests.swift:118`, `tools/AgentLoopCheck.swift:1085` | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
+| Ollama `llama3.2:3b` (named in a developer comparison tool only, never loaded by the app) | `tests/ExperimentalTests.swift:104`, `tests/ExperimentalTests.swift:116`, `tests/ExperimentalTests.swift:118`, `tools/AgentLoopCheck.swift:1085` and 1 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Ollama `mistral:7b` (named in a developer comparison tool only, never loaded by the app) | `tools/ModelPickerCheck.swift:19`, `tools/ModelPickerCheck.swift:23` | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Ollama `qwen3.5:4b` (named in a developer comparison tool only, never loaded by the app) | `tools/ModelComparison.swift:69`, `tools/QwenProbe.swift:105`, `tools/QwenProbe.swift:114`, `tools/QwenProbe.swift:5` and 2 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | Apache 2.0 for the 4B card per `docs/Intelligence.md`; the distributed artefact is not reviewed |
-| Ollama `qwen3:8b` (the default plan loop planner, `OllamaPlanner.fallback`) | `apps/macos/Planner.swift:96`, `core/LocalModels.swift:44`, `core/LocalModels.swift:46`, `tests/ExperimentalTests.swift:103` and 19 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
+| Ollama `qwen3:8b` (the default plan loop planner, `OllamaPlanner.fallback`) | `apps/macos/Planner.swift:96`, `core/LocalModels.swift:44`, `core/LocalModels.swift:46`, `tests/ExperimentalTests.swift:103` and 21 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Apple on-device language model (`FoundationModels`, `SystemLanguageModel.default`) | `apps/macos/DictationFormatter.swift`, `apps/macos/LocalTutor.swift`, `apps/macos/MeetingAssistant.swift`, `apps/macos/Planner.swift` and 3 more | part of macOS 26 and later, used when available | Apple's macOS terms, not redistributed |
 | Apple speech recognition, on-device only (`SFSpeechRecognizer`, `SpeechTranscriber`, `DictationTranscriber`) | `apps/macos/Console.swift`, `apps/macos/LocalTranscriber.swift`, `apps/macos/PermissionRecovery.swift`, `apps/macos/SpeechFixture.swift` and 2 more | system models, no download requested by Proxa | Apple's macOS terms |
 | Apple Vision text recognition (`VNRecognizeTextRequest`) | `apps/macos/ImageReader.swift`, `apps/macos/LearningScreen.swift` | part of macOS | Apple's macOS terms |
@@ -98,6 +99,7 @@ Model references in `docs/Intelligence.md` that no code uses yet:
 | Ollama server | `apps/macos/ExperimentalSettings.swift`, `apps/macos/LoopbackHTTP.swift`, `apps/macos/Planner.swift` | not bundled and not installed by Proxa. Reached only at `http://127.0.0.1:11434` through `LoopbackHTTP`. Its own licence is not stated in this repository |
 | Claude API (`api.anthropic.com`) | `apps/macos/ClaudePlanner.swift`, `apps/macos/CloudSettings.swift`, `apps/macos/CloudTransport.swift`, `core/CloudRequest.swift` | optional cloud planner, off by default. No SDK or package is used: one HTTPS POST to a fixed URL, only after a click on a preview card each time. The person supplies their own key, kept in the Keychain. Anthropic's terms and data handling apply to what is sent. See `docs/Security.md` 4.11 |
 | `swiftc`, `codesign`, `iconutil`, `say`, `plutil`, `security` | `build.sh` | Xcode and macOS tools on the build Mac |
+| `spctl`, `ditto`, `hdiutil`, `xcrun notarytool`, `xcrun stapler` | `build.sh` release path, `tools/release-check.sh` | Apple tools used only when `PROXA_SIGN_IDENTITY` names a Developer ID certificate. Notarisation sends the built app to Apple's notary service. Never run in CI or by default |
 | fontTools 4.69.1 | `ThirdPartyNotices.txt` | used once, outside this repository, to outline the wordmark. Not a dependency of any script here |
 | GitHub Actions `actions/checkout@v4`, `macos-15` runner | `.github/workflows/mac.yml` | CI only |
 
