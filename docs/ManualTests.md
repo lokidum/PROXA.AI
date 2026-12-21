@@ -537,3 +537,33 @@ Hands-on, with every experimental switch off (check Settings, Experimental). Dri
 | Any, Accessibility off | “find the meeting in the text editor” by Talk | The Accessibility sentence and card, not “Allow TextEdit control” |
 | Menu bar | Open the Proxa menu with the keyboard, choose Settings… and About Proxa | Settings opens. About shows the version and build and the two lines. In a release build there is no Legacy clip studio item |
 | Any | “help” | The Guide drawer lists next desktop, previous desktop, find file, open found file and reveal found file under Windows and Search |
+
+## Next app, Mission Control and numbered desktops
+
+Hands-on, every experimental switch off, Drive in Self drive, Accessibility allowed. Nothing here has been run. Have Finder, Preview, Notes and Terminal open, each with a window, and note the macOS version. Say “Proxa stop” or press Option Escape at any time. Do not change any shortcut during these tests.
+
+| Setup | Say | Pass |
+| --- | --- | --- |
+| Finder in front, then Preview, then Notes (so Notes is newest) | “next app”, then “previous app” | Each time one app comes to the front and Proxa says it is in front. With under two apps seen it also says it used the order the apps opened. No Command Tab appears. Note which app each went to |
+| The last app in the order in front | “next app” | It wraps to the first |
+| Terminal open and next in the order | “next app” | Terminal is skipped and Proxa says “I skipped Terminal, which is private.” Terminal never comes to the front |
+| Only Finder open (quit the rest) | “next app”, “previous app” | “Only one app is open, so there is nothing to switch to.” |
+| Terminal in front | “next app” | “Proxa does not act in this app for that, to keep what is in it private.” |
+| A password field focused | “next app” | “A secure field is active, so Proxa will not act here.” |
+| An app hidden with Command H, and one minimised | “next app” | Neither is chosen |
+| Any | “the next app I open”, “next app please” | Nothing happens |
+| Any | “mission control” | Mission Control shows all windows. Proxa says it will not press or type. Note whether anything else opened |
+| Mission Control showing | “click 3”, “scroll down”, “switch to Preview”, “desktop 2” | Each is refused with “Mission Control is showing, so I will not press or type. Say close mission control.” Nothing moves |
+| Mission Control showing | “mission control” | “Mission Control is already showing. Say close mission control.” It does not close |
+| Mission Control showing | “close mission control” | Proxa says “Press Escape to close Mission Control.” and launches nothing. Press Escape; commands work again after a click, a Space or front-app change, or 60 seconds. Also say Stop with Mission Control showing: nothing opens or closes. While showing, other commands answer “Mission Control is showing. Say Proxa, close mission control, or press Escape.” Record the Dock windows listed while it shows (owner Dock, layer, bounds) |
+| Mission Control showing | “Proxa stop” | Mission Control closes and Proxa says Stopped. Then close it yourself, say “mission control”, close it with Escape, and say Stop within a minute: record that it opens once more |
+| Any | “app windows”, “show desktop” | Each is refused with a plain reason and nothing opens |
+| Mission Control showing, then click a window in it | “next app” | Works again as soon as the window is chosen |
+| Three desktops, on desktop 1 | “desktop 3” | Two steps right. “You are on desktop 3.” Say Stop between the steps once and check it stops there and says how many steps it made |
+| Desktop 3 | “desktop 1”, “desktop 2”, “go to the third desktop”, “desktop 3” (already there) | Each lands, or says “You are already on desktop 3.” |
+| Any | “desktop 5” | “There is no desktop 5. You have 3 desktops.” and nothing moves |
+| A full-screen app between desktop 1 and 2 | “desktop 2” from desktop 1 | It steps through the full-screen Space and lands on desktop 2. Record the step count and whether it is told as verified |
+| Switch to Desktop N shortcuts off (the default), a second display connected | “desktop 3” | “Turn on Switch to Desktop 3 in Keyboard settings, Shortcuts, Mission Control, or say next desktop.” and a button. The button opens Keyboard settings and changes nothing. Turn the shortcut on by hand, then say it again and note which route ran |
+| Terminal in front on the way (open Terminal full screen on desktop 2) | “desktop 3” from desktop 1 | Stops at desktop 2 and says a private app is in front. It never sends a key while Terminal is in front |
+| Numbers showing (“show numbers”) | “desktop 3”, then “three” | “Desktop 3” moves desktops. “Three” presses control 3 while numbers show, and does nothing once they are hidden |
+| Any | “click 3” with numbers hidden | The usual click grammar, never a desktop |

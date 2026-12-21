@@ -39,6 +39,7 @@ import Cocoa
         driveTask = nil
         model.continuous = false
         island.accessNotice = false
+        island.keyboardNotice = nil
         pointLesson.cancel()
         voice.directSpeech = false
         voice.renewSilence = nil
@@ -235,6 +236,12 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
+        // Mission Control cannot be read. Only Stop and "close mission control" pass while it is showing.
+        if case .refuse(let line) = MissionControl.gate(command,showing:AppCycleWatch.shared.missionShowing) {
+            waitForDrive()
+            if addressed != nil { bubble.showRetryCue(line,duration:.seconds(4)); report(line) }
+            return
+        }
         // Presence voice (off by default): only the wake phrase and Stop act while asleep.
         if presence.consumes(raw) { bubble.showRetryCue(presence.cue); waitForDrive(); return }
         if askForgetEverything(raw) { return }

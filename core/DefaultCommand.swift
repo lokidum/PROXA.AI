@@ -11,6 +11,9 @@ enum DefaultCommand: Equatable, Sendable {
 
     /// Numbered controls (core/NumberOverlay.swift). Not an agent step: native code reads, draws and presses.
     case scroll(Scroll), zoom(Zoom), switchTo(String), window(Window), help, numbers(NumberOverlay.Spoken)
+    /// "Next app", "mission control" and "desktop 3" (core/AppCycle.swift, MissionControl.swift, DesktopJump.swift).
+    /// Not agent steps: native code reads the facts, core decides, and the guarded routes do the work.
+    case cycleApp(AppCycle.Direction), missionControl(MissionControl.Kind), desktop(Int)
 
     /// A plain sideways nudge matches the wheel step of "scroll up". A lot is four of them.
     static let plainPoints = 360
@@ -125,6 +128,12 @@ enum DefaultCommand: Equatable, Sendable {
         guard let words = normal(raw) else { return nil }
         if helpPhrases.contains(words) { return .help }
         if let entry = fixed.first(where: { $0.text == words }) { return entry.command }
+        // Precedence, in this order: the fixed phrases, then the app, Mission Control and desktop phrases, then
+        // the numbers grammar, then "switch to". "Desktop 3" starts with a word the numbers grammar never
+        // reads, a bare "three" is only a number while the numbers show, and "click 3" is never a desktop.
+        if let direction = AppCycle.parse(words) { return .cycleApp(direction) }
+        if let kind = MissionControl.parse(words) { return .missionControl(kind) }
+        if let number = DesktopJump.parse(words) { return .desktop(number) }
         if let spoken = NumberOverlay.parse(raw, showing: numbersShowing) { return .numbers(spoken) }
         let prefix = "switch to "
         guard words.hasPrefix(prefix), let name = appName(String(words.dropFirst(prefix.count))) else { return nil }
@@ -156,7 +165,7 @@ enum DefaultCommand: Equatable, Sendable {
             case .exitFullScreen: return (.fullScreen, ["exit"])
             case .close: return (.closeWindow, [])
             }
-        case .help, .numbers: return nil
+        case .help, .numbers, .cycleApp, .missionControl, .desktop: return nil
         }
     }
 
@@ -173,7 +182,7 @@ enum DefaultCommand: Equatable, Sendable {
     // MARK: The help list
 
     /// Which grammar owns a listed phrase, so a test can check it with that grammar.
-    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop, files, numbers, pointerSteps }
+    enum Owner: Sendable { case fixed, window, direct, pointer, navigation, writing, draft, guide, stop, files, numbers, pointerSteps, cycle, mission, spaces }
 
     struct Phrase: Sendable {
         let text: String
@@ -185,10 +194,15 @@ enum DefaultCommand: Equatable, Sendable {
     private static let others: [Phrase] = [
         Phrase(text: "open Mail", owner: .navigation, topic: .openAndSwitch),
         Phrase(text: "switch to Mail", owner: .fixed, topic: .openAndSwitch),
+        Phrase(text: "next app", owner: .cycle, topic: .openAndSwitch),
+        Phrase(text: "previous app", owner: .cycle, topic: .openAndSwitch),
         Phrase(text: "move window left", owner: .window, topic: .windows),
         Phrase(text: "next window", owner: .window, topic: .windows),
         Phrase(text: "next desktop", owner: .direct, topic: .windows),
         Phrase(text: "previous desktop", owner: .direct, topic: .windows),
+        Phrase(text: "desktop 3", owner: .spaces, topic: .windows),
+        Phrase(text: "mission control", owner: .mission, topic: .windows),
+        Phrase(text: "close mission control", owner: .mission, topic: .windows),
         Phrase(text: "find file budget", owner: .files, topic: .search),
         Phrase(text: "open found file budget", owner: .files, topic: .search),
         Phrase(text: "reveal found file", owner: .files, topic: .search),
@@ -242,6 +256,9 @@ enum DefaultCommand: Equatable, Sendable {
         case .files: return FileVoice.parse(phrase.text) != nil
         case .numbers: return NumberOverlay.parse(phrase.text, showing: true) != nil
         case .pointerSteps: return PointerVoice.parse(phrase.text) != nil
+        case .cycle: return AppCycle.parse(Command.normal(phrase.text)) != nil
+        case .mission: return MissionControl.parse(Command.normal(phrase.text)) != nil
+        case .spaces: return DesktopJump.parse(Command.normal(phrase.text)) != nil
         }
     }
 

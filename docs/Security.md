@@ -279,6 +279,12 @@ Before a press the window is read again and the whole numbered page must be iden
 
 Residual risk, said honestly: the allow-list is only as good as the names an app gives its buttons. An app can label a destructive button “Bold”, “Next” or “Play”, and Proxa cannot see what a button does, only what it is called. The press is then not reviewed. The names were chosen because a mistake costs a changed view or format, never a send, a delete or a payment, but this is a judgement and not a proof. Not tested on a live Accessibility tree, and whether the badge panels stay out of ScreenCaptureKit recordings, which is what `sharingType = .none` is meant to do, has not been checked.
 
+### 4.14 Numbered desktop and Mission Control (no new permission)
+
+- “Desktop 3” reads the Spaces preferences (`com.apple.spaces`) and the symbolic hotkeys read-only, through CFPreferences. This is not a documented interface and may stop working after a macOS update. When it does, Proxa says it cannot confirm and offers next and previous desktop. It writes no preference.
+- Stop never launches the Mission Control launcher or presses a key. It only forgets Proxa's belief that the view is showing. “Close mission control” launches only with positive read-only evidence, and there is none today, so it says “Press Escape to close Mission Control.”
+- While the belief is set, every spoken command and every plan step is refused apart from Stop and “close mission control”.
+
 ## 5. Findings from this review
 
 These came out of writing the checks. None is fixed in this change because the files are owned by other work in progress or the fix needs a decision.

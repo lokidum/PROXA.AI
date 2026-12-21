@@ -400,8 +400,7 @@ Read from the code as it is now. Nothing below has been done, and nothing in the
 - Retiring the old hard-coded flows into packs.
 - Composing an email end to end. The follow-up hands the agent a goal that names Mail and says not to send. It has never run.
 - Double press, secondary press, hover and drag. The step vocabulary names them and the planner refuses them.
-- Next app and Mission Control. No guarded path exists for them.
-- Numbered Spaces. Only the existing next and previous desktop commands exist.
+- Next app, mission control and desktop 3 are built (`core/AppCycle.swift`, `core/MissionControl.swift`, `core/DesktopJump.swift`, `apps/macos/AppCycleFlow.swift`) and covered by `tests/AppCycleTests.swift`. None has run on a live Mac. Stop never launches anything and “close mission control” says to press Escape, because no read-only signal for the view was found (a probe of the window list with Mission Control closed shows no on-screen Dock window; what it lists while open was not observed). Open questions for the first hands-on run: whether the window list shows a Dock window while Mission Control is open, which would allow a positive check; whether the Spaces preferences are current soon enough after a switch (the run waits 1.5 seconds of quiet and checks the result afterwards); whether Control with an arrow, sent without the function flag, moves a Space when the stored key carries it. App windows and show desktop stay refused: the launcher documents no argument for them. The planner’s Mission Control and numbered desktop steps stay refused.
 - Chrome, Notes, Mail and Calendar "scroll to top" and "scroll to bottom". They are refused with a sentence. Only a wheel step is built there.
 - Web text boxes for dictation insert (Chrome, Safari, Canva). They are refused by design until a safe write path exists.
 - Safari. The agent, Guide and the default commands refuse it.

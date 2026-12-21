@@ -258,7 +258,10 @@ private struct StopCross:Shape {
         case .inspector: inspector
         case .compact:
             switch state.phase {
-            case .idle: if state.showsAccessNotice(model) { AccessNeededCard(owner:owner) } else { Color.clear }
+            case .idle:
+                if state.showsAccessNotice(model) { AccessNeededCard(owner:owner) }
+                else if state.showsKeyboardNotice(model) { KeyboardShortcutCard(owner:owner,line:state.keyboardNotice ?? "") }
+                else { Color.clear }
             case .approval:
                 if let request = state.request {
                     if let route = state.route, case .switchApp = request.action {
@@ -279,6 +282,8 @@ private struct StopCross:Shape {
             default:
                 if state.showsAccessNotice(model) {
                     AccessNeededCard(owner:owner)
+                } else if state.showsKeyboardNotice(model) {
+                    KeyboardShortcutCard(owner:owner,line:state.keyboardNotice ?? "")
                 } else if let list = model.wordings, list.shown, list.ticket == owner.ticket {
                     SpokenWordingCard(owner:owner,list:list,recording:model.recording).id(list.id)
                 } else if let list = state.results, model.continuous {

@@ -170,6 +170,8 @@ import Carbon
                  onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                  beforeRecheck:(@MainActor () async -> Void)? = nil,
                  source:AgentStepSource = .person) async -> Result {
+        // While Mission Control is showing nothing can be verified, so no step runs (core/MissionControl.swift).
+        if case .refuse(let line) = MissionControl.gate(step:step.op,showing:AppCycleWatch.shared.missionShowing) { return .unverified(line) }
         // A fixed spoken command (core/DefaultCommand.swift) may only be one of these steps.
         if case .spoken = source, !spokenAllowed(step,origin:origin) { return .refused }
         // Read once per step. Off, every branch below is the original one. A spoken zoom turns the wide

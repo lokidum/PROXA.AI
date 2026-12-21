@@ -36,6 +36,8 @@ import AppKit
     var recovery: PermissionRecoveryQueue?
     /// The non-blocking "Proxa can listen but cannot act in other apps yet" card, shown while Drive runs.
     var accessNotice = false
+    /// The line for the Keyboard settings card ("Turn on Switch to Desktop 3 ..."). Nil when no card shows.
+    var keyboardNotice: String?
     var expanded = false
     var planRun: PlanRun?
     var imageImport: ImageImport?
@@ -66,7 +68,11 @@ import AppKit
     var timer = UUID()
     var canPause: Bool { reading || queued != nil || planRun != nil }
     var exclusive: Bool { page == .video || page == .meeting || page == .writing }
-    var hasCard: Bool { phase != .idle || page != .compact || accessNotice }
+    var hasCard: Bool { phase != .idle || page != .compact || accessNotice || keyboardNotice != nil }
+    func showsKeyboardNotice(_ model: ConsoleState) -> Bool {
+        keyboardNotice != nil && page == .compact && results == nil && model.wordings?.shown != true &&
+            [.idle, .listening, .thinking, .held].contains(phase)
+    }
     func showsAccessNotice(_ model: ConsoleState) -> Bool {
         accessNotice && page == .compact && results == nil && model.wordings?.shown != true &&
             [.idle, .listening, .thinking, .held].contains(phase)
@@ -113,7 +119,7 @@ import AppKit
                 if result.count > 44 && model.wordings == nil { return .init(width:340,height:undo == nil ? 96 : 104) }
                 return .init(width:model.wordings != nil && !model.continuous ? 414 : undo == nil ? 280 : 310,height:72)
             default:
-                if showsAccessNotice(model) { return .init(width:380,height:176) }
+                if showsAccessNotice(model) || showsKeyboardNotice(model) { return .init(width:380,height:176) }
                 if model.wordings?.shown == true { return .init(width:420,height:420) }
                 if results != nil && model.continuous { return .init(width:410,height:366) }
                 if !model.pointHint.isEmpty && model.continuous { return .init(width:380,height:206) }

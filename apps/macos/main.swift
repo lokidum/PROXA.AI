@@ -623,6 +623,7 @@ final class Strip: NSPanel {
         }
         if !diagnosticLaunch {
             bubble.observeNetwork()
+            AppCycleWatch.shared.start()
             let store = ActivityHistory(.standard)
             historyStore = store
             model.historyEnabled = store.enabled
@@ -900,6 +901,7 @@ final class Strip: NSPanel {
             AgentWait.check()
             AgentClose.check()
             AgentApps.check()
+            AppCycleFlow.check()
             AgentWindowChoice.check()
             AgentMenu.check()
             AgentFiles.check()
@@ -1175,6 +1177,7 @@ final class Strip: NSPanel {
         editorSession.cancel()
         // Stop hides every number first, so nothing can be pressed by a number after it.
         numberOverlay.end(.stop)
+        if message == "Stopped" { dismissMissionForStop() }
         // Invalidate queued work and release a held drag before any UI or history work.
         revokeWork()
         meetingRecords.endListening()

@@ -13,6 +13,7 @@ import AppKit
         if case .numbers(let spoken)? = DefaultCommand.parse(command,numbersShowing:numberOverlay.live) {
             return handleNumbers(spoken,clean:NumberOverlay.isClean(command))
         }
+        if let found = DefaultCommand.parse(command), handleSpaceCommand(found) { return true }
         var request = AgentCommand.window(command)
         var source = AgentStepSource.person
         var fixed:DefaultCommand?
