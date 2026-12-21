@@ -228,6 +228,8 @@ import Cocoa
         }
         let parsed = Command.parse(command)
         if parsed == .stop { stop(); return }
+        // Presence voice (off by default): only the wake phrase and Stop act while asleep.
+        if presence.consumes(raw) { bubble.showRetryCue(presence.cue); waitForDrive(); return }
         if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
            model.mode == .selfDrive, handleAgentCommand(addressed) { return }
         if model.mode == .selfDrive, guideLoop.handle(raw,app:self) { waitForDrive(); return }

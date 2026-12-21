@@ -198,6 +198,7 @@ import AppKit
         }
         island.phase = phase
         island.page = page
+        syncPresence()
         // The microphone can be off briefly between utterances. Keep Stop
         // in the same place until the user actually ends Drive.
         island.expanded = model.continuous || phase != .idle || page != .compact
@@ -242,6 +243,8 @@ import AppKit
         if island.page == .video { video.cancel() }
         stopMeeting(discard:true)
         closeApprovalVoice()
+        meetingRecords.discard()
+        model.viewingMeetingRecord = false
         model.writing = ""
         model.writingSource = ""
         writingRevision = nil

@@ -14,6 +14,8 @@ final class Strip: NSPanel {
     let speech = ReadAloud()
     let island = Island()
     let bubble = BubbleFeedback()
+    let presence = PresenceController()
+    let meetingRecords = MeetingRecordSession()
     let agentExecutor = AgentExecutor()
     let agentLoop = AgentLoop()
     let guideLoop = GuideLoop()
@@ -1034,6 +1036,8 @@ final class Strip: NSPanel {
     }
     @objc private func sessionBoundary(_ notification: Notification) {
         stop()
+        if notification.name == NSWorkspace.sessionDidResignActiveNotification { presence.setLocked(true) }
+        if notification.name == NSWorkspace.sessionDidBecomeActiveNotification { presence.setLocked(false) }
         pointer.hide()
         resetShortcutState()
         startedByKey = false
@@ -1080,6 +1084,7 @@ final class Strip: NSPanel {
         model.finishing = current.finishing
         if refreshPermissions { model.refresh() }
         item.button?.image = current.recording ? NSImage(systemSymbolName:"mic.fill",accessibilityDescription:"Listening") : WaveMark.menuImage()
+        syncPresence()
         #if DEBUG
         if rehearsalTest || driveSequence != nil { return }
         #endif
@@ -1161,7 +1166,7 @@ final class Strip: NSPanel {
         if recordStop { note(.stopped) }
     }
     @objc func clear() { interrupt("Ready") }
-    @objc func stop() { interrupt("Stopped") }
+    @objc func stop() { presence.stopPressed(); interrupt("Stopped") }
     func routeVoiceFinal(_ text:String) {
         if ContextSearch.transferDestination(text) == nil { clearSearchOffer() }
         if Command.parse(text) == .stop { stop(); return }

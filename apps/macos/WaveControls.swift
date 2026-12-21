@@ -86,7 +86,8 @@ private struct RailStyle: ButtonStyle {
         let status = owner.bubbleState
         let result = owner.driveBadge
         let statusDescription = result == .notice ? status.label : result == .verified ? "Done. Listening" : "Needs help. Listening"
-        let description = owner.listeningRetryCue.map { "Listening. " + $0 } ?? statusDescription
+        let presenceWord = owner.presence.shownWord.map { ". Presence: " + $0 } ?? ""
+        let description = (owner.listeningRetryCue.map { "Listening. " + $0 } ?? statusDescription) + presenceWord
         VStack(spacing:4) {
             Button(action:owner.logo) {
                 ProxaMarkView(state:status,level:status == .listening && !reduced ? model.samples.last ?? 0 : 0)
@@ -102,6 +103,14 @@ private struct RailStyle: ButtonStyle {
                         }
                     }
                     .animation(.easeOut(duration:0.16), value:result)
+                    .overlay(alignment:.topTrailing) {
+                        // Presence shape, shown only when the display key is on. The word is in the value and help.
+                        if let presence = owner.presence.shown {
+                            Image(systemName:presence.symbol).font(.caption.bold()).foregroundStyle(Ink.base)
+                                .frame(width:18,height:18).background(Ink.mist,in:Circle())
+                                .overlay { Circle().stroke(Ink.base,lineWidth:1.5) }
+                        }
+                    }
                     .accessibilityHidden(true)
             }
             .buttonStyle(RailStyle(signal:true))
@@ -316,6 +325,10 @@ private struct StopCross:Shape {
                     .font(.system(size:22,weight:.semibold)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.78)
                 Label(state.imageImport != nil ? "On device" : state.phase == .held ? "Mic off" : model.continuous && model.recording ? owner.bubbleState.label : model.practice ? "Practice" : model.pause == .manual && !owner.startedByKey ? "Manual" : "On device",systemImage:"lock.fill")
                     .font(.system(size:14,weight:.medium)).foregroundStyle(navy.opacity(0.74))
+                if let presence = owner.presence.shown, let word = owner.presence.shownWord {
+                    Label(word,systemImage:presence.symbol)
+                        .font(.system(size:14,weight:.medium)).foregroundStyle(navy.opacity(0.74))
+                }
             }
             Divider().frame(height:46)
             VoiceRibbon(mode:state.phase == .thinking ? .thinking : state.phase == .held ? .held : .listening,model:model)
