@@ -30,17 +30,56 @@ enum GuideSources {
         return found
     }
 
-    /// Which source backs this cue. The model cannot claim a source; Swift
-    /// checks whether the cue's own topic appears in a reference, pack first.
+    private static let verbs: Set<String> = ["click", "choose", "select", "press", "tap", "open", "use", "pick", "hit",
+                                             "toggle", "switch", "turn", "drag", "go", "add", "enable", "disable"]
+
+    private static func tokens(_ text: String) -> [String] {
+        PackText.normalised(text).split(separator: " ").map(String.init).map {
+            ["command": "cmd", "option": "opt", "control": "ctrl"][$0] ?? $0
+        }
+    }
+
+    /// Positions where `phrase` occurs as whole words.
+    private static func occurrences(_ phrase: [String], in words: [String]) -> [Int] {
+        guard !phrase.isEmpty, words.count >= phrase.count else { return [] }
+        return (0...(words.count - phrase.count)).filter { Array(words[$0..<($0 + phrase.count)]) == phrase }
+    }
+
+    /// Which source backs this cue. The model cannot claim a source; Swift checks the reference text.
+    /// A control needs its whole label as a phrase just after an action word. A menu needs every shown
+    /// title, in order, close together. A shortcut needs all its keys together. Search steps and anything
+    /// short of that are Unverified. When in doubt, Unverified.
     static func attribute(_ cue: GuideCue, to references: [GuideReference]) -> GuideSource {
-        let topic = PackText.normalised(cue.topic)
-        guard !topic.isEmpty else { return .unverified }
-        let wanted = " " + topic.replacingOccurrences(of: "command", with: "cmd")
-            .replacingOccurrences(of: "option", with: "opt").replacingOccurrences(of: "control", with: "ctrl") + " "
         for reference in references {
-            let body = " " + PackText.normalised(reference.text).replacingOccurrences(of: "command", with: "cmd")
-                .replacingOccurrences(of: "option", with: "opt").replacingOccurrences(of: "control", with: "ctrl") + " "
-            if body.contains(wanted) { return reference.source }
+            let words = tokens(reference.text)
+            if cue.step.op == .findInApp || cue.step.op == .findOnPage { return .unverified }
+            if cue.step.op == .menu {
+                guard cue.path.count >= 2 else { return .unverified }
+                var at = -1, first = -1, ok = true
+                for title in cue.path {
+                    let found = occurrences(tokens(title), in: words).filter { $0 > at }
+                    guard let next = found.first else { ok = false; break }
+                    if first < 0 { first = next }
+                    at = next
+                }
+                if ok, at - first <= 12 { return reference.source }
+                continue
+            }
+            if cue.step.op == .key || cue.step.op == .undo {
+                let keys = tokens(cue.topic)
+                if !keys.isEmpty, !occurrences(keys, in: words).isEmpty { return reference.source }
+                continue
+            }
+            let label = tokens(cue.label)
+            guard !label.isEmpty else { continue }
+            for start in occurrences(label, in: words) {
+                // The action word sits right before the label, with at most an article between.
+                let near = start >= 1 ? words[start - 1] : ""
+                let before = start >= 2 ? words[start - 2] : ""
+                if verbs.contains(near) || (["the", "a", "on", "to"].contains(near) && verbs.contains(before)) {
+                    return reference.source
+                }
+            }
         }
         return .unverified
     }

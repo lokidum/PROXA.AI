@@ -56,9 +56,18 @@ struct GuideCue: Equatable, Sendable {
     let explanation: String
     let expectation: GuideExpectation
     var source: GuideSource
+    /// The real action this cue teaches (a press, a menu choice, typing, a scroll, a key), for "do it
+    /// for me" only. A planner `point` becomes a `press` of the same control. Nil when nothing can be done.
+    let act: AgentStep?
+    /// False when a snapshot cannot show whether the learner succeeded (a toggle, a menu choice, a key).
+    let observable: Bool
+    /// The menu titles shown to the learner, for attribution.
+    let path: [String]
 
-    /// True when the original step would act on the Mac if it were run.
-    var actuating: Bool { GuidePlan.actuates(step.op) }
+    /// True when the step the cue teaches would act on the Mac if it were run.
+    var actuating: Bool { GuidePlan.actuates((act ?? step).op) }
+    /// A new app, not just a new window, is the expected result.
+    var expectsApp: Bool { step.op == .open || step.op == .switchTo }
 
     func with(source: GuideSource) -> GuideCue {
         var copy = self
@@ -72,6 +81,12 @@ enum GuideProposal: Equatable, Sendable {
     case finished(String)
     case question(String)
     case refused
+}
+
+/// Facts only the native side can check. Without them an app name is never taught.
+struct GuideFacts: Sendable {
+    /// Lowercase names that resolved to an installed or running app through the existing resolver.
+    var apps: Set<String> = []
 }
 
 enum GuidePlan {
@@ -134,6 +149,15 @@ enum GuidePlan {
         }
     }
 
+    /// A label from the screen, made safe to speak inside Proxa's own sentence: no quotes, short, one phrase,
+    /// and never a sentence or a fake approval. Empty means "say the role instead".
+    static func safeLabel(_ label: String) -> String {
+        guard let clean = AgentPlan.clean(label, limit: 40) else { return "" }
+        let words = clean.split(separator: " ")
+        guard words.count <= 5, !clean.contains(where: { ".!?:;".contains($0) }) else { return "" }
+        return clean
+    }
+
     private static func phrase(_ label: String, role: ScreenSnapshot.Role) -> String {
         label.isEmpty ? "the highlighted " + noun(role) : "the “" + label + "” " + noun(role)
     }
@@ -155,19 +179,31 @@ enum GuidePlan {
 
     private static func cue(_ kind: GuideCue.Kind, _ step: AgentStep, target: ScreenSnapshot.ID? = nil,
                             role: ScreenSnapshot.Role? = nil, label: String = "", topic: String = "", instruction: String,
-                            simple: String, caution: String = "") -> GuideProposal {
+                            simple: String, caution: String = "", act: AgentStep? = nil, observable: Bool = true,
+                            path: [String] = [], suggested: Bool = false) -> GuideProposal {
         let expected = expectation(step.op, role: role)
         let note = caution.isEmpty ? "" : " " + caution
+        let lead = suggested ? "Suggested: " : ""
         return .cue(GuideCue(kind: kind, step: step, target: target, role: role, label: label, topic: topic,
-                             instruction: instruction + note, simple: simple,
-                             explanation: instruction + " " + expected.sentence + note,
-                             expectation: expected, source: .unverified))
+                             instruction: lead + instruction + note, simple: lead + simple,
+                             explanation: lead + instruction + " " + expected.sentence + note,
+                             expectation: expected, source: .unverified, act: act, observable: observable, path: path))
+    }
+
+    /// Change only the operation of a step, keeping its generation and arguments.
+    static func rewrite(_ step: AgentStep, as op: AgentStep.Op) -> AgentStep? {
+        guard let data = try? JSONEncoder().encode(step),
+              var tuple = try? JSONSerialization.jsonObject(with: data) as? [Any], tuple.count >= 2 else { return nil }
+        tuple[1] = op.rawValue
+        guard let wire = try? JSONSerialization.data(withJSONObject: tuple) else { return nil }
+        return try? AgentStep.decode(wire)
     }
 
     /// Interpret one planner step against the screen it was planned for.
     /// Control steps become a point at the control. Menu and key steps become
     /// spoken instructions. Anything else that acts is spoken or refused.
-    static func interpret(_ step: AgentStep, in snapshot: ScreenSnapshot) -> GuideProposal {
+    static func interpret(_ step: AgentStep, in snapshot: ScreenSnapshot, goal: String = "",
+                          facts: GuideFacts = GuideFacts()) -> GuideProposal {
         switch step.op {
         case .done:
             return .finished(AgentPlan.shown(step.text ?? "", as: .done))
@@ -185,19 +221,25 @@ enum GuidePlan {
             return menu(step, in: snapshot)
         case .key:
             guard let keys = step.text.flatMap(shortcut) else { return .refused }
-            return cue(.say, step, topic: step.text ?? "", instruction: "Press " + keys + " together.", simple: "Press " + keys + ".")
+            return cue(.say, step, topic: step.text ?? "", instruction: "Press " + keys + " together.",
+                       simple: "Press " + keys + ".", act: step, observable: false, suggested: true)
         case .undo:
-            return cue(.say, step, topic: "cmd+z", instruction: "Press Command and Z to undo.", simple: "Press Command and Z.")
+            return cue(.say, step, topic: "cmd+z", instruction: "Press Command and Z to undo.",
+                       simple: "Press Command and Z.", act: step, observable: false)
         case .open, .switchTo:
-            guard let name = step.text.flatMap({ AgentPlan.clean($0, limit: 60) }) else { return .refused }
+            // The name must have resolved to an installed or running app. Otherwise nothing is taught.
+            guard let name = step.text.flatMap({ AgentPlan.clean($0, limit: 60) }),
+                  facts.apps.contains(name.lowercased()) else { return .refused }
             let verb = step.op == .open ? "Open " : "Switch to "
-            return cue(.say, step, topic: name, instruction: verb + name + ".", simple: verb + name + ".")
+            return cue(.say, step, topic: name, instruction: verb + name + ".", simple: verb + name + ".", act: step)
         case .nextWindow:
-            return cue(.say, step, instruction: "Switch to this app’s next window.", simple: "Switch window.")
+            return cue(.say, step, instruction: "Switch to this app’s next window.", simple: "Switch window.", act: step)
         case .findInApp, .findOnPage:
-            guard let words = step.text.flatMap({ AgentPlan.clean($0, limit: 80) }) else { return .refused }
-            return cue(.say, step, topic: "search", instruction: "Use this app’s search and look for: " + words + ".",
-                       simple: "Search for: " + words + ".")
+            // Free text from the model is shown only if the person's own words cover it.
+            guard AgentPlan.grounded(step, goal: goal, snapshot: snapshot),
+                  let words = step.text.flatMap({ AgentPlan.clean($0, limit: 80) }) else { return .refused }
+            return cue(.say, step, instruction: "Use this app’s search and look for: " + words + ".",
+                       simple: "Search for: " + words + ".", act: step)
         case .wait:
             return cue(.say, step, instruction: "Wait a moment for the screen to settle.", simple: "Wait a moment.")
         case .quit, .hide, .listApps, .moveWindow, .resizeWindow, .minimise, .zoomWindow, .fullScreen, .closeWindow,
@@ -211,18 +253,21 @@ enum GuidePlan {
     private static func control(_ step: AgentStep, in snapshot: ScreenSnapshot) -> GuideProposal {
         guard let index = step.target, step.generation == snapshot.generation,
               let item = snapshot.element(snapshot.id(index)), item.enabled else { return .refused }
-        let name = phrase(item.label, role: item.role)
-        let label = item.label
+        // A label the screen supplies never speaks in Proxa's voice: quotes are stripped, long or
+        // sentence-like text and fake approvals fall back to the role.
+        let label = safeLabel(item.label)
+        let name = phrase(label, role: item.role)
         let direction: String = step.arguments.compactMap { argument -> String? in
             if case .word(let word) = argument, ["up", "down", "left", "right"].contains(word) { return word }
             return nil
         }.first ?? ""
         let verb: String, simple: String
+        var act: AgentStep? = step
         switch step.op {
         case .doublePress: verb = "Double-click " + name + "."; simple = "Double-click the marked control."
         case .secondaryPress: verb = "Right-click " + name + "."; simple = "Right-click the marked control."
-        case .hover: verb = "Move the pointer over " + name + "."; simple = "Move the pointer to the marker."
-        case .point, .read: verb = "Look at " + name + "."; simple = "Look at the marker."
+        case .hover: verb = "Move the pointer over " + name + "."; simple = "Move the pointer to the marker."; act = nil
+        case .read: verb = "Look at " + name + "."; simple = "Look at the marker."; act = nil
         case .select: verb = "Select the text in " + name + "."; simple = "Select the text there."
         case .clear: verb = "Clear " + name + "."; simple = "Clear the marked field."
         case .selectObject: verb = "Select " + name + "."; simple = "Select the marked item."
@@ -237,6 +282,8 @@ enum GuidePlan {
             verb = "Move " + name + (direction.isEmpty ? "" : " " + direction) + "."; simple = "Move the marked item."
         case .resizeObject: verb = "Resize " + name + "."; simple = "Resize the marked item."
         default:
+            // A planner `point` in guide mode means "this is where to click". The action it teaches is a press.
+            if step.op == .point { act = rewrite(step, as: .press) }
             switch item.role {
             case .field: verb = "Click into " + name + "."; simple = "Click into the marked field."
             case .slider: verb = "Adjust " + name + "."; simple = "Adjust the marked slider."
@@ -244,21 +291,33 @@ enum GuidePlan {
             }
         }
         let caution = item.labelRisk >= .consequential ? "Check this carefully before you click." : ""
+        let hidden = [.checkbox, .radio, .slider].contains(item.role)
         return cue(.point, step, target: snapshot.id(index), role: item.role, label: label, topic: label, instruction: verb,
-                   simple: simple, caution: caution)
+                   simple: simple, caution: caution, act: act, observable: !hidden)
+    }
+
+    /// How many leading titles of a menu path the live menu bar and any opened menu confirm.
+    static func verifiedPrefix(_ titles: [String], in snapshot: ScreenSnapshot) -> Int {
+        let live = Set(snapshot.elements.filter { $0.source == .menu && !$0.label.isEmpty }.map { $0.label.lowercased() })
+        var count = 0
+        for title in titles { if live.contains(title.lowercased()) { count += 1 } else { break } }
+        return count
     }
 
     private static func menu(_ step: AgentStep, in snapshot: ScreenSnapshot) -> GuideProposal {
-        let titles = step.path.compactMap { AgentPlan.clean($0, limit: 48) }
-        guard titles.count == step.path.count, titles.count >= 2 else { return .refused }
+        let all = step.path.compactMap { AgentPlan.clean($0, limit: 48) }
+        guard all.count == step.path.count, all.count >= 2 else { return .refused }
+        // Only titles the screen itself confirms are spoken. The rest wait until the menu is open.
+        let known = verifiedPrefix(all, in: snapshot)
+        guard known >= 1, let bar = snapshot.elements.firstIndex(where: {
+            $0.source == .menu && $0.enabled && $0.label.caseInsensitiveCompare(all[0]) == .orderedSame
+        }) else { return .refused }
+        let titles = Array(all.prefix(known))
         var line = "Open the " + titles[0] + " menu"
         for title in titles.dropFirst() { line += ", then choose " + title }
         line += "."
-        let bar = snapshot.elements.firstIndex { $0.source == .menu && $0.enabled && $0.label.caseInsensitiveCompare(titles[0]) == .orderedSame }
-        guard let bar else {
-            return cue(.say, step, topic: titles[titles.count - 1], instruction: line, simple: "Open the " + titles[0] + " menu.")
-        }
-        return cue(.point, step, target: snapshot.id(bar), role: snapshot.elements[bar].role, label: snapshot.elements[bar].label,
-                   topic: titles[titles.count - 1], instruction: line, simple: "Open the " + titles[0] + " menu.")
+        return cue(.point, step, target: snapshot.id(bar), role: snapshot.elements[bar].role,
+                   label: safeLabel(snapshot.elements[bar].label), topic: titles[titles.count - 1], instruction: line,
+                   simple: "Open the " + titles[0] + " menu.", act: step, observable: false, path: titles)
     }
 }

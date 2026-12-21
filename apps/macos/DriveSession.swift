@@ -12,6 +12,7 @@ import Cocoa
 
     func endDrive(reportClosure:Bool = true) {
         cancelAgentWork(clear:true)
+        guideLoop.cancel()
         guidePreparation?.cancel()
         guidePreparation = nil
         browserGuide = nil
@@ -229,7 +230,7 @@ import Cocoa
         if parsed == .stop { stop(); return }
         if let addressed, Drive.validWake(raw), raw.rangeOfCharacter(from:.controlCharacters) == nil,
            model.mode == .selfDrive, handleAgentCommand(addressed) { return }
-        if model.mode == .selfDrive, guideLoop.handle(raw,app:self) { return }
+        if model.mode == .selfDrive, guideLoop.handle(raw,app:self) { waitForDrive(); return }
         let label = PointLesson.orientation(command,raw:raw)
         let goal = label == nil && !tutor.library.attached ? ScreenGoal.parse(command,raw:raw) : nil
         if label != nil || goal != nil {

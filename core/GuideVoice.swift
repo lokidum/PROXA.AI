@@ -17,12 +17,12 @@ enum GuideVoice {
     static func parse(_ text: String) -> GuideCommand? {
         guard text.utf8.count <= 256 else { return nil }
         var words = PackText.normalised(text).split(separator: " ").map(String.init)
-        if words.first == "proxa" { words.removeFirst() }
+        if let first = words.first, ["proxa", "proxy", "proxes", "peroxa"].contains(first), words.count > 1 { words.removeFirst() }
         let key = words.joined(separator: " ")
         guard !key.isEmpty else { return nil }
         if Command.isStop(normalised: key) { return .stop }
-        if PointQuestion.matches(text) { return .whatIsThis }
-        switch LessonContinuity.turn(text) {
+        if PointQuestion.matches(key) { return .whatIsThis }
+        switch LessonContinuity.turn(key) {
         case .simpler?: return .simpler
         case .explain?: return .why
         case .recap?: return ["resume lesson", "back to the lesson", "back to the step"].contains(key) ? .resume : .repeatStep
@@ -68,5 +68,57 @@ struct GuideHint: Sendable {
         hinted = true
         visible = true
         return true
+    }
+}
+
+/// Decides what a heard utterance means for a running (or parked) lesson. Pure, so it is table-tested.
+/// Speech starting never ends a lesson; only Stop, a guard, a new goal or a timeout does.
+enum GuideRoute {
+    enum Decision: Equatable, Sendable {
+        /// Not for the guide. Normal Drive handles it and the lesson carries on.
+        case pass
+        case command(GuideCommand)
+        /// Stop: end the lesson, then let the normal Stop path run too.
+        case end
+        /// "Proxa resume" for a parked lesson.
+        case resume
+    }
+
+    /// The same wake addressing the plan loop requires.
+    static func addressed(_ raw: String) -> Bool {
+        Drive.addressed(raw) != nil && Drive.validWake(raw) && raw.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+
+    static func decide(_ raw: String, requireWake: Bool, active: Bool, parked: Bool) -> Decision {
+        guard active || parked, let command = GuideVoice.parse(raw) else { return .pass }
+        if command == .stop { return active ? .end : .pass }
+        let wake = addressed(raw)
+        if !active { return command == .resume && wake ? .resume : .pass }
+        // Acting for the learner always needs the exact wake word, whatever the wake setting.
+        if command == .doItForMe && !wake { return .pass }
+        if requireWake && !wake { return .pass }
+        return .command(command)
+    }
+
+    /// A lesson paused or given up is kept briefly for the same app and window.
+    struct Parked {
+        static let window: Duration = .seconds(120)
+        let session: GuideSession
+        let bundle: String
+        let window_: UInt32
+        let at: ContinuousClock.Instant
+
+        init(_ session: GuideSession, bundle: String, window: UInt32, at: ContinuousClock.Instant = .now) {
+            self.session = session
+            self.bundle = bundle
+            self.window_ = window
+            self.at = at
+        }
+
+        func claim(bundle: String, window: UInt32, now: ContinuousClock.Instant = .now) -> GuideSession? {
+            guard session.status != .stopped, session.status != .finished, self.bundle == bundle,
+                  window_ == window, now - at <= Self.window else { return nil }
+            return session
+        }
     }
 }
