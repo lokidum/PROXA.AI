@@ -13,7 +13,8 @@ set -u
 cd "$(dirname "$0")/.."
 
 # The value of a top-level string key, or nothing.
-plist_string() { plutil -extract "$2" raw -o - "$1" 2>/dev/null || true; }
+# Older plutil prints its "no value" message to standard output, so trust the output only on success.
+plist_string() { local v; if v=$(plutil -extract "$2" raw -o - "$1" 2>/dev/null); then printf '%s\n' "$v"; fi; }
 
 # True when a top-level key exists in a plist file.
 plist_has() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" >/dev/null 2>&1; }
