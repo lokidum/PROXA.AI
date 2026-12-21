@@ -296,7 +296,7 @@ Commits on this branch: injection check and stop matrix `1c085ad`, log hygiene `
 - [ ] External penetration test. Needs money and a third party (Release).
 - [ ] Live adversarial run: real model, real hostile page, document, caption and pack. Needs a person.
 - [ ] Voice replay and speaker echo trials with a live microphone. Needs a person.
-- [ ] Keychain behaviour on a Developer ID signed build. Needs a person and a paid account.
+- [ ] Keychain behaviour on a Developer ID signed build. Needs a person and a paid account. The hands-on block is in `docs/ManualTests.md`, "Release build". Not run.
 - [ ] Decide the two open security findings: the cloud-tag check in the planner and click-only Open and Search confirmation (`docs/Security.md` section 5). Needs a decision.
 
 ### Accessibility
@@ -307,11 +307,13 @@ Commits on this branch: injection check and stop matrix `1c085ad`, log hygiene `
 
 ### Product and distribution
 
-- [ ] Developer ID signing and notarisation. Needs a paid Apple Developer account (Release).
-- [ ] Update, rollback and permission recovery on a clean Mac. No update framework is in the tree. Needs work and a person (Release).
+- [ ] Developer ID signing and notarisation. Script path built, never run with a real identity: `build.sh` release path (`PROXA_SIGN_IDENTITY`, `PROXA_NOTARY_PROFILE`, `PROXA_DMG`), `apps/macos/Proxa.entitlements`, `LSMinimumSystemVersion` 14.0, `tools/release-check.sh` (self-test in `test.sh`) and `docs/Build.md`, "Release build". No certificate, notary profile or notary submission exists, so no signature, ticket or Gatekeeper result has been observed. Needs a paid Apple Developer account (Release).
+- [ ] Update checks. Not built, and this is the remaining distribution gap. No update framework is in the tree and nothing checks for a newer version. The owner must choose one of: (a) Sparkle, which needs an EdDSA key pair the owner generates and keeps, an appcast file the owner hosts over HTTPS, and a signed DMG for each release, and which adds a third-party component to `docs/SBOM.md` and a network call to `docs/Privacy.md`; or (b) manual downloads for the first release, with the version and DMG link published by the owner and no code in the app. Until then there is no tested update, rollback or permission-survival path.
+- [ ] Update, rollback and permission recovery on a clean Mac. Blocked on the update decision above. Rollback today means re-offering the previous DMG (`docs/Build.md`, "Release build"). Needs a person (Release).
 - [ ] Three outside testers completing setup unaided. Needs people (Release).
 - [ ] Lawyer review of naming, recording consent, distribution terms and model licences. Needs money (Release).
 - [ ] Trademark search for the name. Needs money or a search service (Release).
+- [x] Opt-in crash and hang reports, content-free and local only. Built (`apps/macos/Diagnostics.swift`, `core/DiagnosticsReports.swift`), setting `proxa.diagnostics.enabled`, off by default. Retention, naming and scrubbing are covered by `tests/DiagnosticsReportsTests.swift`. Not observed with a real crash: nobody has seen MetricKit deliver a payload to this app, and delivery is up to macOS.
 - [x] Third-party notices bundled and cross-checked. Done: `build.sh` bundles `ThirdPartyNotices.txt`, `tools/sbom.sh` matched all five attribution comments to a notice. Open licence items remain in `docs/SBOM.md`, section 7: ViewInspector (test only), the Ollama runtime and the default `qwen3:8b` weights have no licence text in this repository.
 
 ### Engineering hygiene
@@ -319,6 +321,7 @@ Commits on this branch: injection check and stop matrix `1c085ad`, log hygiene `
 - [x] `./test.sh` passes with the new checks. Done, run on this branch on 21 December 2026.
 - [x] Signed build verifies and starts. Done, `./build.sh` to a fresh path, `codesign --verify --strict`, `Proxa --smoke`. Ad hoc signature only.
 - [x] Dependency and model record generated from the tree. Done, `docs/SBOM.md`. Regenerate with `tools/sbom.sh > docs/SBOM.md`; `tools/sbom.sh --check` detects drift and has been the last line of `test.sh` since the unattended build session (below).
+- [ ] Default build records the build Mac's macOS as its minimum. `build.sh` exports `MACOSX_DEPLOYMENT_TARGET=14.0` but `swiftc` ignores it (`vtool -show-build` printed `minos 27.2`). The release path passes `-target` explicitly; the default path was left unchanged. Decide whether the default build should too (`docs/Build.md`, "Release build").
 - [ ] CI green on the exact revision. Not run: the branch is not pushed. CI needs no change, the new checks run through `test.sh`, and none needs Ollama, a microphone or Accessibility.
 - [ ] Reproducible build and a pinned CI action. Open (`docs/Security.md` section 4.5).
 - [ ] Update `docs/Build.md` and the build number for this branch when it merges. Not done here.
@@ -388,8 +391,8 @@ These are simulations of the pure logic. None of them is a live pass.
 - Speaker turns in captions.
 - Live run of the meeting follow-up, and a listener on the review page so it can be spoken there. It is wired to the agent behind its switch and refuses unless the agent switches it needs are on.
 - Saved transcripts on disk. This is an owner decision.
-- Developer ID signing and notarisation.
-- Updates, with rollback.
+- Developer ID signing and notarisation. Script path built, never run with a real identity.
+- Update checks and updates, with rollback. Not built. Decision needed: Sparkle with the owner's EdDSA key and hosted appcast, or manual downloads.
 - Outside testers.
 - VoiceOver and Switch Control passes.
 - A penetration test and a lawyer review.

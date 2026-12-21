@@ -2,6 +2,51 @@
 
 21 December 2026. Local Apple silicon build. Swift 6.4 compiler, macOS 14 minimum deployment target. The app uses SwiftUI hosted in nonactivating AppKit panels. No external app dependencies. The bundled diagnostic audio is generated locally using macOS say.
 
+## Release build
+
+Status: the script path is written and has never been run with a real identity. Nothing in this section has been seen to sign, notarise, staple or pass Gatekeeper, because no Developer ID certificate or notary profile exists on any Mac used for this work. The default `./build.sh` is unchanged: ad hoc signature, no entitlements, no network.
+
+What the owner needs once: a paid Apple Developer account, a "Developer ID Application" certificate installed in the login keychain, and a notary profile. Create the profile yourself with `xcrun notarytool store-credentials` (it asks for your Apple ID, team ID and an app-specific password, or an App Store Connect API key, and saves them in your Keychain under a profile name you choose). Nothing in this repository or in `build.sh` holds, reads aloud or prints those credentials. The profile name is only a pointer.
+
+Commands, run from the repository root:
+
+```
+security find-identity -v -p codesigning           # copy the 40 character SHA-1 of "Developer ID Application: ..."
+xcrun notarytool store-credentials proxa-notary    # once. Prompts for the credentials. Choose your own profile name.
+PROXA_SIGN_IDENTITY=developer-id \
+PROXA_NOTARY_PROFILE=proxa-notary \
+PROXA_DMG="$HOME/Proxa-releases/Proxa-0.119.2.dmg" \
+./build.sh "$HOME/Proxa-releases/Proxa.app"
+```
+
+`developer-id` selects the one Developer ID Application certificate in the keychain. With more than one, give the SHA-1 instead. Use a new bundle path. Signing only (no upload) is the same command without `PROXA_NOTARY_PROFILE`. The variables are documented at the top of `build.sh`. An existing DMG is never overwritten, and a profile without a Developer ID identity stops the script before it builds anything.
+
+What each step proves, and what it does not:
+
+| Step | What it proves | What it does not |
+| --- | --- | --- |
+| Build with `-target <arch>-apple-macos14.0` (release path only) | The code compiles for macOS 14, and the executable records 14.0 as its minimum | That it runs on macOS 14. No run on macOS 14 is recorded |
+| `plutil -lint` and a get-task-allow check on `apps/macos/Proxa.entitlements` | The entitlements file is valid and carries no debugger key | That the key list is complete. Only a signed run shows a missing one |
+| Sign nested code, then the bundle, with `--options runtime --timestamp --entitlements` | The hardened runtime is on and the signature carries a secure timestamp | That Apple will accept it |
+| `codesign --verify --strict --deep` and the designated requirement check | The signature is intact and was made by a Developer ID Application certificate chained to Apple. A failure stops the build | That the app starts |
+| `spctl --assess --type execute` before notarisation | Reported only. It is expected to say "rejected" until the ticket exists | Anything, until after notarisation |
+| `xcrun notarytool submit ... --wait` on a zip of the app | Apple's notary service scanned the signed app and answered Accepted. Any other answer stops the build and prints how to read Apple's log | That a person can run it |
+| `xcrun stapler staple` and `stapler validate` on the app | The ticket is inside the app, so Gatekeeper can check it offline | |
+| `hdiutil create`, sign the DMG, notarise it, staple it | The download itself is notarised and carries its own ticket. The app inside was stapled first so the copy a person drags out has a ticket too | |
+| `spctl --assess --type open --context context:primary-signature` on the DMG, and `--type execute` on the app, after stapling | Gatekeeper's own assessment passes here. A failure stops the build | That it passes on a second Mac with a quarantine flag. Use the hands-on block in `docs/ManualTests.md`, "Release build" |
+
+Minimum macOS, with the evidence. `LSMinimumSystemVersion` is 14.0 because the whole tree type-checks with `swiftc -typecheck -target arm64-apple-macos14.0` (exit 0) and fails at `-target arm64-apple-macos13.0` with `init(string:encodingInvalidCharacters:)` in `core/AgentStep.swift` "only available in macOS 14.0 or newer". Newer APIs (macOS 14.2 audio taps, macOS 26 and 27 language models and speech) sit behind `@available` or `#available`. A finding: `export MACOSX_DEPLOYMENT_TARGET=14.0` in `build.sh` does not reach `swiftc`, so the default build records the build Mac's own macOS as its minimum (`vtool -show-build` printed `minos 27.2` on this Mac). Such a build cannot start on an older macOS whatever `LSMinimumSystemVersion` says. The default path is left as it was, to stay byte for byte. The release path adds `-target <arch>-apple-macos14.0` so the executable and the plist agree, and `tools/release-check.sh` reports the "binary minimum" item to catch a mismatch.
+
+The script ends by running `tools/release-check.sh` on the finished bundle. That check is read only, prints one line per item and a READY or NOT READY summary, and never fails the script. Run it by hand any time: `tools/release-check.sh path/to/Proxa.app`. On an ad hoc build it reports NOT READY, correctly. `./test.sh` runs only `tools/release-check.sh --self-test`, which needs no signed bundle.
+
+Entitlements. `apps/macos/Proxa.entitlements` holds one key, `com.apple.security.device.audio-input`, because a hardened-runtime app receives no microphone audio without it. The app is not sandboxed, so loopback to Ollama and the HTTPS requests need no network key. Each key left out has its reason in the file: no Apple Events, JIT, unsigned executable memory, library validation exception, DYLD variable or keychain access group appears in the source. This is a reading of the code. A signed build might show a missing key, which is why the first signed run is in the hands-on block.
+
+Roll back. Nothing here changes the default build, so the first rollback is not to use the new variables. The script keeps the bundle it replaces at `Previous.app` inside its staging folder (it prints the path) and never deletes a DMG. Keep every released DMG. To withdraw a bad release, stop offering that DMG and offer the previous one. A notarisation ticket cannot be recalled by us. If a build must stop opening on other people's Macs, that is Apple's revocation, requested through the developer account. If signing or notarisation fails partway, the signed build is left in the staging folder named in the message and the destination bundle is untouched.
+
+Not covered here: update checks. No update framework is in the tree. See `docs/Readiness.md`, Product and distribution, for the decision the owner has to make.
+
+Crash and hang reports. `apps/macos/Diagnostics.swift` uses MetricKit (macOS 12 and later, so no availability guard is needed at the macOS 14 floor), only while the setting `proxa.diagnostics.enabled` is on. With it off nothing is registered and no folder is created. The SDK marks the MetricKit classes it uses as to be replaced by newer Swift types. Those need a newer macOS than the floor, so this build uses the classes that exist at macOS 14. Whether macOS delivers a payload to a Developer ID app, and when, has not been observed.
+
 ## Unattended session | main at a41f0a8 plus the wrap-up documents | not released, not installed
 
 21 December 2026. This entry records the state of `main` after one long session in which nobody was at the Mac. It is not a build that was released or installed. The installed app is untouched and the version constant is unchanged: `apps/macos/Info.plist` still says 0.119.2, build 127. The commit that adds this entry changes documents, `tools/sbom.sh` and one line of `test.sh`. It changes no Swift file.

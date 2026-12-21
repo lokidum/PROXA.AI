@@ -46,7 +46,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | AVFoundation | 23 |
 | AVKit | 1 |
 | Accelerate | 1 |
-| AppKit | 85 |
+| AppKit | 86 |
 | Carbon | 48 |
 | Cocoa | 23 |
 | Combine | 2 |
@@ -55,9 +55,10 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreImage | 1 |
 | CryptoKit | 3 |
 | Darwin | 7 |
-| Foundation | 142 |
+| Foundation | 143 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
+| MetricKit | 1 |
 | Network | 1 |
 | Observation | 5 |
 | PDFKit | 1 |
@@ -98,6 +99,7 @@ Model references in `docs/Intelligence.md` that no code uses yet:
 | Ollama server | `apps/macos/ExperimentalSettings.swift`, `apps/macos/LoopbackHTTP.swift`, `apps/macos/Planner.swift` | not bundled and not installed by Proxa. Reached only at `http://127.0.0.1:11434` through `LoopbackHTTP`. Its own licence is not stated in this repository |
 | Claude API (`api.anthropic.com`) | `apps/macos/ClaudePlanner.swift`, `apps/macos/CloudSettings.swift`, `apps/macos/CloudTransport.swift`, `core/CloudRequest.swift` | optional cloud planner, off by default. No SDK or package is used: one HTTPS POST to a fixed URL, only after a click on a preview card each time. The person supplies their own key, kept in the Keychain. Anthropic's terms and data handling apply to what is sent. See `docs/Security.md` 4.11 |
 | `swiftc`, `codesign`, `iconutil`, `say`, `plutil`, `security` | `build.sh` | Xcode and macOS tools on the build Mac |
+| `spctl`, `ditto`, `hdiutil`, `xcrun notarytool`, `xcrun stapler` | `build.sh` release path, `tools/release-check.sh` | Apple tools used only when `PROXA_SIGN_IDENTITY` names a Developer ID certificate. Notarisation sends the built app to Apple's notary service. Never run in CI or by default |
 | fontTools 4.69.1 | `ThirdPartyNotices.txt` | used once, outside this repository, to outline the wordmark. Not a dependency of any script here |
 | GitHub Actions `actions/checkout@v4`, `macos-15` runner | `.github/workflows/mac.yml` | CI only |
 

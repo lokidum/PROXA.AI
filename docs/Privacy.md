@@ -6,7 +6,7 @@
 
 ## The short version
 
-Proxa has no account, no server of its own, no analytics and no crash reporting in this build. A search of the Swift source and build scripts found no analytics, telemetry, crash-reporting or tracking code. Speech recognition is on the Mac. The network calls the code makes are to a local Ollama model on your own Mac (127.0.0.1), a web request for a fixed public manual page when you ask for a manual lesson, and, only if you turn on the optional Claude planner and add your own key, one request to Anthropic each time you click Send on a preview (see "The optional Claude feature" below). The Claude planner is off by default.
+Proxa has no account, no server of its own, no analytics and no crash reporting that sends anything. A search of the Swift source and build scripts found no analytics, telemetry, upload or tracking code. One optional switch, off by default, saves crash and hang reports on this Mac only (see "Crash and hang reports" below). Speech recognition is on the Mac. The network calls the code makes are to a local Ollama model on your own Mac (127.0.0.1), a web request for a fixed public manual page when you ask for a manual lesson, and, only if you turn on the optional Claude planner and add your own key, one request to Anthropic each time you click Send on a preview (see "The optional Claude feature" below). The Claude planner is off by default.
 
 macOS itself may send its own diagnostics and crash reports under your system settings. Proxa does not control that and nobody has reviewed it.
 
@@ -27,11 +27,23 @@ macOS itself may send its own diagnostics and crash reports under your system se
 | Saved spellings (Dictionary) | `vocabulary.json` in the `co.nunik.proxa.local` folder, beside the `memory` folder | **Plain text, not encrypted.** The save screen says "Save as plain text on this Mac". Up to 100 entries. Spellings marked "This session" are not written. |
 | Activity history | Proxa's preferences | On by default. Fixed action names and dates only (for example "Text added to draft"), up to 2,000 entries for seven days. Settings has a switch ("Keep seven days of activity"), individual removal and Clear history. |
 | Preferences | Proxa's preferences | Settings, experimental switches, window position. |
+| Crash and hang reports | `~/Library/Application Support/co.nunik.proxa.local/Diagnostics/` | **Only if you turn on "Save crash and hang reports"** in Settings, Diagnostics. Off by default. Up to ten JSON files, named by kind and time. Never uploaded. |
 | Exports | Where you save them | Plain text. Not encrypted. |
 
 The draft, dictation, transcripts, screen text and audio have no field in the memory record.
 
 The key location depends on how the build is signed. An ad hoc build uses the legacy login keychain and may show a Keychain prompt after each rebuild. If you deny it, saved memory cannot be read and Proxa leaves the file alone. Settings says which keychain holds the key. This has been observed only on the development Mac. See `docs/Security.md` section 4.7.
+
+## Crash and hang reports
+
+Settings has a Diagnostics switch, "Save crash and hang reports", with the text "Saves crash and hang reports on this Mac only. Nothing is sent." The setting is `proxa.diagnostics.enabled`. It is a plain setting, not an experimental flag, and it is off by default.
+
+- **Off.** Proxa registers nothing with the system for this and creates no folder.
+- **On.** Proxa asks macOS (MetricKit) for crash and hang diagnostics and writes each one as a JSON file in the folder above. Metric payloads (battery, launch time and the like) are not requested and nothing else is kept. Only the call stack and the device and app details macOS attaches are kept (OS version, app version, device type, signal). Any exception reason text is removed, because it can quote what was on screen. Typed, spoken or screen text is not part of this and the code never adds any.
+- **Limits.** At most ten files. The oldest is deleted first. A report over 2 MB is dropped.
+- **Never sent.** There is no upload code. The files are for you to read, or to attach to a message if you choose.
+- **See and delete.** "Show in Finder" opens the folder. "Delete reports" removes only the files Proxa wrote, after a confirmation, and the folder if it is then empty. Turning the switch off stops new reports and leaves the saved ones until you delete them.
+- **Not verified.** Nobody has seen macOS deliver a real report to this app. macOS decides whether and when, usually the next day after a crash. The scrubbing and retention rules are tested on fixtures only.
 
 ## See, export and delete
 
