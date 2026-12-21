@@ -409,6 +409,7 @@ import AppKit
                 self.desktop.execute(command,pid:pid) { message in
                     guard id == self.ticket else { return }
                     self.report(message)
+                    self.dictationResult(message)
                     if message == "Inserted · text verified" { self.note(.inserted); self.finish("Text added",undo:.undo,outcome:.verified) }
                     else if message == "Restored · text verified" { self.note(.reverted); self.finish("Text restored",outcome:.verified) }
                     else { self.present(.idle,page:.inspector) }

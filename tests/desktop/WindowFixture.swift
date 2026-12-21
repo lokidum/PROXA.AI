@@ -38,6 +38,7 @@ final class AXUIElement: NSObject {
 struct RunningFixture {
     var processIdentifier: pid_t = 42
     var bundleURL: URL? = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+    var bundleIdentifier: String? = "com.apple.TextEdit"
 }
 
 final class NSWorkspace {
@@ -101,6 +102,10 @@ func AXUIElementCopyAttributeValue(_ node: AXUIElement, _ key: CFString, _ resul
     result = node.attributes[key as String]
     return result == nil ? .attributeUnsupported : .success
 }
+func AXUIElementIsAttributeSettable(_ node: AXUIElement, _ key: CFString, _ result: inout DarwinBoolean) -> AXError {
+    result = DarwinBoolean(node.attributes[key as String] != nil)
+    return .success
+}
 func AXUIElementCopyActionNames(_ node: AXUIElement, _ result: inout CFArray?) -> AXError {
     result = node.actions as CFArray
     return .success
@@ -138,6 +143,14 @@ func AXUIElementCopyParameterizedAttributeValue(_ node: AXUIElement, _ key: CFSt
                                                _ input: CFTypeRef, _ result: inout CFTypeRef?) -> AXError {
     precondition(node.allowsText, "Window actions must never read document content")
     return .attributeUnsupported
+}
+
+private func kindOf(_ gate: DictationInsert.Gate) -> String {
+    switch gate {
+    case .insert: return "insert"
+    case .ask: return "ask"
+    case .refuse: return "refuse"
+    }
 }
 
 @main
@@ -287,6 +300,131 @@ struct WindowFixture {
         check(await execute(.undo) == "Cannot safely undo", "refuse undo after same length edit")
         check(document.field.writes == 1, "leave edited document untouched")
         print("\(checks) synthetic Desktop draft transfer checks passed")
+
+        // Dictation insert (`proxa.dictation.insert`): the same lease, identity checks, write and readback, for the
+        // listed native apps, with the pure gate deciding in between.
+        checks = 0
+        let notes = WritingContext(bundle: "com.apple.Notes", fieldRole: "AXTextArea")
+        let onsetTarget = InsertTarget(pid: 42, context: notes)
+        let dictated = "Plan: launch on 12 May"
+        func front(_ bundle: String, _ path: String) {
+            var app = RunningFixture()
+            app.bundleIdentifier = bundle
+            app.bundleURL = URL(fileURLWithPath: path)
+            NSWorkspace.shared.frontmostApplication = app
+        }
+        func read(_ bound: Desktop.DictationBinding?, context: WritingContext? = notes) async -> InsertField? {
+            await withCheckedContinuation { continuation in
+                desktop.captureDictation(42, context: context, bound: bound) { continuation.resume(returning: $0) }
+            }
+        }
+        func prepared(_ text: String) async -> Bool {
+            await withCheckedContinuation { continuation in
+                desktop.prepareWrite(text, pid: 42, isDraft: true) { continuation.resume(returning: $0) }
+            }
+        }
+        func notesDocument() {
+            document = Document()
+            document.field.allowsText = true
+            document.field.load("A BC", selection: NSRange(location: 2, length: 0))
+            front("com.apple.Notes", "/System/Applications/Notes.app")
+            ProcessInfo.processInfo.systemUptime = 100
+        }
+        func gateNow(_ reading: InsertField?) -> DictationInsert.Gate {
+            DictationInsert.gate(text: dictated, format: .document, onset: onsetTarget, now: reading)
+        }
+        notesDocument()
+        let bound = desktop.bindDictation(42)
+        check(bound != nil, "bind the field at speech onset in a listed app")
+        let reading = await read(bound)
+        check(reading?.role == "AXTextArea" && reading?.sameField == true && reading?.sameWindow == true, "read the same field")
+        check(gateNow(reading) == .insert(dictated), "the gate allows an ordinary Notes field")
+        check(await prepared(dictated), "prepare the existing verified write")
+        check(await execute(.write(dictated)) == "Inserted · text verified", "read back the exact insertion")
+        check(document.field.contents == "A " + dictated + "BC", "the text is at the caret and nothing else changed")
+        desktop.capture(42)
+        check(await execute(.undo) != "Restored · text verified", "TextEdit capture alone is not widened to Notes")
+        let undoRead = await read(nil)
+        check(undoRead != nil, "read the field again for undo")
+        check(await execute(.undo) == "Restored · text verified" && document.field.contents == "A BC", "the existing undo restores the text")
+
+        notesDocument()
+        _ = await read(desktop.bindDictation(42))
+        desktop.cancel()
+        _ = await prepared(dictated)
+        _ = await execute(.write(dictated))
+        check(document.field.writes == 0, "Stop after the read means nothing is inserted")
+
+        notesDocument()
+        let stopBound = desktop.bindDictation(42)
+        _ = await read(stopBound)
+        check(await prepared(dictated), "prepare before Stop")
+        desktop.cancel()
+        _ = await execute(.write(dictated))
+        check(document.field.writes == 0, "Stop between the card and the write means nothing is inserted")
+
+        notesDocument()
+        let first = desktop.bindDictation(42)
+        let impostor = AXUIElement()
+        impostor.allowsText = true
+        impostor.attributes = document.field.attributes
+        document.app.attributes["AXFocusedUIElement"] = impostor
+        let other = await read(first)
+        check(other?.sameField == false && gateNow(other) != .insert(dictated), "another field is refused by the gate")
+        check(await prepared(dictated) == false, "and no target is held for it")
+
+        notesDocument()
+        let windowBound = desktop.bindDictation(42)
+        document.app.attributes["AXFocusedWindow"] = AXUIElement()
+        let otherWindow = await read(windowBound)
+        check(otherWindow == nil || otherWindow?.sameWindow == false, "another window is refused")
+        check(await prepared(dictated) == false, "no target for another window")
+
+        notesDocument()
+        document.field.attributes["AXDOMTag"] = "TEXTAREA" as NSString
+        let web = await read(nil)
+        check(web?.web == true && kindOf(gateNow(web)) == "refuse", "a web text box is refused")
+        check(await prepared(dictated) == false, "no write path for a web text box")
+
+        notesDocument()
+        document.window.attributes["AXSheets"] = [AXUIElement()] as NSArray
+        let sheet = await read(nil)
+        check(sheet?.sheet == true && kindOf(gateNow(sheet)) == "refuse", "a sheet refuses")
+
+        notesDocument()
+        document.field.attributes["AXSubrole"] = "AXSecureTextField" as NSString
+        let secure = await read(nil)
+        check(secure?.secure == true && kindOf(gateNow(secure)) == "refuse", "a secure field refuses")
+        check(await prepared(dictated) == false, "no write path for a secure field")
+
+        notesDocument()
+        document.field.attributes["AXSelectedText"] = nil
+        let readOnly = await read(nil)
+        check(readOnly?.writable == false && kindOf(gateNow(readOnly)) == "refuse", "a field that cannot be written refuses")
+
+        notesDocument()
+        document.field.attributes["AXRole"] = "AXStaticText" as NSString
+        let notText = await read(nil)
+        check(kindOf(gateNow(notText)) == "refuse", "a non-text role refuses")
+
+        notesDocument()
+        front("com.google.Chrome", "/Applications/Google Chrome.app")
+        check(await read(nil) == nil && kindOf(gateNow(nil)) == "refuse", "Chrome is not in scope")
+        check(await prepared(dictated) == false, "nothing is held for Chrome")
+
+        notesDocument()
+        front("com.apple.Notes", "/Applications/Notes.app")
+        check(await read(nil) == nil, "a copy of Notes outside the system folder is not trusted")
+
+        notesDocument()
+        _ = await read(nil)
+        check(await prepared(dictated), "prepare before an altered readback")
+        document.field.alterWrite = true
+        check(await execute(.write(dictated)) == Desktop.unverified, "a mismatch says it could not confirm the text")
+        let afterMismatch = await read(nil)
+        check(afterMismatch != nil, "read the field after a mismatch")
+        check(await execute(.undo) == "Cannot safely undo" && document.field.writes == 1, "the existing undo refuses a field that does not match")
+        print("\(checks) synthetic Desktop dictation insert checks passed")
 
         checks = 0
         let original = "🌊 Tuesday then TUESDAY."

@@ -131,7 +131,17 @@ enum DictationFormatter {
     private(set) var session = UUID()
     var rewrite: Task<Void, Never>?
 
-    func clear() { generation += 1; context = nil; pid = 0 }
+    /// The window and field bound at speech onset, only while `proxa.dictation.insert` is on.
+    private var binding: Desktop.DictationBinding?
+    /// What the latest `take` returned, kept for the draft step that follows it and used once.
+    private var taken: (context: WritingContext, binding: Desktop.DictationBinding?)?
+
+    func clear() { generation += 1; context = nil; pid = 0; binding = nil }
+
+    func consumeTaken() -> (context: WritingContext, binding: Desktop.DictationBinding?)? {
+        defer { taken = nil }
+        return taken
+    }
 
     /// Stop, end of Drive, revoked work: forget the context and cancel any rewrite in flight.
     func cancelAll() {
@@ -141,8 +151,9 @@ enum DictationFormatter {
         session = UUID()
     }
 
-    func begin(pid: pid_t, bundle: String?) {
+    func begin(pid: pid_t, bundle: String?, bind: ((pid_t) -> Desktop.DictationBinding?)? = nil) {
         clear()
+        taken = nil
         rewrite?.cancel()
         rewrite = nil
         guard let bundle, pid > 0 else { return }
@@ -151,19 +162,22 @@ enum DictationFormatter {
         let mine = generation
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let read = DictationFormatter.read(pid: pid, bundle: bundle)
+            let bound = read == nil ? nil : bind?(pid)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == mine else { return }
                 self.context = read
+                self.binding = bound
             }
         }
     }
 
     /// The context for this utterance, but only if the same field and page are still focused.
     func take(for pid: pid_t) -> WritingContext? {
-        let held = context, owner = self.pid, bundle = self.bundle
+        let held = context, owner = self.pid, bundle = self.bundle, bound = binding
         clear()
         guard let held, owner == pid, let now = DictationFormatter.read(pid: pid, bundle: bundle, limit: 0.15),
               now.fieldRole == held.fieldRole, now.fieldLabel == held.fieldLabel, now.host == held.host else { return nil }
+        if bound != nil { taken = (held, bound) }
         return held
     }
 }
@@ -215,7 +229,9 @@ extension FoundationPlanner: DictationRewriter {
     /// Called at speech onset, after the speech target is bound.
     func captureDictationContext() {
         guard let origin = speechOrigin else { dictationCapture.clear(); return }
-        dictationCapture.begin(pid: origin.pid, bundle: origin.bundle)
+        // The window and field are bound only when the insert key is on, so with it off nothing more is read.
+        let bind: ((pid_t) -> Desktop.DictationBinding?)? = dictationInsertOn ? { [desktop] in desktop.bindDictation($0) } : nil
+        dictationCapture.begin(pid: origin.pid, bundle: origin.bundle, bind: bind)
     }
 
     /// Lowercase spellings the person saved. No style rule may change one.
@@ -292,6 +308,7 @@ extension FoundationPlanner: DictationRewriter {
                     final = DictationResult(format: result.format, transcript: result.transcript, spoken: result.spoken,
                                             body: result.body, shaped: accepted, sensitive: false,
                                             transforms: result.transforms)
+                    self.refreshDictationInsertion(final)
                 }
             }
             self.offerSpokenWording(final, others: others)

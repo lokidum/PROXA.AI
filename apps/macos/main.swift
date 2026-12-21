@@ -43,6 +43,11 @@ final class Strip: NSPanel {
     var driveRecovery = DriveRecovery()
     var draftCapture: (ticket:UUID, revision:UUID)?
     let dictationCapture = DictationCapture()
+    /// The latest shaped phrase that "Proxa, insert it" may put into the field it was dictated into. Only while
+    /// `proxa.dictation.insert` is on, and never held across Stop.
+    var dictationInsertion: DictationInsertion?
+    var dictationBinding: Desktop.DictationBinding?
+    var dictationPending: DictationInsertion.Version?
     var driveDraftHistory: (revision:UUID, redo:Bool)?
     var guideAfterLaunch = false
     let marker = InsertionMarker()
@@ -1118,6 +1123,9 @@ final class Strip: NSPanel {
     func revokeWork() {
         ticket = UUID()
         dictationCapture.cancelAll()
+        dictationInsertion = nil
+        dictationBinding = nil
+        dictationPending = nil
         desktop.cancel(clearUndo:true)
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }

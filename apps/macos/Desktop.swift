@@ -4,7 +4,7 @@ import CryptoKit
 /// Explicit insertion and search requests fingerprint document text during
 /// preparation so a pending review need not retain the original document.
 struct WriteIdentity {
-    static let maximumLength = 50_000
+    static let maximumLength = DictationInsert.documentLimit
     private let document: SHA256.Digest
     private let payload: SHA256.Digest
     private let isDraft: Bool
@@ -46,6 +46,8 @@ func setAttribute(_ element: AXUIElement, _ key: String, _ value: CFTypeRef) -> 
 }
 
 final class Desktop {
+    /// Said when the readback after a dictation insert did not match. The text may or may not be there.
+    static let unverified = "Could not confirm the text landed. Check the field, or say undo that."
     @MainActor var insertionBounds: ((CGRect, pid_t) -> Void)?
 
     // All AX calls and undo data are confined to this serial queue.
@@ -58,6 +60,9 @@ final class Desktop {
         let started: TimeInterval
         let token: UUID
         var write: WriteIdentity?
+        /// True only for a field captured for dictation insert (`proxa.dictation.insert`). Every other capture is the
+        /// TextEdit one, exactly as before.
+        var dictation = false
     }
     private var target: Target?
     private struct WindowLease {
@@ -95,8 +100,12 @@ final class Desktop {
               AXValueGetValue(selection,.cfRange,&cf) else { return nil }
         return DocumentState(count, NSRange(location:cf.location,length:cf.length))
     }
-    private func current(_ pid: pid_t) -> Bool {
+    private func current(_ pid: pid_t, dictation: Bool = false) -> Bool {
         let app = NSWorkspace.shared.frontmostApplication
+        if dictation {
+            return app?.processIdentifier == pid &&
+                DictationInsert.app(bundle: app?.bundleIdentifier, path: app?.bundleURL?.path) != nil
+        }
         return app?.processIdentifier == pid && app?.bundleURL?.path == "/System/Applications/TextEdit.app"
     }
     func capture(_ pid: pid_t) {
@@ -118,13 +127,93 @@ final class Desktop {
             self.target = Target(pid:pid,app:app,window:window,field:field,state:state,started:started,token:token)
         }
     }
+    /// The focused window and field at speech onset, held so a later insert can prove it is the same field.
+    struct DictationBinding {
+        let window: AXUIElement
+        let field: AXUIElement
+    }
+
+    /// Binds the focused window and field of an in-scope app, or nil. Reads only roles, no text.
+    func bindDictation(_ pid: pid_t) -> DictationBinding? {
+        guard AXIsProcessTrusted(), current(pid, dictation: true) else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,0.08)
+        guard let window: AXUIElement = attribute(app,"AXFocusedWindow"),
+              let field: AXUIElement = attribute(app,"AXFocusedUIElement") else { return nil }
+        return DictationBinding(window:window,field:field)
+    }
+
+    /// Like `capture`, for the field of an in-scope app (`DictationInsert.apps`): a native text field or text area.
+    /// The lease, the identity checks and the review are the same ones the TextEdit draft uses. The result is what the
+    /// pure gate (`DictationInsert.gate`) decides on, built here from Accessibility reads and never from text. When
+    /// the gate refuses, the caller cancels, and nothing is held.
+    func captureDictation(_ pid: pid_t, context: WritingContext?, bound: DictationBinding?,
+                          completion: @escaping (InsertField?) -> Void) {
+        let token = gate.renew()
+        let started = ProcessInfo.processInfo.systemUptime
+        queue.async {
+            self.target = nil
+            self.windowLease = nil
+            self.searchLease = nil
+            func finish(_ reading: InsertField?) {
+                DispatchQueue.main.async { completion(reading) }
+            }
+            guard self.gate.accepts(token), self.current(pid, dictation: true), AXIsProcessTrusted(),
+                  let context else { return finish(nil) }
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app,0.08)
+            guard let window: AXUIElement = attribute(app,"AXFocusedWindow"),
+                  attribute(window,"AXSubrole") as String? == "AXStandardWindow",
+                  let field: AXUIElement = attribute(app,"AXFocusedUIElement"),
+                  let role: String = attribute(field,"AXRole"),
+                  let state = self.state(field), self.gate.accepts(token) else { return finish(nil) }
+            var reading = InsertField(pid: pid, context: context, role: role)
+            let subrole: String? = attribute(field,"AXSubrole")
+            reading.secure = subrole?.contains("Secure") == true || role.contains("Secure")
+            reading.sheet = !self.noSheet(window)
+            reading.length = state.count
+            reading.writable = attribute(field,"AXEnabled") as Bool? != false && self.settable(field,"AXSelectedText")
+            reading.web = self.isWeb(field)
+            if let bound {
+                reading.sameWindow = CFEqual(bound.window,window)
+                reading.sameField = CFEqual(bound.field,field)
+            }
+            guard self.gate.accepts(token), ProcessInfo.processInfo.systemUptime - started < 0.9 else { return finish(nil) }
+            if reading.role.map({ DictationInsert.textRoles.contains($0) }) == true, !reading.web, !reading.secure,
+               reading.writable, reading.sameWindow, reading.sameField, !reading.sheet {
+                var saved = Target(pid:pid,app:app,window:window,field:field,state:state,started:started,token:token)
+                saved.dictation = true
+                self.target = saved
+            }
+            finish(reading)
+        }
+    }
+
+    private func settable(_ element: AXUIElement, _ key: String) -> Bool {
+        var result = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element,key as CFString,&result) == .success && result.boolValue
+    }
+
+    /// A web text box shows a DOM tag, or sits inside a web area. Both are refused, so a Chrome page, or any web view,
+    /// never reaches the write.
+    private func isWeb(_ field: AXUIElement) -> Bool {
+        if attribute(field,"AXDOMTag") as String? != nil { return true }
+        var node = field
+        for _ in 0..<24 {
+            if attribute(node,"AXRole") as String? == "AXWebArea" { return true }
+            guard let parent: AXUIElement = attribute(node,"AXParent") else { return false }
+            node = parent
+        }
+        return true
+    }
+
     private func isFocused(_ saved: Target, expected: DocumentState? = nil) -> Bool {
         guard gate.accepts(saved.token),
               let active: AXUIElement = attribute(saved.app,"AXFocusedWindow"), CFEqual(saved.window,active),
               let now: AXUIElement = attribute(saved.app,"AXFocusedUIElement"), CFEqual(saved.field,now),
               let owner: AXUIElement = attribute(saved.field,"AXWindow"), CFEqual(owner,saved.window),
               noSheet(saved.window),
-              state(saved.field) == (expected ?? saved.state), current(saved.pid),
+              state(saved.field) == (expected ?? saved.state), current(saved.pid, dictation: saved.dictation),
               ProcessInfo.processInfo.systemUptime - saved.started < 25 else { return false }
         return gate.accepts(saved.token)
     }
@@ -228,7 +317,12 @@ final class Desktop {
             else { return "Document or insertion changed. Try again." }
             guard focused(), setAttribute(field,"AXSelectedText",text as CFString) else { return refused }
             undo = nil
-            guard let result: String = attribute(field,"AXValue"), edit.matches(result) else { return "Check insertion · undo unavailable" }
+            guard let result: String = attribute(field,"AXValue"), edit.matches(result) else {
+                // A dictation insert keeps the existing undo on offer. It still removes the text only if the field
+                // matches exactly what was inserted, and otherwise says it cannot.
+                if saved.dictation { undo = (field,edit); return Desktop.unverified }
+                return "Check insertion · undo unavailable"
+            }
             undo = (field,edit)
             reportBounds(edit.range, saved:saved)
             return "Inserted · text verified"

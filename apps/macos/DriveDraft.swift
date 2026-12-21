@@ -78,6 +78,7 @@ import Foundation
             return
         }
         draft = updated
+        if case .add = edit { holdDictationInsertion(dictated) }
         driveDraftHistory = (model.revision,edit == .undo)
         note(event,reversible:edit != .undo)
         if let dictated, draft.latest == dictated.shaped {

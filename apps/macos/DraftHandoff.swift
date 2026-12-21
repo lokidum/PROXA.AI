@@ -3,7 +3,7 @@ import Cocoa
 @MainActor extension App {
     func validateTransfer(_ transfer: DraftTransfer) -> Bool {
         guard !model.practice, !model.guided, !model.checking, !model.active,
-              transfer.matches(text: draft.text, revision: model.revision) else {
+              transfer.matches(text: draft.text, revision: model.revision) || rawDictationMatches(transfer) else {
             stop()
             report("Draft or session changed. Nothing inserted.")
             present(.idle, page: .inspector)
