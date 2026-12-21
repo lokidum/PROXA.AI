@@ -51,6 +51,12 @@ import Foundation
         // Stop landed: the caller's valid() or task has failed. Never reset by a rebind.
         var halted = false
         var stopOnFront = false
+        // Follows the executor's preparation too (AgentWide.dispatchable), key on or off.
+        var strict = false
+        var wide = false
+        var appleSigned = false
+        // A dispatched wide step showed an effect. False: the executor's unverified outcome.
+        var effects = true
         init(_ screens:[S]) { self.screens = screens }
         var current:S { screens[min(position,screens.count-1)] }
 
@@ -74,7 +80,20 @@ import Foundation
             evidence.resolvedResource = resolved
             evidence.fieldRisk = .consequential
             if [.open,.quit,.hide,.switchTo].contains(step.op) { evidence.resolvedBundle = step.text }
-            let risk = AgentPlan.reviewTier(RiskTier.assess(step,in:s,evidence:evidence),grounded:grounded,step:step)
+            if strict {
+                // As the executor: preparation first, then only the evidence it would hold.
+                guard AgentWide.dispatchable(step,in:s,wide:wide,pack:pack,appleSigned:appleSigned) else {
+                    refusedBlocked += 1
+                    return .refused
+                }
+                let item = step.target.flatMap { s.element(s.id($0)) }
+                evidence.verifiedNavigation = step.op == .press && item.map { [.button,.radio,.tab].contains($0.role) &&
+                    AgentWide.navigationOpposite[$0.label.lowercased()] != nil } == true
+                evidence.resolvedResource = step.op == .menu || resolved
+                if wide { evidence.shortcuts = AgentWide.shortcuts(pack,bundle:s.bundle) }
+            }
+            let risk = AgentPlan.reviewTier(AgentWide.assess(step,in:s,evidence:evidence,wide:strict && wide),
+                                            grounded:grounded,step:step)
             if risk == .blocked { refusedBlocked += 1; return .refused }
             var unreviewed = AgentPermit(step:step,snapshot:s,origin:origin,gate:gate,token:token)
             if risk == .consequential {
@@ -85,6 +104,10 @@ import Foundation
             var permit = AgentPermit(step:step,snapshot:s,origin:origin,gate:gate,token:token)
             guard permit.consume(s,active:origin,evidence:evidence,reviewed:risk == .consequential && approve) else { return .refused }
             ran.append((step,risk))
+            if strict && wide && !effects && [.press,.menu,.key,.type].contains(step.op) && risk == .consequential {
+                if intrude { stale = true }
+                return .unverified(AgentWide.pressedNoChange)
+            }
             position += 1
             if (step.changesFront && !staysBound) || intrude { stale = true }
             if step.changesFront && stopOnFront { halted = true }
@@ -1077,16 +1100,120 @@ import Foundation
         expect(await PlannerRouter(models:[Stub(name:"a",up:false)]).resolve() == nil,"router reports none")
     }
 
+    /// Every wide operation key off and key on, through the stand-in that follows
+    /// the executor's preparation, tier, review and verification.
+    @MainActor static func wideCases() async -> Int {
+        var count = 0
+        func check(_ ok:Bool,_ name:String) { expect(ok,"wide: " + name); count += 1 }
+        func done(_ s:S) -> String { wire(s,"done",["Finished the task"]) }
+        func at(_ s:S,_ label:String) -> Int { s.elements.firstIndex { $0.label == label } ?? 0 }
+        func at(_ s:S,role:S.Role) -> Int { s.elements.firstIndex { $0.role == role } ?? 0 }
+        let pack = AppPack(version:1,bundles:[origin.bundle],hosts:[],name:"Editor",
+                           menus:["new document":["File","New"]],
+                           shortcuts:["bold":"cmd+b","new document":"cmd+n"],hints:[],recipes:[])
+        func world(_ items:[(S.Role,String)],focused:Int? = nil,wide:Bool) -> World {
+            let first = screen(items,focused:focused)
+            let w = World([first,screen(items + [(.button,"After")],focused:focused)])
+            w.strict = true
+            w.wide = wide
+            w.pack = pack
+            return w
+        }
+        let page:[(S.Role,String)] = [(.checkbox,"Bold"),(.button,"Back"),(.button,"Send"),(.field,"Body")]
+        typealias Plan = (name:String,goal:String,reply:(S) -> String)
+        let plans:[Plan] = [
+            ("press a checkbox","Proxa make it bold",{ wire($0,"press",[at($0,"Bold")]) }),
+            ("press Send","Proxa send it",{ wire($0,"press",[at($0,"Send")]) }),
+            ("choose a menu path","Proxa file export png",{ wire($0,"menu",[["File","Export","PNG"]]) }),
+            ("pack shortcut","Proxa bold cmd+b",{ wire($0,"key",["cmd+b"]) }),
+            ("type into a field","Proxa type hello there",{ wire($0,"type",[at($0,role:.field),"hello there"]) })
+        ]
+        for plan in plans {
+            for wide in [false,true] {
+                for approve in [false,true] {
+                    let w = world(page,focused:3,wide:wide)
+                    w.approve = approve
+                    let result = await run(w,goal:plan.goal,replies:[.text(plan.reply),.text(done)])
+                    let tag = "\(plan.name) key \(wide ? "on" : "off") \(approve ? "approved" : "declined")"
+                    if !wide {
+                        check(w.ran.isEmpty && w.reviewed.isEmpty && w.refusedBlocked == 1,tag + ": refused before review")
+                    } else if approve {
+                        check(w.reviewed.count == 1 && w.ran.count == 1 && result.reason == .done,tag + ": ran only after review")
+                    } else {
+                        check(w.reviewed.count == 1 && w.ran.isEmpty && result.reason == .cancelled,tag + ": declined, nothing ran")
+                    }
+                }
+            }
+        }
+        // Today's navigation press is unchanged by the key: no review, it runs.
+        for wide in [false,true] {
+            let w = world(page,focused:3,wide:wide)
+            let result = await run(w,goal:"Proxa go back",replies:[.text { wire($0,"press",[at($0,"Back")]) },.text(done)])
+            check(w.ran.count == 1 && w.reviewed.isEmpty && result.reason == .done,"Back key \(wide ? "on" : "off")")
+        }
+        // Refused whatever the key: a risky shortcut, an unlisted one, a blocked label, a web control.
+        let refusals:[(String,[(S.Role,String)],(S) -> String)] = [
+            ("quit shortcut",page,{ wire($0,"key",["cmd+q"]) }),
+            ("unlisted shortcut",page,{ wire($0,"key",["cmd+k"]) }),
+            ("shortcut not canonical",page,{ wire($0,"key",["command+b"]) }),
+            ("pay button",page + [(.button,"Pay now")],{ wire($0,"press",[at($0,"Pay now")]) }),
+            ("passwords menu",page,{ wire($0,"menu",[["File","Passwords"]]) }),
+            ("recent items",page,{ wire($0,"menu",[["File","Open Recent","Report"]]) })
+        ]
+        for (name,items,reply) in refusals {
+            for wide in [false,true] {
+                let w = world(items,focused:3,wide:wide)
+                w.approve = true
+                _ = await run(w,goal:"Proxa do it",replies:[.text(reply),.text(done)])
+                check(w.ran.isEmpty && w.reviewed.isEmpty,"\(name) key \(wide ? "on" : "off") refused")
+            }
+        }
+        // A twin still asks, key on or off, before anything is performed.
+        for wide in [false,true] {
+            let w = world([(.checkbox,"Bold"),(.checkbox,"Bold"),(.button,"Back")],wide:wide)
+            w.approve = true
+            let result = await run(w,goal:"Proxa make it bold",replies:[.text { wire($0,"press",[0]) }])
+            check(w.performed.isEmpty && result.question != nil,"twin asks key \(wide ? "on" : "off")")
+        }
+        // No observable effect: told honestly, a failure, never retried.
+        do {
+            let w = world(page,focused:3,wide:true)
+            w.approve = true
+            w.effects = false
+            let result = await run(w,goal:"Proxa make it bold",replies:[.text { wire($0,"press",[at($0,"Bold")]) }])
+            check(w.ran.count == 1 && w.performed.count == 1,"unverified press dispatched once")
+            check(w.told.contains(AgentWide.pressedNoChange),"unverified told to the person")
+            check(result.reason == .failures,"unverified counts toward the failure budget")
+        }
+        // A change of front app to something not targeted ends the loop.
+        do {
+            let w = world(page,focused:3,wide:true)
+            w.approve = true
+            w.intrude = true
+            let result = await run(w,goal:"Proxa make it bold",replies:[.text { wire($0,"press",[at($0,"Bold")]) },.text(done)],
+                                   rebinds:false)
+            check(result.reason == .cancelled && w.performed.count == 1,"front change ends the loop")
+        }
+        // Text the person never said is reviewed anyway, and still shown on the card.
+        do {
+            let w = world(page,focused:3,wide:true)
+            _ = await run(w,goal:"Proxa type hello",replies:[.text { wire($0,"type",[at($0,role:.field),"hello and send it"]) }])
+            check(w.reviewed.count == 1 && w.ran.isEmpty,"ungrounded text reviewed")
+        }
+        return count
+    }
+
     @MainActor static func main() async {
+        let wide = await wideCases()
         let goals = await scripted()
         let hostile = await injections() + hostilePacks()
         let moves = await continuity()
         let transits = await transit()
         let routines = await routines()
         await planners()
-        expect(goals >= 30 && hostile >= 40 && moves >= 14 && transits >= 60 && routines >= 60,"coverage")
+        expect(goals >= 30 && hostile >= 40 && moves >= 14 && transits >= 60 && routines >= 60 && wide >= 40,"coverage")
         if failures == 0 {
-            print("Agent loop: \(goals) scripted goals and \(hostile) injection fixtures passed, \(moves) continuity cases, \(transits) transit cases, \(routines) routine cases")
+            print("Agent loop: \(goals) scripted goals and \(hostile) injection fixtures passed, \(moves) continuity cases, \(transits) transit cases, \(routines) routine cases, \(wide) wide action cases")
         } else {
             print("Agent loop: \(failures) failures")
             exit(1)

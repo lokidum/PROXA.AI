@@ -32,9 +32,9 @@ import Foundation
 
     enum Kind { case live, read, model, perform, tell }
     enum Failure:Error { case down }
-    static let outcomes:[AgentOutcome] = [.verified("ok"),.cancelled,.refused,.uncertain]
+    static let outcomes:[AgentOutcome] = [.verified("ok"),.cancelled,.refused,.uncertain,.unverified(AgentWide.pressedNoChange)]
     static func variants(_ kind:Kind) -> Int {
-        switch kind { case .live,.tell: return 1; case .read,.model: return 2; case .perform: return 4 }
+        switch kind { case .live,.tell: return 1; case .read,.model: return 2; case .perform: return outcomes.count }
     }
 
     struct Scenario {
@@ -151,11 +151,63 @@ import Foundation
                      outcome:{ $0 == 1 ? .refused : .verified("ok") }),
             Scenario(name:"uncertain then done",screens:{ screen(labels($0)) },replies:[{ wire($0,"point",[0]) },done],
                      outcome:{ $0 == 1 ? .uncertain : .verified("ok") }),
+            Scenario(name:"unverified then done",screens:{ screen(labels($0)) },replies:[{ wire($0,"point",[0]) },done],
+                     outcome:{ $0 == 1 ? .unverified(AgentWide.pressedNoChange) : .verified("ok") }),
         ]
     }()
 
+    enum Wait { case live, sleep, sample }
+
+    /// Stop during the bounded wait after a wide dispatch (AgentWide.verify),
+    /// with and without a menu open. Stop at each live check, sleep and sample
+    /// must end the wait as cancelled with no later sample, and a menu step must
+    /// close its menu exactly once.
+    @MainActor static func waits() async -> Int {
+        var count = 0
+        let before = AgentWide.Observation(value:"0")
+        for effectAt in [nil,1,3] as [Int?] {
+            for menu in [false,true] {
+                func drive(_ stop:Int?) async -> (kinds:[Wait],verdict:AgentWide.Verdict,closed:Int,after:Int) {
+                    var kinds:[Wait] = [], stopped = false, closed = 0, after = 0, samples = 0
+                    func hit(_ kind:Wait) {
+                        if stopped && kind == .sample { after += 1 }
+                        kinds.append(kind)
+                        if kinds.count == stop { stopped = true }
+                    }
+                    let close:(() -> Void)? = menu ? { closed += 1 } : nil
+                    let verdict = await AgentWide.verify(before:before,delays:[.zero,.zero,.zero,.zero,.zero],
+                        live:{ hit(.live); return !stopped },
+                        sleep:{ _ in hit(.sleep); return !stopped },
+                        sample:{
+                            hit(.sample)
+                            samples += 1
+                            var o = before
+                            if samples == effectAt { o.value = "1" }
+                            return o
+                        },
+                        events:{ [] },close:close)
+                    return (kinds,verdict,closed,after)
+                }
+                let base = await drive(nil)
+                let expected:AgentWide.Verdict = effectAt == nil ? .none : .effect(.value)
+                expect(base.verdict == expected,"wait baseline \(String(describing:effectAt)) menu \(menu)")
+                expect(base.closed == (menu && effectAt == nil ? 1 : 0),"wait baseline closes only a failed menu")
+                for seq in 1...base.kinds.count {
+                    let run = await drive(seq)
+                    count += 1
+                    let tag = "wait effect \(String(describing:effectAt)) menu \(menu) stop at \(seq) \(base.kinds[seq-1])"
+                    expect(run.verdict == .cancelled,tag + ": ended as \(run.verdict)")
+                    expect(run.after == 0,tag + ": sampled after Stop")
+                    expect(run.closed == (menu ? 1 : 0),tag + ": menu closed \(run.closed) times")
+                }
+            }
+        }
+        return count
+    }
+
     @MainActor static func main() async {
         var cases = 0
+        let waitCases = await waits()
         var stageCases:[String:Int] = [:]
         for sc in scenarios {
             // The clock scenario needs a fixed base so the undisturbed run repeats exactly.
@@ -221,8 +273,9 @@ import Foundation
             expect((stageCases[stage] ?? 0) > 0,"no cases for stage \(stage)")
         }
         expect(cases >= 200,"at least 200 cases (\(cases))")
+        expect(waitCases >= 30,"at least 30 verification wait cases (\(waitCases))")
         if failures.isEmpty {
-            print("Stop matrix: \(cases) cases across \(scenarios.count) scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model")
+            print("Stop matrix: \(cases) cases across \(scenarios.count) scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and \(waitCases) verification wait cases, each cancelled with no later sample and any open menu closed")
         } else {
             for f in failures.prefix(40) { print("FAIL " + f) }
             print("Stop matrix: \(failures.count) failures")
