@@ -48,23 +48,40 @@ enum CloudRedaction {
     private static let uuid = re("[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
     private static let userInfo = re(#"\b([a-z][a-z0-9+.\-]*://)[^/\s"'<>@]+@"#, .caseInsensitive)
     private static let query = re(#"(\b[a-z][a-z0-9+.\-]*://[^\s"'<>?#]*)[?#](?!\[query removed\])[^\s"'<>]*"#, .caseInsensitive)
-    private static let homeFile = re(#"(?:file://)?(?:/Users/[^/\s"'<>]+|~)/(?:[^\s"'<>]*/)?([^/\s"'<>]+)"#)
-    private static let homeBare = re(#"(?:file://)?/Users/[^/\s"'<>]+/?(?=[\s"'<>]|$)"#)
-    private static let email = re(#"[A-Z0-9._%+\-]+@[A-Z0-9\-]+(?:\.[A-Z0-9\-]+)*\.[A-Z]{2,}"#, .caseInsensitive)
+    private static let bareQuery = re(#"(?<![\w@.:/\-])((?:[a-z0-9\-]+\.)+[a-z]{2,}(?::\d{1,5})?(?:/[^\s"'<>?#]*)?)[?#](?!\[query removed\])[^\s"'<>]+"#, .caseInsensitive)
+    // Paths. A path that runs through /Users/<name>, ~, /Volumes, /var/folders or a Windows user folder keeps only
+    // its last component. Folder names in the middle may contain spaces; the file name may not.
+    private static let rooted = #"(?:file://)?(?:(?:/[A-Za-z0-9._\-]+)*?/Users/[^/\s"'<>]+|~|/Volumes/[^/\s"'<>]+(?: [^/\s"'<>]+){0,3}|(?:/private)?/var/folders/[^/\s"'<>]+)"#
+    private static let pathFile = re(#"(?<![A-Za-z0-9_.\-/~])"# + rooted + #"(?:/[^/\s"'<>]+(?: [^/\s"'<>]+){0,3}){0,6}/([^/\s"'<>]+)"#)
+    private static let pathBare = re(#"(?<![A-Za-z0-9_.\-/~])(?:file://)?(?:(?:/[A-Za-z0-9._\-]+)*?/Users/[^/\s"'<>]+)/?(?=[\s"'<>]|$)"#)
+    private static let windowsPath = re(#"\b[A-Za-z]:\\Users\\[^\\\s"'<>]+\\(?:[^\\\s"'<>]*\\)*([^\\\s"'<>]+)"#)
+    private static let email = re(#"[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*\.\p{L}{2,}"#)
+    private static let assignment = re(#"\b((?:token|key|secret|apikey|api[_\-]key|access[_\-]token|auth)\s*=\s*)(?!\[key removed\])("[^"]*"|'[^']*'|\S+)"#, .caseInsensitive)
+    private static let passwordAssignment = re(#"\b((?:password|passwd|pwd|passcode|pin)\s*[:=]\s*)(?!\[key removed\])("[^"]*"|'[^']*'|\S+)"#, .caseInsensitive)
+    private static let passwordSpoken = re(#"\b((?:pw|pwd|pass|password|passcode)\s+)(?=\S*\d)(?=\S*[A-Za-z])(?!\[key removed\])\S+"#, .caseInsensitive)
     private static let tokens: [NSRegularExpression] = [
         re(#"\bsk-ant-[A-Za-z0-9_\-]{6,}"#),
         re(#"\b(?:sk|pk|rk)-[A-Za-z0-9_\-]{12,}"#),
-        re(#"\bgh[pousr]_[A-Za-z0-9]{20,}"#),
-        re(#"\bgithub_pat_[A-Za-z0-9_]{20,}"#),
-        re(#"\bxox[abprs]-[A-Za-z0-9\-]{10,}"#),
-        re(#"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"#),
+        re(#"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{6,}"#),
+        re(#"\bgh[pousr]_[A-Za-z0-9]{10,}"#),
+        re(#"\bgithub_pat_[A-Za-z0-9_]{10,}"#),
+        re(#"\bglpat-[A-Za-z0-9_\-]{10,}"#),
+        re(#"\bnpm_[A-Za-z0-9]{20,}"#),
+        re(#"\bxox[a-z]-[A-Za-z0-9\-]{6,}"#),
+        re(#"\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{12,}\b"#),
         re(#"\bAIza[0-9A-Za-z_\-]{30,}"#),
         re(#"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*"#),
         re(#"\bbearer\s+[A-Za-z0-9._~+/=\-]{16,}"#, .caseInsensitive),
         re(#"\b[0-9a-fA-F]{32,}\b"#)
     ]
     private static let generic = re(#"\b[A-Za-z0-9_\-]{24,}\b"#)
-    private static let number = re(#"(?<![\w.])\+?\(?\d[\d \t().\-]{5,}\d(?![\w])"#)
+    private static let mac = re(#"(?<![\w:\-])[0-9A-Fa-f]{2}(?:[:\-][0-9A-Fa-f]{2}){5}(?![\w:\-])"#)
+    private static let ipv6: [NSRegularExpression] = [
+        re(#"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){1,7}|:):[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6}(?:%[A-Za-z0-9]+)?(?![\w:])"#),
+        re(#"(?<![\w:])(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}(?:%[A-Za-z0-9]+)?(?![\w:])"#)
+    ]
+    private static let ipv4 = re(#"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?![\w]|\.\d)"#)
+    private static let number = re(#"(?<![\w.])\+?\(?\d[\d \t().\-]{4,}\d(?![\w])"#)
 
     private static func replace(_ expression: NSRegularExpression, in text: String, _ transform: (String) -> String?) -> String {
         let whole = NSRange(text.startIndex..., in: text)
@@ -94,25 +111,55 @@ enum CloudRedaction {
         hit.range(of: #"^\d+\.\d+$"#, options: .regularExpression) != nil
     }
 
-    static func redact(_ input: String) -> String {
-        // Snapshot generations are UUIDs the parser needs back. Park them, redact, restore.
+    /// What a spaced or hyphenated run of digits looks like to a person reading it.
+    private static func numberLabel(_ hit: String) -> String? {
+        let digits = hit.filter(\.isNumber).count
+        guard !dateLike(hit), !decimalLike(hit) else { return nil }
+        if digits >= 13 { return "[long number removed]" }
+        // Digits of any script are read as their value, so full width and Arabic-Indic numbers are judged the same.
+        let compact = (hit.hasPrefix("+") ? "+" : "") + hit.compactMap { $0.wholeNumberValue.map(String.init) }.joined()
+        if digits >= 8 {
+            let phoneLike = compact.hasPrefix("+") || hit.hasPrefix("(") || compact.hasPrefix("0") ||
+                compact.hasPrefix("13") || compact.hasPrefix("18")
+            return phoneLike ? "[phone removed]" : "[number removed]"
+        }
+        // Six or seven digits in short groups: 13 12 34, 123 456, 12-34-56.
+        let separated = hit.contains(where: { $0 == " " || $0 == "-" || $0 == "." })
+        guard digits >= 6, separated else { return nil }
+        let groups = hit.split(whereSeparator: { !$0.isNumber })
+        guard groups.count >= 2, groups.allSatisfy({ (2...4).contains($0.count) }) else { return nil }
+        return compact.hasPrefix("13") || compact.hasPrefix("18") ? "[phone removed]" : "[number removed]"
+    }
+
+    /// `keep` is the one UUID that stays: the snapshot's own generation, which the strict decoder needs back.
+    /// Every other UUID is treated as a key. Only that exact string, standing alone, is kept.
+    static func redact(_ input: String, keep: String? = nil) -> String {
         var kept: [String] = []
         var text = String(String.UnicodeScalarView(input.unicodeScalars.map { (0xE000...0xE001).contains($0.value) ? " " : $0 }))
-        text = replace(uuid, in: text) { hit in kept.append(hit); return "\u{E000}\(kept.count - 1)\u{E001}" }
+        if let keep, !keep.isEmpty {
+            let escaped = NSRegularExpression.escapedPattern(for: keep)
+            let exact = re("(?<![A-Za-z0-9_\\-])" + escaped + "(?![A-Za-z0-9_\\-])")
+            text = replace(exact, in: text) { hit in kept.append(hit); return "\u{E000}\(kept.count - 1)\u{E001}" }
+        }
         text = template(userInfo, in: text, "$1")
         text = template(query, in: text, "$1?[query removed]")
-        text = template(homeFile, in: text, "$1")
-        text = template(homeBare, in: text, "[home folder]")
+        text = template(bareQuery, in: text, "$1?[query removed]")
+        text = template(windowsPath, in: text, "$1")
+        text = template(pathFile, in: text, "$1")
+        text = template(pathBare, in: text, "[home folder]")
         text = template(email, in: text, "[email removed]")
+        text = template(uuid, in: text, "[key removed]")
+        text = template(assignment, in: text, "$1[key removed]")
+        text = template(passwordAssignment, in: text, "$1[key removed]")
+        text = template(passwordSpoken, in: text, "$1[key removed]")
         for expression in tokens { text = template(expression, in: text, "[key removed]") }
         text = replace(generic, in: text) { hit in
             hit.contains(where: \.isNumber) && hit.contains(where: \.isLetter) ? "[key removed]" : nil
         }
-        text = replace(number, in: text) { hit in
-            let digits = hit.filter(\.isNumber).count
-            guard digits >= 8, !dateLike(hit), !decimalLike(hit) else { return nil }
-            return digits >= 13 ? "[long number removed]" : "[phone removed]"
-        }
+        text = template(mac, in: text, "[address removed]")
+        for expression in ipv6 { text = template(expression, in: text, "[address removed]") }
+        text = template(ipv4, in: text, "[address removed]")
+        text = replace(number, in: text) { numberLabel($0) }
         for (index, original) in kept.enumerated() {
             text = text.replacingOccurrences(of: "\u{E000}\(index)\u{E001}", with: original)
         }
@@ -149,8 +196,10 @@ struct CloudPreview: Equatable, Sendable {
         if referenceLines > 0 { out.append("Menu and shortcut notes for this app: \(referenceLines) lines") }
         if let note { out.append("Retry note: \(note)") }
         out.append("Fixed instructions: \(fixedBytes) bytes. Whole request: \(totalBytes) of \(limit) bytes allowed.")
-        out.append("Never sent: screenshots, images, audio, what is typed in fields, file contents.")
-        out.append("Email addresses, phone numbers, long numbers, keys, link queries and home folder paths are removed first. This is a filter and can miss things.")
+        out.append("Not sent: screenshots, images, audio, the contents of fields (Proxa does not read them), file contents. In earlier steps, text Proxa typed is replaced by its length.")
+        out.append("Email addresses, phone numbers, other long numbers, addresses, keys, link queries and home folder paths are removed first. This is a filter and can miss things, such as names in control labels and document names.")
+        out.append("Standard request headers also go with it: an app name, the app's language setting and the version details the system adds. Anthropic also sees your IP address, as any web request does.")
+        out.append("If the named model cannot answer, Anthropic may answer with a different Claude model.")
         return out
     }
 }
@@ -178,8 +227,8 @@ struct CloudRequest: Sendable {
     /// Nil when the prompt is not the planner's own, is too large, or the model id is not a plain Claude id.
     /// Text only: there is no field for an image, so none can be sent.
     static func make(prompt: String, model: String) -> CloudRequest? {
-        guard CloudModels.valid(model) else { return nil }
-        let sent = CloudRedaction.redact(prompt)
+        guard CloudModels.valid(model), let generation = generation(in: prompt), let masked = maskedHistory(prompt) else { return nil }
+        let sent = CloudRedaction.redact(masked, keep: generation)
         guard sent.utf8.count <= textCap, let parts = split(sent) else { return nil }
         var payload: [String: Any] = [
             "model": model,
@@ -196,6 +245,59 @@ struct CloudRequest: Sendable {
                                    historyLines: parts.history, referenceLines: parts.reference, note: parts.note,
                                    fixedBytes: parts.fixed, totalBytes: body.count, limit: textCap + 2048, sentText: sent)
         return CloudRequest(body: body, preview: preview, model: model, usesFallbacks: fallbacks)
+    }
+
+    /// The snapshot's own generation id: the one UUID the strict decoder needs back in a reply.
+    static func generation(in text: String) -> String? {
+        guard let goalRange = text.range(of: Marker.goal),
+              let snapshotRange = text.range(of: Marker.snapshot, range: goalRange.upperBound..<text.endIndex),
+              let historyRange = text.range(of: Marker.history, range: snapshotRange.upperBound..<text.endIndex),
+              let snapshot = try? JSONSerialization.jsonObject(with: Data(text[snapshotRange.upperBound..<historyRange.lowerBound].utf8)) as? [String: Any],
+              let id = snapshot["generation"] as? String, UUID(uuidString: id) != nil else { return nil }
+        return id
+    }
+
+    /// Steps whose quoted argument is text, not a control name.
+    private static let textOps: Set<String> = ["type", "findInApp", "findFile", "searchWeb", "findOnPage", "openFile", "openURL"]
+    private static let quoted = try! NSRegularExpression(pattern: "“([^”]*)”")
+
+    private static func swap(_ text: String, last: Bool, _ wording: (Int) -> String) -> String {
+        let all = quoted.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        let hits = last ? Array(all.suffix(1)) : all
+        var out = text
+        for match in hits.reversed() {
+            guard let whole = Range(match.range, in: out), let inner = Range(match.range(at: 1), in: out) else { continue }
+            out.replaceSubrange(whole, with: wording(out[inner].count))
+        }
+        return out
+    }
+
+    /// History lines can carry text Proxa typed for the person. The text is replaced by its length before anything else.
+    static func maskedStep(_ step: String) -> String {
+        guard let op = step.split(separator: " ").first.map(String.init), textOps.contains(op) else { return step }
+        return swap(step, last: true) { op == "type" ? "typed \($0) characters" : "\($0) characters of text" }
+    }
+
+    static func maskedOutcome(_ outcome: String, step: String) -> String {
+        guard let op = step.split(separator: " ").first.map(String.init), textOps.contains(op) else { return outcome }
+        return swap(outcome, last: false) { "\($0) characters" }
+    }
+
+    /// The prompt with its HISTORY rows masked. Nil when the prompt is not the planner's own.
+    static func maskedHistory(_ text: String) -> String? {
+        guard let goalRange = text.range(of: Marker.goal),
+              let snapshotRange = text.range(of: Marker.snapshot, range: goalRange.upperBound..<text.endIndex),
+              let historyRange = text.range(of: Marker.history, range: snapshotRange.upperBound..<text.endIndex),
+              let replyRange = text.range(of: Marker.reply, range: historyRange.upperBound..<text.endIndex),
+              let rows = try? JSONSerialization.jsonObject(with: Data(text[historyRange.upperBound..<replyRange.lowerBound].utf8)) as? [[String: String]]
+        else { return nil }
+        let masked = rows.map { row -> [String: String] in
+            let step = row["step"] ?? ""
+            return ["step": maskedStep(step), "outcome": maskedOutcome(row["outcome"] ?? "", step: step)]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: masked, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let json = String(data: data, encoding: .utf8) else { return nil }
+        return String(text[..<historyRange.upperBound]) + json + String(text[replyRange.lowerBound...])
     }
 
     private struct Parts {

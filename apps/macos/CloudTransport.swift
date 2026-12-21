@@ -1,6 +1,8 @@
 import Foundation
 
-/// HTTPS to the fixed Anthropic URL and nowhere else. No cookie, cache, stored credential or redirect.
+/// HTTPS to the fixed Anthropic URL and nowhere else. No cookie, cache, stored credential, redirect or proxy
+/// (a system proxy is therefore bypassed, as LoopbackHTTP also refuses proxies). The User-Agent is the fixed
+/// text "Proxa" and the language header a fixed "en", so neither carries the app version or system language.
 /// The body of an error response is never read. Nothing is logged.
 struct URLSessionCloudTransport: CloudTransport {
     enum Failure: Error { case refused }
@@ -30,6 +32,8 @@ struct URLSessionCloudTransport: CloudTransport {
         config.urlCredentialStorage = nil
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        config.connectionProxyDictionary = [:]
+        config.httpAdditionalHeaders = ["User-Agent": "Proxa", "Accept-Language": "en"]
         config.waitsForConnectivity = false
         config.tlsMinimumSupportedProtocolVersion = .TLSv12
         config.timeoutIntervalForRequest = seconds
@@ -40,6 +44,8 @@ struct URLSessionCloudTransport: CloudTransport {
         http.httpMethod = "POST"
         http.httpBody = request.body
         for (name, value) in request.headers { http.setValue(value, forHTTPHeaderField: name) }
+        http.setValue("Proxa", forHTTPHeaderField: "User-Agent")
+        http.setValue("en", forHTTPHeaderField: "Accept-Language")
         try Task.checkCancellation()
         let (bytes, response) = try await session.bytes(for: http)
         guard let answer = response as? HTTPURLResponse else { throw Failure.refused }

@@ -41,10 +41,12 @@ protocol CloudSwitches: Sendable {
 
 /// The real switches: the experimental flag (which also needs the agent loop on), the never switch, the model id.
 struct DefaultsCloudSwitches: CloudSwitches {
-    var on: Bool { ExperimentalFlags.effective(CloudKeys.enabled) }
-    var never: Bool { UserDefaults.standard.bool(forKey: CloudKeys.never) }
+    /// The app uses the standard defaults; the checks pass a throwaway suite.
+    nonisolated(unsafe) var defaults: UserDefaults = .standard
+    var on: Bool { ExperimentalFlags.effective(CloudKeys.enabled, defaults) }
+    var never: Bool { defaults.bool(forKey: CloudKeys.never) }
     var model: String {
-        let stored = UserDefaults.standard.string(forKey: CloudKeys.model) ?? ""
+        let stored = defaults.string(forKey: CloudKeys.model) ?? ""
         return CloudModels.valid(stored) ? stored : CloudModels.defaultID
     }
 }
@@ -84,6 +86,27 @@ struct CloudLive: Equatable, Sendable {
     var protectedApp = false
     var privateWindow = false
     var authorised = true
+    /// The app the task started in is still the front app.
+    var originFront = true
+}
+
+/// Why a cloud planner call ended without an answer, in words the person is told plainly. The plan loop treats
+/// any thrown error as a refusal; the app also shows `message` so the task never ends silently.
+enum CloudStop: Error, Equatable, Sendable {
+    /// No card was approved, or the world changed after the click: nothing left the Mac.
+    case notSent
+    /// A gate failed or the request failed after sending.
+    case notAvailable
+    /// Claude declined the request.
+    case declined
+
+    var message: String {
+        switch self {
+        case .notSent: return "Nothing was sent to Claude."
+        case .notAvailable: return "Claude was not available."
+        case .declined: return "Claude would not do that."
+        }
+    }
 }
 
 /// Transport rules in one place so the checks can run them without a socket.
@@ -125,51 +148,67 @@ struct ClaudePlanner: PlannerModel {
     }
 
     func conditions(live: CloudLive, approved: Bool) -> CloudConditions {
-        CloudConditions(purpose: context.purpose, switchOn: switches.on, keyPresent: keys.exists, neverOn: switches.never,
+        // Switches first: with the switch off or Never on, the Keychain is never asked about.
+        let on = switches.on, never = switches.never
+        return CloudConditions(purpose: context.purpose, switchOn: on, keyPresent: on && !never && keys.exists, neverOn: never,
                         localAvailable: localAvailable, explicit: context.explicit, meetingLive: live.meetingLive,
                         protectedApp: live.protectedApp, privateWindow: live.privateWindow, authorised: live.authorised,
-                        approved: approved)
+                        originFront: live.originFront, approved: approved)
     }
 
     /// Cheap and local: no network, no card.
     func available() async -> Bool {
+        guard switches.on, !switches.never else { return false }
         let live = await context.live()
         return CloudGate.mayAsk(conditions(live: live, approved: false))
     }
 
     func next(prompt: String, deadline: Duration) async throws -> String {
         try Task.checkCancellation()
-        // No key, no switch, a never switch, a meeting, a protected app: nothing is built, shown or sent.
-        guard CloudGate.mayAsk(conditions(live: await context.live(), approved: false)) else { throw PlannerFailure.unavailable }
-        guard let request = CloudRequest.make(prompt: prompt, model: switches.model) else { throw PlannerFailure.unavailable }
+        // Switch off or Never on: nothing is built, shown or sent, and the Keychain is not asked.
+        guard switches.on, !switches.never else { throw CloudStop.notAvailable }
+        // No key, a meeting, a protected app, another front app: nothing is built, shown or sent.
+        let asked = conditions(live: await context.live(), approved: false)
+        guard CloudGate.mayAsk(asked) else { throw CloudStop.notAvailable }
+        guard let request = CloudRequest.make(prompt: prompt, model: switches.model) else { throw CloudStop.notAvailable }
         // The approval wait is the person's time and is not counted against the 12 second deadline.
         let approved = await approval.approve(request.preview)
         try Task.checkCancellation()
-        guard approved else { throw PlannerFailure.refused }
-        // Everything is checked again after the click: the world may have changed while the card was up.
-        guard CloudGate.permits(conditions(live: await context.live(), approved: true)) else { throw PlannerFailure.unavailable }
-        guard let key = keys.read(), CloudKeyShape.valid(key) else { throw PlannerFailure.unavailable }
+        guard approved else { throw CloudStop.notSent }
+        // Everything is checked again after the click, with the origin app still in front.
+        guard CloudGate.holdsAfterClick(asked: asked, now: conditions(live: await context.live(), approved: true)) else {
+            throw CloudStop.notSent
+        }
+        guard let key = keys.read(), CloudKeyShape.valid(key) else { throw CloudStop.notSent }
         var headers = ["content-type": "application/json", "x-api-key": key, "anthropic-version": CloudEndpoint.version]
         if request.usesFallbacks { headers["anthropic-beta"] = CloudEndpoint.fallbackBeta }
         let http = CloudHTTPRequest(url: CloudEndpoint.url, headers: headers, body: request.body)
         let transport = self.transport, usage = self.usage
         let wait = min(deadline, Self.limit)
-        return try await PlannerDeadline.run(wait) {
-            let response = try await transport.send(http, timeout: wait)
-            try Task.checkCancellation()
-            // One attempt. Any failure is a plain unavailable result, never a retry.
-            guard response.status == 200 else { throw PlannerFailure.unavailable }
-            do {
-                let reply = try CloudResponse.parse(response.body)
-                usage.record(reply)
-                return reply.text
-            } catch CloudResponse.Failure.refused {
-                usage.record(nil)
-                throw PlannerFailure.refused
-            } catch {
-                usage.record(nil)
-                throw PlannerFailure.unavailable
+        do {
+            return try await PlannerDeadline.run(wait) {
+                let response = try await transport.send(http, timeout: wait)
+                try Task.checkCancellation()
+                // One attempt. Any failure is a plain unavailable result, never a retry.
+                guard response.status == 200 else { throw CloudStop.notAvailable }
+                do {
+                    let reply = try CloudResponse.parse(response.body)
+                    usage.record(reply)
+                    return reply.text
+                } catch CloudResponse.Failure.refused {
+                    usage.record(nil)
+                    throw CloudStop.declined
+                } catch {
+                    usage.record(nil)
+                    throw CloudStop.notAvailable
+                }
             }
+        } catch let stop as CloudStop {
+            throw stop
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw CloudStop.notAvailable
         }
     }
 }
@@ -182,7 +221,7 @@ extension PlannerRouter {
     func resolve(cloud: ClaudePlanner?, context: CloudContext) async -> (any PlannerModel)? {
         let local = await resolve()
         if Task.isCancelled { return nil }
-        guard let cloud else { return local }
+        guard let cloud, cloud.switches.on, !cloud.switches.never else { return local }
         if local != nil && !context.explicit { return local }
         let bound = cloud.bound(to: context, localAvailable: local != nil)
         let live = await context.live()

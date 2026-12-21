@@ -6,9 +6,14 @@ extension ClaudePlanner {
                                    transport: URLSessionCloudTransport(), approval: CloudPreviewCard())
 }
 
-/// The per-request card: what will be sent, with Send and Cancel. Cancel is the default button, so Return and
-/// Escape both cancel. Send has no key equivalent and acts only on a fresh mouse click inside it, so speech,
-/// text on screen, the keyboard and an Accessibility press cannot approve. Closing the card cancels.
+/// The per-request card: what will be sent, with Send and Cancel. It is a non activating panel shown without
+/// activating Proxa (as AgentReview does), so the app the task started in stays in front and the loop's
+/// front app check still holds after Send. Cancel is the default button and Escape cancels once the card has
+/// been clicked; before that the keyboard belongs to the front app, and Stop still ends the task. Send has no
+/// key equivalent, is disabled for 0.8 seconds, and acts only on a real mouse press and release on it that
+/// both came after that moment (`CloudApprovalRule`), so speech, text on screen, the keyboard, an
+/// Accessibility press and Proxa's own pointer events cannot approve. Closing the card cancels. The card is
+/// excluded from screen sharing and capture.
 struct CloudPreviewCard: CloudApproval {
     func approve(_ preview: CloudPreview) async -> Bool {
         await CloudCardController.show(preview)
@@ -19,7 +24,8 @@ struct CloudPreviewCard: CloudApproval {
     private var panel: NSPanel?
     private var continuation: CheckedContinuation<Bool, Never>?
     private var finished = false
-    private weak var send: NSButton?
+    private weak var send: CloudSendButton?
+    private var shownAt = 0.0
 
     static func show(_ preview: CloudPreview) async -> Bool {
         let controller = CloudCardController()
@@ -51,9 +57,11 @@ struct CloudPreviewCard: CloudApproval {
     }
 
     private func build(_ preview: CloudPreview) {
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560), styleMask: [.titled, .closable],
-                            backing: .buffered, defer: false)
+        let panel = CloudPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
+                               styleMask: [.nonactivatingPanel, .titled, .closable], backing: .buffered, defer: false)
         panel.title = "Send to Claude?"
+        panel.onEscape = { [weak self] in self?.finish(false) }
+        panel.sharingType = .none
         panel.level = .floating
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
@@ -82,9 +90,10 @@ struct CloudPreviewCard: CloudApproval {
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelled))
         cancel.keyEquivalent = "\r"
         cancel.setAccessibilityHelp("Sends nothing. This is the default.")
-        let send = NSButton(title: "Send", target: self, action: #selector(sent(_:)))
+        let send = CloudSendButton(title: "Send", target: self, action: #selector(sent(_:)))
         send.keyEquivalent = ""
-        send.setAccessibilityHelp("Sends this request to Anthropic. It works only when clicked with the mouse.")
+        send.setAccessibilityHelp("Sends this request to Anthropic. It works only when clicked with the mouse, a moment after the card appears.")
+        send.isEnabled = false
         self.send = send
         let row = NSStackView(views: [NSView(), cancel, send])
         row.orientation = .horizontal
@@ -95,21 +104,31 @@ struct CloudPreviewCard: CloudApproval {
         panel.setContentSize(stack.fittingSize)
         panel.center()
         self.panel = panel
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        // No activation: the app the task started in stays in front. The panel can still take a click.
+        shownAt = ProcessInfo.processInfo.systemUptime
+        panel.orderFrontRegardless()
         panel.makeFirstResponder(cancel)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(CloudApprovalRule.delay * 1000) + 50))
+            guard let self, !self.finished else { return }
+            self.send?.isEnabled = CloudApprovalRule.sendEnabled(shownAt: self.shownAt, now: ProcessInfo.processInfo.systemUptime)
+        }
     }
 
     @objc private func cancelled() { finish(false) }
 
     @objc private func sent(_ sender: NSButton) {
         let event = NSApp.currentEvent
-        var inside = false
-        if let event, event.window === panel { inside = sender.bounds.contains(sender.convert(event.locationInWindow, from: nil)) }
-        let source = CloudApprovalRule.source(isMouseUp: event?.type == .leftMouseUp,
-                                              isKey: event?.type == .keyDown || event?.type == .keyUp,
-                                              insideButton: inside,
-                                              age: event.map { ProcessInfo.processInfo.systemUptime - $0.timestamp })
+        var up: CloudClickSample?
+        if let event {
+            let inside = event.window === panel && sender.bounds.contains(sender.convert(event.locationInWindow, from: nil))
+            let kind: CloudClickSample.Kind = event.type == .leftMouseUp ? .mouseUp :
+                (event.type == .keyDown || event.type == .keyUp) ? .key : .other
+            up = CloudClickSample(event, kind: kind, inside: inside)
+        }
+        let down = send?.lastDown
+        send?.lastDown = nil
+        let source = CloudApprovalRule.source(shownAt: shownAt, now: ProcessInfo.processInfo.systemUptime, down: down, up: up)
         // Anything but a fresh real click is ignored and the card stays up.
         if CloudApprovalRule.grants(source) { finish(true) }
     }
@@ -127,5 +146,32 @@ struct CloudPreviewCard: CloudApproval {
         window?.orderOut(nil)
         window?.close()
         waiting?.resume(returning: approved)
+    }
+}
+
+/// Records the mouse press that began a click, so the action can check both halves.
+private final class CloudSendButton: NSButton {
+    var lastDown: CloudClickSample?
+
+    override func mouseDown(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        lastDown = CloudClickSample(event, kind: .mouseDown, inside: inside)
+        super.mouseDown(with: event)
+    }
+}
+
+/// Escape cancels once the card has been clicked. It never approves.
+private final class CloudPanel: NSPanel {
+    var onEscape: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) { onEscape?() }
+}
+
+private extension CloudClickSample {
+    init(_ event: NSEvent, kind: Kind, inside: Bool) {
+        let cg = event.cgEvent
+        self.init(kind: kind, time: event.timestamp, inside: inside,
+                  userData: cg?.getIntegerValueField(.eventSourceUserData) ?? 0,
+                  // 1 is the HID system state. An event with no CGEvent is not a hardware event.
+                  hidSource: cg.map { $0.getIntegerValueField(.eventSourceStateID) == 1 } ?? false)
     }
 }

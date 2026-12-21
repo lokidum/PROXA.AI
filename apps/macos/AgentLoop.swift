@@ -39,11 +39,13 @@ import Carbon
             { AgentContinuity.authorised(context, original: live(), valid: allowed) } : live
         // "Use Claude for this" only lets the cloud be considered. It never approves anything: each request
         // still waits for a click on its own preview card.
-        let asked = CloudGate.explicitRequest(in: goal)
+        // Only when the cloud switch is effectively on and Never is off; otherwise the goal is left exactly as spoken.
+        let considering = cloud.map { CloudGate.mayConsiderCloud(switchOn: $0.switches.on, never: $0.switches.never) } ?? false
+        let asked = considering ? CloudGate.explicitRequest(in: goal) : (goal: goal, explicit: false)
         let cloudContext = CloudContext(explicit: asked.explicit, purpose: .agentPlan, live: {
             // A private window never yields a snapshot (SnapshotReader refuses it), so none can reach the cloud.
             CloudLive(meetingLive: app.model.meetingLive, protectedApp: DirectControl.isProtected(context.origin.bundle),
-                      privateWindow: false, authorised: live())
+                      privateWindow: false, authorised: live(), originFront: MacWorkspace().active == context.origin)
         })
         guard live(), let planner = await router.resolve(cloud: cloud, context: cloudContext), live() else {
             if valid() { app.bubble.showRetryCue("No local planner is ready. Try a Drive command") }
@@ -59,6 +61,7 @@ import Carbon
             if held.hostMatches(host) { goal = joined.goal; answer = joined.answer }
         }
         var capture = RoutineCapture()
+        var cloudStop: CloudStop?
         let effects = AgentLoopEffects(
             live: live,
             read: { op in
@@ -68,7 +71,10 @@ import Carbon
                 host = screen?.host
                 return screen
             },
-            model: { prompt, deadline in try await planner.next(prompt: prompt, deadline: deadline) },
+            model: { prompt, deadline in
+                do { return try await planner.next(prompt: prompt, deadline: deadline) }
+                catch let stop as CloudStop { cloudStop = stop; throw stop }
+            },
             perform: { step, screen, source in
                 // Only this loop's own front-changing step may set a transit target.
                 let target = continues && step.changesFront ? await AgentContinuity.target(step, context: context) : nil
@@ -93,6 +99,8 @@ import Carbon
             // Stop, task cancellation or the original authorisation failing. Any rebuilt live check must keep both.
             cancelled: { !valid() || Task.isCancelled })
         let result = await AgentPlanLoop.run(goal: goal, answer: answer, effects: effects)
+        // A cloud planner that ended without an answer says so plainly, so the task never ends silently.
+        if let cloudStop, result.reason == .refused || result.reason == .cancelled, valid() { app.bubble.showRetryCue(cloudStop.message, duration: .seconds(4)) }
         // Bound to the context current when the loop ended, which is where any question was asked.
         let ended = AgentFollowUp.Binding(bundle: context.origin.bundle, pid: context.origin.pid,
                                           window: context.binding.window.id, mode: app.model.mode.rawValue)
