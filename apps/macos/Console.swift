@@ -405,6 +405,8 @@ struct Console: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                     section("Voice", "Click Talk once, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
+                    section("Default commands", "These work with every experimental switch off. Start each with “Proxa,”. Say “Proxa, help” for a short version.")
+                    ForEach(DefaultCommand.lines(), id: \.title) { line in section(line.title, line.text) }
                     section("Writing", "Write an email … · Write a message … · Canva prompt … · Meeting notes …")
                     section("Drive", "Choose Drive to keep listening. The wake word is optional in Settings. Say “Stop” to end the session.")
                     section("Video playback", "Proxa, toggle playback · Proxa, play preview · Proxa, pause preview · Proxa, next frame · Proxa, previous frame")

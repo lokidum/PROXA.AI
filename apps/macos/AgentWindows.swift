@@ -75,8 +75,10 @@ import Carbon
         guard !busy, current(), binding.isCurrent(for:origin.pid) else { return nil }
         let before = binding.window.bounds
         let tree = reader(origin.pid)
+        // "Exit full screen" is the one step that starts from a window already in full screen.
+        let leaving = step.op == .fullScreen && step.arguments == [.word("exit")]
         guard let handle = try? tree.focused().window, handle == onset.focus.window,
-              pinned(origin,binding,onset,handle:handle) == before else { return nil }
+              pinned(origin,binding,onset,handle:handle,full:leaving) == before else { return nil }
         let action = ticket
         func valid() -> Bool { ticket == action && !Task.isCancelled && current() }
         func matches(_ frame:CGRect) -> Bool {
@@ -145,6 +147,20 @@ import Carbon
             restore = .init(origin:origin,handle:handle,displays:binding.displays,
                             result:.init(id:binding.window.id,bounds:frame),before:before)
             return true
+        }
+
+        if leaving {
+            // The window is in full screen. Turn the flag off once, wait for the change, and trust only the
+            // window's own flag afterwards. Its number and frame may change while the Space animates.
+            guard writable(handle,"AXFullScreen"), (try? reader(origin.pid).flag(handle,"AXFullScreen")) == true,
+                  valid(), pinned(origin,binding,onset,handle:handle,full:true) == before, valid() else { return nil }
+            restore = nil
+            guard AXUIElementSetAttributeValue(handle,"AXFullScreen" as CFString,kCFBooleanFalse) == .success else { return false }
+            try? await Task.sleep(for:.milliseconds(1000))
+            guard valid(), AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+                  (try? reader(origin.pid).owned(handle)) == true,
+                  (try? reader(origin.pid).flag(handle,"AXFullScreen")) == false else { return false }
+            return valid()
         }
 
         let minimise = step.op == .minimise

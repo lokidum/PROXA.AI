@@ -362,3 +362,28 @@ Unexplained refusals (needs `proxa.agent.loop`, and `proxa.guide.loop` for the l
 | No model ready | Quit Ollama and turn the Apple model off (or use a Mac without it), then ask for a free request | It says the Apple on-device model is unavailable, or Ollama is not running, and points to the model picker in Settings, Experimental |
 | Guide in the wrong mode | With `proxa.guide.loop` on, switch to Learning mode and say "Proxa, guide me through opening a file" | It says to switch to Self-drive mode and does not send it to the tutor. With the switch off, behaviour is as before |
 
+
+## Default commands
+
+Hands-on, with every experimental switch off (check Settings, Experimental). Drive in Self drive, Accessibility allowed, a quiet room. Nothing here has been run on a real Mac. Record the build, Mac, macOS version and date beside each row. Say “Proxa stop” or press Option Escape at any time. Each phrase starts with “Proxa,”.
+
+| App | Say | Pass |
+| --- | --- | --- |
+| Finder (a folder with many files, list view) | “scroll down a lot”, “scroll to bottom”, “scroll to top”, “page down”, “page up” | The list moves. Each time Proxa says the change was verified or says it could not verify it. With two scroll areas (sidebar and list) and neither focused, it refuses and says it cannot find one scroll area |
+| Finder | “scroll left”, “scroll right” | Moves only if the list is wide enough, otherwise says it could not verify |
+| Finder | “zoom in” | Says “This app has no zoom command I can find.” and changes nothing |
+| Finder | “switch to Preview” (Preview open), then “switch to Mail” with Mail not open | Preview comes to the front with no card. Then it says “Mail is not open. Say “Proxa, open Mail”.” and nothing opens |
+| Finder | “switch to Finder” | Says Finder is already in front |
+| Finder | “minimise window”, then bring it back with the Dock; “full screen”, then “exit full screen”; “close window” | The window minimises once. It enters and leaves full screen, and the second step waits about a second. “Close window” shows the “Close this window?” card first, and nothing closes until you click Close. Say “Proxa stop” while the card shows: it clears |
+| Chrome (a long page) | “scroll to bottom”, “page down” | Refused with “I can’t find one scroll area to move. In a web page, say scroll up or scroll down.” Then “scroll down” still scrolls the page |
+| Chrome | “zoom in”, “zoom out”, “actual size” | The page zooms, or Proxa says “I used the zoom command but cannot see whether the view changed”. Note which. No card appears |
+| Chrome | “switch to Preview” | Preview comes to the front |
+| Safari | “switch to Finder”, “scroll to top”, “zoom in” | Refused with “I couldn’t verify this window”. Record the exact words |
+| Notes (a long note) | “scroll to top”, “zoom in”, “minimise window”, “close window” | Refused (Notes is excluded by the learning screen guard). Record the exact words said and that nothing moved, zoomed or closed |
+| Preview (a PDF) | “zoom in”, “zoom out”, “actual size” | The view zooms through View, Zoom In and the others, with no card. Open a sheet (File, Export) and repeat: refused while the sheet is attached |
+| Preview | “scroll down a lot”, “scroll to top” | The PDF scrolls, or Proxa says it could not find one scroll area. Record which |
+| Any app in a password field | Any phrase above | Nothing acts |
+| Terminal or another protected app | Any phrase above | Refused. Nothing acts |
+| Any | “help”, “what can I say” | A short list appears and is announced by VoiceOver, one example for each of open and switch, windows, click, scroll, zoom, search, dictation, guide, meeting and stop. The panel’s Guide drawer has the same phrases under “Default commands”. Nothing is spoken aloud |
+| Any | “Proxa, guide me through Chrome” with the Guide loop switch off | Once per Drive session it says “Guided walkthroughs need the Guide loop switch in Settings, Experimental. I can teach the built-in lessons now.” and the Chrome lesson starts. Saying it again does not repeat the line |
+| Settings, Always on | Click Forget everything | The same “forget everything” card as the spoken one shows, with the two ticked boxes (saved spellings, activity history) and Cancel as the default. Confirm with the two boxes unticked and check the dictionary and history survive |

@@ -30,7 +30,6 @@ struct MemorySummary: Equatable {
     @Published var loginNote = ""
     @Published var memory = MemorySummary()
     @Published var memoryNote = ""
-    @Published var confirmForget = false
     private var refreshing = false
 
     func refreshLogin() { loginState = login.state }
@@ -49,6 +48,8 @@ struct MemorySummary: Equatable {
 /// Settings rows for "Open Proxa at login" and what Proxa remembers. Nothing here runs until the person
 /// uses it, and reading the login status changes nothing.
 @MainActor struct AlwaysOnSettings: View {
+    /// Shows the same card as "Proxa, forget everything", with its two options. Returns false if it could not.
+    var onForget: () -> Bool = { false }
     @Environment(\.colorScheme) private var scheme
     private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     @StateObject private var model = AlwaysOnModel()
@@ -75,7 +76,7 @@ struct MemorySummary: Equatable {
                 .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Export…", action: export)
-                if model.memory.canForget { Button("Forget everything") { model.confirmForget = true } }
+                if model.memory.canForget { Button("Forget everything") { forgetFromCard() } }
             }
             if !model.memoryNote.isEmpty { Text(model.memoryNote).font(.callout).foregroundStyle(palette.textSecondary) }
         }
@@ -85,11 +86,9 @@ struct MemorySummary: Equatable {
         .background(palette.surfaceRaised, in: .rect(cornerRadius: 16, style: .continuous))
         .onAppear { model.refreshLogin(); model.refreshMemory() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshLogin() }
-        .confirmationDialog("Forget everything in Proxa's memory file?", isPresented: $model.confirmForget) {
-            Button("Forget everything", role: .destructive, action: forget)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The encrypted memory file and its key are deleted: snippets, routines, app corrections and preferences. Saved spellings and activity history are not affected. This cannot be undone.")
+        .onReceive(NotificationCenter.default.publisher(for: .proxaMemoryForgotten)) { _ in
+            model.memoryNote = ""
+            model.refreshMemory()
         }
     }
 
@@ -107,9 +106,7 @@ struct MemorySummary: Equatable {
         model.memoryNote = (try? MemoryStore.writeExport(data, to: url)) == nil ? "The file could not be saved." : "Exported."
     }
 
-    private func forget() {
-        guard let store = Memory.shared else { return }
-        model.memoryNote = (try? store.forgetAll()) == nil ? "Some memory could not be removed." : "Everything in the memory file was forgotten."
-        model.refreshMemory()
+    private func forgetFromCard() {
+        model.memoryNote = onForget() ? "Check the card in Proxa's panel to choose what to forget." : "Finish what is on screen first, then try again."
     }
 }

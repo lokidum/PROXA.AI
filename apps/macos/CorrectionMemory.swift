@@ -42,11 +42,25 @@ struct MemoryCorrectionSink: CorrectionSink {
     func askForgetEverything(_ raw: String) -> Bool {
         guard ForgetEverything.shouldAsk(raw, enabled: ExperimentalFlags.effective(CorrectionLearning.key),
                                          source: .microphone, meetingLive: model.meetingLive) else { return false }
+        showForgetCard()
+        return true
+    }
+
+    /// The one "Forget everything" card, with its two ticked options. The spoken phrase and the Settings
+    /// button both come here, so they cannot differ. False when something else is on screen or a meeting is
+    /// being recorded, and then nothing is shown and nothing is deleted.
+    @discardableResult
+    func presentForgetCard() -> Bool {
+        guard !model.meetingLive, island.request == nil, !island.exclusive else { return false }
+        showForgetCard()
+        return true
+    }
+
+    private func showForgetCard() {
         ForgetChoice.shared.reset()
         ask(.init(action: .word(.forgetMemory), title: ForgetEverything.title,
                   detail: ForgetEverything.detail(ForgetChoice.shared.options),
                   symbol: "trash", confirm: ForgetEverything.confirm))
-        return true
     }
 
     /// After the click only. The memory file always goes. Saved spellings and the activity history go only if
@@ -71,6 +85,7 @@ struct MemoryCorrectionSink: CorrectionSink {
         model.wordNotice = ForgetEverything.notice(results)
         report(model.wordNotice)
         island.phase = .idle
+        NotificationCenter.default.post(name: .proxaMemoryForgotten, object: nil)
         openWords()
     }
 
@@ -83,4 +98,9 @@ struct MemoryCorrectionSink: CorrectionSink {
         model.vocabulary = kept
         return true
     }
+}
+
+extension Notification.Name {
+    /// Posted after the Forget everything card was confirmed, so the Settings summary can read the files again.
+    static let proxaMemoryForgotten = Notification.Name("proxa.memory.forgotten")
 }

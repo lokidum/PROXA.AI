@@ -10,6 +10,8 @@ import AppKit
 
     func handleAgentCommand(_ command:String) -> Bool {
         var request = AgentCommand.window(command)
+        var source = AgentStepSource.person
+        var fixed:DefaultCommand?
         let lower = command.lowercased()
         if lower.hasPrefix("find file ") {
             request = (.findFile,[String(command.dropFirst(10))])
@@ -22,6 +24,18 @@ import AppKit
             }
             request = (.openFile,[path])
         } else if Command.normal(command) == "reveal found file" { request = (.revealInFinder,[]) }
+        // The fixed default commands. Exact phrases only, and the executor refuses any step they do not mean.
+        if request == nil, let found = DefaultCommand.parse(command) {
+            if found == .help {
+                showDefaultHelp()
+                return true
+            }
+            if let step = found.step {
+                fixed = found
+                source = .spoken
+                request = (step.op,step.arguments)
+            }
+        }
         #if DEBUG
         if lower.hasPrefix("run step ") {
             let suffix = String(command.dropFirst(9))
@@ -65,19 +79,51 @@ import AppKit
                 if valid() { break }
                 do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
             }
+            if case .switchTo(let name)? = fixed {
+                // Say plainly why nothing happens, before reading the screen.
+                let presence = await AgentApps.presence(name,origin:origin)
+                guard valid() else { return }
+                switch presence {
+                case .notOpen(let shown)?: return self.spokenCue(DefaultCommand.notOpen(shown))
+                case .front(let shown)?: return self.spokenCue(DefaultCommand.alreadyFront(shown))
+                case nil: return self.spokenCue(DefaultCommand.noSuchApp)
+                case .open?: break
+                }
+            }
             guard valid(), let snapshot = await SnapshotReader.forAction(request.0,origin:origin,binding:binding,onset:onset),
-                  valid(), let step = try? AgentStep.local(request.0,request.1,in:snapshot) else {
+                  valid(), var step = try? AgentStep.local(request.0,request.1,in:snapshot) else {
                 if !Task.isCancelled { self.bubble.showRetryCue("I couldn’t verify this window") }
                 return
             }
+            if request.0 == .scroll, fixed != nil {
+                // The one focused or only native scroll area, or nothing. Web pages have none to bind.
+                guard let bound = AgentReach.bindScroll(step,in:snapshot) else {
+                    return self.spokenCue(DefaultCommand.noScrollArea)
+                }
+                step = bound
+            }
             let outcome = await AgentSearch.$spokenList.withValue(spoken) {
                 await self.agentExecutor.perform(step,screen:snapshot,origin:origin,binding:binding,
-                                                          onset:onset,app:self,authorised:valid)
+                                                          onset:onset,app:self,authorised:valid,source:source)
             }
             guard valid(), outcome != .cancelled else { return }
-            self.bubble.showRetryCue(outcome.message)
+            if fixed != nil { self.spokenCue(outcome.message) } else { self.bubble.showRetryCue(outcome.message) }
         }
         return true
+    }
+
+    /// A short result for a fixed default command: shown, and announced for VoiceOver. Never logged.
+    private func spokenCue(_ text:String) {
+        bubble.showRetryCue(text,duration:.seconds(4))
+        report(text)
+    }
+
+    /// "Help" and "what can I say": the short list, generated from the same tables as the parser. It is shown
+    /// and announced, not spoken aloud, because Drive keeps the microphone open and must not hear itself.
+    private func showDefaultHelp() {
+        waitForDrive()
+        bubble.showRetryCue(DefaultCommand.shortHelp(),duration:.seconds(10))
+        report(DefaultCommand.shortHelp())
     }
 
     #if DEBUG

@@ -248,6 +248,8 @@ import Cocoa
            model.mode == .selfDrive, handleAgentCommand(addressed) { return }
         if model.mode == .selfDrive, guideLoop.handle(raw,app:self) { waitForDrive(); return }
         if let addressed, Drive.validWake(raw), explainGuideMode(addressed:addressed,raw:raw) { return }
+        // With the Guide loop switch off, say so once. The request then goes on to the built-in lessons as before.
+        if let addressed, Drive.validWake(raw) { hintGuideSwitch(addressed:addressed) }
         let label = PointLesson.orientation(command,raw:raw)
         let goal = label == nil && !tutor.library.attached ? ScreenGoal.parse(command,raw:raw) : nil
         if label != nil || goal != nil {
@@ -436,8 +438,9 @@ import Cocoa
         }
         supersedeSearch()
         if Command.normal(command).hasPrefix("switch to ") {
-            report("Use Open in Drive")
-            finish("Try “Proxa, open Mail”")
+            // In Self-drive this phrase is handled earlier. Here the mode cannot switch apps.
+            report("Choose Drive to switch apps")
+            finish("Choose Drive, then say “Proxa, switch to Mail”")
             return
         }
         if case .launch = parsed { finish("Check the app name"); return }
@@ -629,7 +632,10 @@ import Cocoa
         precondition(model.driveStep == 0)
         driveHeard("Proxa dismiss")
         precondition(model.driveTopic.isEmpty && !pointer.coaching)
+        // With the Guide loop switch off the hint was said once, and the request still reached the lessons.
+        precondition(GuideLoop.enabled || permissions.guideSwitchHinted)
         driveHeard("Proxa guide me through Chrome")
+        precondition(model.driveTopic == "chrome")
         stop()
         precondition(!pointer.coaching && model.driveTopic.isEmpty && driveTask == nil)
         model.continuous = true

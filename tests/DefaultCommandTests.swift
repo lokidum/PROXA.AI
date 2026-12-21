@@ -157,22 +157,18 @@ private func checkDefaultWindowOnly() {
     let now = ContinuousClock.Instant.now
     guard let frame = S(app: "Editor", bundle: "test.editor", pid: 37, window: window, candidates: [], partial: false,
                         takenAt: now, windowOnly: true) else { return check(false, "window only fixture") }
-    func tier(_ op: String, _ args: [Any], allow: Bool) -> RiskTier {
+    func tier(_ op: String, _ args: [Any]) -> RiskTier {
         let wire = [frame.generation.uuidString, op] + args
         guard let data = try? JSONSerialization.data(withJSONObject: wire), let step = try? AgentStep.decode(data) else { return .blocked }
         var evidence = AgentEvidence(proposal: step, pid: 37, bundle: "test.editor", window: window, gate: gate, token: token,
                                      secureInput: false, context: .read)
-        evidence.resolvedBundle = "com.apple.Mail"
         evidence.resolvedResource = true
-        evidence.windowOnlyOK = allow
         return RiskTier.assess(step, in: frame, evidence: evidence, now: now)
     }
-    check(tier("switchTo", ["Mail"], allow: false) == .blocked, "a window only snapshot never authorises a switch by itself")
-    check(tier("switchTo", ["Mail"], allow: true) == .reversible, "a spoken switch needs only the window")
-    check(tier("menu", [["View", "Zoom In"]], allow: false) == .blocked, "a menu step is blocked on a window only snapshot")
-    check(tier("menu", [["View", "Zoom In"]], allow: true) == .consequential, "the zoom route is still consequential")
-    check(tier("press", [0], allow: true) == .blocked, "a press has no target in a window only snapshot")
-    check(tier("minimise", [], allow: false) == .reversible, "minimise needs only the window")
-    check(tier("fullScreen", ["exit"], allow: false) == .reversible, "exit full screen needs only the window")
-    check(tier("closeWindow", [], allow: false) == .consequential, "close window is still reviewed")
+    check(tier("switchTo", ["Mail"]) == .blocked, "a window only snapshot never authorises a switch")
+    check(tier("menu", [["View", "Zoom In"]]) == .blocked, "a menu step is blocked on a window only snapshot")
+    check(tier("press", [0]) == .blocked, "a press has no target in a window only snapshot")
+    check(tier("minimise", []) == .reversible, "minimise needs only the window")
+    check(tier("fullScreen", ["exit"]) == .reversible, "exit full screen needs only the window")
+    check(tier("closeWindow", []) == .consequential, "close window is still reviewed")
 }

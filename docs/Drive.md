@@ -304,6 +304,27 @@ The switch “Learn my corrections” (`proxa.memory.learn`) lets Proxa keep wha
 
 “Proxa, forget everything” (the exact name, then exactly those two words, with the switch on) shows a card. Click Forget to delete the memory file and its key. The card also has two boxes, ticked each time: “Also delete my saved spellings” and “Also delete the seven-day activity history”. Untick one to keep it. Cancel is the default and the card cannot be answered by voice. The phrase is ignored when it comes from meeting audio, from screen text or during a live meeting.
 
+## Default commands (every experimental switch off)
+
+These fixed commands work in Self Drive with no experimental switch on. Each starts with the wake name, “Proxa,”. The grammar is exact (`core/DefaultCommand.swift`): the words below, in lower or upper case, with any closing full stop, and nothing before, after or between them. “Scroll to top please”, “zoom in a bit” and “switch to Mail then Finder” do not match. Each one reuses a guarded native path that already existed, so the same front app, protected app, Accessibility, secure input, sheet and Stop checks apply. All of them are refused when Accessibility is off, in a protected app, in a secure field, while a meeting is recording, or if the window changes.
+
+| Say | What happens |
+| --- | --- |
+| “Proxa, scroll to top” or “scroll to bottom”, “scroll left”, “scroll right”, “page up”, “page down”, “scroll up a lot”, “scroll down a lot” | Moves the one focused or only native scroll area, through the same scroll path the plan loop uses. It reads the bar before and after. A page is 90 percent of the visible height, left and right are 360 points, and a lot is 1440 points. With two or no native scroll areas, or in a web page such as Chrome, it refuses and says “I can’t find one scroll area to move. In a web page, say scroll up or scroll down.” Plain “scroll up” and “scroll down” are unchanged. |
+| “Proxa, zoom in”, “zoom out”, “actual size” | The app’s own View menu item (Zoom In, Zoom Out, Actual Size), or the shortcut the built-in app pack lists. Reversible, so no review card. It keeps every menu, shortcut, sheet, secure input and protected app check. When the app has neither, it says “This app has no zoom command I can find.” Some apps show no change Proxa can see, and then it says “I used the zoom command but cannot see whether the view changed”. |
+| “Proxa, switch to Mail” (any installed app Proxa may open) | Brings the running app to the front, through the same guarded switch as the plan loop, with no card. When the app is not running it says “Mail is not open. Say “Proxa, open Mail”.” When it is already in front it says so. “Switch to Preview then Finder” still means two switches. |
+| “Proxa, minimise window”, “full screen”, “exit full screen” | Sets the front window’s own minimised or full screen flag, once, and checks the flag afterwards. Never repeated. |
+| “Proxa, close window” | Shows the existing “Close this window?” card first. Nothing closes until you click. Refused in protected apps. |
+| “Proxa, help”, “what can I say”, “show commands” | Shows and announces a short list with one example per task. It is not spoken aloud, because Drive keeps the microphone open and must not hear itself. The full list, grouped by task, is in the panel’s Guide drawer, under “Default commands”. Both are generated from the same tables as the parser, and `tests/DefaultCommandTests.swift` checks that every listed phrase parses. |
+
+Things that are deliberately not here: “next app” and “previous app” (no guarded path exists: the only app switcher is the numbered running apps chooser) and Mission Control or “show all windows” (the agent path for it is refused, with no guarded route). “Next desktop” and “previous desktop” already exist as direct controls.
+
+Which apps: the window, scroll and zoom commands run only where the existing learning screen guard allows. That guard refuses Mail, Messages, Notes, Calendar, Contacts and a few others, so in those apps these commands say “Focus a supported window and repeat” or are refused. Safari, Firefox, Edge, Brave and Arc windows are never read, so these commands are refused while one of them is in front, including “switch to” from one. In Chrome only the menu route and native scroll areas are possible, and the shortcut route is refused on web pages. `docs/Support.md` has the per app table.
+
+“Proxa, guide me through …” with `proxa.guide.loop` off says once per Drive session: “Guided walkthroughs need the Guide loop switch in Settings, Experimental. I can teach the built-in lessons now.” The request then goes on to the built-in lessons as before.
+
+The Settings “Forget everything” button (Settings, Always on) shows the same card as “Proxa, forget everything”, with the same two ticked boxes for saved spellings and the activity history. Cancel is the default. The spoken phrase still needs “Learn my corrections” on, as before; the button needs no switch.
+
 ## Open at login in first-run setup
 
 The first-run welcome card has one optional step explaining “Open Proxa at login”, with an Open at login button. Nothing is registered unless you press that button. Skipping, which is the default, leaves Proxa opening only when you start it. It uses the same login item as the Settings switch and shows macOS’s approval step if one is needed.

@@ -125,12 +125,28 @@ import Security
         }
     }
 
-    static func prepare(_ step:AgentStep,origin:AppIdentity) async -> Proof? {
+    /// What a spoken "switch to <app>" should say before anything is dispatched. Reads names and running
+    /// processes only. Nil when the name matches no installed app that Proxa may switch to.
+    enum Presence:Equatable { case notOpen(String), front(String), open(String) }
+
+    static func presence(_ text:String,origin:AppIdentity) async -> Presence? {
+        guard allowed(origin), let target = await Task.detached(priority:.userInitiated,operation:{
+            LaunchTarget.resolve(text)
+        }).value, !DirectControl.isProtected(target.bundle), target.name.utf8.count <= 100,
+              ScreenSnapshot.mask(target.name) == target.name else { return nil }
+        let matches = instances(target)
+        if matches.isEmpty { return .notOpen(target.name) }
+        guard matches.count == 1, let app = matches.first, target.matches(app),
+              let identity = MacWorkspace.identity(app) else { return nil }
+        return identity == origin ? .front(target.name) : .open(target.name)
+    }
+
+    static func prepare(_ step:AgentStep,origin:AppIdentity,anyApp:Bool = false) async -> Proof? {
         guard allowed(origin) else { return nil }
         if step.op == .listApps {
             return Proof(step,origin:origin,listed:names(MacWorkspace().candidates))
         }
-        guard [.open,.switchTo,.hide,.quit].contains(step.op), let text = step.text, known(text),
+        guard [.open,.switchTo,.hide,.quit].contains(step.op), let text = step.text, anyApp ? step.op == .switchTo : known(text),
               let target = await Task.detached(priority:.userInitiated,operation:{
                   LaunchTarget.resolve(text)
               }).value, allowed(origin), !DirectControl.isProtected(target.bundle),

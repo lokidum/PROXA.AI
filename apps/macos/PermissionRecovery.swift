@@ -12,6 +12,8 @@ import SwiftUI
     var baseline: PermissionSnapshot?
     /// True once the Agent switch hint has been said in this Drive session.
     var agentSwitchHinted = false
+    /// True once the Guide loop switch line has been said in this Drive session.
+    var guideSwitchHinted = false
     private var observers: [NSObjectProtocol] = []
 
     /// Read-only. `AXIsProcessTrusted`, the authorisation status calls and the screen preflight never show a prompt.
@@ -45,6 +47,7 @@ import SwiftUI
     /// Accessibility card without blocking anything when Accessibility is off.
     func noteDriveStart() {
         permissions.agentSwitchHinted = false
+        permissions.guideSwitchHinted = false
         let now = PermissionWatch.sample(analyzer: model.usesAnalyzer)
         permissions.baseline = now
         island.accessNotice = false
@@ -117,6 +120,15 @@ import SwiftUI
         guard GuideLoop.enabled, AgentPlan.startsGoal(raw), model.mode != .selfDrive, GuideLoop.goal(from: addressed) != nil else { return false }
         say(DriveRefusal.guideNeedsSelfDrive.sentence)
         return true
+    }
+
+    /// "Proxa, guide me through ..." with the Guide loop switch off. Says once per Drive session where the switch
+    /// is, shown and announced but not ending the turn: the request still goes on to the built-in lessons.
+    func hintGuideSwitch(addressed: String) {
+        guard !GuideLoop.enabled, !permissions.guideSwitchHinted, GuideGoal.goal(from: addressed) != nil else { return }
+        permissions.guideSwitchHinted = true
+        report(DefaultCommand.guideSwitchOff)
+        bubble.showRetryCue(DefaultCommand.guideSwitchOff, duration: .seconds(8))
     }
 
     /// No local model could be used. Names what is missing and where to choose one.

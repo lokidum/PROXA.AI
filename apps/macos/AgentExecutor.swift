@@ -105,8 +105,12 @@ import Carbon
                  onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                  beforeRecheck:(@MainActor () async -> Void)? = nil,
                  source:AgentStepSource = .person) async -> Result {
-        // Read once per step. Off, every branch below is the original one.
-        let wide = AgentWideMac.enabled
+        // A fixed spoken command (core/DefaultCommand.swift) may only be one of these steps.
+        if case .spoken = source, !spokenAllowed(step,origin:origin) { return .refused }
+        // Read once per step. Off, every branch below is the original one. A spoken zoom turns the wide
+        // menu and shortcut routes on for that one step, and for nothing else.
+        let fixedZoom = spokenZoom(step,origin:origin,source:source)
+        let wide = AgentWideMac.enabled || fixedZoom
         // Wide presses, menu paths, shortcuts and typing need an English app.
         let english = wide && [.press,.menu,.key,.type,.zoom,.choose].contains(step.op) && running == nil ? AgentWideMac.english(origin) : true
         if running == nil { wideDispatched = false }
@@ -114,12 +118,12 @@ import Carbon
             // Zoom is only ever the app's own View menu item or a pack shortcut, through the menu and
             // shortcut paths with all of their checks. With the key off it is refused, as it always was.
             guard wide else { return .refused }
-            guard english else { return .unverified(AgentWide.englishOnly) }
+            guard english else { return .unverified(fixedZoom ? DefaultCommand.noZoom : AgentWide.englishOnly) }
             return await zoom(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
                               beforeRecheck:beforeRecheck,source:source)
         }
         let result = await run(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
-                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && english)
+                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && english,fixedZoom:fixedZoom)
         if case .refused = result, wide, !english { return .unverified(AgentWide.englishOnly) }
         var verified = false
         if case .verified = result { verified = true }
@@ -133,7 +137,7 @@ import Carbon
     private func run(_ step:AgentStep,screen:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,
                      onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                      beforeRecheck:(@MainActor () async -> Void)?,source:AgentStepSource,
-                     wide:Bool,act:Bool) async -> Result {
+                     wide:Bool,act:Bool,fixedZoom:Bool = false) async -> Result {
         if running == nil { arrived = nil }
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
@@ -175,7 +179,9 @@ import Carbon
         var detail:String?
         switch step.op {
         case .open,.switchTo,.hide,.quit,.listApps:
-            guard let proof = await AgentApps.prepare(step,origin:origin), current() else { return .refused }
+            var spokenSwitch = false
+            if case .spoken = source, step.op == .switchTo { spokenSwitch = true }
+            guard let proof = await AgentApps.prepare(step,origin:origin,anyApp:spokenSwitch), current() else { return .refused }
             appProof = proof
             evidence.resolvedBundle = proof.bundle
             detail = proof.detail
@@ -281,6 +287,13 @@ import Carbon
         // A saved routine's step is never grounded, so it is always reviewed.
         if case .routine = source { risk = AgentPlan.reviewTier(risk,grounded:false,step:step) }
         var reviewed = false
+        if fixedZoom, wideReview, risk == .consequential {
+            // A zoom the person just asked for by its fixed phrase changes only how the view looks and is
+            // undone by the opposite zoom, so it takes no card. Every menu, shortcut, sheet, protected app,
+            // secure input and window check above and below still applies.
+            risk = .reversible
+            reviewed = true
+        }
         if risk == .consequential {
             guard var prompt = detail, !prompt.isEmpty, current() else { return .refused }
             if case .planner = source {
@@ -322,8 +335,8 @@ import Carbon
             if menu.wide {
                 dispatching()
                 let verdict = await AgentMenu.performWide(menu,reviewed:reviewed,current:current)
-                return wideResult(verdict,undo:.none,toggle:nil,noChange:AgentWide.chosenNoChange,done:"Menu item chosen",
-                                  token:token,authorised:authorised)
+                return wideResult(verdict,undo:.none,toggle:nil,noChange:fixedZoom ? DefaultCommand.zoomUnseen : AgentWide.chosenNoChange,
+                                  done:fixedZoom ? DefaultCommand.zoomSent : "Menu item chosen",token:token,authorised:authorised)
             }
             result = await AgentMenu.perform(menu,reviewed:reviewed,current:current)
         case .wait:
@@ -437,8 +450,8 @@ import Carbon
             guard let keyProof else { return .refused }
             dispatching()
             let verdict = await AgentWideMac.post(keyProof,origin:origin,window:onset.focus.window,current:current)
-            return wideResult(verdict,undo:.none,toggle:nil,noChange:AgentWide.shortcutNoChange,done:"Shortcut used",
-                              token:token,authorised:authorised)
+            return wideResult(verdict,undo:.none,toggle:nil,noChange:fixedZoom ? DefaultCommand.zoomUnseen : AgentWide.shortcutNoChange,
+                              done:fixedZoom ? DefaultCommand.zoomSent : "Shortcut used",token:token,authorised:authorised)
         case .undo where wideUndo != nil:
             guard let wideUndo else { return .refused }
             dispatching()
@@ -479,7 +492,22 @@ import Carbon
             return await perform(route,screen:screen,origin:origin,binding:binding,onset:onset,app:app,
                                  authorised:authorised,beforeRecheck:beforeRecheck,source:source)
         }
+        if case .spoken = source { return .unverified(DefaultCommand.noZoom) }
         return .refused
+    }
+
+    /// The only steps a fixed spoken command may be: its own operations, and the one menu or shortcut route
+    /// that a spoken zoom turns into.
+    private func spokenAllowed(_ step:AgentStep,origin:AppIdentity) -> Bool {
+        if [.scroll,.zoom,.switchTo,.minimise,.fullScreen,.closeWindow].contains(step.op) { return true }
+        return spokenZoom(step,origin:origin,source:.spoken)
+    }
+
+    private func spokenZoom(_ step:AgentStep,origin:AppIdentity,source:AgentStepSource) -> Bool {
+        guard case .spoken = source else { return false }
+        if step.op == .zoom { return true }
+        guard step.op == .menu || step.op == .key else { return false }
+        return DefaultCommand.isZoomRoute(step,pack:AppPacks.builtIn.pack(bundle:origin.bundle,host:nil))
     }
 
     /// A wide action is about to be dispatched: from here “undo” can never
