@@ -181,6 +181,8 @@ struct WakeEligibility: Equatable {
     var microphoneInUse: Bool
     /// The Mac is going to sleep or has just woken.
     var systemSleeping: Bool
+    /// Low Power Mode is on. Always listen stays off until it ends, then comes back by itself.
+    var lowPowerMode = false
 
     /// nil when listening is allowed, otherwise the plain reason Settings shows.
     var blockedReason: String? {
@@ -189,6 +191,7 @@ struct WakeEligibility: Equatable {
         if !speechGranted { return "Needs speech recognition access, which Proxa never asks for from here. Allow it in System Settings." }
         if !onDeviceAvailable { return "Needs the on-device English speech model. Nothing is sent off this Mac." }
         if systemSleeping { return "Paused while the Mac sleeps." }
+        if lowPowerMode { return WakeListenerNotice.lowPower }
         if screenLocked { return "Paused while the screen is locked." }
         if secureInput { return "Paused while a password field has the keyboard." }
         if meetingLive { return "Paused during a live meeting." }

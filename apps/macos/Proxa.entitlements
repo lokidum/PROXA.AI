@@ -28,5 +28,10 @@
          engine) and by system audio capture in MeetingAudio.swift. -->
     <key>com.apple.security.device.audio-input</key>
     <true/>
+    <!-- Contacts. Email by voice looks up the name of the person you ask for (CNContactStore in
+         EmailComposeFlow.swift and EmailContactsSettings.swift). A hardened-runtime app is refused
+         Contacts without this key, even after the person clicks Allow Contacts. -->
+    <key>com.apple.security.personal-information.addressbook</key>
+    <true/>
 </dict>
 </plist>

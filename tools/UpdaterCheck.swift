@@ -56,16 +56,24 @@ final class FakeTransport: UpdateTransport, @unchecked Sendable {
     }
 }
 
+final class ResultBox: @unchecked Sendable { var value: Bool? }
+
 final class FakeImage: UpdateImage, @unchecked Sendable {
     var source: URL
     var fails = false
     var link = false
     private(set) var attached = 0
     private(set) var detached = 0
+    private(set) var aborts = 0
+    /// True if either call ever ran on the main thread, which the engine must never do.
+    private(set) var onMain = false
 
     init(source: URL) { self.source = source }
 
+    func abort() { aborts += 1 }
+
     func attach(_ image: URL, at mountPoint: URL) throws {
+        if Thread.isMainThread { onMain = true }
         if fails { throw UpdateTransportError.refused }
         attached += 1
         let target = mountPoint.appendingPathComponent("Proxa.app")
@@ -77,6 +85,7 @@ final class FakeImage: UpdateImage, @unchecked Sendable {
     }
 
     func detach(_ mountPoint: URL) {
+        if Thread.isMainThread { onMain = true }
         detached += 1
         let items = (try? FileManager.default.contentsOfDirectory(at: mountPoint, includingPropertiesForKeys: nil)) ?? []
         for item in items { try? FileManager.default.removeItem(at: item) }
@@ -189,18 +198,19 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
     }
 
     /// Genuine facts, except a failing signature for the builds named.
-    static func judged(failing: Set<String>) -> (URL) -> UpdateBundleFacts {
+    static func judged(failing: Set<String>, unknown: Set<String> = []) -> (URL) -> UpdateBundleFacts {
         { url in
             var f = genuine
             if failing.contains(marker(url) ?? "") { f.signatureValid = false }
+            if unknown.contains(marker(url) ?? "") { f.gatekeeper = false; f.gatekeeperUnknown = true }
             return f
         }
     }
 
     /// The next launch after a crash or a damaged install: a new engine over the same folders, then the sweep.
-    @MainActor static func relaunched(_ r: Rig, failing: Set<String>) -> UpdateEngine {
+    @MainActor static func relaunched(_ r: Rig, failing: Set<String>, unknown: Set<String> = []) -> UpdateEngine {
         let inspector = FakeInspector(identity: identity, facts: genuine)
-        inspector.judge = judged(failing: failing)
+        inspector.judge = judged(failing: failing, unknown: unknown)
         let next = UpdateEngine(transport: r.transport, inspector: inspector, image: r.image, bundle: r.bundle, temporary: r.temp)
         next.sweep()
         return next
@@ -263,6 +273,8 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
     }
 
     static func leftovers(_ rig: Rig) -> Bool {
+        // Deletes run on a background queue, so wait for them before looking.
+        UpdateFiles.drain()
         let temp = (try? FileManager.default.contentsOfDirectory(atPath: rig.temp.path)) ?? []
         let apps = (try? FileManager.default.contentsOfDirectory(atPath: rig.apps.path)) ?? []
         return !temp.isEmpty || apps.contains { $0.hasPrefix(".Proxa-update.") }
@@ -286,7 +298,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         expect(snapshot(r.bundle) == before, "\(name): running bundle unchanged")
         expect(!leftovers(r), "\(name): temporary files removed")
         expect(!FileManager.default.fileExists(atPath: UpdateFiles.rollback(for: r.bundle).path), "\(name): no rollback copy")
-        expect(r.image.attached == r.image.detached, "\(name): every mount detached")
+        expect(r.image.detached >= r.image.attached, "\(name): every mount detached")
         untouched += 1
         try? FileManager.default.removeItem(at: r.root)
     }
@@ -300,6 +312,9 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             try await crashes()
             try sweeping()
             try forged()
+            try unknownVerdicts()
+            try await backgroundSweep()
+            children()
             real()
             pins()
         } catch {
@@ -335,6 +350,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect((try? String(contentsOf: old, encoding: .utf8)) == "old build", "success: rollback copy kept")
             expect(!leftovers(r), "success: temporary files removed")
             expect(r.image.attached == 1 && r.image.detached == 1, "success: mounted once, detached")
+            expect(!r.image.onMain, "success: mount and detach ran off the main thread")
             expect(seen.contains(.verifying) && seen.contains(.readyToInstall), "success: verifying then ready")
             let progressed = seen.contains { if case .downloading(let p) = $0 { return p > 0 && p < 1 } else { return false } }
             expect(progressed, "success: progress reported")
@@ -419,6 +435,16 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         try await failing("oversize", expected: .failed(.sizeMismatch), mounts: 0) { r in r.transport.bytes = 5000 }
         try await failing("short", expected: .failed(.sizeMismatch), mounts: 0) { r in r.transport.bytes = 4000 }
         try await failing("mount", expected: .failed(.mount)) { r in r.image.fails = true }
+        // A mount that failed or timed out may still be attached, so the cleanup always tries one detach.
+        do {
+            let r = try rig("mount left attached")
+            r.image.fails = true
+            await r.engine.check(beta: false, automatic: false, skipped: nil)
+            await r.engine.install()
+            expect(r.image.detached == 1, "mount failure: the cleanup tries a detach (\(r.image.detached))")
+            expect(!leftovers(r), "mount failure: the folder is removed after the detach was tried")
+            try? FileManager.default.removeItem(at: r.root)
+        }
         try await failing("link", expected: .failed(.verification), refusal: .wrongIdentifier) { r in r.image.link = true }
         try await failing("image", expected: .failed(.verification), refusal: .imageSignature, mounts: 0) { r in
             r.inspector.image = false
@@ -454,6 +480,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         f = genuine; f.stapled = false; flips.append(("stapled", f))
         f = genuine; f.gatekeeper = false; flips.append(("gatekeeper", f))
         f = genuine; f.hardenedRuntime = false; flips.append(("runtime", f))
+        f = genuine; f.gatekeeper = false; f.gatekeeperUnknown = true; flips.append(("gatekeeper unknown", f))
         for (name, facts) in flips {
             try await failing("mounted " + name, expected: .failed(.verification)) { r in r.inspector.bad[1] = facts }
             try await failing("staged " + name, expected: .failed(.verification)) { r in r.inspector.bad[2] = facts }
@@ -558,6 +585,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(snapshot(r.bundle) == before, "quit cancelled: previous version back in place")
             r.engine.cancel()
             expect(r.engine.state == .idle && !leftovers(r), "Stop discards the waiting copy")
+            expect(r.image.aborts >= 1, "Stop tells the image helper to end")
             expect(snapshot(r.bundle) == before, "undo: running bundle unchanged")
             untouched += 1
             try? FileManager.default.removeItem(at: r.root)
@@ -701,6 +729,89 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         try? FileManager.default.removeItem(at: r.root)
     }
 
+    /// A Gatekeeper timeout at launch is not a "no": every pass, fail and unknown for the bundle in place and the
+    /// copy in an unfinished swap folder. With either unknown nothing is moved and nothing is deleted.
+    @MainActor static func unknownVerdicts() throws {
+        enum Answer { case pass, fail, unknown }
+        for mark in ["swapping", "swapped"] {
+            for current in [Answer.pass, .fail, .unknown] {
+                for other in [Answer.pass, .fail, .unknown] {
+                    let name = "settle \(mark) current \(current) copy \(other)"
+                    let r = try rig(name)
+                    let rollback = UpdateFiles.rollback(for: r.bundle)
+                    let planted = UpdateFiles.privateFolder(in: r.apps, prefix: ".Proxa-update.")!
+                    expect(UpdateFiles.mark(planted, mark), "\(name): marker planted")
+                    let copy = planted.appendingPathComponent("Proxa.app")
+                    try makeBundle(copy, version: "1.2.0", build: "41", marker: "new build")
+                    let before = snapshot(r.bundle)
+                    var failing = Set<String>(), unknown = Set<String>()
+                    if current == .fail { failing.insert("old build") }
+                    if current == .unknown { unknown.insert("old build") }
+                    if other == .fail { failing.insert("new build") }
+                    if other == .unknown { unknown.insert("new build") }
+                    _ = relaunched(r, failing: failing, unknown: unknown)
+                    if current == .unknown || other == .unknown {
+                        expect(snapshot(r.bundle) == before && marker(r.bundle) == "old build", "\(name): the bundle in place is untouched")
+                        expect(FileManager.default.fileExists(atPath: planted.path) && marker(copy) == "new build", "\(name): the other copy is left where it was")
+                        expect(!FileManager.default.fileExists(atPath: rollback.path), "\(name): nothing promoted to the rollback slot")
+                    } else if current == .pass && other == .pass {
+                        expect(marker(r.bundle) == "old build" && marker(rollback) == "new build", "\(name): the one in place stays, the other becomes the rollback")
+                    } else if current == .pass {
+                        expect(marker(r.bundle) == "old build" && !FileManager.default.fileExists(atPath: planted.path), "\(name): the failing copy is removed")
+                    } else if other == .pass {
+                        expect(marker(r.bundle) == "new build", "\(name): the passing copy takes the bundle path")
+                    } else {
+                        expect(marker(r.bundle) == "old build" && marker(copy) == "new build", "\(name): neither passes, nothing moved")
+                    }
+                    try? FileManager.default.removeItem(at: r.root)
+                }
+            }
+        }
+        // A copy that fails whatever Gatekeeper says is a definite no, even with Gatekeeper unknown.
+        let r = try rig("settle definite no")
+        let planted = UpdateFiles.privateFolder(in: r.apps, prefix: ".Proxa-update.")!
+        expect(UpdateFiles.mark(planted, "swapping"), "definite no: marker planted")
+        try makeBundle(planted.appendingPathComponent("Proxa.app"), version: "1.2.0", build: "41", marker: "new build")
+        _ = relaunched(r, failing: ["new build"], unknown: ["new build"])
+        expect(!FileManager.default.fileExists(atPath: planted.path) && marker(r.bundle) == "old build", "a copy that fails anyway is removed")
+        try? FileManager.default.removeItem(at: r.root)
+    }
+
+    /// The sweep runs off the main thread, counts as the engine's one piece of work, and reports an unknown answer.
+    @MainActor static func backgroundSweep() async throws {
+        let r = try rig("background sweep")
+        let planted = UpdateFiles.privateFolder(in: r.apps, prefix: ".Proxa-update.")!
+        expect(UpdateFiles.mark(planted, "swapping"), "background: marker planted")
+        let copy = planted.appendingPathComponent("Proxa.app")
+        try makeBundle(copy, version: "1.2.0", build: "41", marker: "new build")
+        let before = snapshot(r.bundle)
+        let inspector = FakeInspector(identity: identity, facts: genuine)
+        let onMain = ResultBox()
+        let base = judged(failing: [], unknown: ["new build"])
+        inspector.judge = { url in
+            if Thread.isMainThread { onMain.value = true }
+            usleep(100_000)
+            return base(url)
+        }
+        let engine = UpdateEngine(transport: r.transport, inspector: inspector, image: r.image, bundle: r.bundle, temporary: r.temp)
+        let task = Task { await engine.sweepInBackground() }
+        await Task.yield()
+        expect(engine.busy, "background: the sweep is the engine's one piece of work while it runs")
+        await engine.check(beta: false, automatic: false, skipped: nil)
+        expect(engine.state == .idle, "background: a check waits its turn and does nothing while the sweep runs")
+        let unknown = await task.value
+        expect(unknown, "background: an unknown answer is reported")
+        expect(onMain.value != true, "background: no assessment ran on the main thread")
+        expect(!engine.busy, "background: the engine is free again afterwards")
+        expect(snapshot(r.bundle) == before && marker(copy) == "new build" && FileManager.default.fileExists(atPath: planted.path),
+               "background: nothing moved or deleted on unknown")
+        let clean = UpdateEngine(transport: r.transport, inspector: { let i = FakeInspector(identity: identity, facts: genuine); i.judge = judged(failing: []); return i }(),
+                                 image: r.image, bundle: r.bundle, temporary: r.temp)
+        let again = await clean.sweepInBackground()
+        expect(!again, "background: a known answer reports no unknown")
+        try? FileManager.default.removeItem(at: r.root)
+    }
+
     /// The launch sweep removes only this app's own leftovers.
     @MainActor static func sweeping() throws {
         let r = try rig("sweep")
@@ -806,6 +917,94 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                                              minimumMacOS: "14.0", expires: Date(), product: "bad id!")
         expect(bad == nil, "signer refuses a malformed product")
         try? fm.removeItem(at: file)
+    }
+
+    /// The helper program runner behind hdiutil and spctl: bounded, and ended at once by Stop. It runs only
+    /// /usr/bin/true, /usr/bin/false and /bin/sleep, which touch nothing.
+    static func children() {
+        let runner = UpdateChildren()
+        expect(runner.run(.assess, program: "/usr/bin/true", arguments: [], timeout: 5) == .pass, "a helper that exits 0 passes")
+        expect(runner.run(.assess, program: "/usr/bin/false", arguments: [], timeout: 5) == .fail, "a helper that exits 1 fails")
+        expect(runner.run(.assess, program: "/nonexistent/helper", arguments: [], timeout: 5) == .unknown, "a helper that cannot start is unknown, not a no")
+        let start = Date()
+        let slow = runner.run(.attach, program: "/bin/sleep", arguments: ["30"], timeout: 0.4)
+        let took = Date().timeIntervalSince(start)
+        expect(slow == .unknown && took < 5, "a helper that outlives its timeout is ended and is unknown, not a no (\(Int(took * 1000)) ms)")
+        // Ending a mount or an assessment never ends a detach: one count per kind of helper.
+        var ended = 0
+        let detachGroup = DispatchGroup()
+        let tally = NSLock()
+        for _ in 0..<200 {
+            detachGroup.enter()
+            DispatchQueue.global().async {
+                let outcome = runner.run(.detach, program: "/bin/sleep", arguments: ["0.02"], timeout: 5)
+                if outcome != .pass { tally.lock(); ended += 1; tally.unlock() }
+                detachGroup.leave()
+            }
+            runner.abort(.attach)
+            runner.abort(.assess)
+        }
+        expect(detachGroup.wait(timeout: .now() + 60) == .success && ended == 0, "aborting a mount or an assessment never ends a detach (\(ended) of 200 ended)")
+        let started = Date()
+        let never = runner.run(.attach, program: "/bin/sleep", arguments: ["30"], timeout: 20, cancelled: { true })
+        expect(never == .unknown && Date().timeIntervalSince(started) < 2, "a Stop before the helper starts stops it from starting")
+        expect(SecurityUpdateInspector.assess(URL(fileURLWithPath: "/tmp"), cancelled: { true }) == .unknown, "a cancelled Gatekeeper assessment is unknown")
+        let group = DispatchGroup()
+        let result = ResultBox()
+        group.enter()
+        DispatchQueue.global().async {
+            result.value = runner.run(.attach, program: "/bin/sleep", arguments: ["30"], timeout: 20) == .unknown
+            group.leave()
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        let stopped = Date()
+        runner.abort(.detach)
+        Thread.sleep(forTimeInterval: 0.2)
+        expect(group.wait(timeout: .now() + 0.01) == .timedOut, "Stop for another kind of helper leaves a mount running")
+        runner.abort(.attach)
+        expect(group.wait(timeout: .now() + 5) == .success, "Stop ends a mount that is starting")
+        expect(Date().timeIntervalSince(stopped) < 4 && result.value == true, "an ended helper reports unknown promptly")
+        // The cancel flag a long hash polls.
+        let flag = UpdateCancelFlag()
+        expect(!flag.isCancelled, "a new flag is clear")
+        flag.cancel()
+        expect(flag.isCancelled, "a cancelled flag stays set")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("proxa-digest-\(getpid())")
+        try? Data(repeating: 7, count: 3_000_000).write(to: file)
+        if let download = UpdateDownload(file) {
+            expect(download.digest() != nil, "an uncancelled hash completes")
+            expect(download.digest(cancelled: { true }) == nil, "a cancelled hash gives nothing, never a partial one")
+        } else { expect(false, "digest fixture opens") }
+        try? FileManager.default.removeItem(at: file)
+        let api = URLSessionUpdateTransport.Collector(purpose: .api, limit: 10)
+        expect(api.take(Data(repeating: 1, count: 10)) && !api.take(Data([1])), "release JSON is collected in chunks and capped")
+        let good = URL(string: "https://api.github.com/repos/lokidum/PROXA.AI/releases/latest")!
+        func answer(_ url: URL, _ status: Int, _ length: Int) -> HTTPURLResponse {
+            HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Length": String(length)])!
+        }
+        let judge = URLSessionUpdateTransport.Collector(purpose: .api, limit: 100)
+        expect(judge.judge(answer(good, 200, 5)) == nil, "a 200 from the API host is read")
+        expect(judge.judge(answer(good, 404, 0)) == .notFound, "a 404 is not found")
+        expect(judge.judge(answer(good, 500, 0)) == .status, "another status is refused")
+        expect(judge.judge(answer(good, 200, 101)) == .tooLarge, "a declared length past the cap is refused before any body")
+        expect(judge.judge(answer(URL(string: "https://example.com/x")!, 200, 5)) == .refused, "another host is refused")
+        let source = (try? String(contentsOfFile: "apps/macos/Updater.swift", encoding: .utf8)) ?? ""
+        expect(!source.contains("for try await byte"), "the updater never reads a body a byte at a time")
+        expect(!source.contains("waitUntilExit"), "no helper is waited for without a timeout")
+        expect(source.contains("image.abort()") && source.contains("inspector.abort()"), "Stop ends the helper programs")
+        expect(source.contains("UpdateFiles.removeLater(url, node: folderNode)"), "a staged copy is deleted off the main thread")
+        expect(source.contains("cancelled: { flag.isCancelled }"), "the mount and the facts checks read the cancel flag")
+        // The queued delete looks again immediately before it deletes.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("proxa-relook-\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        var info = stat()
+        _ = lstat(folder.path, &info)
+        UpdateFiles.removeLater(folder, node: (info.st_dev, info.st_ino &+ 1))
+        UpdateFiles.drain()
+        expect(FileManager.default.fileExists(atPath: folder.path), "a folder that is no longer the one checked is not deleted")
+        UpdateFiles.removeLater(folder, node: (info.st_dev, info.st_ino))
+        UpdateFiles.drain()
+        expect(!FileManager.default.fileExists(atPath: folder.path), "the checked folder is deleted")
     }
 
     /// Source pins for what a fake cannot show.

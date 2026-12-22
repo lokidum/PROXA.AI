@@ -539,6 +539,9 @@ import Carbon
         if modifiers.contains("ctrl") { other |= UInt32(controlKey >> 8) }
         let all = other | (modifiers.contains("cmd") ? UInt32(cmdKey >> 8) : 0)
         var rows = [AgentWide.KeyRow]()
+        // The layout bytes belong to `data`, which belongs to `source`. An optimised build may release both after
+        // their last visible use, so they are held until the whole translation loop is done.
+        withExtendedLifetime((source,data)) {
         bytes.withMemoryRebound(to:UCKeyboardLayout.self,capacity:1) { layout in
             func type(_ key:Int,_ state:UInt32) -> String {
                 var dead:UInt32 = 0
@@ -552,6 +555,7 @@ import Carbon
             for key in 0..<128 where !(65...92).contains(key) {
                 rows.append(AgentWide.KeyRow(code:key,base:type(key,other),command:type(key,all)))
             }
+        }
         }
         return (id,rows)
     }

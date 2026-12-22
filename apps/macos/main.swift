@@ -71,6 +71,8 @@ final class Strip: NSPanel {
     let rail = Strip(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     var spellings: SpellingService?
     var historyStore: ActivityHistory?
+    var powerObserver: NSObjectProtocol?
+    let stopSequence = StopSequence()
     var draft: Draft {
         get { model.draft }
         set { model.wordings = nil; model.draft = newValue; model.revision = UUID() }
@@ -435,6 +437,9 @@ final class Strip: NSPanel {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // Every Accessibility call without its own per-element timeout gives up after a quarter of a second,
+        // not the system default of several seconds, so a hung app cannot hold Stop on the main thread.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(),Float(AXBudget.systemWideSeconds))
         if let i = CommandLine.arguments.firstIndex(of:"--speech-fixture"), CommandLine.arguments.indices.contains(i+1) {
             let url = URL(fileURLWithPath:CommandLine.arguments[i+1])
             Task {
@@ -644,9 +649,11 @@ final class Strip: NSPanel {
             historyStore = store
             model.historyEnabled = store.enabled
             model.activity = store.load()
-            Timer.scheduledTimer(withTimeInterval:3600,repeats:true) { [weak self] _ in
+            let hourly = Timer.scheduledTimer(withTimeInterval:3600,repeats:true) { [weak self] _ in
                 Task { @MainActor in self?.persistActivity(); self?.expireSavedMeetings() }
             }
+            // Hourly housekeeping has no deadline, so the system may batch it with other wake-ups.
+            hourly.tolerance = 300
             expireSavedMeetings(force:true)
         }
         if !diagnosticLaunch, let support = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first {
@@ -1182,7 +1189,7 @@ final class Strip: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         model.focus += 1
     }
-    func applicationWillTerminate(_ notification:Notification) { wakeListener.shutDown(); bubble.close(); subtitles.stop(); video.cancel(); tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel() }
+    func applicationWillTerminate(_ notification:Notification) { wakeListener.shutDown(); bubble.close(); subtitles.stop(); video.cancel(); tutor.clear(); stopMeeting(discard:true); pointerDriver.cancel(); endDrive(); voice.cancel(); persistActivity() }
     @objc func quit() { tutor.clear(); endDrive(); pointer.hide(); resetIsland(); cancelRehearsalAudio(); desktop.cancel(clearUndo:true); voice.cancel(); NSApp.terminate(nil) }
     @objc func enable() { voice.enable() }
     @objc func access() {
@@ -1200,6 +1207,11 @@ final class Strip: NSPanel {
         lastRevocation = DispatchTime.now().uptimeNanoseconds
     }
     private func interrupt(_ message: String) {
+        // Stop order: first end listening and the agent, so nothing new starts and no step can land; then close
+        // menus (agentExecutor.cancel below, which can wait on another app); then everything else. The updater is
+        // told last, by stop(). A Stop never waits on another app before listening and the agent have ended.
+        let wasListening = voice.active
+        stopSequence.urgent(voiceCancel: { if !model.guided { voice.cancel() } }, agentHalt: { agentExecutor.halt() })
         gaze.cancel(.stop)
         // The first run page sees every Stop, whatever its source, and scores a Stop practice try at the end.
         firstRun.stopBegan()
@@ -1214,11 +1226,11 @@ final class Strip: NSPanel {
         wakeListener.stopPressed()
         pointerDriver.cancel()
         // A held agent drag is released at its origin and any context menu Proxa opened is closed.
-        agentExecutor.cancel()
+        stopSequence.menus { agentExecutor.cancel() }
         stopHeldShortcut()
         let guided = model.guided
         let recordStop = !guided && message == "Stopped" &&
-            (voice.active || island.phase == .working || island.phase == .approval)
+            (wasListening || voice.active || island.phase == .working || island.phase == .approval)
         endDrive(reportClosure:false)
         if guided { cancelRehearsalAudio() }
         voice.cancel()
@@ -1260,7 +1272,9 @@ final class Strip: NSPanel {
         if recordStop { note(.stopped) }
     }
     @objc func clear() { interrupt("Ready") }
-    @objc func stop() { presence.stopPressed(); UpdateController.shared.stop(); interrupt("Stopped") }
+    /// Stop. Listening and the agent end first, then menus close (inside `interrupt`), and only then is the
+    /// updater told, because a download or a mount is the least urgent thing Stop ends.
+    @objc func stop() { presence.stopPressed(); interrupt("Stopped"); stopSequence.updater { UpdateController.shared.stop() } }
     @objc func checkForUpdates() { UpdateController.shared.checkNow() }
     func routeVoiceFinal(_ text:String) {
         if ContextSearch.transferDestination(text) == nil { clearSearchOffer() }

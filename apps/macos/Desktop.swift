@@ -41,6 +41,19 @@ func attribute<T>(_ element: AXUIElement, _ key: String) -> T? {
     guard AXUIElementCopyAttributeValue(element,key as CFString,&value) == .success else { return nil }
     return value as? T
 }
+/// The subrole as `SecureSubrole` reads it: absent only when the app says there is none, unreadable on any
+/// failure or timeout, so a slow app can never make a password field look ordinary.
+func subroleRead(_ element: AXUIElement) -> SecureSubrole.Read {
+    var value: CFTypeRef?
+    switch AXUIElementCopyAttributeValue(element, "AXSubrole" as CFString, &value) {
+    case .success:
+        guard let value else { return .absent }
+        guard let text = value as? String else { return .unreadable }
+        return .text(text)
+    case .noValue, .attributeUnsupported: return .absent
+    default: return .unreadable
+    }
+}
 func setAttribute(_ element: AXUIElement, _ key: String, _ value: CFTypeRef) -> Bool {
     AXUIElementSetAttributeValue(element,key as CFString,value) == .success
 }

@@ -20,6 +20,10 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 
 22 December 2026. Proxa 0.119.2, build 127 (`apps/macos/Info.plist`), `main` at `b17d4bb`. The installed app was last recorded at 0.112.0 and was not touched. Nothing here is released or installed. **Nothing has been verified on a live Mac** apart from the few items under "The only real-Mac evidence" below: no new microphone session, no Accessibility grant to the new code, no real app driven by it, no Keychain prompt, no signed build, no outside tester. "Automated only" means `./test.sh`, generated audio, synthetic Accessibility fixtures or reading code, and no person has seen it work.
 
+### Branch `launch-fixes` (not merged, not pushed)
+
+Twelve launch blockers from an audit are fixed on the branch `launch-fixes`, cut from `main` at `20f0cf1`: an optimised app build (`-O`), the Contacts entitlement and its release check, the missing Info.plist keys, Stop that no longer waits on a slow app (a 0.25 second system-wide Accessibility timeout, bounded focus and inspector reads, and an order of voice and agent first, menus second, updater last), the updater's `hdiutil` and `spctl` off the main thread with timeouts, chunked body reads, activity history on a debounce with a cap, live captions that stop after five minutes of silence or one hour, a quieter wake listener (timer tolerance, a slow timer while blocked, and an off-by-default pause in Low Power Mode, never for idleness), the next screen guard, and a prompt trim by halving. The detail, with what each item does not prove, is in `docs/Build.md`, "Launch fixes". Everything is automated only and the branch has not been run with a microphone or on a signed build. The hands-on list is `docs/ManualTests.md`, "Launch fixes: what a person must time". What a person must time: Stop with a slow app in front, the first run of an optimised build, an updater Stop during a mount, captions stopping on silence, and the wake listener resuming by itself after a lock, a display sleep and a Low Power Mode pause.
+
 ### What landed in the last round
 
 Thirteen pieces, all automated only. The hands-on block for each is in `docs/ManualTests.md`, in the section named, with a Result line to fill in.
@@ -128,6 +132,13 @@ Stated plainly. Each is true of the code at `b17d4bb`.
 - **Planner steps on file rows are unreachable by design.** A row's name is never read into the snapshot, so a file row can be reached only by the spoken, person-named forms.
 - **Email by voice** never presses Send, and "reply saying" is understood but declined.
 - **Every agent task has never run live**, including composing an email end to end.
+- **The optimised build has been smoke launched, not used.** `-O` can change timing and expose undefined behaviour that an unoptimised build hides. The test suite builds unoptimised, so it does not cover it.
+- **The 0.25 second Accessibility default** is new and untimed. Calls with no per-element timeout of their own (listed in `docs/Build.md`) can now return a timeout from a slow app where they used to wait.
+- **The updater's attach, detach and assess timeouts** (120, 30 and 60 seconds) are guesses, not measurements. A timeout is "unknown" and never a refusal that deletes anything at launch. An update copy in progress cannot be interrupted, only discarded afterwards.
+- **The inspector walk has 400 milliseconds** (Keynote and Pages need timing on a real Mac). It refuses when it runs out.
+- **A force quit can lose about the last second of activity history.** A normal quit loses none.
+- **Always listen is never paused for idleness.** It pauses for a lock, display or system sleep and a live meeting, and for Low Power Mode only when the person turns on "Pause Always listen in Low Power Mode" (off by default), with a notice shown and spoken. Resuming after each is automatic and immediate, and needs no input.
+- **Live captions end after five quiet minutes or one hour.** A long film with long silences ends early by design.
 
 ### D. Owner only
 

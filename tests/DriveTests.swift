@@ -75,6 +75,10 @@ func checkDriveCore() {
     check(Drive.point(1,in:area) == CGPoint(x:-750,y:600),"upper left")
     check(Drive.point(9,in:area) == CGPoint(x:-150,y:200),"lower right")
     check(Drive.clamp(CGPoint(x:500,y:-400),in:area) == CGPoint(x:-1,y:100),"screen bounds")
+    check(Drive.nextScreenIndex(after:nil,count:0) == nil && Drive.nextScreenIndex(after:0,count:0) == nil,"no displays, no next screen")
+    check(Drive.nextScreenIndex(after:0,count:1) == 0,"one display wraps to itself")
+    check(Drive.nextScreenIndex(after:0,count:2) == 1 && Drive.nextScreenIndex(after:1,count:2) == 0,"two displays swap")
+    check(Drive.nextScreenIndex(after:nil,count:3) == 1 && Drive.nextScreenIndex(after:2,count:3) == 0,"an unknown display starts from the first")
     let hint = CGSize(width: 315, height: 164)
     for display in [area, CGRect(x: 10, y: -900, width: 1440, height: 840)] {
         for x in [display.minX, display.midX, display.maxX - 1] {

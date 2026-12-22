@@ -50,16 +50,24 @@ import Carbon
     /// The plan loop ended. Any context menu it left open is closed.
     func loopEnded() { pointerMac.closeHold(.loopEnded) }
 
-    func cancel() {
-        // Stop: a held drag is released at its origin and any context menu Proxa opened is closed, first.
+    /// Stop, part one: nothing here talks to another app. The step in flight is invalidated (the gate is renewed,
+    /// so no permit or evidence can pass again), the pointer stops, and the review card, window choices and file
+    /// choices are cleared. Safe to call at any time and more than once.
+    func halt() {
         pointerMac.cancel()
-        pointerMac.closeHold(.stop)
         checking = false
         gate.renew()
         running = nil
         review.dismiss()
         windows.clear()
         files.clear()
+    }
+
+    /// Stop. The agent is halted first, and only then is any context menu Proxa opened closed, because closing a
+    /// menu asks the other app and can wait on it.
+    func cancel() {
+        halt()
+        pointerMac.closeHold(.stop)
     }
 
     func describe(_ screen:ScreenSnapshot,origin:AppIdentity,onset:GuideOnset,binding:ScreenBinding)

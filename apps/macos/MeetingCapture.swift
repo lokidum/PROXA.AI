@@ -149,6 +149,7 @@ import AppKit
         let capture = MeetingCapture()
         meeting = capture
         model.meetingLive = true
+        wakeListener.reconcile()
         meetingRecords.begin(consented:true,appAudio:meetingAssistant.source != nil)
         meetingAssistant.callSoundDetected = false
         model.meetingNotice = meetingAssistant.source.map { "Waiting for sound from " + ($0.localizedName ?? "call app") } ?? "Microphone only"
@@ -228,6 +229,8 @@ import AppKit
         capture?.stop()
         model.meetingLive = false
         model.meetingConsent = false
+        // A live meeting paused the wake listener; with it over, the listener may come back at once.
+        if capture != nil { wakeListener.reconcile() }
         if capture != nil { item.button?.image = WaveMark.menuImage() }
         if !discard { refreshMeetingNotes() }
         if discard || model.meetingText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {

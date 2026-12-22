@@ -27,8 +27,12 @@ struct ActivityItem: Identifiable {
     func note(_ event:ActivityItem.Event, reversible:Bool = false) {
         guard historyStore?.enabled != false else { return }
         model.activity.insert(ActivityItem(event:event,revision:reversible ? model.revision : nil),at:0)
-        if historyStore != nil { persistActivity() }
-        else if model.activity.count > 40 { model.activity.removeLast() }
+        if historyStore != nil {
+            // Capped as it grows, written on a short debounce, and always at quit and on the hourly timer.
+            let excess = ActivityLimit.excess(model.activity.count)
+            if excess > 0 { model.activity.removeLast(excess) }
+            scheduleActivitySave()
+        } else if model.activity.count > 40 { model.activity.removeLast() }
     }
 
     func openWords(history:Bool = false) {

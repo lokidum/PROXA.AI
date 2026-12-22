@@ -18,6 +18,9 @@ import SwiftUI
     @Published private(set) var notice = ""
     /// False while the panel is closed or covered, which stops the wave's timeline.
     @Published private(set) var visible = false
+    /// Three launches in a row left an unfinished update alone because Gatekeeper's answer was unknown.
+    @Published private(set) var couldNotCheck = false
+    static let unknownKey = "proxa.update.unknownLaunches"
     /// Meeting, capture, agent loop. Set by the app.
     var activity: () -> (meeting: Bool, capture: Bool, agent: Bool) = { (false, false, false) }
     /// A video export is writing or draining. Set by the app.
@@ -70,7 +73,14 @@ import SwiftUI
     /// Called once at launch, never in a check or smoke mode. First removes what an earlier run left behind.
     func startSchedule() {
         guard timer == nil else { return }
-        engine.sweep()
+        // Off the main thread, so launch is never held. The count of launches in a row with an unknown answer
+        // decides whether Settings shows its one plain line.
+        Task { @MainActor in
+            let unknown = await engine.sweepInBackground()
+            let count = UpdateUnknownLaunches.next(UserDefaults.standard.integer(forKey: Self.unknownKey), unknown: unknown)
+            UserDefaults.standard.set(count, forKey: Self.unknownKey)
+            couldNotCheck = UpdateUnknownLaunches.shouldShow(count)
+        }
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             let costly = path.isExpensive
@@ -80,10 +90,17 @@ import SwiftUI
         monitor.start(queue: .main)
         self.monitor = monitor
         // The first look waits two minutes so launch stays quick, then once an hour the rule decides.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.automaticCheck() }
-        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
+        // Timers carry a tolerance: neither check has a deadline, so the system may batch them with other wake-ups.
+        let first = Timer(timeInterval: 120, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.automaticCheck() }
+        }
+        first.tolerance = 30
+        RunLoop.main.add(first, forMode: .common)
+        let hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
             Task { @MainActor in UpdateController.shared.automaticCheck() }
         }
+        hourly.tolerance = 300
+        timer = hourly
     }
 
     private func context(automatic: Bool) -> UpdateSchedule.Context {
@@ -397,6 +414,10 @@ struct UpdateSettings: View {
                     .accessibilityHint("Asks GitHub for the latest version number and shows the result.")
             }
             Text(verbatim: "Last checked: " + lastChecked).font(.callout).foregroundStyle(palette.textSecondary)
+            if controller.couldNotCheck {
+                Text(verbatim: UpdateUnknownLaunches.line).font(.callout).foregroundStyle(palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

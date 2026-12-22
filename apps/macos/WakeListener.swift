@@ -49,6 +49,13 @@ import Foundation
     var systemSleeping = false
     /// The displays are asleep (`NSWorkspace.screensDidSleepNotification` until `screensDidWake`). Best effort.
     var displaysAsleep = false
+    /// Whether Low Power Mode is on, and whether the person chose to pause here (off by default). Supplied by the
+    /// app. Listening is never released for idleness, only for these and the lock, sleep and meeting facts.
+    var lowPower: () -> Bool = { false }
+    var pauseInLowPower: () -> Bool = { false }
+    /// Called once when a pause the person chose begins, so the app can show and speak it.
+    var onNotice: ((_ text: String, _ speak: Bool) -> Void)?
+    private var lowPowerNoticed = false
     /// The screen lock reported by the distributed `com.apple.screenIsLocked` and `com.apple.screenIsUnlocked`
     /// notifications. Undocumented, so best effort: confirmed only by a live check.
     var screenLockSignal = false
@@ -68,6 +75,8 @@ import Foundation
     private var armPending = false
     private var observer: NSObjectProtocol?
     private var ticker: Timer?
+    private var tickRate = WakeTicking.Rate.off
+    private var tickWanted = false
     private let now: () -> TimeInterval
     private let schedule: (@escaping @MainActor () -> Void) -> Void
 
@@ -118,6 +127,7 @@ import Foundation
         guard var facts = eligibility?() else { return nil }
         if screenLockSignal { facts.screenLocked = true }
         if displaysAsleep || systemSleeping { facts.systemSleeping = true }
+        if pauseInLowPower(), lowPower() { facts.lowPowerMode = true }
         return facts
     }
 
@@ -128,8 +138,23 @@ import Foundation
     /// key going off, a lock, sleep, secure input or a meeting all end up here and release the microphone.
     /// It never opens the microphone itself: an allowed arm is scheduled, so callers on the Stop path return
     /// at once.
-    func reconcile() {
-        guard let facts = facts() else { setOff("Off."); return }
+    func reconcile() { reconcile(facts()) }
+
+    /// The same, with facts the caller already read, so a tick reads them once.
+    private func reconcile(_ read: WakeEligibility?) {
+        defer { applyRate(read) }
+        guard let facts = read else { setOff("Off."); return }
+        // The notice is for the pause the person chose, and only while that is what is blocking: with the key
+        // off or a higher reason (sleep) in front, there is nothing to say. During a live meeting it is shown
+        // but not spoken, so it never talks over the meeting.
+        if facts.keyOn, facts.blockedReason == WakeListenerNotice.lowPower {
+            if !lowPowerNoticed {
+                lowPowerNoticed = true
+                onNotice?(WakeListenerNotice.lowPower, !facts.meetingLive)
+            }
+        } else {
+            lowPowerNoticed = false
+        }
         if let blocked = facts.blockedReason {
             run(handoff.cancel())
             if armed { release() }
@@ -178,24 +203,49 @@ import Foundation
     func tick() {
         // Blockers first: a lock, secure input or the key going off cancels a hand-off still waiting for quiet
         // before that hand-off can start a capture on this tick.
-        reconcile()
-        guard let facts = facts() else { return }
+        let read = facts()
+        reconcile(read)
+        guard let facts = read else { return }
+        let phase = handoff.phase
+        let wasArmed = armed
+        let wasRefused = armerRefused
         if armerRefused, recovery.timedRetry(now: now()) { armerRefused = false }
         run(handoff.tick(now: now(), captureOpen: facts.microphoneInUse))
         if armed { armer?.tick() }
-        reconcile()
+        // The facts are reused unless this tick changed something that could change what is allowed.
+        if handoff.phase != phase || armed != wasArmed || armerRefused != wasRefused { reconcile() }
     }
 
     /// The app starts the timer while the key is on and stops it when the key goes off.
     func setTicking(_ on: Bool) {
-        if on, ticker == nil {
-            ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
-            }
-        } else if !on, let ticker {
-            ticker.invalidate()
-            self.ticker = nil
+        tickWanted = on
+        applyRate(facts())
+    }
+
+    /// The timer's current pace, for checks.
+    var rate: WakeTicking.Rate { tickRate }
+
+    /// Keeps the timer at the pace the facts call for (`WakeTicking`): stopped with the key off, slow while a
+    /// lasting blocker holds, and fast otherwise. Every timer carries a tolerance so the system can batch it.
+    private func applyRate(_ read: WakeEligibility?) {
+        let wanted: WakeTicking.Rate
+        if !tickWanted { wanted = .off } else if let facts = read { wanted = WakeTicking.rate(facts) } else { wanted = .fast }
+        guard wanted != tickRate || (wanted != .off && ticker == nil) else { return }
+        tickRate = wanted
+        ticker?.invalidate()
+        ticker = nil
+        let seconds: TimeInterval
+        let tolerance: TimeInterval
+        switch wanted {
+        case .off: return
+        case .fast: seconds = WakeTicking.fastSeconds; tolerance = WakeTicking.fastTolerance
+        case .slow: seconds = WakeTicking.slowSeconds; tolerance = WakeTicking.slowTolerance
         }
+        let timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        timer.tolerance = tolerance
+        ticker = timer
     }
 
     /// Proxa started or stopped speaking. Everything heard inside that window is its own voice.

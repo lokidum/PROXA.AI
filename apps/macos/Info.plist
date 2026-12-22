@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundleName</key><string>Proxa</string>
 <key>CFBundleExecutable</key><string>Proxa</string>
 <key>CFBundleIdentifier</key><string>co.nunik.proxa.local</string>
@@ -7,10 +8,12 @@
 <key>CFBundleVersion</key><string>127</string>
 <key>CFBundleShortVersionString</key><string>0.119.2</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSAudioCaptureUsageDescription</key><string>Transcribe the selected meeting app or, when you start live captions, all Mac audio including calls and notifications. Speech stays on this Mac.</string>
 <key>NSContactsUsageDescription</key><string>Look up the name of a person you ask Proxa to email, in your Contacts on this Mac. Proxa asks only when you click Allow Contacts in Settings. Names and addresses stay on this Mac and are not stored.</string>
+<key>NSHumanReadableCopyright</key><string>Copyright 2026 loki k. Released under the MIT licence.</string>
 <key>NSMicrophoneUsageDescription</key><string>Listen for a single command or keep listening in Drive until you stop.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Transcribe commands on this Mac. Proxa requires offline recognition.</string>
 </dict></plist>

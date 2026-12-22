@@ -1,6 +1,11 @@
 import Foundation
 var checks = 0
 checkSnapshots()
+checkSaveDebounce()
+checkStopOrder()
+checkSecureSubrole()
+checkUpdateUnknownLaunches()
+checkCaptionLimits()
 checkAgentSteps()
 checkAgentRisk()
 checkAgentExecution()

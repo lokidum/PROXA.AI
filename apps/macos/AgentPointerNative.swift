@@ -565,12 +565,18 @@ import Carbon
     }
 
     /// The one settable field in the window the app names for this axis, or nil when there are none or several.
+    /// The whole search, this walk and the container check after it, has 400 ms (AXBudget), right-hand side first. When that runs out
+    /// the answer is nil and the step is refused, so a slow app cannot hold the main thread.
     private static func inspectorField(_ plan:AgentPointer.ResizePlan,in window:AXUIElement) -> AXUIElement? {
         let name = plan.field
+        let budget = AXBudget(start:ProcessInfo.processInfo.systemUptime,limit:AXBudget.inspectorWalkSeconds)
+        func late() -> Bool { budget.expired(at:ProcessInfo.processInfo.systemUptime) }
         var found = [AXUIElement]()
         var seen = 0
+        var timedOut = false
         func visit(_ node:AXUIElement,depth:Int) {
-            guard depth <= 14, seen < 2500, found.count < 2 else { return }
+            guard depth <= 14, seen < 2500, found.count < 2, !timedOut else { return }
+            if late() { timedOut = true; return }
             seen += 1
             let role = AgentWideMac.text(node,"AXRole") ?? ""
             if ["AXTextField","AXTextArea","AXComboBox","AXIncrementor"].contains(role) {
@@ -585,24 +591,39 @@ import Carbon
                     found.append(node)
                 }
             }
-            for kid in AgentWideMac.elements(node,"AXChildren") ?? [] { visit(kid,depth:depth + 1) }
+            let kids = AgentWideMac.elements(node,"AXChildren") ?? []
+            // Near the top of the window, the right-hand side goes first: that is where an inspector is. Reading
+            // a position costs a call, so it is done for the first two levels only.
+            if depth <= 1, kids.count > 1 {
+                let xs = kids.map { kid -> Double? in
+                    if late() { return nil }
+                    guard case .value(let raw) = AgentWideMac.read(kid,"AXPosition"), CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
+                    var point = CGPoint.zero
+                    return AXValueGetValue(raw as! AXValue,.cgPoint,&point) ? Double(point.x) : nil
+                }
+                for index in AXBudget.rightFirst(xs) { visit(kids[index],depth:depth + 1) }
+            } else {
+                for kid in kids { visit(kid,depth:depth + 1) }
+            }
         }
         visit(window,depth:0)
+        guard !timedOut else { return nil }
         // A border or table column also called "Width" is not the inspector: the pack's x, y and paired size
         // fields must sit in the same container as the one that is named.
-        let grouped = found.filter { sharesContainer($0,plan:plan) }
-        return grouped.count == 1 && found.count == grouped.count ? grouped[0] : nil
+        let grouped = found.filter { sharesContainer($0,plan:plan,late:late) }
+        return grouped.count == 1 && found.count == grouped.count && !late() ? grouped[0] : nil
     }
 
-    private static func sharesContainer(_ field:AXUIElement,plan:AgentPointer.ResizePlan) -> Bool {
+    private static func sharesContainer(_ field:AXUIElement,plan:AgentPointer.ResizePlan,late:() -> Bool) -> Bool {
         var container = field
         for _ in 0..<4 {
+            if late() { return false }
             guard case .value(let parent) = AgentWideMac.read(container,"AXParent"), CFGetTypeID(parent) == AXUIElementGetTypeID() else { return false }
             container = parent as! AXUIElement
             var names = [String]()
             var seen = 0
             func gather(_ node:AXUIElement,depth:Int) {
-                guard depth <= 4, seen < 300 else { return }
+                guard depth <= 4, seen < 300, !late() else { return }
                 seen += 1
                 let role = AgentWideMac.text(node,"AXRole") ?? ""
                 if ["AXTextField","AXTextArea","AXComboBox","AXIncrementor"].contains(role) {
@@ -693,8 +714,11 @@ import Carbon
     private static let arrowCodes:[String:CGKeyCode] = ["left":123,"right":124,"down":125,"up":126]
 
     /// Whether the keyboard focus is somewhere an arrow key is safe: not a text box, a list or a menu.
+    /// The two reads share a 50 ms timeout (AXBudget), so a hung app cannot hold the main thread; a read that
+    /// times out means the focus is not known to be safe.
     private static func focusIsSafe(_ pid:pid_t) -> Bool {
         let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,Float(AXBudget.focusCheckSeconds))
         var focused:CFTypeRef?
         guard AXUIElementCopyAttributeValue(app,"AXFocusedUIElement" as CFString,&focused) == .success, let focused,
               CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }

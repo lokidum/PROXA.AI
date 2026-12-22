@@ -175,6 +175,15 @@ private func checkWakeEligibility() {
     with("meeting") { $0.meetingLive = true }
     with("mic in use") { $0.microphoneInUse = true }
     with("sleeping") { $0.systemSleeping = true }
+    with("low power") { $0.lowPowerMode = true }
+    check(WakeTicking.rate(ok) == .fast, "the timer is fast when nothing lasting blocks")
+    check(WakeTicking.rate(variants.first { $0.0 == "key off" }!.1) == .off, "the timer is off with the key off")
+    for name in ["locked", "meeting", "sleeping", "low power"] {
+        check(WakeTicking.rate(variants.first { $0.0 == name }!.1) == .slow, "the timer is slow while \(name)")
+    }
+    for name in ["no microphone", "secure input", "mic in use"] {
+        check(WakeTicking.rate(variants.first { $0.0 == name }!.1) == .fast, "the timer stays fast for \(name)")
+    }
     for (name, e) in variants {
         check(!e.allowed && !(e.blockedReason ?? "").isEmpty, "not allowed: \(name)")
         check(!(e.blockedReason ?? "").contains("\u{2014}") && !(e.blockedReason ?? "").contains("\u{2013}"), "no dashes in the reason for \(name)")

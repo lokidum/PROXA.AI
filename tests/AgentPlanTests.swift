@@ -102,7 +102,21 @@ func checkAgentPlan() {
         check(!squeezed.text.contains(String(repeating:"g",count:501)),"cap goal")
         check(AgentPlan.parse(wire(crowded,"press",[squeezed.visible]),snapshot:crowded,visible:squeezed.visible) == .failure(.index),
               "hidden control ids rejected")
+        // The controls that stay are the most that fit, in the same order, at every limit.
+        var lastVisible = 0
+        for budget in stride(from:2_000,through:30_000,by:1_500) {
+            guard let sized = AgentPrompt.build(goal:"press Save",snapshot:crowded,history:[],maxBytes:budget) else { continue }
+            check(sized.text.utf8.count <= budget,"binary trim stays inside \(budget)")
+            check(sized.visible >= lastVisible,"a larger limit never keeps fewer controls at \(budget)")
+            lastVisible = sized.visible
+        }
+        let everything = AgentPrompt.build(goal:"press Save",snapshot:crowded,history:[],maxBytes:10_000_000)?.visible ?? -1
+        check(everything > 0 && lastVisible <= everything,"a wide limit keeps the most controls, \(everything)")
+        check(everything == crowded.elements.count,"a wide limit drops no control: kept \(everything) of \(crowded.elements.count)")
+        check(AgentPrompt.build(goal:"press Save",snapshot:crowded,history:[],maxBytes:10_000_000)?.text.contains("\"partial\":false") == true,"every control kept is not partial")
+        check(AgentPrompt.build(goal:"press Save",snapshot:crowded,history:[],maxBytes:100) == nil,"nothing fits in a tiny limit")
     } else { check(false,"truncate instead of failing") }
+    checkLargestFit()
 
     // App packs: labelled reference data, matched by bundle or host, dropped before controls.
     func appScreen(bundle:String,host:String? = nil,count:Int = 3,wide:Bool = false) -> S {
@@ -349,4 +363,29 @@ func checkAgentPlan() {
 
 private extension AgentPlan.Decision {
     var repairText:String { if case .repair(let t) = self { return t }; return "" }
+}
+
+
+private func checkLargestFit() {
+    // Against the one-at-a-time loop it replaces, for every threshold and size.
+    for total in 0...40 {
+        for threshold in -1...(total + 1) {
+            var calls = 0
+            let found = AgentPrompt.largestFit(below:total) { count in calls += 1; return count <= threshold }
+            var linear:Int? = nil
+            var count = total - 1
+            while count >= 0 { if count <= threshold { linear = count; break }; count -= 1 }
+            check(found == linear,"halving equals dropping one at a time: total \(total) threshold \(threshold)")
+            check(calls <= Int(log2(Double(max(total,1)))) + 2,"halving takes few calls: total \(total) took \(calls)")
+        }
+    }
+    check(AgentPrompt.largestFit(below:5,fits:{ _ in nil }) == nil,"a failed render ends the search")
+    check(AgentPrompt.largestFit(below:0,fits:{ _ in true }) == nil,"no controls, nothing to keep")
+    var seen = [Int]()
+    let answer = AgentPrompt.largestFit(below:100) { count in
+        let ok = count <= 61
+        if ok { seen.append(count) }
+        return ok
+    }
+    check(answer == 61 && seen.last == 61,"the last fitting call is the answer")
 }

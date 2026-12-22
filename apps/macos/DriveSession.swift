@@ -511,7 +511,12 @@ import Cocoa
         case .centre: point = CGPoint(x:area.midX,y:area.midY)
         case .here: point = gazePoint()
         case .screen:
-            let next = screens[((screens.firstIndex(of:screen) ?? 0)+1) % screens.count].visibleFrame
+            // No displays at all (all asleep or unplugged) leaves the pointer where it is.
+            guard let index = Drive.nextScreenIndex(after:screens.firstIndex(of:screen),count:screens.count) else {
+                finish("No screen found")
+                return
+            }
+            let next = screens[index].visibleFrame
             point = CGPoint(x:next.midX,y:next.midY)
         case .grid: pointer.showGrid(in:area); result = "Say “Proxa, grid five”"
         case .dismissGrid: result = "Grid hidden"

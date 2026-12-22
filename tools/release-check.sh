@@ -75,6 +75,16 @@ required_usage_keys() {
     done
 }
 
+# Entitlement keys the source needs under the hardened runtime. Always the microphone; the address book
+# only when the source uses CNContactStore, which is what triggers the Contacts prompt.
+required_entitlement_keys() {
+    local root=$1
+    echo com.apple.security.device.audio-input
+    if grep -rEq --include='*.swift' 'CNContactStore' "$root/apps/macos" "$root/core" 2>/dev/null; then
+        echo com.apple.security.personal-information.addressbook
+    fi
+}
+
 # "v<version> Proxa-<version>.dmg" for MAJOR.MINOR.PATCH with an optional prerelease such as -beta.1, or
 # nothing. The updater compares only such versions, so anything else cannot be offered as an update.
 update_names() {
@@ -134,6 +144,14 @@ check_bundle() {
     else
         item PASS "get-task-allow" "absent"
     fi
+
+    local ekey emissing=""
+    while IFS= read -r ekey; do
+        if ! plist_has "$file" "$ekey"; then emissing="$emissing $ekey"; fi
+        if [[ -n "$entitled" ]] && ! grep -q "$ekey" <<< "$entitled"; then emissing="$emissing $ekey(embedded)"; fi
+    done < <(required_entitlement_keys "$root")
+    if [[ -z "$emissing" ]]; then item PASS "entitlement keys" "every key the source needs is set"
+    else item FAIL "entitlement keys" "missing:$emissing"; fi
 
     missing=""
     present=""
@@ -258,6 +276,13 @@ PLIST
     echo 'let tap = AudioHardwareCreateProcessTap(a, &b)' > "$dir/src/apps/macos/Tap.swift"
     text=$(required_usage_keys "$dir/src" | tr '\n' ' ')
     expect "usage keys from source" "NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSAudioCaptureUsageDescription " "$text"
+    text=$(required_entitlement_keys "$dir/src" | tr '\n' ' ')
+    expect "entitlements without contacts" "com.apple.security.device.audio-input " "$text"
+    echo 'let s = CNContactStore()' > "$dir/src/apps/macos/Mail.swift"
+    text=$(required_entitlement_keys "$dir/src" | tr '\n' ' ')
+    expect "entitlements with contacts" "com.apple.security.device.audio-input com.apple.security.personal-information.addressbook " "$text"
+    plist_has apps/macos/Proxa.entitlements "com.apple.security.personal-information.addressbook" && text=yes || text=no
+    expect "repo entitlements carry address book" "yes" "$text"
     expect "update names" "v0.119.2 Proxa-0.119.2.dmg" "$(update_names 0.119.2)"
     expect "update names 1.10.0" "v1.10.0 Proxa-1.10.0.dmg" "$(update_names 1.10.0)"
     expect "two part version" "" "$(update_names 1.10)"

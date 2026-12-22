@@ -107,7 +107,8 @@ if [[ "${PROXA_AGENT_DEBUG:-0}" == 1 ]]; then flags=(-D DEBUG); fi
 # swiftc ignores MACOSX_DEPLOYMENT_TARGET and would record the build Mac's own macOS as the minimum,
 # so every build names the floor explicitly. The binary, LSMinimumSystemVersion and docs then agree.
 target=(-target "$(uname -m)-apple-macos14.0")
-swiftc ${flags[@]+"${flags[@]}"} ${target[@]+"${target[@]}"} -j 4 -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift apps/macos/DesignSystem/*.swift -o "$app/Contents/MacOS/Proxa"
+# -O: the shipping app is optimised. Tests in test.sh stay unoptimised on purpose, so they compile fast.
+swiftc -O ${flags[@]+"${flags[@]}"} ${target[@]+"${target[@]}"} -j 4 -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/*.swift apps/macos/DesignSystem/*.swift -o "$app/Contents/MacOS/Proxa"
 mkdir -p "$app/Contents/Resources"
 work=$(mktemp -d)
 trap 'rm -f "$work"/Proxa.iconset/icon_*.png && rmdir "$work/Proxa.iconset" "$work"' EXIT

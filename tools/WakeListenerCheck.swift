@@ -157,6 +157,8 @@ import Foundation
         checkTalkerNeverPauses()
         checkLockSignals()
         checkReviewerProbes()
+        checkPowerAndIdle()
+        checkTickRate()
         print("Wake listener: \(count) checks, \(failures) failed")
         if failures != 0 { exit(1) }
     }
@@ -825,6 +827,169 @@ import Foundation
         rig.listener.displaysChanged(asleep: false)
         rig.advance(0.5)
         check(rig.listener.armed, "display wake re-arms")
+    }
+
+    /// Idleness never releases the microphone. Low Power Mode does only when the person chose it, says so once, and
+    /// listening returns by itself, at once, with no input and not on the slow tick.
+    static func checkPowerAndIdle() {
+        // By default Low Power Mode changes nothing.
+        let plain = Rig()
+        plain.listener.setTicking(true)
+        plain.listener.lowPower = { true }
+        plain.listener.reconcile()
+        plain.advance(0.5)
+        check(plain.listener.armed, "power: Low Power Mode alone does not release the microphone")
+        // Hours of quiet, no key and no click: still listening, display awake.
+        for hours in [1.0, 6.0, 24.0, 72.0] {
+            plain.time += hours * 3600
+            plain.advance(0.5)
+            check(plain.listener.armed && plain.listener.rate == .fast, "idle: still listening after \(Int(hours)) quiet hours")
+        }
+
+        let rig = Rig()
+        rig.listener.setTicking(true)
+        var lowPower = false
+        var notices = [String]()
+        rig.listener.lowPower = { lowPower }
+        rig.listener.pauseInLowPower = { true }
+        rig.listener.onNotice = { text, _ in notices.append(text) }
+        rig.listener.reconcile()
+        rig.advance(0.5)
+        check(rig.listener.armed && notices.isEmpty, "power: choice on, Low Power Mode off, listening and no notice")
+        lowPower = true
+        rig.listener.reconcile()
+        check(!rig.listener.armed && !rig.recogniser.isOpen && WakeListener.status.contains("Low Power"), "power: the chosen pause releases the microphone")
+        check(notices == [WakeListenerNotice.lowPower], "power: one notice, shown and spoken, when the pause begins")
+        rig.listener.reconcile()
+        rig.listener.reconcile()
+        check(notices.count == 1, "power: the notice is not repeated while paused")
+        check(rig.listener.rate == .slow, "power: the timer is slow while paused")
+        let opens = rig.recogniser.opens
+        lowPower = false
+        rig.listener.reconcile()
+        rig.advance(0)
+        check(rig.listener.armed && rig.recogniser.opens == opens + 1, "power: listening returns on the power notification, not the slow tick")
+        lowPower = true
+        rig.listener.reconcile()
+        check(notices.count == 2, "power: a second pause says so again")
+        lowPower = false
+        rig.listener.reconcile()
+        rig.advance(0)
+
+        // Notice rules: key off, a higher reason in front, and a live meeting.
+        let off = Rig()
+        var offNotices = [String]()
+        off.facts.keyOn = false
+        off.listener.lowPower = { true }
+        off.listener.pauseInLowPower = { true }
+        off.listener.onNotice = { text, _ in offNotices.append(text) }
+        off.listener.reconcile()
+        check(offNotices.isEmpty, "notice: nothing with Always listen off")
+        let higher = Rig()
+        var higherNotices = [String]()
+        higher.facts.systemSleeping = true
+        higher.listener.lowPower = { true }
+        higher.listener.pauseInLowPower = { true }
+        higher.listener.onNotice = { text, _ in higherNotices.append(text) }
+        higher.listener.reconcile()
+        check(higherNotices.isEmpty, "notice: nothing while sleep is the reason in front")
+        higher.facts.systemSleeping = false
+        higher.listener.reconcile()
+        check(higherNotices.count == 1, "notice: said once the Low Power pause is the reason")
+        let meeting = Rig()
+        var meetingNotices = [(String, Bool)]()
+        meeting.facts.meetingLive = true
+        meeting.listener.lowPower = { true }
+        meeting.listener.pauseInLowPower = { true }
+        meeting.listener.onNotice = { text, speak in meetingNotices.append((text, speak)) }
+        meeting.listener.reconcile()
+        check(meetingNotices.count == 1 && meetingNotices[0].1 == false, "notice: shown but not spoken in a live meeting")
+        let plainNotice = Rig()
+        var spoken = [Bool]()
+        plainNotice.listener.lowPower = { true }
+        plainNotice.listener.pauseInLowPower = { true }
+        plainNotice.listener.onNotice = { _, speak in spoken.append(speak) }
+        plainNotice.listener.reconcile()
+        check(spoken == [true], "notice: spoken outside a meeting")
+
+        // Locked or the display asleep: slow, then back at once with no input.
+        rig.facts.screenLocked = true
+        rig.listener.screenLockChanged(true)
+        check(!rig.listener.armed && rig.listener.rate == .slow, "lock: released and slow")
+        rig.facts.screenLocked = false
+        rig.listener.screenLockChanged(false)
+        rig.advance(0)
+        check(rig.listener.armed && rig.listener.rate == .fast, "lock: listening returns on unlock with no input")
+        rig.listener.displaysChanged(asleep: true)
+        check(!rig.listener.armed && rig.listener.rate == .slow, "display: released and slow while asleep")
+        rig.listener.displaysChanged(asleep: false)
+        rig.advance(0)
+        check(rig.listener.armed && rig.listener.rate == .fast, "display: listening returns on wake with no input")
+        // The first command after a pause is heard inside fifteen seconds without waiting for any tick.
+        rig.listener.displaysChanged(asleep: true)
+        rig.listener.displaysChanged(asleep: false)
+        rig.advance(0)
+        rig.time += 1
+        rig.listener.proxaSpeech(true)
+        rig.time += 2
+        rig.recogniser.say("Proxa stop", final: true)
+        check(rig.position("stop") != nil, "wake: Stop is heard right after a pause")
+
+        // Source guards: no idle path remains, and the choice is off by default.
+        let listener = (try? String(contentsOfFile: "apps/macos/WakeListener.swift", encoding: .utf8)) ?? ""
+        check(!listener.contains("inputIdle") && !listener.contains("WakeIdle") && !listener.contains("longIdle"), "idle: no idle release in the listener")
+        check(!(UserDefaults.standard.object(forKey: WakeListenerNotice.pauseKey) as? Bool ?? false), "power: the Low Power choice is off by default")
+    }
+
+    /// The timer: off with the key, fast normally, slow while a lasting blocker holds, always with a tolerance.
+    static func checkTickRate() {
+        let rig = Rig()
+        check(rig.listener.rate == .off, "rate: no timer before the key is on")
+        rig.listener.setTicking(true)
+        check(rig.listener.rate == .fast, "rate: fast when listening is allowed")
+        rig.facts.screenLocked = true
+        rig.listener.reconcile()
+        check(rig.listener.rate == .slow, "rate: slow while the screen is locked")
+        rig.facts.screenLocked = false
+        rig.listener.reconcile()
+        check(rig.listener.rate == .fast, "rate: fast again when the lock clears")
+        rig.listener.displaysChanged(asleep: true)
+        check(rig.listener.rate == .slow, "rate: slow while the displays sleep")
+        rig.listener.displaysChanged(asleep: false)
+        check(rig.listener.rate == .fast, "rate: fast when the displays wake")
+        rig.facts.meetingLive = true
+        rig.listener.reconcile()
+        check(rig.listener.rate == .slow, "rate: slow during a live meeting")
+        rig.facts.meetingLive = false
+        rig.listener.reconcile()
+        check(rig.listener.rate == .fast, "rate: fast when the meeting ends")
+        rig.facts.microphoneInUse = true
+        rig.listener.reconcile()
+        check(rig.listener.rate == .fast, "rate: a short capture does not slow the timer")
+        rig.facts.microphoneInUse = false
+        rig.facts.keyOn = false
+        rig.listener.reconcile()
+        check(rig.listener.rate == .off, "rate: no timer with the key off")
+        rig.facts.keyOn = true
+        rig.listener.reconcile()
+        check(rig.listener.rate == .fast, "rate: the key back on starts the timer")
+        rig.listener.setTicking(false)
+        check(rig.listener.rate == .off, "rate: setTicking(false) stops the timer")
+        check(WakeTicking.fastTolerance > 0 && WakeTicking.slowTolerance > 0 && WakeTicking.slowSeconds >= 10, "rate: both paces carry a tolerance")
+        // A quiet tick reads the facts once, not five times.
+        let counted = Rig()
+        counted.listener.setTicking(true)
+        counted.listener.reconcile()
+        counted.advance(0.5)
+        var reads = 0
+        counted.listener.eligibility = { reads += 1; return counted.facts }
+        counted.listener.tick()
+        check(reads == 1, "rate: a quiet tick reads the facts once, read \(reads)")
+        let source = (try? String(contentsOfFile: "apps/macos/WakeListener.swift", encoding: .utf8)) ?? ""
+        check(source.contains("timer.tolerance = tolerance"), "rate: the timer is given its tolerance")
+        let support = (try? String(contentsOfFile: "apps/macos/WakeSupport.swift", encoding: .utf8)) ?? ""
+        check(support.contains("isLowPowerModeEnabled") && support.contains("NSProcessInfoPowerStateDidChange"), "rate: Low Power Mode is read and watched")
+        check(ExperimentalFlags.flag(WakeListener.key) != nil && !ExperimentalFlags.effective(WakeListener.key, UserDefaults(suiteName: "proxa.wake.rate.\(UUID().uuidString)")!), "rate: Always listen is off by default")
     }
 
     /// The reviewer's probe files, case by case (ArmerProbe.swift, ArmerProbe2.swift, PolicyProbe.swift).

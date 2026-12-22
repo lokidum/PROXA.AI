@@ -74,6 +74,8 @@ import Carbon
             revoke.append(Double(end-start)/1e6)
             total.append(Double(finish-start)/1e6)
         }
+        // History is written on a short debounce, so flush it as quitting does before reading the store back.
+        persistActivity()
         guard store.load().filter({ $0.event == .stopped }).count == 100 else { return false }
         print("100 working-state stops with 2,000 history entries")
         reportStopTimes("Working revocation",revoke)

@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Carbon
 import Speech
@@ -59,6 +60,18 @@ import Speech
             ReadAloud.onSpeech = { [weak self] on in self?.wakeListener.proxaSpeech(on) }
             Voice.willOpenMicrophone = { [weak self] in self?.wakeListener.releaseForCapture() }
             wakeListener.observeScreenLock()
+            // Low Power Mode pauses listening only when the person chose that (off by default). Read only, no
+            // permission. A change reconciles at once, so listening is back before the first command is spoken.
+            wakeListener.lowPower = { ProcessInfo.processInfo.isLowPowerModeEnabled }
+            wakeListener.pauseInLowPower = { UserDefaults.standard.bool(forKey: WakeListenerNotice.pauseKey) }
+            wakeListener.onNotice = { [weak self] notice, speak in
+                guard let self else { return }
+                self.report(notice)
+                if speak, !NSWorkspace.shared.isVoiceOverEnabled { self.speech.start(notice, progress: { _ in }, finished: {}) }
+            }
+            powerObserver = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.wakeListener.reconcile() }
+            }
         }
         wakeListener.setTicking(keyOn)
         wakeListener.reconcile()

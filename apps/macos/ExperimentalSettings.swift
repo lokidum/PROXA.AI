@@ -146,6 +146,7 @@ enum LocalModelCheck: Equatable {
             if flag.key == WakeListener.key, on {
                 Text("Status: " + WakeListener.status).font(.callout.weight(.semibold)).foregroundStyle(palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                WakeLowPowerRow()
             }
         }
         .padding(.vertical, 4)
@@ -223,5 +224,22 @@ enum LocalModelCheck: Equatable {
         }
         Button("Use the default model (\(OllamaPlanner.fallback))") { model.useDefault(onChange: onModelChanged) }
             .help("Removes your choice so Proxa uses \(OllamaPlanner.fallback)")
+    }
+}
+
+
+/// "Pause Always listen in Low Power Mode", off by default. Without it, listening never stops for Low Power Mode.
+@MainActor final class WakeLowPowerModel: ObservableObject {
+    @Published var on = UserDefaults.standard.bool(forKey: WakeListenerNotice.pauseKey) {
+        didSet { UserDefaults.standard.set(on, forKey: WakeListenerNotice.pauseKey) }
+    }
+}
+
+struct WakeLowPowerRow: View {
+    @StateObject private var model = WakeLowPowerModel()
+
+    var body: some View {
+        Toggle(WakeListenerNotice.pauseTitle, isOn: $model.on)
+            .accessibilityHint("Off by default. When on, Proxa stops listening while Low Power Mode is on, says so, and listens again when it ends.")
     }
 }

@@ -1,6 +1,13 @@
 import Foundation
 
 enum Drive {
+    /// The display the pointer moves to for "next screen": the one after `current`, wrapping round, or the
+    /// first when the current one is unknown. Nil when there are no displays, so nothing divides by zero.
+    static func nextScreenIndex(after current:Int?,count:Int) -> Int? {
+        guard count > 0 else { return nil }
+        return ((current ?? 0) + 1) % count
+    }
+
     // Drive.addressed checks the recognised name. Only allow a speech
     // recogniser's single separator after it, never leading punctuation.
     static func validWake(_ raw:String) -> Bool {

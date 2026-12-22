@@ -41,7 +41,7 @@ enum ControlLookup {
         AXUIElementSetMessagingTimeout(target,0.025)
         if allowWindow, CFEqual(target,window) { return target }
         guard let owner:AXUIElement = attribute(target,"AXWindow"), CFEqual(owner,window),
-              attribute(target,"AXSubrole") as String? != "AXSecureTextField" else { return nil }
+              SecureSubrole.allows(subroleRead(target)) else { return nil }
         return target
     }
     static func describe(_ element: AXUIElement) -> Match? {

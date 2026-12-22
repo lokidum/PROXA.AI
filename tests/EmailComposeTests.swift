@@ -470,6 +470,18 @@ private func checkEmailFiles() {
     guard let plist = try? String(contentsOfFile: "apps/macos/Info.plist", encoding: .utf8) else { check(false, "Info.plist is readable"); return }
     check(plist.contains("NSContactsUsageDescription"), "the Info.plist has a Contacts usage description")
     check(!plist.contains("\u{2014}") && !plist.contains("\u{2013}"), "no long dash in the Info.plist")
+    for key in ["CFBundleInfoDictionaryVersion", "NSHumanReadableCopyright", "LSApplicationCategoryType"] {
+        check(plist.contains(key), "the Info.plist has \(key)")
+    }
+    check(plist.contains("<string>co.nunik.proxa.local</string>"), "the bundle identifier is unchanged")
+    if let entitlements = try? String(contentsOfFile: "apps/macos/Proxa.entitlements", encoding: .utf8) {
+        check(entitlements.contains("com.apple.security.personal-information.addressbook"), "the entitlements allow Contacts under the hardened runtime")
+        check(entitlements.contains("com.apple.security.device.audio-input"), "the entitlements keep the microphone key")
+        check(!entitlements.contains("get-task-allow</key>"), "the entitlements never carry get-task-allow")
+    } else { check(false, "the entitlements file is readable") }
+    if let script = try? String(contentsOfFile: "tools/release-check.sh", encoding: .utf8) {
+        check(script.contains("required_entitlement_keys"), "the release check verifies the entitlement keys the source needs")
+    } else { check(false, "the release check script is readable") }
     if let flow = try? String(contentsOfFile: "apps/macos/EmailComposeFlow.swift", encoding: .utf8) {
         check(!flow.contains("requestAccess"), "the flow never requests Contacts access")
         check(!flow.contains("CGEvent") && !flow.contains("AXUIElementPerformAction") && !flow.contains("NSAppleScript"), "the flow presses nothing and scripts nothing")

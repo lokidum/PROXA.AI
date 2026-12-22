@@ -94,6 +94,7 @@ extension BrowserManual {
     }
 
     static func safe<T: Tree>(_ tree: T, _ node: T.Node, button: Bool = false) throws -> Bool {
+        // A read that fails or times out throws, which refuses. Only a subrole that is plainly absent passes as "".
         let subrole = try tree.text(node, "AXSubrole") ?? ""
         guard !["AXSecureTextField", "AXSearchField", "AXTextEntryArea", "AXSecureTextArea"].contains(subrole),
               try !tree.flag(node, "AXEditable"), try !tree.flag(node, "AXHidden"),
@@ -248,6 +249,8 @@ extension BrowserManual {
 
         func text(_ node: Node, _ key: String) throws -> String? {
             let value = try attribute(node, key)
+            // A subrole that is present but not text is unreadable, and the callers treat unreadable as secure.
+            if key == "AXSubrole", value != nil, !(value is String) { throw Failure.rejected }
             if key == "AXValue", let number = value as? NSNumber, try text(node,"AXRole") == "AXCheckBox" { return number.stringValue }
             if let url = value as? URL { return url.absoluteString }
             return value as? String

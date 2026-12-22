@@ -188,7 +188,8 @@ enum AgentPrompt {
     /// turns first, then the lowest-ranked controls drop from the end of the
     /// list. Kept controls keep their snapshot ids and partial becomes true.
     /// No value is cut.
-    static func build(goal: String, snapshot: ScreenSnapshot, history: [AgentTurn], pack: AppPack? = nil) -> Built? {
+    static func build(goal: String, snapshot: ScreenSnapshot, history: [AgentTurn], pack: AppPack? = nil,
+                      maxBytes: Int = AgentPrompt.limit) -> Built? {
         let cleanGoal = String(AgentPlan.flatten(goal).prefix(goalLimit))
         guard !cleanGoal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let raw = try? snapshot.modelJSON(),
@@ -212,15 +213,43 @@ enum AgentPrompt {
         }
         let partial = object["partial"] as? Bool ?? true
         guard var text = render(controls, partial: partial) else { return nil }
-        while text.utf8.count > limit {
-            if notes != nil { notes = nil }
-            else if !turns.isEmpty { turns.removeFirst() }
-            else if !controls.isEmpty { controls.removeLast() }
-            else { return nil }
+        // Pack notes first, then the oldest history turns, one at a time: both are few.
+        while text.utf8.count > maxBytes, notes != nil || !turns.isEmpty {
+            if notes != nil { notes = nil } else { turns.removeFirst() }
             guard let next = render(controls, partial: partial || controls.count < snapshot.elements.count) else { return nil }
             text = next
         }
+        // Then the controls: the most that fit, found by halving, not by dropping one and rendering again.
+        if text.utf8.count > maxBytes {
+            let all = controls
+            var fitted: String?
+            let keep = largestFit(below: all.count) { count in
+                let rows = Array(all.prefix(count))
+                guard let next = render(rows, partial: partial || count < snapshot.elements.count) else { return nil }
+                if next.utf8.count <= maxBytes { fitted = next; return true }
+                return false
+            }
+            guard let keep, let fitted else { return nil }
+            controls = Array(all.prefix(keep))
+            text = fitted
+        }
         return Built(text: text, visible: controls.count)
+    }
+
+    /// The largest count below `total` for which `fits` is true, when fitting only gets easier as the count
+    /// falls, found by halving: about log2(total) calls, not `total`. Nil when even a count of zero does not fit
+    /// or `fits` returns nil (a render that failed). The last call that returned true was for the answer, because
+    /// every later true is for a larger count, so a caller can keep what it built there.
+    static func largestFit(below total: Int, fits: (Int) -> Bool?) -> Int? {
+        var low = 0
+        var high = total - 1
+        var best: Int?
+        while low <= high {
+            let mid = (low + high) / 2
+            guard let ok = fits(mid) else { return nil }
+            if ok { best = mid; low = mid + 1 } else { high = mid - 1 }
+        }
+        return best
     }
 
     static func repair(_ built: Built, error: AgentPlan.ParseError) -> String {

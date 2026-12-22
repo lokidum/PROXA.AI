@@ -31,6 +31,9 @@ struct UpdateBundleFacts: Equatable, Sendable {
     var notarised = false
     var stapled = false
     var gatekeeper = false
+    /// The Gatekeeper assessment did not finish (it timed out or Stop ended it), so its answer is not known.
+    /// `gatekeeper` is false then. An install treats that as a refusal; the launch sweep moves nothing.
+    var gatekeeperUnknown = false
     var hardenedRuntime = false
 }
 
@@ -38,12 +41,125 @@ protocol UpdateInspector: Sendable {
     func running() -> UpdateRunning
     func imageSigned(_ image: URL, team: String) -> Bool
     func facts(_ bundle: URL, team: String, identifier: String) -> UpdateBundleFacts
+    /// As `facts`, and ends early with what it has read when `cancelled` turns true. Stop checks it at the
+    /// boundary before each helper program starts.
+    func facts(_ bundle: URL, team: String, identifier: String, cancelled: @Sendable () -> Bool) -> UpdateBundleFacts
+    /// Stop: ends any helper program a check is waiting on. Never blocks.
+    func abort()
+}
+
+extension UpdateInspector {
+    func abort() {}
+    func facts(_ bundle: URL, team: String, identifier: String, cancelled: @Sendable () -> Bool) -> UpdateBundleFacts {
+        facts(bundle, team: team, identifier: identifier)
+    }
 }
 
 /// Mounting, behind a protocol for the same reason.
 protocol UpdateImage: Sendable {
+    /// Blocks until the image is mounted, fails or times out. The engine calls it off the main thread.
     func attach(_ image: URL, at mountPoint: URL) throws
+    /// As `attach`, and does not start the helper at all once `cancelled` is true, checked under the same lock
+    /// that Stop's abort takes, so a mount that is just starting cannot be missed.
+    func attach(_ image: URL, at mountPoint: URL, cancelled: @Sendable () -> Bool) throws
+    /// Blocks until the image is detached or the helper times out. The engine calls it off the main thread.
     func detach(_ mountPoint: URL)
+    /// Stop: ends a mount that is still starting. Never blocks, and never touches a detach.
+    func abort()
+}
+
+extension UpdateImage {
+    func abort() {}
+    func attach(_ image: URL, at mountPoint: URL, cancelled: @Sendable () -> Bool) throws {
+        try attach(image, at: mountPoint)
+    }
+}
+
+/// Set by a cancelled task and read by blocking work on another thread.
+final class UpdateCancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var set = false
+    func cancel() { lock.lock(); set = true; lock.unlock() }
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return set }
+}
+
+enum UpdateOffMain {
+    /// Runs blocking work on a background thread. Cancelling the awaiting task sets the flag the work polls,
+    /// so a long read or hash ends early instead of holding the install until it finishes.
+    static func run<T: Sendable>(_ work: @escaping @Sendable (UpdateCancelFlag) -> T) async -> T {
+        let flag = UpdateCancelFlag()
+        return await withTaskCancellationHandler {
+            await Task.detached { work(flag) }.value
+        } onCancel: {
+            flag.cancel()
+        }
+    }
+}
+
+/// Runs a helper program (hdiutil, spctl) to the end but never longer than a timeout, with its output and
+/// input discarded, and lets Stop end it at once. Only the exit status is used. A program that outlives its
+/// timeout is asked to stop, then killed.
+final class UpdateChildren: @unchecked Sendable {
+    enum Kind { case attach, detach, assess }
+    static let shared = UpdateChildren()
+    private let lock = NSLock()
+    private var live: [(kind: Kind, process: Process)] = []
+
+    /// How a helper program ended. Only `.pass` and `.fail` are answers: the program ran to the end and its exit
+    /// status said yes or no. A timeout, a Stop, a program that would not start and a program ended by a signal
+    /// are `.unknown`, which no caller may read as a no.
+    enum Outcome: Equatable, Sendable { case pass, fail, unknown }
+
+    /// One count per kind of helper, so ending a mount or an assessment never touches a detach.
+    private var epochs: [Kind: Int] = [:]
+
+    /// `cancelled` is read under the lock, before the program starts, and `abort` takes the same lock, so a Stop
+    /// that lands while a program is just starting either stops it from starting or finds it in `live`.
+    func run(_ kind: Kind, program: String, arguments: [String], timeout: TimeInterval,
+             cancelled: @Sendable () -> Bool = { false }) -> Outcome {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: program)
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        let before = epochNow(kind)
+        lock.lock()
+        if cancelled() { lock.unlock(); return .unknown }
+        do { try process.run() } catch { lock.unlock(); return .unknown }
+        live.append((kind, process))
+        let stopped = (epochs[kind] ?? 0) != before
+        lock.unlock()
+        defer {
+            lock.lock()
+            live.removeAll { $0.process === process }
+            lock.unlock()
+        }
+        if stopped { process.terminate() }
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            process.terminate()
+            if done.wait(timeout: .now() + 2) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                _ = done.wait(timeout: .now() + 2)
+            }
+            return .unknown
+        }
+        guard process.terminationReason == .exit else { return .unknown }
+        return process.terminationStatus == 0 ? .pass : .fail
+    }
+
+    private func epochNow(_ kind: Kind) -> Int { lock.lock(); defer { lock.unlock() }; return epochs[kind] ?? 0 }
+
+    /// Asks every running program of this kind to stop. Does not wait for them.
+    func abort(_ kind: Kind) {
+        lock.lock()
+        epochs[kind, default: 0] += 1
+        let victims = live.filter { $0.kind == kind }.map { $0.process }
+        lock.unlock()
+        for process in victims where process.isRunning { process.terminate() }
+    }
 }
 
 /// Small file system steps with no policy of their own.
@@ -95,6 +211,27 @@ enum UpdateFiles {
         guard let url else { return }
         try? FileManager.default.removeItem(at: url)
     }
+
+    private static let removals = DispatchQueue(label: "co.nunik.proxa.update-removal", qos: .utility)
+
+    /// Deletes a folder on a background queue so a download or a staged copy never holds the main thread.
+    /// Anything still there at quit carries the updater's marker and is removed by the next launch's sweep.
+    static func removeLater(_ url: URL?, node: (dev_t, ino_t)? = nil) {
+        guard let url else { return }
+        removals.async {
+            // The folder was checked when this was queued. It is checked again here, immediately before the
+            // delete, so a folder swapped for another in between is left alone.
+            if let node {
+                var info = stat()
+                guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(),
+                      info.st_dev == node.0, info.st_ino == node.1 else { return }
+            }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Waits for every queued removal. For tools and tests that look at the folder straight after.
+    static func drain() { removals.sync {} }
 
     static func replaceable(_ bundle: URL) -> Bool {
         let parent = bundle.deletingLastPathComponent().path
@@ -246,7 +383,8 @@ final class UpdateStage {
 
     /// Removes the folder, but only while it is still the one this app made. Otherwise it is left alone.
     func discard() {
-        if folderIntact() { UpdateFiles.remove(url) }
+        // The check is quick and stays here. The delete of the whole copy runs in the background.
+        if folderIntact() { UpdateFiles.removeLater(url, node: folderNode) }
         shut()
     }
 }
@@ -278,12 +416,13 @@ final class UpdateDownload: @unchecked Sendable {
     deinit { close(fd) }
 
     /// SHA-256 and size from the first byte, in 1 MB reads by offset, so an earlier pass does not matter.
-    /// Any read error returns nil, never a partial hash.
-    func digest() -> (hex: String, size: Int64)? {
+    /// Any read error, or a cancel between reads, returns nil, never a partial hash.
+    func digest(cancelled: () -> Bool = { false }) -> (hex: String, size: Int64)? {
         var hasher = SHA256()
         var buffer = [UInt8](repeating: 0, count: 1 << 20)
         var total: Int64 = 0
         while true {
+            if cancelled() { return nil }
             let n = buffer.withUnsafeMutableBytes { pread(fd, $0.baseAddress, $0.count, off_t(total)) }
             if n < 0 { return nil }
             if n == 0 { break }
@@ -315,6 +454,88 @@ enum UpdateSignature {
     static func verify(key: Data, message: Data, signature: Data) -> Bool {
         guard let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: key) else { return false }
         return pub.isValidSignature(signature, for: message)
+    }
+}
+
+/// The launch sweep, with only what it needs, so it can run off the main thread. It never moves or deletes a
+/// copy on an unknown answer.
+struct UpdateSweeper: Sendable {
+    let inspector: any UpdateInspector
+    let image: any UpdateImage
+    let bundle: URL
+    let temporary: URL
+    let running: UpdateRunning
+
+    /// Removes what an earlier run left after a crash or a forced quit. Only folders with this app's prefix, a
+    /// real directory owned by this user and holding this app's marker. A mount inside is detached first, and a
+    /// folder whose mount will not detach is never deleted through. An unfinished swap is settled by `settle`,
+    /// which checks both copies. True when a copy was left alone because its Gatekeeper answer was unknown.
+    func run() -> Bool {
+        var unknown = false
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: temporary.path)) ?? [] where name.hasPrefix("ProxaUpdate.") {
+            let folder = temporary.appendingPathComponent(name, isDirectory: true)
+            guard UpdateFiles.markedBy(folder) == "download", let home = UpdateFiles.device(folder) else { continue }
+            let mount = folder.appendingPathComponent("mount", isDirectory: true)
+            if let inner = UpdateFiles.device(mount), inner != home {
+                image.detach(mount)
+                if UpdateFiles.device(mount) != home { continue }
+            }
+            UpdateFiles.remove(folder)
+        }
+        let parent = bundle.deletingLastPathComponent()
+        for name in (try? fm.contentsOfDirectory(atPath: parent.path)) ?? [] where name.hasPrefix(".Proxa-update.") {
+            let folder = parent.appendingPathComponent(name, isDirectory: true)
+            switch UpdateFiles.markedBy(folder) {
+            case "staged": UpdateFiles.remove(folder)
+            case "swapping", "swapped": if !settle(folder) { unknown = true }
+            default: continue
+            }
+        }
+        return unknown
+    }
+
+    /// A swap an earlier run did not finish ("swapping": the final path was never verified) or did not
+    /// commit ("swapped"). Nothing is taken from the marker, which a same-user process could plant: both
+    /// copies are checked in full with the team requirement. A passing copy ends up at the bundle path or in
+    /// the rollback slot and is never deleted; a failing copy is removed and never promoted, so the genuine
+    /// rollback stays. When neither passes nothing is moved or deleted.
+    /// False when nothing was moved because a Gatekeeper answer was unknown.
+    private func settle(_ folder: URL) -> Bool {
+        guard running.supported else { return true }
+        let copy = folder.appendingPathComponent("Proxa.app", isDirectory: true)
+        guard UpdateFiles.realDirectory(copy) else { UpdateFiles.remove(folder); return true }
+        // Each copy is yes, no or unknown. An unknown (a Gatekeeper assessment that timed out) is not a no:
+        // when either is unknown nothing is moved and nothing is deleted, and the next launch tries again.
+        guard let current = keepable(bundle), let other = keepable(copy) else { return false }
+        if current && other {
+            // Keep what is in place; the other genuine copy becomes the single rollback copy.
+            let rollback = UpdateFiles.rollback(for: bundle)
+            UpdateFiles.remove(rollback)
+            if UpdateFiles.rename(copy, rollback) { UpdateFiles.remove(folder) }
+        } else if current {
+            UpdateFiles.remove(folder)
+        } else if other {
+            // The copy in the folder is the genuine one: it goes to the bundle path, the failing one is removed.
+            let moved = UpdateFiles.exists(bundle) ? renamex_np(copy.path, bundle.path, UInt32(RENAME_SWAP)) == 0
+                                                    : UpdateFiles.rename(copy, bundle)
+            if moved { UpdateFiles.remove(folder) }
+        }
+        return true
+    }
+
+    /// The facts of a copy found at launch, with the team requirement, against `UpdateVerdict.keepable`. Nil
+    /// when the answer is not known: it would pass but for a Gatekeeper assessment that did not finish. A copy
+    /// that fails even if Gatekeeper passed is a definite no.
+    private func keepable(_ url: URL) -> Bool? {
+        guard let team = running.teamID else { return false }
+        var b = inspector.facts(url, team: team, identifier: running.bundleID)
+        if b.gatekeeperUnknown {
+            b.gatekeeper = true
+            guard UpdateVerdict.keepable(updateFacts(b, downloaded: 0, declared: 0, build: nil), running: running) else { return false }
+            return nil
+        }
+        return UpdateVerdict.keepable(updateFacts(b, downloaded: 0, declared: 0, build: nil), running: running)
     }
 }
 
@@ -446,6 +667,9 @@ enum UpdateSignature {
     func cancel() {
         guard state.cancellable else { return }
         work?.cancel()
+        // Helper programs end at once; the checks and the delete of the staged copy never run on the main thread.
+        image.abort()
+        inspector.abort()
         discard()
         apply(.cancel)
     }
@@ -467,65 +691,28 @@ enum UpdateSignature {
         swapped = false
     }
 
-    /// At launch: removes what an earlier run left after a crash or a forced quit. Only folders with this
-    /// app's prefix, a real directory owned by this user and holding this app's marker. A mount inside is
-    /// detached first, and a folder whose mount will not detach is never deleted through. An unfinished swap
-    /// is settled by `settle`, which checks both copies.
-    func sweep() {
-        guard work == nil, held == nil else { return }
-        let fm = FileManager.default
-        for name in (try? fm.contentsOfDirectory(atPath: temporary.path)) ?? [] where name.hasPrefix("ProxaUpdate.") {
-            let folder = temporary.appendingPathComponent(name, isDirectory: true)
-            guard UpdateFiles.markedBy(folder) == "download", let home = UpdateFiles.device(folder) else { continue }
-            let mount = folder.appendingPathComponent("mount", isDirectory: true)
-            if let inner = UpdateFiles.device(mount), inner != home {
-                image.detach(mount)
-                if UpdateFiles.device(mount) != home { continue }
-            }
-            UpdateFiles.remove(folder)
-        }
-        let parent = bundle.deletingLastPathComponent()
-        for name in (try? fm.contentsOfDirectory(atPath: parent.path)) ?? [] where name.hasPrefix(".Proxa-update.") {
-            let folder = parent.appendingPathComponent(name, isDirectory: true)
-            switch UpdateFiles.markedBy(folder) {
-            case "staged": UpdateFiles.remove(folder)
-            case "swapping", "swapped": settle(folder)
-            default: continue
-            }
-        }
+    /// At launch, for tools and tests: runs the sweep on the calling thread. The app uses `sweepInBackground`.
+    @discardableResult func sweep() -> Bool {
+        guard work == nil, held == nil else { return false }
+        return sweeper.run()
     }
 
-    /// A swap an earlier run did not finish ("swapping": the final path was never verified) or did not
-    /// commit ("swapped"). Nothing is taken from the marker, which a same-user process could plant: both
-    /// copies are checked in full with the team requirement. A passing copy ends up at the bundle path or in
-    /// the rollback slot and is never deleted; a failing copy is removed and never promoted, so the genuine
-    /// rollback stays. When neither passes nothing is moved or deleted.
-    private func settle(_ folder: URL) {
-        guard running.supported else { return }
-        let copy = folder.appendingPathComponent("Proxa.app", isDirectory: true)
-        guard UpdateFiles.realDirectory(copy) else { UpdateFiles.remove(folder); return }
-        let current = keepable(bundle)
-        let other = keepable(copy)
-        if current && other {
-            // Keep what is in place; the other genuine copy becomes the single rollback copy.
-            let rollback = UpdateFiles.rollback(for: bundle)
-            UpdateFiles.remove(rollback)
-            if UpdateFiles.rename(copy, rollback) { UpdateFiles.remove(folder) }
-        } else if current {
-            UpdateFiles.remove(folder)
-        } else if other {
-            // The copy in the folder is the genuine one: it goes to the bundle path, the failing one is removed.
-            let moved = UpdateFiles.exists(bundle) ? renamex_np(copy.path, bundle.path, UInt32(RENAME_SWAP)) == 0
-                                                    : UpdateFiles.rename(copy, bundle)
-            if moved { UpdateFiles.remove(folder) }
-        }
+    private var sweeper: UpdateSweeper {
+        UpdateSweeper(inspector: inspector, image: image, bundle: bundle, temporary: temporary, running: running)
     }
 
-    /// The facts of a copy found at launch, with the team requirement, against `UpdateVerdict.keepable`.
-    private func keepable(_ url: URL) -> Bool {
-        guard let team = running.teamID else { return false }
-        let b = inspector.facts(url, team: team, identifier: running.bundleID)
-        return UpdateVerdict.keepable(facts(b, downloaded: 0, declared: 0, build: nil), running: running)
+    /// At launch, off the main thread, so a slow Gatekeeper answer or a mount that will not detach never holds
+    /// the launch. It counts as the engine's one piece of work, so a check or an install waits for it exactly as
+    /// they wait for each other. Returns true when a copy was left alone because an answer was unknown.
+    func sweepInBackground() async -> Bool {
+        guard work == nil, held == nil else { return false }
+        let sweeper = self.sweeper
+        let flag = Task.detached { sweeper.run() }
+        let marker = Task<Void, Never> { _ = await flag.value }
+        work = marker
+        let unknown = await flag.value
+        if work == marker { work = nil }
+        return unknown
     }
 
     private func fail(_ reason: UpdateFailure) {
@@ -542,14 +729,41 @@ enum UpdateSignature {
         lastRefusal = nil
         guard let team = running.teamID, let key = running.key else { refuse(.unsupportedBuild); return }
         guard let folder = UpdateFiles.privateFolder(in: temporary, prefix: "ProxaUpdate.") else { fail(.disk); return }
+        let scratch = Scratch()
+        await install(offer, team: team, key: key, folder: folder, scratch: scratch)
+        // Runs after a failure, a refusal and Stop alike. The detach waits for its helper off the main thread
+        // and is never ended by Stop, so an image is not left mounted; the deletes happen in the background.
+        var stillMounted = false
+        if let mounted = scratch.mounted {
+            await detach(mounted)
+            // The folder, with its marker, is removed only once the detach has been tried and the mount point
+            // is no longer a separate volume. A mount that would not detach is left for the next launch's
+            // sweep, which tries again and never deletes through a mount.
+            stillMounted = Self.isMounted(mounted, inside: folder)
+        }
+        if !scratch.keep { scratch.stage?.discard() }
+        if !stillMounted { UpdateFiles.removeLater(folder) }
+    }
+
+    /// What an install has made so far, so the cleanup after it knows what to undo.
+    private final class Scratch {
         var stage: UpdateStage?
         var mounted: URL?
         var keep = false
-        defer {
-            if let mounted { image.detach(mounted) }
-            if !keep { stage?.discard() }
-            UpdateFiles.remove(folder)
-        }
+    }
+
+    /// True while the mount point is a separate volume from the folder holding it.
+    static func isMounted(_ mountPoint: URL, inside folder: URL) -> Bool {
+        guard let home = UpdateFiles.device(folder), let inner = UpdateFiles.device(mountPoint) else { return false }
+        return inner != home
+    }
+
+    private func detach(_ mountPoint: URL) async {
+        let image = self.image
+        await Task.detached { image.detach(mountPoint) }.value
+    }
+
+    private func install(_ offer: UpdateOffer, team: String, key: Data, folder: URL, scratch: Scratch) async {
         guard UpdateFiles.mark(folder, "download") else { fail(.disk); return }
 
         // 1. The signed manifest and its signature, a few kilobytes, before anything large is fetched.
@@ -597,18 +811,20 @@ enum UpdateSignature {
         // 3. Size and SHA-256 against the signed manifest, before any signature check or mount. The file
         // stays open by descriptor until the mount.
         guard let download = UpdateDownload(file) else { fail(.sizeMismatch); return }
-        let digest = await Task.detached { download.digest() }.value
+        let digest = await UpdateOffMain.run { flag in download.digest(cancelled: { flag.isCancelled }) }
         guard !Task.isCancelled else { return }
         guard let digest, manifest.matches(sha256: digest.hex, size: digest.size) else { refuse(.hashMismatch); return }
 
         // 4. The image's own Developer ID signature, before hdiutil parses a single byte of it.
         let inspector = self.inspector
-        let imageSigned = await Task.detached { inspector.imageSigned(file, team: team) }.value
+        let imageSigned = await UpdateOffMain.run { _ in inspector.imageSigned(file, team: team) }
         guard !Task.isCancelled else { return }
         guard imageSigned else { refuse(.imageSignature); return }
 
         // Immediately before the mount: the same file, unchanged, and the same bytes hashed again.
-        let again = await Task.detached { download.unchanged() ? download.digest() : nil }.value
+        let again = await UpdateOffMain.run { flag in
+            download.unchanged() ? download.digest(cancelled: { flag.isCancelled }) : nil
+        }
         guard !Task.isCancelled else { return }
         guard let again, again.hex == digest.hex, again.size == digest.size, download.unchanged() else {
             refuse(.hashMismatch); return
@@ -619,31 +835,45 @@ enum UpdateSignature {
         do {
             try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: false,
                                                     attributes: [.posixPermissions: 0o700])
-            try image.attach(file, at: mountPoint)
-            mounted = mountPoint
+            let image = self.image
+            try await UpdateOffMain.run { flag in
+                Result { try image.attach(file, at: mountPoint, cancelled: { flag.isCancelled }) }
+            }.get()
+            scratch.mounted = mountPoint
         } catch {
+            // A timeout, a Stop or a failure part way can leave the image attached, so on every failure the
+            // cleanup tries a detach (a detach of something never mounted is harmless).
+            scratch.mounted = mountPoint
             fail(.mount); return
         }
+        guard !Task.isCancelled else { return }
         let source = mountPoint.appendingPathComponent("Proxa.app", isDirectory: true)
         guard UpdateFiles.realDirectory(source) else { refuse(.wrongIdentifier); return }
         let identifier = running.bundleID
-        let first = await Task.detached { inspector.facts(source, team: team, identifier: identifier) }.value
+        let first = await UpdateOffMain.run { flag in
+            inspector.facts(source, team: team, identifier: identifier, cancelled: { flag.isCancelled })
+        }
         guard !Task.isCancelled else { return }
         if let refusal = verdict(first, downloaded: downloaded, manifest: manifest, offer: offer) {
             refuse(refusal); return
         }
         guard let made = UpdateStage(beside: bundle) else { fail(.notWritable); return }
-        stage = made
+        scratch.stage = made
         let staged = made.app
-        let copied = await Task.detached { () -> Bool in
-            (try? FileManager.default.copyItem(at: source, to: staged)) != nil
-        }.value
-        image.detach(mountPoint)
-        mounted = nil
+        // The copy checks the flag before it starts. FileManager.copyItem itself cannot be interrupted: a Stop
+        // during it waits for the copy, and the result is then discarded.
+        let copied = await UpdateOffMain.run { flag in
+            !flag.isCancelled && (try? FileManager.default.copyItem(at: source, to: staged)) != nil
+        }
+        await detach(mountPoint)
+        // Only a mount point that is no longer a separate volume counts as detached. Otherwise the cleanup tries again.
+        if !Self.isMounted(mountPoint, inside: folder) { scratch.mounted = nil }
         guard !Task.isCancelled else { return }
         guard copied, made.intact() else { fail(.install); return }
         // The copy is what will run, so it is checked again from scratch.
-        let second = await Task.detached { inspector.facts(staged, team: team, identifier: identifier) }.value
+        let second = await UpdateOffMain.run { flag in
+            inspector.facts(staged, team: team, identifier: identifier, cancelled: { flag.isCancelled })
+        }
         guard !Task.isCancelled else { return }
         if let refusal = verdict(second, downloaded: downloaded, manifest: manifest, offer: offer) {
             refuse(refusal); return
@@ -652,7 +882,7 @@ enum UpdateSignature {
         // Stop may run inside the state change, so the copy is kept only if the state really is ready.
         guard apply(.verified), state == .readyToInstall, !Task.isCancelled else { return }
         held = Held(stage: made, offer: offer, downloaded: downloaded, manifest: manifest)
-        keep = true
+        scratch.keep = true
     }
 
     private func runFinish(_ h: Held) async {
@@ -662,7 +892,7 @@ enum UpdateSignature {
         let staged = h.stage.app
         guard h.stage.intact() else { discard(); fail(.install); return }
         // The copy once more, just before the swap: it may have waited.
-        let again = await Task.detached { inspector.facts(staged, team: team, identifier: identifier) }.value
+        let again = await UpdateOffMain.run { _ in inspector.facts(staged, team: team, identifier: identifier) }
         guard !Task.isCancelled, held != nil, state == .readyToInstall else { return }
         if let refusal = verdict(again, downloaded: h.downloaded, manifest: h.manifest, offer: h.offer) {
             discard(); refuse(refusal); return
@@ -723,11 +953,7 @@ enum UpdateSignature {
     }
 
     private func facts(_ b: UpdateBundleFacts, downloaded: Int64, declared: Int64, build: String?) -> UpdateFacts {
-        UpdateFacts(downloaded: downloaded, declared: declared, hashMatches: true, imageSigned: true,
-                    bundleID: b.bundleID, signingID: b.signingID, version: b.version, build: b.build,
-                    manifestBuild: build, signatureValid: b.signatureValid, teamID: b.teamID,
-                    notarised: b.notarised, stapled: b.stapled, gatekeeper: b.gatekeeper,
-                    hardenedRuntime: b.hardenedRuntime)
+        updateFacts(b, downloaded: downloaded, declared: declared, build: build)
     }
 
     private func refuse(_ refusal: UpdateRefusal) {
@@ -836,7 +1062,7 @@ struct URLSessionUpdateTransport: UpdateTransport {
         }
     }
 
-    private func session(_ delegate: Guard, seconds: Double) -> URLSession {
+    private func session(_ delegate: URLSessionDelegate, seconds: Double) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
@@ -859,47 +1085,136 @@ struct URLSessionUpdateTransport: UpdateTransport {
         return request
     }
 
+    /// Collects a small body in the chunks the system delivers, never one byte at a time. Past `limit` bytes the
+    /// task is cancelled and the result is `tooLarge`. A cancelled task ends the request at once.
+    final class Collector: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        let purpose: Purpose
+        let limit: Int
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Data, Error>?
+        private var outcome: Result<Data, Error>?
+        private var body = Data()
+
+        init(purpose: Purpose, limit: Int) {
+            self.purpose = purpose
+            self.limit = limit
+        }
+
+        private func allowed(_ url: URL?) -> Bool {
+            purpose == .api ? UpdateHosts.apiAllowed(url) : UpdateHosts.downloadAllowed(url)
+        }
+
+        /// The error a response earns before any of its body is read, or nil to read on.
+        func judge(_ response: URLResponse) -> UpdateTransportError? {
+            guard let answer = response as? HTTPURLResponse, allowed(answer.url) else { return .refused }
+            if answer.statusCode == 404 { return .notFound }
+            guard answer.statusCode == 200 else { return .status }
+            guard answer.expectedContentLength <= Int64(limit) else { return .tooLarge }
+            return nil
+        }
+
+        /// Adds one chunk. False when it would take the body past the limit; nothing is added then.
+        func take(_ chunk: Data) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard body.count + chunk.count <= limit else { return false }
+            body.append(chunk)
+            return true
+        }
+
+        var collected: Data { lock.lock(); defer { lock.unlock() }; return body }
+
+        func wait(_ continuation: CheckedContinuation<Data, Error>) {
+            lock.lock()
+            if let outcome {
+                lock.unlock()
+                continuation.resume(with: outcome)
+            } else {
+                self.continuation = continuation
+                lock.unlock()
+            }
+        }
+
+        func finish(_ result: Result<Data, Error>) {
+            lock.lock()
+            guard outcome == nil else { lock.unlock(); return }
+            outcome = result
+            let waiting = continuation
+            continuation = nil
+            lock.unlock()
+            waiting?.resume(with: result)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            if allowed(request.url) {
+                completionHandler(request)
+            } else {
+                task.cancel()
+                finish(.failure(UpdateTransportError.refused))
+                completionHandler(nil)
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust {
+                completionHandler(.performDefaultHandling, nil)
+            } else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+            if let error = judge(response) {
+                finish(.failure(error))
+                completionHandler(.cancel)
+            } else {
+                completionHandler(.allow)
+            }
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            if !take(data) {
+                dataTask.cancel()
+                finish(.failure(UpdateTransportError.tooLarge))
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if let error { finish(.failure(error)) } else { finish(.success(collected)) }
+        }
+    }
+
+    private func collect(_ http: URLRequest, purpose: Purpose, limit: Int, seconds: Double) async throws -> Data {
+        let collector = Collector(purpose: purpose, limit: limit)
+        let session = session(collector, seconds: seconds)
+        defer { session.invalidateAndCancel() }
+        try Task.checkCancellation()
+        let task = session.dataTask(with: http)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                collector.wait(continuation)
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
+            collector.finish(.failure(CancellationError()))
+        }
+    }
+
     func release(beta: Bool) async throws -> Data {
         let url = beta ? UpdateSource.list : UpdateSource.latest
         guard UpdateHosts.apiAllowed(url) else { throw UpdateTransportError.refused }
-        let delegate = Guard(purpose: .api, limit: Int64(UpdateSource.jsonLimit), folder: nil, progress: nil)
-        let session = session(delegate, seconds: 30)
-        defer { session.invalidateAndCancel() }
         var http = request(url)
         http.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let (bytes, response) = try await session.bytes(for: http, delegate: delegate)
-        guard let answer = response as? HTTPURLResponse, UpdateHosts.apiAllowed(answer.url) else {
-            throw UpdateTransportError.refused
-        }
-        if answer.statusCode == 404 { throw UpdateTransportError.notFound }
-        guard answer.statusCode == 200 else { throw UpdateTransportError.status }
-        guard answer.expectedContentLength <= Int64(UpdateSource.jsonLimit) else { throw UpdateTransportError.tooLarge }
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < UpdateSource.jsonLimit else { throw UpdateTransportError.tooLarge }
-            data.append(byte)
-        }
-        return data
+        return try await collect(http, purpose: .api, limit: UpdateSource.jsonLimit, seconds: 30)
     }
 
     func fetch(_ url: URL, limit: Int) async throws -> Data {
         guard UpdateHosts.downloadAllowed(url), limit > 0 else { throw UpdateTransportError.refused }
-        let delegate = Guard(purpose: .download, limit: Int64(limit), folder: nil, progress: nil)
-        let session = session(delegate, seconds: 60)
-        defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request(url), delegate: delegate)
-        guard let answer = response as? HTTPURLResponse, UpdateHosts.downloadAllowed(answer.url) else {
-            throw UpdateTransportError.refused
-        }
-        if answer.statusCode == 404 { throw UpdateTransportError.notFound }
-        guard answer.statusCode == 200 else { throw UpdateTransportError.status }
-        guard answer.expectedContentLength <= Int64(limit) else { throw UpdateTransportError.tooLarge }
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < limit else { throw UpdateTransportError.tooLarge }
-            data.append(byte)
-        }
-        return data
+        return try await collect(request(url), purpose: .download, limit: limit, seconds: 60)
     }
 
     func download(_ url: URL, limit: Int64, into folder: URL, progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
@@ -963,6 +1278,10 @@ struct SecurityUpdateInspector: UpdateInspector {
     }
 
     func facts(_ bundle: URL, team: String, identifier: String) -> UpdateBundleFacts {
+        facts(bundle, team: team, identifier: identifier, cancelled: { false })
+    }
+
+    func facts(_ bundle: URL, team: String, identifier: String, cancelled: @Sendable () -> Bool) -> UpdateBundleFacts {
         var facts = UpdateBundleFacts()
         let plist = Self.plist(bundle.appendingPathComponent("Contents/Info.plist"))
         facts.bundleID = plist["CFBundleIdentifier"] as? String
@@ -978,7 +1297,11 @@ struct SecurityUpdateInspector: UpdateInspector {
         facts.hardenedRuntime = signing.flags & Self.runtimeFlag != 0
         facts.notarised = Self.satisfies(code, UpdateRequirement.notarised, flags: [])
         facts.stapled = Self.ticket(code)
-        facts.gatekeeper = facts.signatureValid && Self.assess(bundle)
+        if facts.signatureValid {
+            let outcome = Self.assess(bundle, cancelled: cancelled)
+            facts.gatekeeper = outcome == .pass
+            facts.gatekeeperUnknown = outcome == .unknown
+        }
         return facts
     }
 
@@ -1028,17 +1351,16 @@ struct SecurityUpdateInspector: UpdateInspector {
         return value as? [String: Any] ?? [:]
     }
 
-    private static func assess(_ bundle: URL) -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/spctl")
-        process.arguments = ["--assess", "--type", "execute", bundle.path]
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return false }
-        process.waitUntilExit()
-        return process.terminationReason == .exit && process.terminationStatus == 0
+    /// Longest a Gatekeeper assessment may take before it counts as a refusal.
+    static let assessSeconds: TimeInterval = 60
+
+    static func assess(_ bundle: URL, cancelled: @Sendable () -> Bool = { false }) -> UpdateChildren.Outcome {
+        UpdateChildren.shared.run(.assess, program: "/usr/sbin/spctl",
+                                  arguments: ["--assess", "--type", "execute", bundle.path], timeout: assessSeconds,
+                                  cancelled: cancelled)
     }
+
+    func abort() { UpdateChildren.shared.abort(.assess) }
 }
 
 /// hdiutil, read only, never browsed, never auto-opened, at a mount point inside the private folder.
@@ -1046,27 +1368,39 @@ struct SecurityUpdateInspector: UpdateInspector {
 struct HdiutilUpdateImage: UpdateImage {
     enum Failure: Error { case attach }
 
+    /// Longest hdiutil may take. An image that needs longer is treated as not mounted.
+    static let attachSeconds: TimeInterval = 120
+    static let detachSeconds: TimeInterval = 30
+
     func attach(_ image: URL, at mountPoint: URL) throws {
+        try attach(image, at: mountPoint, cancelled: { false })
+    }
+
+    func attach(_ image: URL, at mountPoint: URL, cancelled: @Sendable () -> Bool) throws {
         let arguments = ["attach", "-readonly", "-nobrowse", "-noautoopen", "-quiet",
                          "-mountpoint", mountPoint.path, image.path]
-        guard Self.run(arguments) else { throw Failure.attach }
+        let outcome = UpdateChildren.shared.run(.attach, program: "/usr/bin/hdiutil", arguments: arguments,
+                                                timeout: Self.attachSeconds, cancelled: cancelled)
+        guard outcome == .pass else { throw Failure.attach }
     }
 
     func detach(_ mountPoint: URL) {
-        if !Self.run(["detach", "-quiet", mountPoint.path]) {
-            _ = Self.run(["detach", "-quiet", "-force", mountPoint.path])
+        let children = UpdateChildren.shared
+        if children.run(.detach, program: "/usr/bin/hdiutil", arguments: ["detach", "-quiet", mountPoint.path],
+                        timeout: Self.detachSeconds) != .pass {
+            _ = children.run(.detach, program: "/usr/bin/hdiutil",
+                             arguments: ["detach", "-quiet", "-force", mountPoint.path], timeout: Self.detachSeconds)
         }
     }
 
-    private static func run(_ arguments: [String]) -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-        process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return false }
-        process.waitUntilExit()
-        return process.terminationReason == .exit && process.terminationStatus == 0
-    }
+    /// Stop ends a mount that is still starting. A detach is never ended, so nothing is left mounted.
+    func abort() { UpdateChildren.shared.abort(.attach) }
+}
+
+fileprivate func updateFacts(_ b: UpdateBundleFacts, downloaded: Int64, declared: Int64, build: String?) -> UpdateFacts {
+    UpdateFacts(downloaded: downloaded, declared: declared, hashMatches: true, imageSigned: true,
+                bundleID: b.bundleID, signingID: b.signingID, version: b.version, build: b.build,
+                manifestBuild: build, signatureValid: b.signatureValid, teamID: b.teamID,
+                notarised: b.notarised, stapled: b.stapled, gatekeeper: b.gatekeeper,
+                hardenedRuntime: b.hardenedRuntime)
 }

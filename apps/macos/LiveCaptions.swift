@@ -3,13 +3,18 @@ import AppKit
 
 /// The panel never sends words to Drive, the tutor, history or meeting notes.
 @MainActor @Observable final class LiveCaptions {
-    enum Phase { case off, consent, starting, listening, meeting, failed }
+    enum Phase { case off, consent, starting, listening, meeting, failed, ended }
     private(set) var phase = Phase.off
     private(set) var text = ""
     /// Who is talking now, as a label and a shape, when the meeting has both sides. Never colour alone.
     private(set) var turn:LabelledTurn?
     private(set) var status = ""
     private var generation = UUID()
+    /// When listening began, and when words were last recognised (system uptime). Times only, never text.
+    @ObservationIgnored private var listeningSince = 0.0
+    @ObservationIgnored private var lastWords = 0.0
+    /// True only in the smoke launch, which must never speak.
+    @ObservationIgnored private var silent = false
     @ObservationIgnored private var work: Task<Void,Never>?
     @ObservationIgnored private var clear: Task<Void,Never>?
     @ObservationIgnored private var releaseAudio: (() -> Void)?
@@ -52,6 +57,7 @@ import AppKit
 
     private func update(_ transcript:String, id:UUID, turn:LabelledTurn? = nil) {
         guard generation == id, phase == .listening || phase == .meeting else { return }
+        if !transcript.isEmpty { lastWords = ProcessInfo.processInfo.systemUptime }
         text = transcript.suffix(240).split(whereSeparator: \.isWhitespace).joined(separator:" ")
         self.turn = turn.map { LabelledTurn(label:$0.label,channel:$0.channel,symbol:$0.symbol,text:text,numbers:[],overlapped:$0.overlapped) }
         clear?.cancel()
@@ -61,6 +67,17 @@ import AppKit
             self?.text = ""
             self?.turn = nil
         }
+    }
+
+    /// After the captions ended on their own (silence or the hour limit) or failed: back to the consent screen,
+    /// with its text and its Start button, and nothing more. Capture starts only when the person presses Start.
+    func startAgain() {
+        guard phase == .ended || phase == .failed else { return }
+        invalidate()
+        text = ""
+        turn = nil
+        phase = .consent
+        status = ""
     }
 
     func start() {
@@ -92,10 +109,15 @@ import AppKit
                 guard generation == id else { audio.stop(); return }
                 phase = .listening
                 status = "Mac audio · Mic off · Waiting for sound"
+                listeningSince = ProcessInfo.processInfo.systemUptime
+                lastWords = listeningSince
                 while !Task.isCancelled {
                     do { try await Task.sleep(for:.seconds(1)) } catch { return }
                     guard generation == id else { return }
                     if !audio.healthy { fail("Mac audio disconnected. Close and start again."); return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    let verdict = CaptionLimits.verdict(elapsed:now - listeningSince,quiet:now - lastWords)
+                    if let notice = CaptionLimits.notice(verdict) { end(notice); return }
                 }
             }
             return
@@ -122,6 +144,19 @@ import AppKit
         status = reason
     }
 
+    /// Captions stop on their own, after silence or at the hard limit. The audio is released first, then the
+    /// notice stays on screen, is announced to VoiceOver and is spoken (unless VoiceOver is reading it).
+    private func end(_ notice:String) {
+        invalidate()
+        phase = .ended
+        status = notice
+        NSAccessibility.post(element:window,notification:.announcementRequested,
+                             userInfo:[.announcement:notice,.priority:NSAccessibilityPriorityLevel.high.rawValue])
+        if !silent, !NSWorkspace.shared.isVoiceOverEnabled, let owner {
+            owner.speech.start(notice,progress:{ _ in },finished:{})
+        }
+    }
+
     func stop() {
         invalidate()
         phase = .off
@@ -146,6 +181,20 @@ import AppKit
         app.stop()
         update("Stale",id:id)
         precondition(phase == .off && text.isEmpty && !window.isVisible)
+        // The automatic stop: audio released, notice kept, no words kept.
+        show(app)
+        silent = true
+        phase = .listening
+        text = "words"
+        end(CaptionLimits.notice(.silence) ?? "")
+        precondition(phase == .ended && releaseAudio == nil && text.isEmpty && status.contains("silence"))
+        precondition(CaptionView.closeLabel(.ended) == "Close" && CaptionView.closeLabel(.listening) == "Stop captions")
+        // Start again goes back to the consent step, never straight to listening when a check fails.
+        startAgain()
+        precondition(phase == .consent && releaseAudio == nil && work == nil)
+        stop()
+        silent = false
+        precondition(phase == .off)
     }
 }
 
@@ -177,6 +226,15 @@ private struct CaptionView:View {
         }
     }
 
+    /// What the close button is called. Once captions have ended or failed there is nothing left to stop.
+    static func closeLabel(_ phase:LiveCaptions.Phase) -> String {
+        switch phase {
+        case .meeting: return "Hide floating captions"
+        case .ended, .failed: return "Close"
+        default: return "Stop captions"
+        }
+    }
+
     var body:some View {
         VStack(spacing:8) {
             HStack(spacing:12) {
@@ -189,7 +247,7 @@ private struct CaptionView:View {
                 }
                 Button(action:session.stop) {
                     Image(systemName:"xmark").frame(width:36,height:36)
-                }.buttonStyle(.plain).accessibilityLabel(session.phase == .meeting ? "Hide floating captions" : "Stop captions")
+                }.buttonStyle(.plain).accessibilityLabel(Self.closeLabel(session.phase))
             }
             if session.phase == .consent {
                 Text("Caption sound from all apps, including calls and notifications. Your mic stays off. Get everyone’s agreement before captioning a call.")
@@ -197,6 +255,9 @@ private struct CaptionView:View {
                 Button("Start Mac audio captions",action:session.start).buttonStyle(.borderedProminent).controlSize(.large)
             } else {
                 captionBody
+                if session.phase == .ended || session.phase == .failed {
+                    Button("Start again",action:session.startAgain).buttonStyle(.borderedProminent).controlSize(.large)
+                }
             }
         }
         .padding(.horizontal,22).padding(.vertical,12)

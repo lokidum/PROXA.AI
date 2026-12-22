@@ -73,7 +73,7 @@ import Carbon
         AXUIElementSetMessagingTimeout(hit,0.06)
         guard let role:String = attribute(hit,"AXRole"),
               !["AXSheet","AXDialog","AXSystemDialog","AXMenu","AXMenuItem"].contains(role),
-              attribute(hit,"AXSubrole") as String? != "AXSecureTextField",
+              SecureSubrole.allows(subroleRead(hit)),
               let focused:AXUIElement = attribute(app,"AXFocusedWindow") else { return nil }
         AXUIElementSetMessagingTimeout(focused,0.06)
         let window: AXUIElement? = role == "AXWindow" ? hit : attribute(hit,"AXWindow")

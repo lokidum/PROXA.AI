@@ -627,3 +627,15 @@ enum UpdateLocation {
         return true
     }
 }
+
+/// Launches in a row whose sweep left a copy alone because a Gatekeeper answer was unknown. Nothing is ever
+/// moved or deleted on unknown. After `limit` in a row, Settings says so in one plain line.
+enum UpdateUnknownLaunches {
+    static let limit = 3
+    static let line = "The update could not be checked at the last few launches, and nothing was changed. Proxa will try again next time it opens."
+
+    /// The count after one more launch: one more when this launch was unknown, back to none when it was not.
+    static func next(_ count: Int, unknown: Bool) -> Int { unknown ? min(count + 1, 1000) : 0 }
+
+    static func shouldShow(_ count: Int) -> Bool { count >= limit }
+}
