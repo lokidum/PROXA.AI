@@ -36,6 +36,8 @@ func stopHeldShortcut() {
     Shortcuts.monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
         let flags = event.modifierFlags.intersection([.command,.control,.option,.shift])
         guard event.keyCode == kVK_Escape, flags.isEmpty || flags == .option else { return event }
+        // Proxa's own Escape, sent to cancel a drag (core/AgentDrag.swift), is never the person's Stop.
+        guard AgentDrag.personsEscape(mark:event.cgEvent?.getIntegerValueField(.eventSourceUserData)) else { return event }
         if !event.isARepeat {
             MainActor.assumeIsolated {
                 stopHeldShortcut()

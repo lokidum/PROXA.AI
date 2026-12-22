@@ -246,6 +246,8 @@ enum DefaultCommand: Equatable, Sendable {
         Phrase(text: "desktop 3", owner: .spaces, topic: .windows),
         Phrase(text: "mission control", owner: .mission, topic: .windows),
         Phrase(text: "close mission control", owner: .mission, topic: .windows),
+        Phrase(text: "app windows", owner: .mission, topic: .windows),
+        Phrase(text: "show desktop", owner: .mission, topic: .windows),
         Phrase(text: "find file budget", owner: .files, topic: .search),
         Phrase(text: "open found file budget", owner: .files, topic: .search),
         Phrase(text: "reveal found file", owner: .files, topic: .search),

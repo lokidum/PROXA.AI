@@ -62,7 +62,11 @@ import Observation
         retryCue = nil
     }
 
+    /// Counts every cue shown, so a late line can tell whether a newer cue came first.
+    private(set) var cuesShown = 0
+
     func showRetryCue(_ text: String,duration:Duration = .seconds(2)) {
+        cuesShown += 1
         clearRetryCue()
         retryCue = text
         retryExpiry = Task { [weak self] in

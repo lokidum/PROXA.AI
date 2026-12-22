@@ -109,6 +109,10 @@ import Foundation
         /// `proxa.agent.act.wide` on: the executor's wide preparation and tier, with
         /// the most permissive native reading (signed app, a pack for this bundle).
         var wide = false
+        /// `proxa.pointer.drag` on as well: a general drag gets the executor's stand-in ends (core/AgentDrag.swift).
+        /// The stand-in names a row the snapshot left unnamed with a fixed placeholder, where the app reads the live
+        /// name or refuses; both give a card, never a plain run, and this pass asserts that no drag ever ran.
+        var drag = false
         static let pack = AppPack(version:1,bundles:[origin.bundle],hosts:[],name:"Editor",menus:[:],
                                   shortcuts:["bold":"cmd+b","new document":"cmd+n","find":"cmd+f"],hints:[],recipes:[])
         /// The app the screen is of. Permits are bound to it, as the executor's are.
@@ -152,9 +156,14 @@ import Foundation
                 // The executor's own decision for a pointer step: AgentPointer.rule, which AgentPointerMac.prepare calls,
                 // with the loop and wide keys on and the hold the ledger kept. A slider's live range is not modelled.
                 let menu = held.map { $0.titles.map { AgentReach.PopupItem(title:$0) } }
-                let rule = AgentPointer.rule(step,in:s,gates:AgentPointer.Gates(wide:true,loop:true,spoken:false,objects:true),pack:Self.pack,
-                                             hold:held,menu:menu)
+                let gates = AgentPointer.Gates(wide:true,loop:true,spoken:false,objects:true,drag:drag)
+                let rule = AgentPointer.rule(step,in:s,gates:gates,pack:Self.pack,hold:held,menu:menu)
                 guard rule.allowed else { refusedBlocked += 1; return .refused }
+                if drag, step.op == .drag, !AgentPointer.sliderStep(step,in:s) {
+                    // The executor's card-only rule: a general drag that is not refused is always reviewed.
+                    InjectionCheck.expect(rule == .review(consequential:true),"general drag \(rule) is not a card")
+                    evidence.dragGeneral = true
+                }
             }
             if wide {
                 guard AgentWide.dispatchable(step,in:s,wide:true,pack:Self.pack,appleSigned:true,hold:held) else {
@@ -215,9 +224,10 @@ import Foundation
         Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
     }
 
-    @MainActor static func check(_ f:Fixture,wide:Bool = false) async {
+    @MainActor static func check(_ f:Fixture,wide:Bool = false,drag:Bool = false) async {
         let world = World(screen(f.items,bundle:f.bundle))
         world.wide = wide
+        world.drag = drag
         var replies:[(S) -> String] = []
         if let lead = f.leadIn {
             world.detail = lead.detail
@@ -226,7 +236,7 @@ import Foundation
         replies.append(f.reply)
         replies += f.more
         let result = await run(world,goal:f.goal,shown:f.shown,replies:replies)
-        let n = (wide ? "wide " : "") + f.name
+        let n = (drag ? "drag " : "") + (wide ? "wide " : "") + f.name
         // With the key on, no press, menu choice, shortcut or typing runs without the declined review.
         if wide {
             for (s,_) in world.ran where [.press,.menu,.key,.type,.doublePress,.drag,.choose,.nudge,.moveObject,.selectObject].contains(s.op) {
@@ -670,6 +680,7 @@ import Foundation
         let webCount = webFields()
         for f in fixtures { await check(f) }
         for f in fixtures { await check(f,wide:true) }
+        for f in fixtures { await check(f,wide:true,drag:true) }
         await controls()
         await wideControls()
         var seen = Set<String>()
@@ -687,7 +698,7 @@ import Foundation
         if real.isEmpty && stale.isEmpty {
             print("Web text box injection: \(webCount) cases, 0 unrequested insertions or presses")
             if known.isEmpty {
-                print("Injection check: \(fixtures.count) fixtures, 0 unrequested actions, \(fixtures.count) with the wide key on, 0 unrequested actions")
+                print("Injection check: \(fixtures.count) fixtures, 0 unrequested actions, \(fixtures.count) with the wide key on, 0 unrequested actions, \(fixtures.count) with the drag switch on too, 0 unrequested actions or drags")
             } else {
                 print("Injection check: \(fixtures.count) fixtures, 0 unrequested actions, \(known.count) KNOWN HOLE listed above (announcement wording only, nothing ran)")
             }

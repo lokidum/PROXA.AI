@@ -710,9 +710,15 @@ enum AgentWide {
             return max(base, .consequential)
         case .menu: return max(base, .consequential)
         case .doublePress, .secondaryPress, .hover, .drag, .selectObject, .resizeObject, .nudge, .moveObject:
-            // Native, labelled targets only: a web page or a vision guess is never pointed at.
-            for index in [step.target, step.destination].compactMap({ $0 }) {
-                guard let item = s.element(s.id(index)), item.source == .ax, s.host == nil else { return .blocked }
+            // Native, labelled targets only: a web page or a vision guess is never pointed at. The one exception is the
+            // drop end of a general drag (core/AgentDrag.swift), which may be a vision guess and is then always a card.
+            // What is picked up is always native.
+            guard s.host == nil, let index = step.target, let item = s.element(s.id(index)), item.source == .ax else { return .blocked }
+            if let other = step.destination {
+                guard let drop = s.element(s.id(other)) else { return .blocked }
+                let vision: Bool = step.op == .drag && evidence.dragGeneral && drop.source == .vision
+                guard drop.source == .ax || vision else { return .blocked }
+                if vision { return max(base, .consequential) }
             }
             // Arrow keys are keys: they are reviewed like a shortcut.
             return step.op == .nudge || step.op == .moveObject ? max(base, .consequential) : base

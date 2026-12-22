@@ -120,6 +120,36 @@ import SwiftUI
         return (table as? [String: Any])?[String(id)] as? [String: Any]
     }
 
+    /// The person's own App Windows or Show Desktop shortcut, read only. Core decides what may be sent.
+    static func missionShortcut(_ kind: MissionControl.Kind) -> MissionControl.Shortcut {
+        let table = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, "com.apple.symbolichotkeys" as CFString)
+        return MissionControl.shortcut(table: table, kind: kind)
+    }
+
+    /// Ordinary windows on screen, as rectangles only (no titles, no owners' names), and the displays, both in
+    /// the window server's top left space. Proxa's own windows are left out.
+    static func windowRects() -> [CGRect] {
+        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return [] }
+        let me = getpid()
+        var rects: [CGRect] = []
+        for row in rows {
+            guard (row[kCGWindowLayer as String] as? Int) == 0, (row[kCGWindowOwnerPID as String] as? pid_t) != me,
+                  (row[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let raw = row[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: raw), bounds.width >= 80, bounds.height >= 60 else { continue }
+            rects.append(bounds)
+        }
+        return rects
+    }
+
+    static func displayRects() -> [CGRect] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(16, &ids, &count) == .success else { return [] }
+        return ids.prefix(Int(count)).map { CGDisplayBounds($0) }
+    }
+
     /// The Mission Control launcher, checked before it is opened: the path, the identifier and an Apple signature.
     nonisolated static func missionBundleOK() -> Bool {
         let url = URL(fileURLWithPath: MissionControl.bundlePath, isDirectory: true)
@@ -282,9 +312,13 @@ import SwiftUI
         island.keyboardNotice = nil
         guard let origin = appWorkspace.active else { spaceCue("Check the front app"); return }
         if let line = spaceRefusal(origin) { spaceCue(line); return }
-        switch MissionControl.route(kind, evidence: AppCycleFlow.missionEvidence()) {
-        case .refused(let line):
-            spaceCue(line)
+        var shortcut = MissionControl.Shortcut.unread
+        if kind == .appWindows || kind == .desktop { shortcut = AppCycleFlow.missionShortcut(kind) }
+        switch MissionControl.route(kind, evidence: AppCycleFlow.missionEvidence(), shortcut: shortcut) {
+        case .refused(let line, let button):
+            if button { waitForDrive(); showKeyboardNotice(line) } else { spaceCue(line) }
+        case .send(let keys):
+            runMissionShortcut(kind, keys: keys)
         case .dismiss:
             AppCycleWatch.shared.missionEnded()
             spaceCue(MissionControl.closed)
@@ -301,6 +335,51 @@ import SwiftUI
                 if ok { AppCycleWatch.shared.missionOpened() }
                 self.spaceCue(ok ? MissionControl.opened : MissionControl.unavailable)
             }
+        }
+    }
+
+    /// App Windows or Show Desktop through the person's own shortcut, on the same guarded path as Desktop N: the
+    /// spoken app still in front, nothing private or secure, nothing held, and the key posted once.
+    private func runMissionShortcut(_ kind: MissionControl.Kind, keys: MissionControl.Keys) {
+        guard let origin = speechOrigin, appWorkspace.active == origin, voiceTarget == origin.pid, pairAllowed else {
+            if holdForAccessibility() { return }
+            spaceCue("Check the front app")
+            return
+        }
+        guard MissionControl.sendable(keys) else { spaceCue(MissionControl.shortcutUnsent); return }
+        if kind == .appWindows, AppCycleWatch.shared.missionShowing { spaceCue(MissionControl.alreadyShowing); return }
+        guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else { spaceCue(DriveRefusal.accessibilityMissing.sentence); return }
+        waitForDrive()
+        agentWork = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.agentWork = nil } }
+            for _ in 0..<20 {
+                if self.spaceValid() { break }
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            }
+            guard self.spaceValid() else { return }
+            if let line = self.stepSafe(origin) { self.spaceCue(line); return }
+            let displays = AppCycleFlow.displayRects()
+            let before = AppCycleFlow.windowRects()
+            guard self.spaceValid(), self.stepSafe(origin) == nil, App.postKeys(keys) else {
+                if !Task.isCancelled { self.spaceCue(MissionControl.shortcutUnsent) }
+                return
+            }
+            if kind == .appWindows {
+                // Nothing on screen says App Windows opened, so it is told as sent and not confirmed. Proxa then
+                // treats Mission Control as showing, so it waits for Escape like after "mission control".
+                AppCycleWatch.shared.missionOpened()
+                self.spaceCue(MissionControl.appWindowsSent)
+                return
+            }
+            var moved = MissionControl.Moved.unknown
+            for _ in 0..<6 {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                guard self.spaceValid() else { return }
+                moved = MissionControl.desktopMoved(before: before, after: AppCycleFlow.windowRects(), displays: displays)
+                if moved != .unknown { break }
+            }
+            self.spaceCue(MissionControl.desktopLine(moved))
         }
     }
 
@@ -353,6 +432,26 @@ import SwiftUI
             return "Check the front app"
         }
         return nil
+    }
+
+    /// Posts one key press with exactly the modifiers the person's shortcut stores, never Command. Core already
+    /// refused anything that is not a function key or an arrow with Control.
+    private static func postKeys(_ keys: MissionControl.Keys) -> Bool {
+        guard MissionControl.sendable(keys) else { return false }
+        var flags = CGEventFlags()
+        if keys.flags & MissionControl.shiftFlag != 0 { flags.insert(.maskShift) }
+        if keys.flags & MissionControl.controlFlag != 0 { flags.insert(.maskControl) }
+        if keys.flags & MissionControl.optionFlag != 0 { flags.insert(.maskAlternate) }
+        if keys.flags & MissionControl.keypadFlag != 0 { flags.insert(.maskNumericPad) }
+        if keys.flags & MissionControl.functionFlag != 0 { flags.insert(.maskSecondaryFn) }
+        let code = CGKeyCode(keys.code)
+        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { return false }
+        down.flags = flags
+        up.flags = flags
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        return true
     }
 
     private func post(_ key: Int) -> Bool {

@@ -78,8 +78,9 @@ enum AgentPointer {
     static let doubleRoles: Set<ScreenSnapshot.Role> = [.row, .link]
     /// Controls that can own a context menu.
     static let menuRoles: Set<ScreenSnapshot.Role> = [.row, .link, .button, .menuButton, .tab, .radio, .checkbox, .popup]
-    /// The only thing Proxa moves along a track: a slider, through its own value, never by a synthesized drag. A
-    /// real drag cannot be released safely (a mouse up inside a button is a click), so no drag is posted.
+    /// What this file moves along a track: a slider, through its own value, never by a synthesized drag. With
+    /// `proxa.pointer.drag` off no other drag is ever posted. With it on, a row or item may be dragged by a real
+    /// pointer drag under core/AgentDrag.swift, which never picks up a button (a mouse up inside it is a click).
     static let dragRoles: Set<ScreenSnapshot.Role> = [.slider]
 
     /// What the native code read live about one control, for the rules. The defaults are the most permissive
@@ -610,12 +611,14 @@ enum AgentPointer {
         var spoken = false
         /// `proxa.canvas.objects`: moving and resizing objects needs its own switch on top of the agent switches.
         var objects = false
+        /// `proxa.pointer.drag`: a drag of anything but a slider (core/AgentDrag.swift). Off, every such drag is refused as before.
+        var drag = false
     }
 
     /// The whole decision for one pointer or object step, from the snapshot and what native read live. The executor
     /// and the injection check both call this, so they cannot disagree.
     static func rule(_ step: AgentStep, in s: ScreenSnapshot, gates: Gates, pack: AppPack? = nil, hold: Hold? = nil,
-                     live: Live = Live(), menu: [AgentReach.PopupItem]? = nil) -> Rule {
+                     live: Live = Live(), menu: [AgentReach.PopupItem]? = nil, ends: AgentDrag.Ends? = nil) -> Rule {
         let spokenOps: [AgentStep.Op] = [.doublePress, .secondaryPress, .choose]
         guard (gates.spoken && spokenOps.contains(step.op)) || (gates.wide && gates.loop) else { return .refuse(switchedOff) }
         if let why = appRefusal(step.op, bundle: s.bundle) { return .refuse(why) }
@@ -628,6 +631,13 @@ enum AgentPointer {
         case .secondaryPress: return secondaryPress(t)
         case .hover: return hover(t)
         case .drag:
+            // A slider along its own track keeps its own path whatever the drag switch says. Any other drag needs the
+            // drag switch, and then the decision is AgentDrag's, from the live ends when native code read them.
+            let slider = item.role == .slider && step.destination == nil
+            if gates.drag && !slider {
+                guard let found = ends ?? AgentDrag.standIn(step, in: s) else { return .refuse(AgentDrag.needNames) }
+                return AgentDrag.rule(found)
+            }
             guard case .number(let dx)? = step.arguments.dropFirst(2).first, case .number(let dy)? = step.arguments.dropFirst(3).first
             else { return .refuse(dragKinds) }
             return drag(t, dx: dx, dy: dy, frame: item.frame, destination: step.destination != nil)

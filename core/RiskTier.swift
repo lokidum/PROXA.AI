@@ -82,6 +82,9 @@ struct AgentEvidence {
     /// The context menu a right click just opened and left open (core/AgentPointer.swift). Only a `choose` on
     /// the same element may use it, and it is set by native code from its own record, never from a step.
     var contextHold:AgentPointer.Hold?
+    /// Set only by the executor for a drag that is not a slider, with `proxa.pointer.drag` on and a native proof
+    /// prepared (core/AgentDrag.swift). It lets a vision end reach the drag rules, where it is always a card.
+    var dragGeneral = false
 }
 
 extension RiskTier {
@@ -173,7 +176,8 @@ extension RiskTier {
             return .consequential
         case .closeWindow: return e.resolvedResource ? .consequential : .blocked
         case .drag:
-            // A slider moving along its own track is the one drag that can be undone by itself.
+            // Only a slider moving along its own track is reversible. Every other drag, a general drag included, is a
+            // card (core/AgentDrag.swift is card only).
             return AgentPointer.sliderStep(step,in:snapshot) ? max(.reversible,tier) : .consequential
         case .clear,.searchWeb: return .consequential
         // Always a card: a list choice, a View menu or pack shortcut for zoom, and a link opened in the browser.

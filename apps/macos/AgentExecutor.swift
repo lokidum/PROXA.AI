@@ -258,6 +258,13 @@ import Carbon
             ScreenBinding.currentDisplays() == binding.displays
         }
         let current:@MainActor () -> Bool = { live() && MacWorkspace().active == origin }
+        // The same checks while a drag holds the button: Proxa's own press is the one button allowed down.
+        let steady:@MainActor () -> Bool = { [gate] in
+            let calm:Bool = NSEvent.modifierFlags.intersection([.control,.command,.option,.shift]).isEmpty
+            let trusted:Bool = AXIsProcessTrusted() && !IsSecureEventInputEnabled()
+            let open:Bool = gate.accepts(token) && !Task.isCancelled && authorised() && ContinuousClock.now < deadline
+            return open && trusted && calm && ScreenBinding.currentDisplays() == binding.displays && MacWorkspace().active == origin
+        }
         guard current(), binding.isCurrent(for:origin.pid), onset.current(origin),
               watch.start(onset,invalidate:{ [weak self] in self?.review.dismiss() },onSettled:{}) else { return .refused }
         var permit = AgentPermit(step:step,snapshot:screen,origin:origin,gate:gate,token:token)
@@ -369,6 +376,8 @@ import Carbon
                 pointerProof = proof
                 detail = proof.detail
                 if case .review = proof.rule { evidence.resolvedResource = true }
+                // A general drag: always a card (core/AgentDrag.swift), naming both ends from the live reading.
+                if proof.drag != nil { evidence.dragGeneral = true }
             }
         case .choose where held != nil:
             guard (wide && AgentLoop.enabled) || spokenPointer, let item, AgentWideMac.english(origin) else { return .refused }
@@ -603,6 +612,10 @@ import Carbon
             guard let line = await pointerMac.hover(proof,origin:origin,screen:screen,onset:onset,binding:binding,current:current)
             else { return gate.accepts(token) ? .refused : .cancelled }
             return .verified(line)
+        case .drag where pointerProof?.drag != nil:
+            guard let proof = pointerProof, let plan = proof.drag else { return .refused }
+            return await generalDrag(proof,plan:plan,step:step,screen:screen,before:fresh,origin:origin,binding:binding,
+                                     onset:onset,app:app,token:token,authorised:authorised,current:current,steady:steady)
         case .drag where pointerProof != nil:
             guard let proof = pointerProof else { return .refused }
             dispatching()
@@ -741,6 +754,81 @@ import Carbon
         guard result else { return .uncertain }
         if step.op == .findFile { return .verified(files.names.isEmpty ? "No supported local files found" : files.names.joined(separator:"\n")) }
         return .verified(step.op == .undo ? "Window restored" : "Change verified")
+    }
+
+    /// A general drag (core/AgentDrag.swift), after its card. The drag is checked again just before the button goes
+    /// down and comes up, and the result is told from a snapshot read after it: moved, no change seen, or could not
+    /// confirm. A cancelled drag is told the same honest way: nothing moved only when a reading shows it. Proxa offers
+    /// no undo for a drag.
+    private func generalDrag(_ proof:AgentPointerMac.Proof,plan:AgentPointerMac.DragPlan,step:AgentStep,screen:ScreenSnapshot,
+                             before:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,app:App,token:UUID,
+                             authorised:@escaping @MainActor () -> Bool,current:@escaping @MainActor () -> Bool,
+                             steady:@escaping @MainActor () -> Bool) async -> Result {
+        guard let outcome = await pointerMac.drag(proof,origin:origin,screen:screen,onset:onset,binding:binding,
+                                                  current:current,steady:steady)
+        else { return gate.accepts(token) ? .refused : .cancelled }
+        // From the moment the button went down "undo" can never reach past this drag to an older window move.
+        if outcome != .refused { dispatching() }
+        switch outcome {
+        case .refused:
+            guard gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
+            refusal = AgentDrag.notStarted
+            return .refused
+        case .stopped:
+            // The button is already up. Stop is not delayed: the reading comes after, and only shows a line.
+            // Stop already renewed the gate. Its token now is this Stop's: any newer request renews it again.
+            reportAfterStop(before:before,origin:origin,binding:binding,onset:onset,app:app,stopToken:gate.peek())
+            return .cancelled
+        case .returned:
+            let verdict = await afterDrag(before:before,origin:origin,binding:binding,onset:onset,token:token,authorised:authorised)
+            guard let verdict, gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
+            return .unverified(AgentDrag.cancelledLine(verdict))
+        case .dropped: break
+        }
+        guard let verdict = await afterDrag(before:before,origin:origin,binding:binding,onset:onset,token:token,authorised:authorised),
+              gate.accepts(token), !Task.isCancelled, authorised() else { return .cancelled }
+        switch verdict {
+        case .changed:
+            ledger.verified(.none)
+            return .verified(AgentDrag.done(plan.ends))
+        case .unchanged: return .unverified(AgentDrag.noChange)
+        case .unknown: return .unverified(AgentDrag.unconfirmed)
+        }
+    }
+
+    /// After Stop let go of a drag: the window is read a moment later and one line is shown, so the person learns
+    /// whether anything moved. It never acts, never asks the model and never blocks Stop. It is dropped if a newer
+    /// request or cue (such as "Please repeat") came first, so it never replaces one.
+    private func reportAfterStop(before:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,app:App,
+                                 stopToken:UUID) {
+        let cuesBefore = app.bubble.cuesShown
+        let gate = self.gate
+        Task { @MainActor in
+            var verdict = AgentDrag.Verdict.unknown
+            for delay in [200,450] {
+                guard await AgentWideMac.sleep(.milliseconds(delay)) else { break }
+                let after = await SnapshotReader.read(origin,binding:binding,onset:onset)
+                verdict = AgentDrag.verify(before:before,after:after)
+                if verdict == .changed { break }
+                guard gate.accepts(stopToken) else { return }
+            }
+            guard AgentDrag.mayReportAfterStop(gateStill:gate.accepts(stopToken),cuesBefore:cuesBefore,
+                                               cuesNow:app.bubble.cuesShown) else { return }
+            app.bubble.showRetryCue(AgentDrag.stoppedLine(verdict),duration:.seconds(4))
+        }
+    }
+
+    /// Two readings after a drag, a moment apart. Nil when Stop came first.
+    private func afterDrag(before:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,token:UUID,
+                           authorised:@MainActor () -> Bool) async -> AgentDrag.Verdict? {
+        var verdict = AgentDrag.Verdict.unknown
+        for delay in [200,450] {
+            guard await AgentWideMac.sleep(.milliseconds(delay)), gate.accepts(token), authorised() else { return nil }
+            let after = await SnapshotReader.read(origin,binding:binding,onset:onset)
+            verdict = AgentDrag.verify(before:before,after:after)
+            if verdict == .changed { break }
+        }
+        return verdict
     }
 
     /// Zoom through the app's own View menu item (or the pack's own path), else a pack shortcut, else nothing.

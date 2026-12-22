@@ -10,6 +10,12 @@ final class CancellationGate: @unchecked Sendable {
         current = UUID()
         return current
     }
+    /// The token now current, without renewing it: a later `accepts` fails once anything renews the gate.
+    func peek() -> UUID {
+        lock.lock()
+        defer { lock.unlock() }
+        return current
+    }
     func accepts(_ token: UUID) -> Bool {
         lock.lock()
         defer { lock.unlock() }

@@ -366,6 +366,91 @@ import Foundation
         return count
     }
 
+    /// A fake drag poster for core/AgentDrag.swift's Grip: records every event, posts nothing.
+    final class DragPoster:AgentDrag.Poster {
+        enum Event:Equatable { case move(CGPoint),down(CGPoint),dragged(CGPoint),up(CGPoint),escape }
+        var events = [Event]()
+        func escape() { events.append(.escape) }
+        func move(to point:CGPoint) { events.append(.move(point)) }
+        func down(at point:CGPoint) { events.append(.down(point)) }
+        func dragged(to point:CGPoint) { events.append(.dragged(point)) }
+        func up(at point:CGPoint) { events.append(.up(point)) }
+    }
+
+    /// A general drag (proxa.pointer.drag) stopped at every wait, failed at every live check, and refused before
+    /// the press and before the release: the real AgentDrag.run behind a recording poster. Every press is let go
+    /// exactly once, over the target only when the drag ran to the end, otherwise where it started, and Stop said
+    /// again afterwards lets nothing more go. Every cancelled drag that has moved sends Escape while the button is
+    /// still held, before it is let go, and one that has not moved sends none. Kinds: 0 Stop on the grip, 1 a failed live check, 2 refused before the press, 3 refused before the
+    /// release, 4 Stop through AgentDrag.Hand (the object the app's cancel() calls), 5 a release check over its time
+    /// budget. The app's own glue (event posting, monitors) is not run here: it is the same Grip and Hand.
+    @MainActor static func dragStops() async -> Int {
+        var count = 0
+        let origin = CGPoint(x:60,y:20)
+        let target = CGPoint(x:60,y:120)
+        for stop in 0...12 {
+            for kind in 0..<6 {
+                let poster = DragPoster()
+                let hand = AgentDrag.Hand()
+                let grip = AgentDrag.Grip(poster:poster,origin:origin)
+                expect(hand.take(grip),"drag stop \(stop) kind \(kind): the hand was not free")
+                var sleeps = 0
+                var lives = 0
+                var now = ContinuousClock.now
+                let outcome = await AgentDrag.run(grip,to:target,
+                    live:{ lives += 1; return !(kind == 1 && lives == stop) },
+                    beforePress:{ !(kind == 2 && stop == 0) },
+                    beforeRelease:{
+                        if kind == 5 { now = now.advanced(by:.milliseconds(stop * 25)) }
+                        return !(kind == 3 && stop == 0)
+                    },
+                    sleep:{ _ in
+                        sleeps += 1
+                        if kind == 0 && sleeps == stop { grip.abandon() }
+                        if kind == 4 && sleeps == stop { hand.cancel() }
+                        return true
+                    },
+                    clock:{ now })
+                // Stop said again after the drag ended, as the app's cancel and its clean-up would.
+                hand.done(grip)
+                hand.cancel()
+                grip.abandon()
+                expect(hand.grip == nil,"drag stop \(stop) kind \(kind): the hand still holds a grip")
+                var held = false, paired = true, ups = [CGPoint](), escaped = false, moved = false, cancelOK = true
+                for event in poster.events {
+                    switch event {
+                    case .down: if held { paired = false }; held = true; escaped = false; moved = false
+                    case .escape: if !held || !moved { cancelOK = false }; escaped = true
+                    case .up(let at):
+                        if !held { paired = false }
+                        if at == origin && moved != escaped { cancelOK = false }
+                        if at == target && escaped { cancelOK = false }
+                        held = false
+                        ups.append(at)
+                    case .dragged(let at):
+                        let far:Bool = hypot(at.x - origin.x,at.y - origin.y) >= 4
+                        if held && !escaped && far { moved = true }
+                    case .move: break
+                    }
+                }
+                let downs = poster.events.filter { if case .down = $0 { return true }; return false }.count
+                count += 1
+                let tag = "drag stop \(stop) kind \(kind)"
+                expect(paired && !held,tag + ": a button was left held or an up was stray")
+                expect(downs <= 1 && ups.count == downs,tag + ": pressed \(downs) and let go \(ups.count) times")
+                expect(grip.releases == ups,tag + ": the grip's own record disagrees")
+                if outcome == .dropped { expect(ups == [target],tag + ": dropped somewhere else") }
+                else { expect(ups.allSatisfy { $0 == origin },tag + ": let go away from where it started") }
+                expect(outcome != .refused || downs == 0,tag + ": refused after a press")
+                expect(outcome != .stopped || ups == [origin],tag + ": Stop did not let go at the start")
+                expect(cancelOK,tag + ": Escape missing after the pointer moved, sent before it moved, or outside the press")
+                if (kind == 0 || kind == 4) && stop >= 1 && stop <= 9 { expect(outcome == .stopped,tag + ": Stop was not reported") }
+                if kind == 5 { expect((stop * 25 <= 150) == (outcome == .dropped),tag + ": the release budget was not kept") }
+            }
+        }
+        return count
+    }
+
     static func releases() -> Int {
         var count = 0
         let frame = CGRect(x:10,y:10,width:100,height:20)
@@ -404,7 +489,7 @@ import Foundation
     @MainActor static func main() async {
         var cases = 0
         let waitCases = await waits()
-        let releaseCases = releases() + (await clickStops())
+        let releaseCases = releases() + (await clickStops()) + (await dragStops())
         var stageCases:[String:Int] = [:]
         for sc in scenarios {
             // The clock scenario needs a fixed base so the undisturbed run repeats exactly.
@@ -509,7 +594,7 @@ import Foundation
         expect(waitCases >= 30,"at least 30 verification wait cases (\(waitCases))")
         expect(releaseCases >= 30,"at least 30 release cases (\(releaseCases))")
         if failures.isEmpty {
-            print("Stop matrix: \(cases) cases across \(scenarios.count) scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and \(waitCases) verification wait cases, each cancelled with no later sample and any open menu closed, and \(releaseCases) pointer release cases, each leaving no button held and every open menu closed or reported, and \(stateCases) reader and wheel state cases, each asking for no further speech or wheel event")
+            print("Stop matrix: \(cases) cases across \(scenarios.count) scenarios and 12 stages, Stop ended each as cancelled, with nothing further told, performed or asked of the model, and \(waitCases) verification wait cases, each cancelled with no later sample and any open menu closed, and \(releaseCases) pointer release cases, each leaving no button held, every drag let go exactly once and every cancelled one sent Escape first once it had moved and never before, and every open menu closed or reported, and \(stateCases) reader and wheel state cases, each asking for no further speech or wheel event")
         } else {
             for f in failures.prefix(40) { print("FAIL " + f) }
             print("Stop matrix: \(failures.count) failures")

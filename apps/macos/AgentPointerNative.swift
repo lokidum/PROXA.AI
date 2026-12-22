@@ -127,6 +127,8 @@ import Carbon
         let wanted:String?
         /// The inspector size field and the change for a resize, decided from the pack before dispatch.
         var resize:AgentPointer.ResizePlan?
+        /// A general drag (core/AgentDrag.swift), both ends read live before the rules ran.
+        var drag:DragPlan?
         fileprivate var consumed = false
         init(op:AgentStep.Op,node:AXUIElement,item:ScreenSnapshot.Element,name:String,rule:AgentPointer.Rule,detail:String?,
              destination:(node:AXUIElement,item:ScreenSnapshot.Element)? = nil,offset:(dx:Int,dy:Int)? = nil,
@@ -169,10 +171,21 @@ import Carbon
             guard item.role != .row || Self.onlySelected(found.node) else { return .refuse(AgentPointer.menuChanged) }
             menuItems = list.items
         }
-        let gates = AgentPointer.Gates(wide:AgentWideMac.enabled,loop:AgentLoop.enabled,
+        var gates = AgentPointer.Gates(wide:AgentWideMac.enabled,loop:AgentLoop.enabled,
                                        spoken:Self.spokenName != nil || hold?.spoken == true,
                                        objects:ExperimentalFlags.effective("proxa.canvas.objects"))
-        let rule = AgentPointer.rule(step,in:screen,gates:gates,pack:pack,hold:hold,live:found.live,menu:menuItems)
+        gates.drag = ExperimentalFlags.effective(AgentDrag.key)
+        // A drag of anything but a slider along its own track, with the drag switch on: both ends are read live
+        // here, and the rules decide from that reading, never from the step's own words.
+        var dragPlan:DragPlan?
+        let slider = item.role == .slider && step.destination == nil
+        if step.op == .drag, gates.drag, !slider, gates.wide, gates.loop {
+            switch Self.planDrag(step,screen:screen,item:item,found:found,origin:origin,onset:onset,binding:binding) {
+            case .refuse(let why): return .refuse(why)
+            case .plan(let plan): dragPlan = plan
+            }
+        }
+        let rule = AgentPointer.rule(step,in:screen,gates:gates,pack:pack,hold:hold,live:found.live,menu:menuItems,ends:dragPlan?.ends)
         if case .refuse(let why) = rule { return .refuse(why) }
         var detail:String?
         var presses:AgentPointer.Presses?
@@ -198,8 +211,12 @@ import Carbon
             guard let line = AgentPointer.resizeDetail(app:app,name:found.name,plan:plan) else { return .refuse(AgentPointer.needName) }
             detail = line
             resizing = plan
+        case .drag where dragPlan != nil:
+            // Card only: a general drag never runs without one, and the card names both live ends.
+            guard case .review = rule else { return .refuse(AgentDrag.needNames) }
+            detail = dragPlan.flatMap { AgentDrag.detail(app:app,$0.ends) }
         case .drag:
-            // Only a slider along its own track reaches here: it moves through its value, never a pointer.
+            // With the drag switch off, only a slider along its own track reaches here: it moves through its value.
             guard step.destination == nil, case .number(let dx)? = step.arguments.dropFirst(2).first,
                   case .number(let dy)? = step.arguments.dropFirst(3).first else { return .refuse(AgentPointer.dragKinds) }
             offset = (dx,dy)
@@ -213,6 +230,7 @@ import Carbon
         let proof = Proof(op:step.op,node:found.node,item:item,name:found.name,rule:rule,detail:detail,offset:offset,
                           hold:step.op == .choose ? hold : nil,presses:presses,wanted:wanted)
         proof.resize = resizing
+        proof.drag = dragPlan
         return .ready(proof)
     }
 
@@ -381,8 +399,15 @@ import Carbon
 
     var active:Bool { operation != nil }
 
-    /// Stop. Idempotent. No button is ever held between steps, so there is nothing to release.
-    func cancel() { operation = nil }
+    /// The one drag holding the button, if any (core/AgentDrag.swift). The Stop matrix drives the same type.
+    private let hand = AgentDrag.Hand()
+
+    /// Stop. Idempotent. A drag that holds the button is cancelled with Escape, taken back to where it started and
+    /// let go there, at once. No other step ever holds a button between events.
+    func cancel() {
+        operation = nil
+        hand.cancel()
+    }
 
     private func quiet(_ gate:@MainActor () -> Bool) -> Bool {
         NSEvent.pressedMouseButtons == 0 && gate()
@@ -755,5 +780,419 @@ import Carbon
         }
         return await AgentWide.verify(before:before,live:current,sleep:AgentWideMac.sleep,
                                       sample:{ AgentWideMac.observe(origin,window:window,control:proof.node,watch:true) })
+    }
+
+    // MARK: General drag (core/AgentDrag.swift)
+
+    /// One general drag, read live before the rules ran. Points are in the snapshot's space (top left origin).
+    final class DragPlan {
+        let ends:AgentDrag.Ends
+        let sourceNode:AXUIElement
+        let dropNode:AXUIElement
+        /// The drop end found by its path in the snapshot. Nil for a vision guess or an offset landing, which are
+        /// read again at their point.
+        let dropItem:ScreenSnapshot.Element?
+        let start:CGPoint
+        let target:CGPoint
+        /// The private window reading taken just before the press, reused at release so the release check stays
+        /// within its budget. A change of window or app in between is already a cancel.
+        var pressPrivacy:BrowserPrivacy?
+        init(ends:AgentDrag.Ends,sourceNode:AXUIElement,dropNode:AXUIElement,dropItem:ScreenSnapshot.Element?,
+             start:CGPoint,target:CGPoint) {
+            self.ends = ends
+            self.sourceNode = sourceNode
+            self.dropNode = dropNode
+            self.dropItem = dropItem
+            self.start = start
+            self.target = target
+        }
+    }
+
+    enum DragPrep {
+        case refuse(String)
+        case plan(DragPlan)
+    }
+
+    /// Accessibility roles a drop end can be, after walking up from what the hit test found.
+    private static let dragRoles:[String:ScreenSnapshot.Role] = [
+        "AXRow":.row, "AXButton":.button, "AXTab":.tab, "AXScrollArea":.scrollArea, "AXList":.scrollArea,
+        "AXTable":.scrollArea, "AXOutline":.scrollArea, "AXDockItem":.item
+    ]
+    /// What a hit test often lands on inside a row or a button. Anything else ends the walk.
+    private static var dragInside:Set<String> { AgentDrag.insideRoles }
+
+    /// The live risk of an end's names: the highest any of them reads as.
+    private static func namesRisk(_ names:[String]) -> RiskTier {
+        var risk = RiskTier.read
+        for name in names { risk = max(risk,RiskTier.label(name)) }
+        return risk
+    }
+
+    private static func pid(_ node:AXUIElement) -> pid_t? {
+        var found:pid_t = 0
+        guard AXUIElementGetPid(node,&found) == .success, found > 0 else { return nil }
+        return found
+    }
+
+    /// True when a web area sits above the node: nothing on a web page is a drop end.
+    private static func onWebPage(_ node:AXUIElement,until:ContinuousClock.Instant) -> Bool? {
+        var walk = node
+        for _ in 0..<32 {
+            guard ContinuousClock.now < until else { return nil }
+            AXUIElementSetMessagingTimeout(walk,0.02)
+            guard let role = AgentWideMac.text(walk,"AXRole") else { return nil }
+            if role == "AXWebArea" { return true }
+            if role == "AXWindow" || role == "AXApplication" { return false }
+            guard case .value(let parent) = AgentWideMac.read(walk,"AXParent"), CFGetTypeID(parent) == AXUIElementGetTypeID() else { return false }
+            walk = parent as! AXUIElement
+        }
+        return nil
+    }
+
+    /// The end as the rules see it, from a node already found. Names are the live ones, masked like every label.
+    private static func end(_ node:AXUIElement,role:ScreenSnapshot.Role,source:ScreenSnapshot.Source,pid:pid_t,
+                            window:UInt32,frame:CGRect,floor:RiskTier,
+                            until:ContinuousClock.Instant = .now.advanced(by:.seconds(1))) -> AgentDrag.End? {
+        AXUIElementSetMessagingTimeout(node,0.03)
+        guard let names = AgentWideMac.names(node), ContinuousClock.now < until,
+              let subrole = AgentWideMac.text(node,"AXSubrole"), ContinuousClock.now < until else { return nil }
+        let raw = role == .row ? AgentWideMac.rowName(node) : (names.first ?? "")
+        guard ContinuousClock.now < until else { return nil }
+        let bundle = NSRunningApplication(processIdentifier:pid)?.bundleIdentifier ?? ""
+        var sheet = false
+        if case .value(let owner) = AgentWideMac.read(node,"AXWindow"), CFGetTypeID(owner) == AXUIElementGetTypeID() {
+            guard ContinuousClock.now < until else { return nil }
+            let window = owner as! AXUIElement
+            AXUIElementSetMessagingTimeout(window,0.03)
+            sheet = AgentWideMac.sheet(window) != false
+        }
+        guard ContinuousClock.now < until else { return nil }
+        var end = AgentDrag.End(role:role,source:source,name:ScreenSnapshot.mask(raw),frame:frame,pid:pid,bundle:bundle,window:window)
+        end.names = names + [raw]
+        end.enabled = AgentWideMac.flag(node,"AXEnabled") != false
+        end.secure = subrole.contains("Secure")
+        end.sheet = sheet
+        end.trash = subrole == "AXTrashDockItem"
+        end.labelRisk = max(floor,namesRisk(end.names))
+        return end
+    }
+
+    /// The picked up end, from the resolver's own live reading of the snapshot element.
+    private static func sourceEnd(_ found:Resolved,item:ScreenSnapshot.Element,origin:AppIdentity,binding:ScreenBinding) -> AgentDrag.End {
+        var end = AgentDrag.End(role:item.role,source:.ax,name:found.name,frame:item.frame,pid:origin.pid,bundle:origin.bundle,
+                                window:binding.window.id)
+        end.names = found.live.names ?? [found.name]
+        end.secure = found.live.secure
+        end.sheet = found.live.sheet
+        end.labelRisk = max(item.labelRisk,namesRisk(end.names))
+        end.seen = !item.label.isEmpty
+        return end
+    }
+
+    /// Where a hit test looks. `.screen` finds the window on top at the point and asks its app, which must own
+    /// what is found. `.app` asks one process only, for the check just before the button comes up, when a drag image
+    /// can sit over the point (the window list is checked separately then). The system-wide element is never used, so
+    /// no timeout set here reaches the rest of Proxa.
+    private enum Scope {
+        case screen
+        case app(pid_t,window:UInt32)
+    }
+
+    /// The drop end under a point: what the hit test finds there, walked up to a row, an item, a list, a button or a
+    /// tab. Nil when nothing readable and recognised is there, or it is on a web page.
+    private static func endAt(_ point:CGPoint,scope:Scope,source:ScreenSnapshot.Source,
+                              until:ContinuousClock.Instant = .now.advanced(by:.seconds(1))) -> (node:AXUIElement,end:AgentDrag.End)? {
+        var owner:pid_t
+        var window:UInt32 = 0
+        switch scope {
+        case .screen:
+            let rows = PointerOcclusion.current().windows
+            guard let top = rows.first(where:{ $0.bounds.contains(point) }), top.visible else { return nil }
+            owner = top.pid
+            window = top.id
+        case .app(let pid,let id):
+            owner = pid
+            window = id
+        }
+        let asked = AXUIElementCreateApplication(owner)
+        AXUIElementSetMessagingTimeout(asked,0.06)
+        var found:AXUIElement?
+        guard AXUIElementCopyElementAtPosition(asked,Float(point.x),Float(point.y),&found) == .success, var node = found,
+              let pid = pid(node), pid == owner else { return nil }
+        var role:ScreenSnapshot.Role?
+        for _ in 0..<8 {
+            guard ContinuousClock.now < until else { return nil }
+            AXUIElementSetMessagingTimeout(node,0.03)
+            guard let axRole = AgentWideMac.text(node,"AXRole") else { return nil }
+            if let mapped = dragRoles[axRole] { role = mapped; break }
+            guard dragInside.contains(axRole), case .value(let parent) = AgentWideMac.read(node,"AXParent"),
+                  CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
+            node = parent as! AXUIElement
+        }
+        guard let role, onWebPage(node,until:until) == false, ContinuousClock.now < until, let frame = ControlLookup.frame(node),
+              var read = end(node,role:role,source:source,pid:pid,window:window,frame:frame,floor:.read,until:until),
+              ContinuousClock.now < until else { return nil }
+        // Found at a point, not named by the model: an offset landing or a vision guess.
+        read.seen = false
+        return (node,read)
+    }
+
+    /// A drop end named by its snapshot ID in the bound window, found by its path like the source.
+    private static func endByPath(_ item:ScreenSnapshot.Element,screen:ScreenSnapshot,origin:AppIdentity,onset:GuideOnset,
+                                  binding:ScreenBinding) -> (node:AXUIElement,end:AgentDrag.End)? {
+        guard let found = resolve(item,screen:screen,origin:origin,onset:onset,binding:binding),
+              var read = end(found.node,role:item.role,source:.ax,pid:origin.pid,window:binding.window.id,frame:item.frame,
+                             floor:item.labelRisk) else { return nil }
+        read.name = found.name
+        read.seen = !item.label.isEmpty
+        return (found.node,read)
+    }
+
+    /// The moment: what is in front, secure input, the window's privacy and bounds, and Proxa's own process.
+    /// `privacy`, when given, is the reading taken before the press, reused at release instead of walking again.
+    private static func dragScene(screen:ScreenSnapshot,onset:GuideOnset,binding:ScreenBinding,
+                                  privacy:BrowserPrivacy? = nil) -> AgentDrag.Scene {
+        let front = NSWorkspace.shared.frontmostApplication
+        var scene = AgentDrag.Scene(frontPID:front?.processIdentifier ?? -1,frontBundle:front?.bundleIdentifier ?? "",
+                                    windowBounds:binding.window.bounds)
+        scene.secureInput = IsSecureEventInputEnabled()
+        if let privacy {
+            scene.privacy = privacy
+        } else {
+            let reading = PrivacyReading()
+            let seen = BrowserPrivacy.of(reading,window:onset.focus.window)
+            scene.privacy = reading.failed ? .unknown : seen
+        }
+        scene.ownPID = getpid()
+        scene.web = screen.host != nil || onset.focus.area != nil
+        return scene
+    }
+
+    /// Reads only the window's private flags and title, for BrowserPrivacy. Any failed read makes it unknown.
+    private final class PrivacyReading:WebAXReading {
+        private(set) var failed = false
+        func value<T>(_ node:AXUIElement,_ key:String) -> T? {
+            AXUIElementSetMessagingTimeout(node,0.05)
+            var value:CFTypeRef?
+            switch AXUIElementCopyAttributeValue(node,key as CFString,&value) {
+            case .success: return value as? T
+            case .noValue,.attributeUnsupported: return nil
+            default:
+                failed = true
+                return nil
+            }
+        }
+        func string(_ node:AXUIElement,_ key:String) -> String? { value(node,key) }
+        func bool(_ node:AXUIElement,_ key:String) -> Bool? { value(node,key) }
+        func parent(_ node:AXUIElement) -> AXUIElement? { value(node,"AXParent") }
+        func children(_ node:AXUIElement) -> [AXUIElement] { [] }
+    }
+
+    /// Both ends of a drag step, read live, and the plan the rules will judge. Refused with a reason when an end
+    /// cannot be read. The model's step only names snapshot IDs and a bounded offset.
+    static func planDrag(_ step:AgentStep,screen:ScreenSnapshot,item:ScreenSnapshot.Element,found:Resolved,origin:AppIdentity,
+                         onset:GuideOnset,binding:ScreenBinding) -> DragPrep {
+        let source = sourceEnd(found,item:item,origin:origin,binding:binding)
+        let scene = dragScene(screen:screen,onset:onset,binding:binding)
+        let start = CGPoint(x:item.frame.midX,y:item.frame.midY)
+        if let index = step.destination {
+            guard let other = screen.element(screen.id(index)) else { return .refuse(AgentDrag.needNames) }
+            let point = CGPoint(x:other.frame.midX,y:other.frame.midY)
+            if other.source == .vision {
+                guard let read = endAt(point,scope:.screen,source:.vision) else { return .refuse(AgentDrag.needNames) }
+                let ends = AgentDrag.Ends(source:source,drop:.onto(read.end),scene:scene)
+                return .plan(DragPlan(ends:ends,sourceNode:found.node,dropNode:read.node,dropItem:nil,start:start,target:point))
+            }
+            guard other.source == .ax else { return .refuse(AgentDrag.nativeOnly) }
+            guard let read = endByPath(other,screen:screen,origin:origin,onset:onset,binding:binding) else {
+                return .refuse(AgentDrag.needNames)
+            }
+            let ends = AgentDrag.Ends(source:source,drop:.onto(read.end),scene:scene)
+            return .plan(DragPlan(ends:ends,sourceNode:found.node,dropNode:read.node,dropItem:other,start:start,target:point))
+        }
+        guard case .number(let dx)? = step.arguments.dropFirst(2).first,
+              case .number(let dy)? = step.arguments.dropFirst(3).first else { return .refuse(AgentPointer.dragKinds) }
+        guard let point = AgentDrag.landing(item.frame,dx:dx,dy:dy,window:binding.window.bounds) else {
+            return .refuse(AgentDrag.distance)
+        }
+        guard let read = endAt(point,scope:.screen,source:.ax) else { return .refuse(AgentDrag.needUnder) }
+        let ends = AgentDrag.Ends(source:source,drop:.offset(dx:dx,dy:dy,under:read.end),scene:scene)
+        return .plan(DragPlan(ends:ends,sourceNode:found.node,dropNode:read.node,dropItem:nil,start:start,target:point))
+    }
+
+    /// Just before the button goes down: both ends read again the way they were first read, the same nodes, and the
+    /// scene no riskier than what was judged.
+    private static func readyToPress(_ plan:DragPlan,proof:Proof,screen:ScreenSnapshot,origin:AppIdentity,onset:GuideOnset,
+                                     binding:ScreenBinding) -> Bool {
+        // What the press lands on must be the row itself or plain content in it, never a checkbox, button or pop-up
+        // inside the row, which a Stop in the first moment would click.
+        guard AgentDrag.pickUpOK(startChain(plan)) else { return false }
+        guard let again = resolve(proof.item,screen:screen,origin:origin,onset:onset,binding:binding),
+              CFEqual(again.node,plan.sourceNode) else { return false }
+        let source = sourceEnd(again,item:proof.item,origin:origin,binding:binding)
+        var drop:(node:AXUIElement,end:AgentDrag.End)?
+        if let other = plan.dropItem {
+            drop = endByPath(other,screen:screen,origin:origin,onset:onset,binding:binding)
+        } else {
+            let kind:ScreenSnapshot.Source = plan.ends.drop.vision ? .vision : .ax
+            drop = endAt(plan.target,scope:.screen,source:kind)
+        }
+        guard let drop, CFEqual(drop.node,plan.dropNode) else { return false }
+        let scene = dragScene(screen:screen,onset:onset,binding:binding)
+        plan.pressPrivacy = scene.privacy
+        return AgentDrag.beforePress(plan.ends,source:source,drop:drop.end,scene:scene)
+    }
+
+    /// The roles between what the hit test finds at the start point and the source, nearest first. Nil when the
+    /// walk does not reach the source.
+    private static func startChain(_ plan:DragPlan) -> [String]? {
+        let app = AXUIElementCreateApplication(plan.ends.source.pid)
+        AXUIElementSetMessagingTimeout(app,0.06)
+        var found:AXUIElement?
+        guard AXUIElementCopyElementAtPosition(app,Float(plan.start.x),Float(plan.start.y),&found) == .success,
+              var node = found else { return nil }
+        var chain:[String] = []
+        for _ in 0..<9 {
+            if CFEqual(node,plan.sourceNode) { return chain }
+            AXUIElementSetMessagingTimeout(node,0.03)
+            guard let role = AgentWideMac.text(node,"AXRole"), case .value(let parent) = AgentWideMac.read(node,"AXParent"),
+                  CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
+            chain.append(role)
+            node = parent as! AXUIElement
+        }
+        return nil
+    }
+
+    /// Just before the button comes up, within AgentDrag.releaseBudget: the top window at the target point must be the
+    /// one the drop end was read in (skipping only the source app's own windows above the normal layer, the drag
+    /// image), and the drop end there, asked of its own app, must be the same node, read the same, in the same scene.
+    /// Anything else, or running out of time, cancels the drag with Escape.
+    private static func readyToRelease(_ plan:DragPlan,screen:ScreenSnapshot,onset:GuideOnset,binding:ScreenBinding) -> Bool {
+        let until = ContinuousClock.now.advanced(by:AgentDrag.releaseBudget)
+        guard let planned = plan.ends.drop.end else { return false }
+        let listed = PointerOcclusion.current().windows.map {
+            AgentDrag.ListedWindow(id:$0.id,pid:$0.pid,layer:$0.layer,bounds:$0.bounds)
+        }
+        guard AgentDrag.releaseWindowOK(listed,at:plan.target,planned:planned.window,sourcePID:plan.ends.source.pid) else { return false }
+        let kind:ScreenSnapshot.Source = plan.ends.drop.vision ? .vision : .ax
+        guard let drop = endAt(plan.target,scope:.app(planned.pid,window:planned.window),source:kind,until:until),
+              CFEqual(drop.node,plan.dropNode) else { return false }
+        var seen = drop.end
+        seen.seen = planned.seen
+        // A drop end found by its path was named by the resolver, a different reading from the hit test's. Its
+        // live names, read by the same function both times, must match instead.
+        if plan.dropItem != nil {
+            guard AgentDrag.sameDropNames(planned:planned.names,now:drop.end.names,sameNode:CFEqual(drop.node,plan.dropNode),
+                                          sameFrame:drop.end.frame == planned.frame) else { return false }
+            seen.name = planned.name
+        }
+        guard let privacy = plan.pressPrivacy, ContinuousClock.now < until else { return false }
+        let scene = dragScene(screen:screen,onset:onset,binding:binding,privacy:privacy)
+        return ContinuousClock.now < until && AgentDrag.beforeRelease(plan.ends,drop:seen,scene:scene)
+    }
+
+    /// Posts the drag's real mouse events, each marked as Proxa's own. The up is built before the down, so the
+    /// button can always be let go without making anything new.
+    private final class DragMouse:AgentDrag.Poster {
+        let marker:Int64
+        /// The source app: Escape goes to its process, never to the key window, which may be Proxa's own panel.
+        let pid:pid_t
+        private var pending:CGEvent?
+        init(marker:Int64,pid:pid_t) {
+            self.marker = marker
+            self.pid = pid
+        }
+        private func make(_ type:CGEventType,_ point:CGPoint) -> CGEvent? {
+            guard let event = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:point,mouseButton:.left) else { return nil }
+            event.setIntegerValueField(.eventSourceUserData,value:marker)
+            event.setIntegerValueField(.mouseEventClickState,value:1)
+            event.flags = []
+            return event
+        }
+        func move(to point:CGPoint) { make(.mouseMoved,point)?.post(tap:.cghidEventTap) }
+        func down(at point:CGPoint) {
+            guard let down = make(.leftMouseDown,point), let up = make(.leftMouseUp,point) else { pending = nil; return }
+            pending = up
+            down.post(tap:.cghidEventTap)
+        }
+        func dragged(to point:CGPoint) { make(.leftMouseDragged,point)?.post(tap:.cghidEventTap) }
+        func up(at point:CGPoint) {
+            guard let up = pending else { return }
+            pending = nil
+            up.location = point
+            up.post(tap:.cghidEventTap)
+        }
+        /// Escape (key code 53), down and up, no modifiers, sent to the source app's process and marked with
+        /// AgentDrag.escapeMarker so Proxa's Stop monitor ignores it. Sent while the button is held, it asks the app to
+        /// cancel its drag session.
+        func escape() {
+            guard pid > 0 else { return }
+            for down in [true,false] {
+                guard let key = CGEvent(keyboardEventSource:nil,virtualKey:53,keyDown:down) else { continue }
+                key.setIntegerValueField(.eventSourceUserData,value:AgentDrag.escapeMarker)
+                key.flags = []
+                key.postToPid(pid)
+            }
+        }
+    }
+
+    private final class Flag { var value = false }
+
+    /// The drag itself: AgentDrag.run with the native rechecks, through a Grip that lets go exactly once. Stop
+    /// (`cancel`), any mouse event that is not Proxa's own (in another app or in Proxa's own windows), a failed live
+    /// check or a changed end cancels with Escape and lets go where the drag started. `steady` is the executor's live check without the "no button held" test, which Proxa's own
+    /// press would fail. Nil means nothing was dispatched.
+    func drag(_ proof:Proof,origin:AppIdentity,screen:ScreenSnapshot,onset:GuideOnset,binding:ScreenBinding,
+              current:@MainActor () -> Bool,steady:@escaping @MainActor () -> Bool) async -> AgentDrag.Outcome? {
+        guard !proof.consumed, let plan = proof.drag else { return nil }
+        proof.consumed = true
+        guard quiet(current), !active, self.hand.grip == nil, Self.onDisplay(plan.start,binding:binding),
+              Self.onDisplay(plan.target,binding:binding), current() else { return nil }
+        let id = UUID()
+        let hand = AgentDrag.Grip(poster:DragMouse(marker:marker,pid:plan.ends.source.pid),origin:plan.start)
+        guard self.hand.take(hand) else { return nil }
+        operation = id
+        let interrupted = Flag()
+        let own = marker
+        let watched:NSEvent.EventTypeMask = [.mouseMoved,.leftMouseDown,.leftMouseDragged,.leftMouseUp,.rightMouseDown,
+                                              .otherMouseDown,.scrollWheel]
+        let moving:Set<NSEvent.EventType> = [.mouseMoved,.leftMouseDragged,.rightMouseDragged,.otherMouseDragged]
+        let monitor = NSEvent.addGlobalMonitorForEvents(matching:watched) { [weak self] event in
+            let mark = event.cgEvent?.getIntegerValueField(.eventSourceUserData)
+            let type = event.type
+            MainActor.assumeIsolated {
+                guard let self, self.operation == id, mark != own else { return }
+                interrupted.value = true
+                // The person's own mouse moved or dragged: a session may be under way, so Escape is sent.
+                if moving.contains(type) { hand.markMoved() }
+                hand.abandon()
+            }
+        }
+        // A click in Proxa's own windows (its panel, a card) counts too: global monitors never see those.
+        let local = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.otherMouseDown,.scrollWheel]) { [weak self] event in
+            let mark = event.cgEvent?.getIntegerValueField(.eventSourceUserData)
+            MainActor.assumeIsolated {
+                guard let self, self.operation == id, mark != own else { return }
+                interrupted.value = true
+                // A click in Proxa's own window means the pointer left where Proxa put it: Escape is sent.
+                hand.markMoved()
+                hand.abandon()
+            }
+            return event
+        }
+        defer {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            if let local { NSEvent.removeMonitor(local) }
+            // Whatever ended the drag, nothing is left held. After a release this does nothing.
+            self.hand.done(hand)
+            if operation == id { operation = nil }
+        }
+        guard monitor != nil, local != nil else { return .refused }
+        let outcome = await AgentDrag.run(hand,to:plan.target,live:{ self.operation == id && !interrupted.value && steady() },
+            beforePress:{ Self.readyToPress(plan,proof:proof,screen:screen,origin:origin,onset:onset,binding:binding) },
+            beforeRelease:{ Self.readyToRelease(plan,screen:screen,onset:onset,binding:binding) },
+            sleep:AgentWideMac.sleep)
+        if interrupted.value, outcome == .stopped { return .returned(AgentDrag.changed) }
+        return outcome
     }
 }

@@ -363,8 +363,8 @@ private func checkSpaceSequence() {
 
 private func checkMissionControl() {
     check(MissionControl.route(.allWindows) == .open, "all windows opens the launcher")
-    check(MissionControl.route(.close) == .refused(MissionControl.pressEscape), "close without evidence sends nothing")
-    check(MissionControl.route(.close, evidence: false) == .refused(MissionControl.pressEscape), "no evidence, no launch")
+    check(MissionControl.route(.close) == .refused(MissionControl.pressEscape, button: false), "close without evidence sends nothing")
+    check(MissionControl.route(.close, evidence: false) == .refused(MissionControl.pressEscape, button: false), "no evidence, no launch")
     check(MissionControl.route(.close, evidence: true) == .dismiss, "close dismisses only with evidence")
     check(MissionControl.pressEscape == "Press Escape to close Mission Control.", "the escape wording")
     var stopWatch = MissionControl.Watch()
@@ -375,8 +375,9 @@ private func checkMissionControl() {
         let route = MissionControl.route(kind)
         check(route != .dismiss, "no route launches without evidence")
     }
-    check(MissionControl.route(.appWindows) == .refused(MissionControl.noAppWindowsRoute), "app windows has no public route")
-    check(MissionControl.route(.desktop) == .refused(MissionControl.noDesktopRoute), "show desktop has no public route")
+    check(MissionControl.route(.appWindows) == .refused(MissionControl.noAppWindowsRoute, button: false), "app windows unread is refused")
+    check(MissionControl.route(.desktop) == .refused(MissionControl.noDesktopRoute, button: false), "show desktop unread is refused")
+    checkMissionShortcuts()
     check(MissionControl.bundlePath == "/System/Applications/Mission Control.app", "the bundle path")
     check(MissionControl.bundleID == "com.apple.exposelauncher", "the bundle identifier read from its Info.plist")
     var watch = MissionControl.Watch()
@@ -387,6 +388,107 @@ private func checkMissionControl() {
     check(!watch.showing(at: 5), "a clock that goes back is not showing")
     watch.cleared()
     check(!watch.showing(at: 11), "cleared")
+}
+
+/// The person's own App Windows (33) and Show Desktop (36) shortcuts: read, judged and routed. Nothing is sent here.
+private func checkMissionShortcuts() {
+    typealias K = MissionControl.Keys
+    let ctrl = MissionControl.controlFlag, fn = MissionControl.functionFlag, cmd = MissionControl.commandFlag
+    let shift = MissionControl.shiftFlag, option = MissionControl.optionFlag
+    check(MissionControl.hotkeyID(.appWindows) == 33 && MissionControl.hotkeyID(.desktop) == 36, "the symbolic hotkey numbers")
+    check(MissionControl.hotkeyID(.allWindows) == nil && MissionControl.hotkeyID(.close) == nil, "no hotkey for the others")
+    // What may be sent: a function key with any known modifier but Command, or an arrow with Control.
+    let sendable: [(K, Bool, String)] = [
+        (K(code: 103, flags: fn), true, "F11"), (K(code: 103, flags: fn + shift), true, "Shift F11"),
+        (K(code: 122, flags: fn + option), false, "Option F1 (VoiceOver could own it)"), (K(code: 125, flags: ctrl + fn), true, "Control Down"),
+        (K(code: 122, flags: fn + ctrl), false, "Control F1 (keyboard access)"), (K(code: 120, flags: ctrl), false, "Control F2 (menu bar)"),
+        (K(code: 100, flags: ctrl + fn), false, "Control F8"), (K(code: 101, flags: ctrl + fn), true, "Control F9"),
+        (K(code: 103, flags: ctrl + fn), true, "Control F11"), (K(code: 123, flags: ctrl + option + fn), false, "Control Option Left"),
+        (K(code: 103, flags: option + fn), false, "Option F11"),
+        (K(code: 126, flags: ctrl), true, "Control Up"), (K(code: 103, flags: fn + cmd), false, "Command F11"),
+        (K(code: 125, flags: ctrl + cmd + fn), false, "Command Control Down"), (K(code: 125, flags: fn), false, "a bare arrow"),
+        (K(code: 125, flags: option + fn), false, "Option Down"), (K(code: 0, flags: ctrl), false, "Control A"),
+        (K(code: 18, flags: ctrl + shift), false, "Control Shift 1"), (K(code: 49, flags: ctrl), false, "Control Space"),
+        (K(code: 36, flags: ctrl), false, "Control Return"), (K(code: 53, flags: 0), false, "Escape"),
+        (K(code: 103, flags: 1 << 30), false, "an unknown flag"), (K(code: 200, flags: fn), false, "an unknown key"),
+        (K(code: -1, flags: fn), false, "a negative key"), (K(code: 103, flags: -1), false, "negative flags")
+    ]
+    for (keys, wanted, name) in sendable {
+        check(MissionControl.sendable(keys) == wanted, "sendable: " + name)
+    }
+    // One entry, as the preferences store it.
+    func entry(_ enabled: Any?, _ parameters: Any?) -> [String: Any] {
+        var row: [String: Any] = [:]
+        if let enabled { row["enabled"] = enabled }
+        if let parameters { row["value"] = ["parameters": parameters, "type": "standard"] }
+        return row
+    }
+    let table: [([String: Any]?, MissionControl.Kind, MissionControl.Shortcut, String)] = [
+        (nil, .desktop, .on(K(code: 103, flags: fn)), "no entry is the default F11"),
+        (nil, .appWindows, .on(K(code: 125, flags: ctrl + fn)), "no entry is the default Control Down"),
+        (entry(false, [65535, 103, fn]), .desktop, .off, "turned off"),
+        (entry(nil, [65535, 103, fn]), .desktop, .off, "no enabled flag is off"),
+        (entry(1, [65535, 103, fn]), .desktop, .on(K(code: 103, flags: fn)), "enabled stored as the number 1"),
+        (entry(0, [65535, 103, fn]), .desktop, .off, "enabled stored as the number 0"),
+        (entry("YES", [65535, 103, fn]), .desktop, .off, "enabled stored as text is not trusted"),
+        (entry(true, [65535, 122, ctrl + fn]), .appWindows, .unsafe, "Control F1 is refused"),
+        (entry(true, [65535, 123, option + ctrl + fn]), .appWindows, .unsafe, "Control Option Left is refused"),
+        (entry(true, nil), .desktop, .on(K(code: 103, flags: fn)), "on with no key is the default"),
+        (entry(true, [65535, 111, fn]), .desktop, .on(K(code: 111, flags: fn)), "a stored F12"),
+        (entry(true, [65535, 126, ctrl + fn]), .appWindows, .on(K(code: 126, flags: ctrl + fn)), "a stored Control Up"),
+        (entry(true, [100, 2, cmd]), .desktop, .unsafe, "Command D is never sent"),
+        (entry(true, [100, 2, ctrl]), .desktop, .unsafe, "Control D could type"),
+        (entry(true, [65535, 125, fn]), .appWindows, .unsafe, "a bare Down arrow"),
+        (entry(true, [65535, 103]), .desktop, .unread, "two numbers cannot be read"),
+        (entry(true, ["a", "b", "c"]), .desktop, .unread, "text cannot be read"),
+        (entry(true, nil), .allWindows, .unread, "no shortcut for all windows")
+    ]
+    for (row, kind, wanted, name) in table {
+        check(MissionControl.shortcut(entry: row, kind: kind) == wanted, "shortcut: " + name)
+    }
+    var odd = entry(true, nil)
+    odd["value"] = "F11"
+    check(MissionControl.shortcut(entry: odd, kind: .desktop) == .unread, "shortcut: a value that is not a table")
+    // The whole preferences table.
+    let stored: [String: Any] = ["36": entry(false, [65535, 103, fn]), "33": entry(true, [65535, 125, ctrl + fn])]
+    check(MissionControl.shortcut(table: stored, kind: .desktop) == .off, "table: Show Desktop off")
+    check(MissionControl.shortcut(table: stored, kind: .appWindows) == .on(K(code: 125, flags: ctrl + fn)), "table: App Windows on")
+    check(MissionControl.shortcut(table: nil, kind: .desktop) == .on(K(code: 103, flags: fn)), "table: nothing stored is the default")
+    check(MissionControl.shortcut(table: ["32": entry(true, nil)], kind: .desktop) == .on(K(code: 103, flags: fn)), "table: no row is the default")
+    check(MissionControl.shortcut(table: "broken", kind: .desktop) == .unread, "table: not a table")
+    check(MissionControl.shortcut(table: ["36": 1], kind: .desktop) == .unread, "table: a row that is not a table")
+    // Routes.
+    let f11 = K(code: 103, flags: fn)
+    check(MissionControl.route(.desktop, shortcut: .on(f11)) == .send(f11), "route: Show Desktop sends the person's key")
+    check(MissionControl.route(.appWindows, shortcut: .on(f11)) == .send(f11), "route: App Windows sends the person's key")
+    check(MissionControl.route(.desktop, shortcut: .off) == .refused(MissionControl.desktopOff, button: true), "route: off has the settings button")
+    check(MissionControl.route(.appWindows, shortcut: .off) == .refused(MissionControl.appWindowsOff, button: true), "route: App Windows off")
+    check(MissionControl.route(.desktop, shortcut: .unsafe) == .refused(MissionControl.desktopUnsafe, button: true), "route: unsafe key refused")
+    check(MissionControl.route(.appWindows, shortcut: .unsafe) == .refused(MissionControl.appWindowsUnsafe, button: true), "route: App Windows unsafe")
+    check(MissionControl.route(.allWindows, shortcut: .on(f11)) == .open, "route: all windows never sends a key")
+    check(MissionControl.route(.close, shortcut: .on(f11)) == .refused(MissionControl.pressEscape, button: false), "route: close never sends a key")
+    // Every key a route sends is sendable, whatever the table says.
+    for kind in [MissionControl.Kind.appWindows, .desktop] {
+        for row in table.map(\.0) {
+            if case .send(let keys) = MissionControl.route(kind, shortcut: MissionControl.shortcut(entry: row, kind: kind)) {
+                check(MissionControl.sendable(keys), "every sent key is sendable")
+            }
+        }
+    }
+    // Show Desktop is confirmed only by windows moving aside, read as rectangles.
+    let screen = [CGRect(x: 0, y: 0, width: 1440, height: 900)]
+    let shown = [CGRect(x: 100, y: 100, width: 800, height: 600), CGRect(x: 300, y: 200, width: 600, height: 400)]
+    let aside = [CGRect(x: -790, y: 100, width: 800, height: 600), CGRect(x: 1430, y: 200, width: 600, height: 400)]
+    check(MissionControl.desktopMoved(before: shown, after: aside, displays: screen) == .aside, "moved: windows pushed aside")
+    check(MissionControl.desktopMoved(before: aside, after: shown, displays: screen) == .back, "moved: windows back")
+    check(MissionControl.desktopMoved(before: shown, after: shown, displays: screen) == .unknown, "moved: nothing moved")
+    check(MissionControl.desktopMoved(before: [], after: [], displays: screen) == .unknown, "moved: no windows")
+    check(MissionControl.desktopMoved(before: shown, after: aside, displays: []) == .unknown, "moved: no displays")
+    check(MissionControl.desktopMoved(before: shown, after: [aside[0], shown[1]], displays: screen) == .unknown, "moved: one still shown")
+    check(MissionControl.desktopLine(.aside) == MissionControl.desktopShown, "line: shown")
+    check(MissionControl.desktopLine(.back) == MissionControl.desktopBack, "line: back")
+    check(MissionControl.desktopLine(.unknown) == MissionControl.desktopUnconfirmed, "line: never success when unsure")
+    check(MissionControl.parse("show desktop") == .desktop && MissionControl.parse("app windows") == .appWindows, "the phrases")
 }
 
 private func checkMissionGate() {
@@ -422,7 +524,7 @@ private func checkMissionGate() {
 
 private func checkSpaceHelp() {
     let phrases = DefaultCommand.catalogue.map(\.text)
-    for text in ["next app", "previous app", "desktop 3", "mission control", "close mission control"] {
+    for text in ["next app", "previous app", "desktop 3", "mission control", "close mission control", "app windows", "show desktop"] {
         check(phrases.contains(text), "listed: " + text)
     }
     for phrase in DefaultCommand.catalogue where [.cycle, .mission, .spaces].contains(phrase.owner) {
@@ -437,7 +539,10 @@ private func checkSpaceHelp() {
                DesktopJump.unconfirmed(2), DesktopJump.stopped(done: 1, of: 2), DesktopJump.needsShortcut(4),
                DesktopJump.openSettingsButton, MissionControl.noDesktopRoute, MissionControl.noAppWindowsRoute,
                MissionControl.opened, MissionControl.closed, MissionControl.pressEscape, MissionControl.unavailable,
-               MissionControl.whileShowing, MissionControl.alreadyShowing]
+               MissionControl.whileShowing, MissionControl.alreadyShowing, MissionControl.appWindowsOff,
+               MissionControl.desktopOff, MissionControl.appWindowsUnsafe, MissionControl.desktopUnsafe,
+               MissionControl.appWindowsSent, MissionControl.desktopShown, MissionControl.desktopBack,
+               MissionControl.desktopUnconfirmed, MissionControl.shortcutUnsent]
     for line in all {
         check(!line.contains("\u{2013}") && !line.contains("\u{2014}"), "no long dashes: " + line)
         check(line.utf16.count < 220, "short enough to read: " + line)

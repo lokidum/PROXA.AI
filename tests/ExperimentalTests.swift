@@ -18,7 +18,7 @@ private func checkExperimentalTable() {
                     "proxa.presence.display", "proxa.presence.voice",
                     "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud", "proxa.meeting.followup", "proxa.dictation.email",
                     "proxa.numbers.web", "proxa.pointer.dwell", "proxa.browser.safari", "proxa.dictation.insert.web", "proxa.canvas.objects",
-                    "proxa.page.read"]
+                    "proxa.page.read", "proxa.pointer.drag"]
     check(ExperimentalFlags.keys.count == Set(ExperimentalFlags.keys).count, "every experimental key appears once")
     // The legacy flow keys sit beside the table, not in it: they default ON and the experimental list stays all off.
     check(ExperimentalFlags.legacyKeys == ["proxa.legacy.canva", "proxa.legacy.editor", "proxa.legacy.lessons"], "the legacy flow keys")
@@ -50,6 +50,7 @@ private func checkExperimentalTable() {
     actingExpected.insert("proxa.dictation.insert.web")
     actingExpected.insert("proxa.canvas.objects")
     actingExpected.insert("proxa.page.read")
+    actingExpected.insert("proxa.pointer.drag")
     check(acting == actingExpected, "keys that let Proxa act need a confirmation")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.parent == "proxa.agent.loop", "follow-up is a child of the agent")
     let wakeRisk = ExperimentalFlags.flag("proxa.wake.listen")?.risk ?? ""
@@ -57,7 +58,15 @@ private func checkExperimentalTable() {
     check(wakeRisk.lowercased().contains("anyone's voice"), "the wake risk says any voice can start it")
     check(wakeRisk.contains("even after Stop"), "the wake risk says Stop leaves the microphone open")
     check(ExperimentalFlags.flag("proxa.meeting.followup")?.otherParents == ["proxa.meeting.routing"], "and of meeting commands")
-    check(ExperimentalFlags.descendants(of: "proxa.agent.loop").count == 6, "agent has six dependants")
+    check(ExperimentalFlags.descendants(of: "proxa.agent.loop").count == 7, "agent has seven dependants")
+    check(ExperimentalFlags.flag("proxa.pointer.drag")?.parent == "proxa.agent.loop", "drag is a child of the agent")
+    check(ExperimentalFlags.flag("proxa.pointer.drag")?.otherParents == ["proxa.agent.act.wide"], "and of wider actions")
+    check(AgentDrag.key == "proxa.pointer.drag", "the drag key")
+    check(!ExperimentalFlags.effective(AgentDrag.key, freshDefaults()), "drag is off by default")
+    check(!ExperimentalFlags.effective(AgentDrag.key, stored: { $0 == AgentDrag.key }), "drag alone does nothing")
+    check(!ExperimentalFlags.effective(AgentDrag.key, stored: { $0 != "proxa.agent.act.wide" }), "drag needs wider actions")
+    check(!ExperimentalFlags.effective(AgentDrag.key, stored: { $0 != "proxa.agent.loop" }), "drag needs the agent")
+    check(ExperimentalFlags.effective(AgentDrag.key, stored: { _ in true }), "drag with both parents on")
     check(ExperimentalFlags.descendants(of: "proxa.guide.loop") == ["proxa.guide.hints"], "guide has hints as a dependant")
 }
 
