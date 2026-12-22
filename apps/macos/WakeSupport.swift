@@ -55,8 +55,9 @@ import Speech
             wakeListener.sleepPhrasesLive = { [weak self] in self?.presence.voiceOn ?? false }
             wakeListener.applyPhrase = { [weak self] in self?.presence.applyHeardPhrase($0) ?? false }
             wakeListener.onStop = { [weak self] in self?.stop() }
-            // The same entry point the toggle key uses when nothing is running.
-            wakeListener.onWake = { [weak self] in self?.start(handsFree: true) }
+            // The same entry point the toggle key uses when nothing is running, marked as the wake word so a
+            // fixed Talk once step never runs from it and setup is not brought forward by it.
+            wakeListener.onWake = { [weak self] in self?.start(handsFree: true, byWake: true) }
             ReadAloud.onSpeech = { [weak self] on in self?.wakeListener.proxaSpeech(on) }
             Voice.willOpenMicrophone = { [weak self] in self?.wakeListener.releaseForCapture() }
             wakeListener.observeScreenLock()

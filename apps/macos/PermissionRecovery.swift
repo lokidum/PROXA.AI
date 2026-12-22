@@ -151,7 +151,9 @@ import SwiftUI
         let now = PermissionWatch.sample(analyzer: model.usesAnalyzer)
         if now.accessibility && island.accessNotice { island.accessNotice = false; position() }
         let change = PermissionChange.diff(before: before, after: now)
-        guard !change.lost.isEmpty else {
+        // Screen Recording counts only while "Read creative app controls visually" is on (core/PermissionChange.swift).
+        let lost = PermissionChange.relevant(change.lost, visionOn: UserDefaults.standard.bool(forKey: PermissionChange.visionKey))
+        guard !lost.isEmpty else {
             permissions.baseline = now
             // Quiet while the page is simply on screen: only act once something is back.
             if island.page == .permission, let pending = island.recovery?.pending, pending.contains(where: now.granted) { recheckPermissions() }
@@ -169,7 +171,7 @@ import SwiftUI
         stopForPermissionLoss()
         // Pages closed by Stop or by the person are never revived. Only a page still showing keeps its queue.
         var queue = island.page == .permission ? (island.recovery ?? PermissionRecoveryQueue()) : PermissionRecoveryQueue()
-        queue.add(change.lost)
+        queue.add(lost)
         island.recovery = queue
         present(.idle, page: .permission)
         panel.makeKeyAndOrderFront(nil)

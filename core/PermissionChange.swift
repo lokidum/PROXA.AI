@@ -50,6 +50,21 @@ struct PermissionChange: Equatable {
 
     var isEmpty: Bool { lost.isEmpty && gained.isEmpty }
 
+    /// The Settings switch "Read creative app controls visually". Screen Recording is used only while it is on.
+    static let visionKey = "proxa.learning.vision"
+    static let visionSetting = "Read creative app controls visually"
+
+    /// Whether Proxa uses this permission now. Screen Recording only matters while the vision switch is on, so
+    /// with it off neither setup asks for it nor does losing it stop Drive.
+    static func needed(_ kind: PermissionKind, visionOn: Bool) -> Bool {
+        kind != .screenRecording || visionOn
+    }
+
+    /// The losses that should stop Drive and open a recovery page.
+    static func relevant(_ lost: [PermissionKind], visionOn: Bool) -> [PermissionKind] {
+        lost.filter { needed($0, visionOn: visionOn) }
+    }
+
     static let accessibilityURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 }
 
@@ -83,9 +98,9 @@ struct PermissionRecovery: Equatable {
                 continueNote: "Proxa can still listen and write, but cannot act in other apps.")
         case .screenRecording:
             return PermissionRecovery(kind: kind, title: "Screen Recording was turned off",
-                stopped: "Proxa can no longer read controls it cannot name, so Drive has stopped. " + DriveSentences.screenRecordingReopen,
+                stopped: "Proxa can no longer read controls it cannot name, and " + PermissionChange.visionSetting + " is on in Settings, so Drive has stopped. " + DriveSentences.screenRecordingReopen,
                 settingsURL: base + "ScreenCapture", canContinue: true,
-                continueNote: "Proxa can still use the names apps give their controls.")
+                continueNote: "Proxa can still use the names apps give their controls. To stop needing Screen Recording, turn off " + PermissionChange.visionSetting + " in Settings.")
         }
     }
 }

@@ -87,8 +87,10 @@ private func grantNow(_ run: inout FirstRun, _ snapshot: PermissionSnapshot) {
 
 /// Walks every page to the end in one way, granting each permission the way macOS would (the person's own
 /// action, seen only as a new reading), and returns the pages it passed through.
+private let vision = FirstRunFacts(visionOn: true)
+
 private func walk(_ way: Way) -> [FirstRunPage] {
-    var run = FirstRun(permissions: perms())
+    var run = FirstRun(permissions: perms(), facts: vision)
     var seen: [FirstRunPage] = []
     var guardCount = 0
     while !run.finished && guardCount < 80 {
@@ -157,6 +159,12 @@ func checkFirstRun() {
     checkFirstRunNoCommands()
     checkFirstRunContent()
     checkFirstRunInputsSweep()
+    checkFirstRunNoticesGrants()
+    checkFirstRunWording()
+    checkFirstRunScreenRecording()
+    checkFirstRunShortcutsFailed()
+    checkFirstRunCaptureReasons()
+    checkFirstRunStopClose()
 }
 
 private func checkFirstRunPages() {
@@ -198,9 +206,10 @@ private func checkFirstRunSpoken() {
         check(FirstRunControl.spoken(pair.words.uppercased() + ".") == pair.control, "case and stop " + pair.words)
         check(FirstRunControl.spoken("Proxa, " + pair.words) == pair.control, "with the name " + pair.words)
     }
-    check(FirstRunControl.spokenWords.count == 10, "ten spoken answers")
-    check(Set(FirstRunControl.spokenWords.map(\.control)).count == 9, "continue is next")
-    for text in ["start practice", "open mail", "allow microphone", "next step", "yes sir", "", "stop it now", "finish", "listen", "check again"] {
+    check(FirstRunControl.spokenWords.count == 11, "eleven spoken answers")
+    check(Set(FirstRunControl.spokenWords.map(\.control)).count == 10, "continue is next")
+    check(FirstRunControl.spoken("finish") == .finish, "finish, which the last page asks for, is accepted")
+    for text in ["start practice", "open mail", "allow microphone", "next step", "yes sir", "", "stop it now", "finish now", "listen", "check again"] {
         check(FirstRunControl.spoken(text) == nil, "not an answer: " + text)
     }
 }
@@ -238,7 +247,7 @@ private func checkFirstRunPermissions() {
         guard let kind = page.permission else { check(false, "permission page"); continue }
         // Nothing the person can say, press or wait for grants anything or skips as if it were granted.
         for control in FirstRunControl.allCases {
-            var run = FirstRun(permissions: perms(), resuming: saved)
+            var run = FirstRun(permissions: perms(), facts: vision, resuming: saved)
             let effects = run.press(control)
             check(run.permissions == perms(), "no input changes the readings: " + control.rawValue)
             check(!run.granted(page), "not granted by " + control.rawValue)
@@ -249,19 +258,19 @@ private func checkFirstRunPermissions() {
             }
         }
         for text in ["yes", "next", "continue", "stop", "repeat", "proxa", "allow microphone please", "sure"] {
-            var run = FirstRun(permissions: perms(), resuming: saved)
+            var run = FirstRun(permissions: perms(), facts: vision, resuming: saved)
             let effects = run.hear(text)
             check(!effects.contains(.setWake(true)) && !effects.contains(.setLogin(true)), "no switch from " + text)
             if text != "stop" { check(run.page == page && run.outcomes.isEmpty, "stays put on " + text) }
         }
-        var run = FirstRun(permissions: perms(), resuming: saved)
+        var run = FirstRun(permissions: perms(), facts: vision, resuming: saved)
         let first: PermissionKind = kind
         check(run.hear("allow") == [.openPrompt(first)], "allow opens the prompt for \(first.name)")
         check(run.hear("Not now").contains(.save) && run.page != page, "not now goes on")
         check(run.outcomes[page] == .declined, "recorded as declined")
         check(!run.granted(page), "declined is not granted")
         // Granted live: the page shows it, waits, and next moves on as completed.
-        var live = FirstRun(permissions: perms(), resuming: saved)
+        var live = FirstRun(permissions: perms(), facts: vision, resuming: saved)
         _ = live.observe(perms(true, true, true))
         check(live.page == page && live.granted(page), "a reading shows granted and waits")
         check(live.hear("next").contains(.save) && live.outcomes[page] == .completed, "next after a grant completes it")
@@ -540,4 +549,405 @@ private func checkFirstRunInputsSweep() {
             }
         }
     }
+}
+
+/// The page notices a grant from a reading alone, asks for speech straight after the microphone, and states each
+/// permission on its own. A reading never prompts by itself.
+private func checkFirstRunNoticesGrants() {
+    let saved = FirstRunSaved(page: "voiceAccess", outcomes: [:])
+    let micOnly = PermissionSnapshot(microphone: true, speech: false, accessibility: false, screenRecording: false)
+    var run = FirstRun(permissions: perms(), resuming: saved)
+    check(run.status == "Microphone: not allowed yet. Speech Recognition: not allowed yet.", "each permission stated on its own")
+    check(run.press(.allow) == [.openPrompt(.microphone)], "allow asks for the microphone")
+    check(run.message.contains("Check again"), "the line says Check again also works")
+    // The timer or the panel coming forward sees the grant first: it only shows it.
+    let early = run.observe(micOnly)
+    check(countPrompts(early) == 0, "a reading never asks for speech")
+    check(!early.contains { if case .speak = $0 { return true } else { return false } }, "nothing contradicting is said before the Allow's own answer")
+    check(run.actions.first?.title == "Allow speech", "an Allow speech button is offered")
+    let follow = run.allowAnswered(micOnly)
+    check(follow.contains(.openPrompt(.speech)) && countPrompts(follow) == 1, "the answer to the person's own Allow asks for speech")
+    check(countPrompts(run.allowAnswered(micOnly)) == 0, "only once")
+    check(run.status == "Microphone: allowed. Speech Recognition: not allowed yet.", "a partial grant is stated truthfully")
+    check(run.observe(micOnly).isEmpty, "the same reading again does nothing")
+    let done = run.observe(perms(true))
+    check(countPrompts(done) == 0 && run.voiceReady && run.page == .voiceAccess, "the second grant is noticed and nothing more is asked")
+    check(run.status == "Microphone: allowed. Speech Recognition: allowed.", "both allowed, in words")
+    // Without this page's Allow, a reading never asks for anything.
+    var quiet = FirstRun(permissions: perms(), resuming: saved)
+    check(countPrompts(quiet.observe(micOnly)) == 0, "a reading alone never prompts")
+    check(quiet.message.contains("Allow speech"), "without a pending Allow, the reading names Allow speech")
+    check(countPrompts(quiet.allowAnswered(micOnly)) == 0, "an answer without this page's Allow never prompts")
+    var elsewhere = FirstRun(permissions: perms(), resuming: FirstRunSaved(page: "accessibility", outcomes: [:]))
+    _ = elsewhere.press(.allow)
+    check(countPrompts(elsewhere.allowAnswered(micOnly)) == 0, "the speech follow up is only for the voice page")
+    var closed = FirstRun(permissions: perms(), resuming: saved)
+    _ = closed.press(.allow)
+    closed.closedByStop()
+    check(countPrompts(closed.allowAnswered(micOnly)) == 0, "not after Stop closed setup")
+    var hidden = FirstRun(permissions: perms(), resuming: saved)
+    _ = hidden.press(.allow)
+    hidden.hidden()
+    check(countPrompts(hidden.allowAnswered(micOnly)) == 0, "not after setup left the screen")
+    var denied = FirstRun(permissions: perms(), resuming: saved)
+    _ = denied.press(.allow)
+    _ = denied.allowAnswered(perms())
+    check(!denied.askedVoice && countPrompts(denied.observe(micOnly)) == 0 && countPrompts(denied.allowAnswered(micOnly)) == 0,
+          "a denial forgets the Allow, and a later grant in Settings asks for nothing")
+    // Leaving the page forgets the Allow.
+    var left = FirstRun(permissions: perms(), resuming: saved)
+    _ = left.press(.allow)
+    _ = left.press(.back)
+    _ = left.press(.next)
+    check(countPrompts(left.allowAnswered(micOnly)) == 0, "the follow up does not outlive the page")
+    checkFirstRunNoPromptWithoutAllow()
+    // Accessibility and Screen Recording state their own permission.
+    let ax = FirstRun(permissions: perms(), resuming: FirstRunSaved(page: "accessibility", outcomes: [:]))
+    check(ax.status == "Accessibility: not allowed yet.", "accessibility in words")
+    for page in [FirstRunPage.voiceAccess, .accessibility, .screenRecording] {
+        let open = FirstRun(permissions: perms(), facts: vision, resuming: FirstRunSaved(page: page.rawValue, outcomes: [:]))
+        check(open.spoken.contains("Check again"), "the spoken line names Check again on " + page.rawValue)
+    }
+}
+
+/// Spoken instructions match what can be heard: no "say" before voice works, and "finish" works on the last page.
+private func checkFirstRunWording() {
+    for page in FirstRunPage.allCases {
+        let deaf = FirstRun(permissions: perms(), resuming: FirstRunSaved(page: page.rawValue, outcomes: [:]))
+        check(!deaf.spoken.lowercased().contains("say "), "no spoken word is asked for before voice works on " + page.rawValue)
+        check(deaf.spoken.contains("Return") || deaf.spoken.contains("Choose") || deaf.spoken.contains("choose"), "a key or a control is named on " + page.rawValue)
+    }
+    let welcome = FirstRun(permissions: perms(true))
+    check(welcome.spoken.contains("Press Return, or say next, to begin"), "with voice, both ways are said")
+    let blindWelcome = FirstRun(permissions: perms())
+    check(blindWelcome.spoken.contains("Press Return to begin"), "without voice, the key only")
+    check(blindWelcome.shown.joined(separator: " ").contains("press Space to start scanning"), "the welcome page says Space starts one switch scanning")
+    var done = FirstRun(permissions: perms(true), resuming: FirstRunSaved(page: "done", outcomes: [:]))
+    check(done.spoken.contains("say finish"), "the last page asks for finish")
+    check(done.accepted.contains(.finish), "and accepts it")
+    check(done.hear("finish").contains(.close(.completed)) && done.finished, "a spoken finish finishes")
+    let last = FirstRun(permissions: perms(true), resuming: FirstRunSaved(page: "done", outcomes: [:]))
+    let lines = last.shown.joined(separator: " ")
+    check(lines.contains("Start Drive"), "the last page says how to start Drive")
+    check(!lines.contains("choose the main key and say it"), "the old promise is gone")
+    check(lines.contains("Option Space once"), "the main key route is named when it works")
+}
+
+/// Screen Recording is needed only while the vision switch is on, in setup and in loss detection.
+private func checkFirstRunScreenRecording() {
+    var off = FirstRun(permissions: perms(true), resuming: FirstRunSaved(page: "screenRecording", outcomes: [:]))
+    check(!off.screenNeeded && off.pageComplete, "not needed with the vision switch off")
+    check(!off.actions.contains { $0.control == .allow || $0.control == .openSettings }, "nothing is asked for")
+    check(off.spoken.contains(FirstRun.visionSetting) && off.status.contains(FirstRun.visionSetting), "the setting is named")
+    check(countPrompts(off.press(.allow)) == 0 && countPrompts(off.press(.openSettings)) == 0, "allow cannot prompt while it is not needed")
+    _ = off.press(.next)
+    check(off.page == .sayName && off.outcomes[.screenRecording] == .skipped, "next goes on and records it as skipped, not granted")
+    var on = FirstRun(permissions: perms(true), facts: vision, resuming: FirstRunSaved(page: "screenRecording", outcomes: [:]))
+    check(on.screenNeeded && !on.pageComplete && on.press(.allow) == [.openPrompt(.screenRecording)], "needed with the switch on")
+    check(FirstRun.visionSetting == PermissionChange.visionSetting, "one name for the setting")
+    check(PermissionChange.relevant([.screenRecording], visionOn: false).isEmpty, "losing Screen Recording does not stop Drive with the switch off")
+    check(PermissionChange.relevant([.screenRecording], visionOn: true) == [.screenRecording], "it does with the switch on")
+    check(PermissionChange.relevant([.microphone, .screenRecording, .accessibility], visionOn: false) == [.microphone, .accessibility], "other losses still count")
+    for kind in PermissionKind.allCases where kind != .screenRecording {
+        check(PermissionChange.needed(kind, visionOn: false), "always needed: " + kind.name)
+    }
+    check(PermissionRecovery.content(for: .screenRecording).stopped.contains(PermissionChange.visionSetting), "the recovery page names the setting")
+}
+
+/// A global shortcut that macOS would not register is named plainly, with what still works.
+private func checkFirstRunShortcutsFailed() {
+    let facts = FirstRunFacts(failedShortcuts: ["Option Space"])
+    for page in FirstRunPage.allCases {
+        let run = FirstRun(permissions: perms(true), facts: facts, resuming: FirstRunSaved(page: page.rawValue, outcomes: [:]))
+        check(run.shown.first?.contains("Option Space could not be set up") == true, "named on " + page.rawValue)
+        check(!run.actions.contains { $0.key == "Option Space" }, "no control offers the broken key on " + page.rawValue)
+        let keys = run.actions.map(\.key)
+        check(Set(keys).count == keys.count, "keys stay unique on " + page.rawValue)
+    }
+    let ax = FirstRun(permissions: perms(), facts: facts, resuming: FirstRunSaved(page: "accessibility", outcomes: [:]))
+    check(ax.comeBack.contains("Voice setup") && !ax.spoken.contains("Press Option Space"), "the way back does not rely on the broken key")
+    let brain = FirstRun(permissions: perms(true), facts: facts, resuming: FirstRunSaved(page: "brain", outcomes: [:]))
+    check(brain.actions.contains { $0.control == .listen && $0.key == "Command L" }, "Answer by voice gets a key that works")
+    let stopFailed = FirstRun(permissions: perms(), facts: FirstRunFacts(failedShortcuts: ["Option Escape"]))
+    check(stopFailed.shown.first?.contains("Stop still works") == true, "a broken Stop key names the other Stops")
+    let fine = FirstRun(permissions: perms(), resuming: FirstRunSaved(page: "accessibility", outcomes: [:]))
+    check(fine.comeBack == "Press Option Space to come back here." && fine.spoken.contains(fine.comeBack), "the page says how to come back before Settings opens")
+    var allow = fine
+    _ = allow.press(.allow)
+    check(allow.message.contains("Option Space to come back"), "and says it again as it opens")
+}
+
+/// A capture that fails says why, never counts as a miss, and names only controls on the page.
+private func checkFirstRunCaptureReasons() {
+    check(FirstRunCaptureFailure.from("Check your input device") == .noInput, "no input device")
+    check(FirstRunCaptureFailure.from("Could not start the microphone. Check Sound input.") == .couldNotStart, "could not start")
+    check(FirstRunCaptureFailure.from("Offline English unavailable. Check Dictation settings.") == .englishMissing, "offline English")
+    check(FirstRunCaptureFailure.from("Choose Enable voice for microphone access") == .accessOff, "permission")
+    check(FirstRunCaptureFailure.from("Voice access changed. Check Settings.") == .accessOff, "permission changed")
+    check(FirstRunCaptureFailure.from("No speech") == .nothingHeard, "anything else is nothing heard")
+    for failure in [FirstRunCaptureFailure.noInput, .couldNotStart, .englishMissing, .accessOff] {
+        check(!failure.sentence.contains("Enable voice") && plain(failure.sentence), "no control from another screen")
+        var name = FirstRun(permissions: perms(true), resuming: FirstRunSaved(page: "sayName", outcomes: [:]))
+        _ = name.press(.startPractice)
+        _ = name.captureEnded(failure)
+        check(name.name.misses == 0 && name.message.hasPrefix(failure.sentence), "a failed start is not a miss, and says why")
+        check(!name.message.contains("Answer by voice"), "Answer by voice is not on a practice page")
+        var answer = FirstRun(permissions: perms(true), resuming: FirstRunSaved(page: "brain", outcomes: [:]))
+        _ = answer.press(.listen)
+        _ = answer.captureEnded(failure)
+        check(answer.message.contains(failure.sentence) && answer.message.contains("Answer by voice"), "the retry named is on the page")
+        var demo = FirstRun(permissions: perms(true), resuming: FirstRunSaved(page: "stopPractice", outcomes: [:]))
+        _ = demo.press(.startPractice)
+        _ = demo.captureEnded(failure)
+        check(demo.message.contains("still counting") && demo.stop.demoRunning, "the demo goes on and Stop is named")
+    }
+    var heard = FirstRun(permissions: perms(true), resuming: FirstRunSaved(page: "sayName", outcomes: [:]))
+    _ = heard.press(.startPractice)
+    _ = heard.captureEnded()
+    check(heard.name.misses == 1, "silence is still a miss")
+}
+
+/// Stop that closes setup says how to come back, and setup resumes at the same page.
+private func checkFirstRunStopClose() {
+    var run = FirstRun(permissions: perms(), resuming: FirstRunSaved(page: "accessibility", outcomes: [:]))
+    let effects = run.press(.stop)
+    check(effects.first == .haltEverything, "Stop still stops everything")
+    run.closedByStop()
+    check(run.message == "Setup closed. Choose Voice setup in the Proxa menu to continue.", "the way back is said")
+    check(run.page == .accessibility, "the page is kept")
+    run.reopened()
+    check(run.message == run.spoken && run.page == .accessibility, "reopened at the same step, saying the page again")
+    let saved = FirstRun(permissions: perms(), resuming: FirstRunStore.decode(FirstRunStore.encode(run.saved)))
+    check(saved.page == .accessibility, "and after a quit too")
+}
+
+/// Every sequence up to five of grant, deny, close, reopen, timer tick, panel key, Allow and the Allow's answer,
+/// on the voice page. A request to macOS appears only on an Allow press, or on the answer that follows the
+/// person's own Allow with no close, Stop or page change in between.
+private func checkFirstRunNoPromptWithoutAllow() {
+    enum Event: CaseIterable { case grantMicrophone, grantSpeech, deny, close, reopen, tick, panelKey, allow, answered, stop, back, wake }
+    var sequences: [[Event]] = [[]]
+    var frontier: [[Event]] = [[]]
+    for _ in 0..<5 {
+        var grown: [[Event]] = []
+        for sequence in frontier { for event in Event.allCases { grown.append(sequence + [event]) } }
+        sequences += grown
+        frontier = grown
+    }
+    var requests = 0
+    for sequence in sequences {
+        var granted = perms()
+        var run = FirstRun(permissions: granted, resuming: FirstRunSaved(page: "voiceAccess", outcomes: [:]))
+        var allowPending = false
+        for event in sequence {
+            var effects: [FirstRunEffect] = []
+            switch event {
+            case .grantMicrophone:
+                granted = PermissionSnapshot(microphone: true, speech: granted.speech, accessibility: false, screenRecording: false)
+                effects = run.observe(granted)
+            case .grantSpeech:
+                granted = PermissionSnapshot(microphone: granted.microphone, speech: true, accessibility: false, screenRecording: false)
+                effects = run.observe(granted)
+            case .deny, .tick, .panelKey: effects = run.observe(granted)
+            case .close: run.closedByStop(); run.hidden(); allowPending = false
+            case .reopen: run.reopened(); effects = run.observe(granted)
+            case .allow:
+                effects = run.press(.allow)
+                allowPending = effects.contains(.openPrompt(.microphone))
+            case .answered:
+                effects = run.allowAnswered(granted)
+            case .stop: effects = run.press(.stop); allowPending = false
+            case .back: effects = run.press(.back); allowPending = false
+            case .wake:
+                let before = run
+                effects = run.mainKey(byPerson: false)
+                check(effects.isEmpty && run == before, "the wake word changes nothing on setup")
+            }
+            let asks = countPrompts(effects)
+            if asks > 0 {
+                requests += 1
+                check(event == .allow || (event == .answered && allowPending), "a request only on Allow or its own answer")
+                if event == .answered { check(effects.contains(.openPrompt(.speech)) && run.page == .voiceAccess, "the answer asks only for speech, on its page") }
+            }
+            if event == .answered { allowPending = false }
+        }
+    }
+    check(requests > 0, "requests happen where they should")
+    print("First run prompts: \(sequences.count) event sequences, \(requests) requests, each on Allow or its own answer")
+}
+
+// MARK: The always on page, against a pretend system
+
+private struct PretendSystem {
+    var wake: Bool
+    var login: LoginItemState
+    /// macOS registers the login item but waits for approval.
+    var approval: Bool
+    /// Turning the wake switch off does nothing (a broken write), so the page must say it is still on.
+    var stuck: Bool
+    /// On-device recognition is available, so a switched on listener is armed.
+    var onDevice = true
+    var lastSpoken = ""
+
+    var listening: Bool { wake && onDevice }
+    var switches: FirstRunSwitches { FirstRunSwitches(wake: wake, login: login, listening: listening, onDevice: onDevice) }
+
+    /// Does the effects the way FirstRunHost does, in order, reading the switches back where asked.
+    mutating func perform(_ effects: [FirstRunEffect], _ run: inout FirstRun) {
+        var queue = effects
+        while !queue.isEmpty {
+            let effect = queue.removeFirst()
+            switch effect {
+            case .setWake(let on): if !(stuck && !on) { wake = on }
+            case .setLogin(let on): login = on ? (approval ? .requiresApproval : .on) : .off
+            case .readSwitches: queue.insert(contentsOf: run.switchesRead(switches), at: 0)
+            case .speak(let text): lastSpoken = text
+            default: break
+            }
+        }
+    }
+}
+
+/// True when the text says nothing about the switches that the system contradicts.
+private func agrees(_ text: String, _ system: PretendSystem) -> Bool {
+    let lower = text.lowercased()
+    if lower.contains("always listening is on") && !system.listening { return false }
+    if lower.contains("always listening is off") && system.wake { return false }
+    if lower.contains("always listening: on") && !system.listening { return false }
+    if lower.contains("always listening: off") && system.wake { return false }
+    if lower.contains("not listening") && system.listening { return false }
+    let loginOn = system.login.switchIsOn
+    for phrase in ["open at login is off", "open at login: off", "log in is off"] where lower.contains(phrase) && loginOn { return false }
+    for phrase in ["open at login is on", "open at login: on", "log in is on"] where lower.contains(phrase) && system.login != .on { return false }
+    if lower.contains("waiting") && lower.contains("login") && system.login != .requiresApproval { return false }
+    return true
+}
+
+/// Every answer sequence of length up to 4, Back included, from the always on page and from the last page, over
+/// every starting state. After each step the shown and the spoken state equal the system's, and a No or a Skip
+/// leaves the switch it answers off unless the system refused.
+func checkFirstRunAlwaysOn() {
+    let inputs: [FirstRunControl] = [.yes, .no, .skip, .back, .next]
+    var sequences: [[FirstRunControl]] = [[]]
+    var frontier: [[FirstRunControl]] = [[]]
+    for _ in 0..<4 {
+        var grown: [[FirstRunControl]] = []
+        for sequence in frontier { for input in inputs { grown.append(sequence + [input]) } }
+        sequences += grown
+        frontier = grown
+    }
+    check(sequences.count == 1 + 5 + 25 + 125 + 625, "every sequence up to four")
+    var runs = 0
+    for start in ["alwaysOn", "done"] {
+        for wake in [false, true] {
+            for login in [LoginItemState.off, .on, .requiresApproval] {
+                for approval in [false, true] {
+                    for stuck in [false, true] {
+                        for voice in [true, false] {
+                          for onDevice in [true, false] {
+                            for sequence in sequences {
+                                runs += 1
+                                var system = PretendSystem(wake: wake, login: login, approval: approval, stuck: stuck, onDevice: onDevice)
+                                var run = FirstRun(permissions: perms(voice), switches: system.switches,
+                                                   resuming: FirstRunSaved(page: start, outcomes: [:]))
+                                for input in sequence {
+                                    if run.finished { break }
+                                    let step = run.alwaysOn
+                                    let page = run.page
+                                    let wakeBefore = system.wake
+                                    let loginBefore = system.login
+                                    var woken = run
+                                    check(woken.mainKey(byPerson: false).isEmpty && woken == run, "the wake word changes no setting and no page")
+                                    let effects = run.press(input)
+                                    system.perform(effects, &run)
+                                    if page == .alwaysOn && step != .answered && input == .next {
+                                        check(system.wake == wakeBefore && system.login == loginBefore, "next leaves the switches as they are")
+                                    }
+                                    if page == .alwaysOn && step == .login && input == .skip {
+                                        check(system.wake == wakeBefore, "skip on the login question leaves listening as answered")
+                                    }
+                                    if page == .alwaysOn && step != .answered && (input == .no || input == .skip) {
+                                        let answersWake = step == .wake
+                                        if answersWake && !stuck { check(!system.wake, "a no or a skip turns always listening off") }
+                                        let answersLogin = step == .login || input == .skip
+                                        if answersLogin { check(!system.login.switchIsOn, "a no or a skip turns open at login off") }
+                                        if answersWake { check(!run.wakeChosen || system.wake, "the stored wake choice is cleared") }
+                                    }
+                                    if !voice && input == .yes && page == .alwaysOn && step == .wake {
+                                        check(system.wake == wakeBefore, "yes without voice access changes nothing")
+                                    }
+                                    if run.page == .alwaysOn || run.page == .done {
+                                        check(run.status == system.switches.summary, "the shown state is the real state")
+                                    }
+                                    check(agrees(run.message, system), "the shown message agrees with the system")
+                                    check(agrees(system.lastSpoken, system), "the spoken line agrees with the system")
+                                    for line in run.shown where run.page == .alwaysOn {
+                                        if line.hasPrefix("Always listen for Proxa.") {
+                                            check(line.contains("Now " + system.switches.wakeWords + "."), "the shown switch line is real")
+                                        }
+                                    }
+                                }
+                            }
+                          }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    check(runs > 60_000, "the table ran")
+    print("First run always on: \(runs) answer sequences, shown and spoken state equal to the system's")
+    // The defect as reported: yes, then the last page, Back, then Keep it off.
+    var system = PretendSystem(wake: false, login: .off, approval: false, stuck: false)
+    var run = FirstRun(permissions: perms(true), resuming: FirstRunSaved(page: "alwaysOn", outcomes: [:]))
+    for input in [FirstRunControl.yes, .no, .next] { system.perform(run.press(input), &run) }
+    check(run.page == .done && system.wake && run.status.contains("Always listening: on"), "on, and the last page says so")
+    system.perform(run.press(.back), &run)
+    check(run.spoken.contains("Always listening is on now"), "back on the page, it says on")
+    system.perform(run.press(.no), &run)
+    check(!system.wake && !run.wakeChosen && run.message == "Always listening is off.", "Keep it off really turns it off")
+    var skipped = FirstRun(permissions: perms(true), switches: FirstRunSwitches(wake: true, login: .requiresApproval),
+                           resuming: FirstRunSaved(page: "alwaysOn", outcomes: [:]))
+    var other = PretendSystem(wake: true, login: .requiresApproval, approval: true, stuck: false)
+    other.perform(skipped.press(.skip), &skipped)
+    check(!other.wake && other.login == .off && skipped.page == .done, "Skip both turns both off")
+    var once = FirstRun(permissions: perms(true), switches: FirstRunSwitches(wake: true, login: .on), resuming: FirstRunSaved(page: "alwaysOn", outcomes: [:]))
+    var onceSystem = PretendSystem(wake: true, login: .on, approval: false, stuck: false)
+    var spoken: [String] = []
+    var queue = once.press(.skip)
+    while !queue.isEmpty {
+        let effect = queue.removeFirst()
+        switch effect {
+        case .setWake(let on): onceSystem.wake = on
+        case .setLogin(let on): onceSystem.login = on ? .on : .off
+        case .readSwitches: queue.insert(contentsOf: once.switchesRead(onceSystem.switches), at: 0)
+        case .speak(let text): spoken.append(text)
+        default: break
+        }
+    }
+    check(spoken.count == 1 && spoken[0].hasPrefix("Always listening is off.") && spoken[0].contains(once.spoken),
+          "Skip both says one line: what is now true, then the last page")
+    // Next leaves things as they are, and the login Skip skips only login.
+    var keep = FirstRun(permissions: perms(true), switches: FirstRunSwitches(wake: true, login: .on), resuming: FirstRunSaved(page: "alwaysOn", outcomes: [:]))
+    var kept = PretendSystem(wake: true, login: .on, approval: false, stuck: false)
+    kept.perform(keep.press(.next), &keep)
+    kept.perform(keep.press(.next), &keep)
+    check(kept.wake && kept.login == .on && keep.alwaysOn == .answered, "next twice changes nothing")
+    var yesThenSkip = FirstRun(permissions: perms(true), switches: FirstRunSwitches(wake: false, login: .on),
+                               resuming: FirstRunSaved(page: "alwaysOn", outcomes: [:]))
+    var yesSystem = PretendSystem(wake: false, login: .on, approval: false, stuck: false)
+    yesSystem.perform(yesThenSkip.press(.yes), &yesThenSkip)
+    yesSystem.perform(yesThenSkip.press(.skip), &yesThenSkip)
+    check(yesSystem.wake && yesSystem.login == .off && yesThenSkip.page == .done, "yes to listening, then Skip, turns only login off")
+    // A switched on listener that is not armed is never called on.
+    let unarmed = FirstRun(permissions: perms(true), switches: FirstRunSwitches(wake: true, login: .off, listening: false, onDevice: false),
+                           resuming: FirstRunSaved(page: "alwaysOn", outcomes: [:]))
+    check(unarmed.status.contains("not listening") && unarmed.status.contains("on-device"), "no on-device recognition is said")
+    check(!unarmed.spoken.contains("Always listening is on now"), "and it is not claimed to listen")
+    check(skipped.status == "Always listening: off. Open at login: off.", "and the last page says so")
+    var pending = FirstRun(permissions: perms(true), resuming: FirstRunSaved(page: "alwaysOn", outcomes: [:]))
+    var approving = PretendSystem(wake: false, login: .off, approval: true, stuck: false)
+    approving.perform(pending.press(.no), &pending)
+    approving.perform(pending.press(.yes), &pending)
+    check(pending.message.contains("approval") && pending.message.contains("Login Items"), "macOS needs your approval in Login Items, said plainly")
 }

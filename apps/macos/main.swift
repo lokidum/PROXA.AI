@@ -133,6 +133,13 @@ final class Strip: NSPanel {
     private(set) var speechScreen:ScreenBinding?
     var guidePreparation:Task<Void,Never>?
     private(set) var guideOnset:GuideOnset?
+    /// The focus read as a Talk once capture started, for the fixed default commands only (apps/macos/TalkOnceDefault.swift).
+    /// Kept apart from `guideOnset` so no other Talk once path changes.
+    private(set) var talkOnceOnset:GuideOnset?
+    /// False for a capture the always listening wake word started. Such a capture never runs a fixed Talk once step.
+    private(set) var talkOnceByPerson = false
+    /// Renewed by every capture, so a fixed Talk once step ends when a newer capture starts.
+    private(set) var talkOnceCapture = UUID()
     private(set) var speechTargets:PointerDriver.SpeechTargets?
     var observationID: UUID?
     var observationTask: Task<Void,Never>?
@@ -1168,6 +1175,8 @@ final class Strip: NSPanel {
         startedByKey = false
         panel.orderOut(nil)
         rail.orderOut(nil)
+        // SwiftUI does not see this hide, so setup stops reading permissions here too, and resumes when shown.
+        firstRun.panelHidden()
         if notification.name == NSWorkspace.screensDidWakeNotification || notification.name == NSWorkspace.didWakeNotification || notification.name == NSWorkspace.sessionDidBecomeActiveNotification {
             if model.pointerVisible { pointer.show(at:pointerPoint,animated:false) }
             present(.idle)
@@ -1411,9 +1420,10 @@ final class Strip: NSPanel {
         run(text,pid:voiceTarget,fromVoice:true)
     }
 
-    func start(handsFree: Bool = false) {
+    /// `byWake` is true only for the always listening wake word, never for a key, a button or the menu.
+    func start(handsFree: Bool = false, byWake: Bool = false) {
         // On the first run page the main key opens one capture for that page, and nothing else.
-        if island.page == .welcome { firstRun.mainKey(held: !handsFree); return }
+        if island.page == .welcome { firstRun.mainKey(held: !handsFree, byPerson: !byWake); return }
         // The Record view's listener holds the microphone. Refused, so two engines never share the input and one
         // utterance never reaches two handlers. Its own Stop or Stop listening ends it.
         if meetingRecords.listening {
@@ -1457,6 +1467,8 @@ final class Strip: NSPanel {
         }
         #endif
         startedByKey = !handsFree
+        talkOnceByPerson = !byWake
+        talkOnceCapture = UUID()
         capturedAt = ProcessInfo.processInfo.systemUptime
         editorSession.clearCapture()
         onset = SpeechOnset()
@@ -1470,9 +1482,11 @@ final class Strip: NSPanel {
         spokenChapterID = nil
         voiceTarget = front
         speechWindowID = nil
+        talkOnceOnset = nil
         if !model.practice && !model.continuous {
             speechOrigin = appWorkspace.active
             captureSpeechScreen()
+            talkOnceOnset = speechOrigin.flatMap { GuideOnset.capture($0,deadline:.now.advanced(by:.milliseconds(16))) }
             desktop.capture(voiceTarget)
         } else { desktop.cancel() }
         model.heard = ""
@@ -1508,6 +1522,22 @@ final class Strip: NSPanel {
     func run(_ text:String,pid:pid_t,fromVoice:Bool = false) {
         if Command.parse(text) == .stop { stop(); return }
         guard !model.guided, !island.exclusive, island.numbersID == nil, island.phase != .approval else { return }
+        // Talk once and the command bar: "Proxa," is removed. Spoken, a fixed default command ("zoom in", "minimise
+        // window", "scroll to top") runs through the Drive steps and cards before the older grammar is tried
+        // (core/TalkOnceRoute.swift). Typed text keeps the older grammar. Drive routes its own speech and never reaches this.
+        if !model.continuous {
+            let bundle = pid == front ? NSRunningApplication(processIdentifier:pid)?.bundleIdentifier : nil
+            let appMatch = LiveCaptions.requested(text) || LessonLibrary.wantsFile(text)
+            let route = TalkOnceRoute.decide(text,spoken:fromVoice,pageReading:ExperimentalFlags.effective(PageText.key),
+                                             byPerson:talkOnceByPerson,bundle:bundle,olderAppMatch:appMatch)
+            switch route {
+            case .stop: stop(); return
+            case .fixed(let command) where fromVoice && talkOnceByPerson:
+                runTalkOnceDefault(command,heard:text,pid:pid); return
+            case .fixed(let command), .older(let command):
+                if command != text { run(command,pid:pid,fromVoice:fromVoice); return }
+            }
+        }
         pointLesson.cancel()
         if !model.practice, PointQuestion.matches(text) {
             let position = fromVoice ? speechPoint : gazePoint()

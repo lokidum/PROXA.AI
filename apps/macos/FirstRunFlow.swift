@@ -4,8 +4,11 @@ import Carbon
 import SwiftUI
 
 /// Runs the first run. Every decision is in `FirstRun` (core). This class reads permissions with status calls that
-/// never prompt, does what the effects say, keeps the place on disk, and owns the two timers (the idle repeat and
-/// the Stop demo). It opens the microphone only when `FirstRun` says `openCapture`, which only a visible control
+/// never prompt, does what the effects say, keeps the place on disk, and owns the timers (the idle repeat, the Stop
+/// demo, and a light permission reading about once a second while a permission page shows). Proxa is a menu bar
+/// app with a panel that does not activate it, so answering a macOS prompt or coming back from System Settings
+/// does not make it active: the page reads again when the panel becomes key, when a request finishes, on that
+/// timer, and before every press. It opens the microphone only when `FirstRun` says `openCapture`, which only a visible control
 /// or the main key can cause, and never in a check or smoke launch.
 @MainActor final class FirstRunHost: ObservableObject {
     @Published private(set) var run: FirstRun
@@ -28,6 +31,14 @@ import SwiftUI
     private var holding = false
     private var keepPage = false
     private var observers: [NSObjectProtocol] = []
+    private var visibilityObserver: NSObjectProtocol?
+    private var permissionTimer: Timer?
+    /// The Space press that started a one switch scan. Its repeats and release are kept, never a choice.
+    private var spaceStartedScan = false
+    /// Setup is in front because the person brought it there (it opened at launch or from the menu, or they
+    /// pressed the main key or a control), not because of the always listening wake word. Bare Space starts a
+    /// scan only then.
+    private var inFrontByPerson = false
 
     static let seenKey = "proxa.voiceSetup.seen"
 
@@ -35,7 +46,9 @@ import SwiftUI
         self.defaults = defaults
         self.checkMode = checkMode
         let saved = FirstRunStore.decode(defaults.string(forKey: FirstRunStore.stateKey))
-        run = FirstRun(permissions: PermissionWatch.sample(analyzer: false), facts: FirstRunFacts(speechOn: Self.speechOn(defaults)), resuming: saved)
+        run = FirstRun(permissions: PermissionWatch.sample(analyzer: false),
+                       facts: FirstRunFacts(speechOn: Self.speechOn(defaults), visionOn: defaults.bool(forKey: PermissionChange.visionKey)),
+                       resuming: saved)
     }
 
     static func speechOn(_ defaults: UserDefaults = .standard) -> Bool {
@@ -50,24 +63,73 @@ import SwiftUI
     /// The page is on screen. Reads the permissions fresh, resumes where the person left off and starts the idle watch.
     func appear() {
         holding = true
+        inFrontByPerson = true
+        run.reopened()
         refreshPermissions()
+        _ = run.switchesRead(readSwitches())
         if run.finished { restart() }
         lastInput = Date()
         startIdle()
+        if visibilityObserver == nil, let panel = owner?.panel {
+            // The panel can be hidden without SwiftUI noticing (screen lock, sleep). Reading follows what is shown.
+            visibilityObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                                                                        object: panel, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.followVisibility() }
+            }
+        }
+        resumeReading()
+        announce(run.message)
+        objectWillChange.send()
+    }
+
+    func disappear() {
+        holding = false
+        inFrontByPerson = false
+        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
+        visibilityObserver = nil
+        pauseReading()
+        idle?.invalidate(); idle = nil
+        endScan()
+        halt(silently: true)
+    }
+
+    /// True while the setup panel is really on screen.
+    private var panelShowing: Bool { owner?.panel.isVisible ?? false }
+
+    /// The panel was hidden by the screen lock or sleep, which SwiftUI does not report. Called from `App` there.
+    func panelHidden() {
+        pauseReading()
+    }
+
+    private func followVisibility() {
+        if holding && panelShowing { resumeReading() } else { pauseReading() }
+    }
+
+    /// The observers and the timer, only while setup holds the page and the panel shows.
+    private func resumeReading() {
+        guard holding, panelShowing else { return }
         if observers.isEmpty {
             let centre = NotificationCenter.default
             observers.append(centre.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refreshPermissions() }
             })
+            // The panel does not activate Proxa, so coming back to it is seen only as the panel becoming key.
+            observers.append(centre.addObserver(forName: NSWindow.didBecomeKeyNotification, object: owner?.panel, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshPermissions() }
+            })
         }
-        announce(run.message)
+        updatePermissionTimer()
+        refreshPermissions()
     }
 
-    func disappear() {
-        holding = false
-        idle?.invalidate(); idle = nil
-        endScan()
-        halt(silently: true)
+    /// Nothing keeps reading, or can follow up an Allow, while setup is not on screen.
+    private func pauseReading() {
+        run.hidden()
+        let centre = NotificationCenter.default
+        for observer in observers { centre.removeObserver(observer) }
+        observers.removeAll()
+        permissionTimer?.invalidate()
+        permissionTimer = nil
     }
 
     /// "Start again", from Settings. Nothing is changed in the system: the person walks the pages again.
@@ -78,9 +140,62 @@ import SwiftUI
         refreshPermissions()
     }
 
+    /// Read only: status calls that never show a prompt. Changes only what the page shows, unless the person's
+    /// own Allow on the voice page is waiting for the speech prompt that follows the microphone.
     func refreshPermissions() {
+        guard holding, panelShowing, !checkMode else { return }
         let analyzer = owner?.model.usesAnalyzer ?? false
-        perform(run.observe(PermissionWatch.sample(analyzer: analyzer)))
+        let now = PermissionWatch.sample(analyzer: analyzer)
+        let facts = currentFacts()
+        guard now != run.permissions || facts != run.facts else { return }
+        run.update(facts: facts)
+        perform(run.observe(now))
+    }
+
+    /// The answer to the person's own Allow. Only here, and only while setup still shows that page, may the
+    /// speech request follow (core decides). The timer and the observers never ask for anything.
+    private func allowAnswered() {
+        guard holding, panelShowing, !checkMode else { return }
+        let analyzer = owner?.model.usesAnalyzer ?? false
+        run.update(facts: currentFacts())
+        perform(run.allowAnswered(PermissionWatch.sample(analyzer: analyzer)))
+    }
+
+    /// The facts the pages state, read now: the vision switch, the shortcuts that failed, and speech.
+    private func currentFacts() -> FirstRunFacts {
+        var failed: [String] = []
+        let ids = owner?.model.failed ?? []
+        if ids.contains(1) { failed.append(FirstRun.mainKeyName) }
+        if ids.contains(2) { failed.append(FirstRun.stopKeyName) }
+        return FirstRunFacts(localModels: run.facts.localModels, speechOn: Self.speechOn(defaults),
+                             visionOn: defaults.bool(forKey: PermissionChange.visionKey), failedShortcuts: failed)
+    }
+
+    /// The always listening switch and the login item, as stored and as macOS reports them. Reads only.
+    private func readSwitches() -> FirstRunSwitches {
+        let wake = ExperimentalFlags.effective(WakeListener.key, defaults)
+        if checkMode { return FirstRunSwitches(wake: wake, login: .off, listening: false, onDevice: true) }
+        // "On" only while the listener is armed, and the reason when on-device recognition is missing.
+        let armed = owner?.wakeListener.armed ?? false
+        return FirstRunSwitches(wake: wake, login: LoginItem().state, listening: armed,
+                                onDevice: SpeechWakeRecogniser.onDeviceAvailable)
+    }
+
+    /// About once a second, and only while a permission page is on screen.
+    private func updatePermissionTimer() {
+        let wanted = holding && panelShowing && !checkMode && !run.finished && run.page.permission != nil
+        guard wanted else {
+            permissionTimer?.invalidate()
+            permissionTimer = nil
+            return
+        }
+        guard permissionTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshPermissions() }
+        }
+        timer.tolerance = TimerPolicy.tolerance(forInterval: 1)
+        RunLoop.main.add(timer, forMode: .common)
+        permissionTimer = timer
     }
 
     // MARK: Input
@@ -88,16 +203,28 @@ import SwiftUI
     func press(_ id: String) {
         guard let control = FirstRunControl(rawValue: id) else { return }
         lastInput = Date()
+        inFrontByPerson = true
         if control == .stop { pendingStart = ProcessInfo.processInfo.systemUptime }
+        // A fresh reading first, so Allow never acts on a stale "off".
+        if control != .stop { refreshPermissions() }
         perform(run.press(control))
     }
 
     /// The main key (Option Space) on this page. Down opens one capture, up closes it, as everywhere else.
-    func mainKey(held: Bool) {
+    /// `byPerson` is false for the always listening wake word, which never brings setup forward or makes it key.
+    func mainKey(held: Bool, byPerson: Bool = true) {
+        // The wake word never answers setup: no capture, practice, page move or setting (core holds the rule too).
+        guard byPerson else { perform(run.mainKey(byPerson: false)); return }
         lastInput = Date()
+        // The person's main key always brings setup back in front, for example from System Settings.
+        if byPerson {
+            inFrontByPerson = true
+            if !checkMode, let panel = owner?.panel { panel.makeKeyAndOrderFront(nil) }
+        }
         if !checkMode { owner?.startedByKey = held }
+        refreshPermissions()
         heldKey = held
-        perform(run.mainKey())
+        perform(run.mainKey(byPerson: true))
     }
 
     private var heldKey = false
@@ -112,16 +239,18 @@ import SwiftUI
         perform(run.hear(text))
     }
 
+    /// The capture closed or could not start. The page says the real reason, in its own words, and names only
+    /// controls that are on the page. The capture's own line, which names controls from other screens, is not shown.
     private func captureFailed(_ reason: String) {
         capture = nil
         owner?.startedByKey = false
-        perform(run.captureEnded())
-        if !reason.isEmpty { owner?.reportCaptureStatus(reason) }
+        perform(run.captureEnded(FirstRunCaptureFailure.from(reason)))
     }
 
     // MARK: Effects
 
-    private func perform(_ effects: [FirstRunEffect]) {
+    /// `rebuild` is false for a demo tick, so a running scan keeps moving towards the Stop row.
+    private func perform(_ effects: [FirstRunEffect], rebuild: Bool = true) {
         for effect in effects {
             switch effect {
             case .speak(let text): say(text)
@@ -133,12 +262,14 @@ import SwiftUI
             case .haltEverything: halt(silently: false)
             case .setWake(let on): setWake(on)
             case .setLogin(let on): setLogin(on)
+            case .readSwitches: perform(run.switchesRead(readSwitches()))
             case .save: save()
             case .close(let exit): close(exit)
             }
         }
         announce(run.message)
-        if scan != nil { rebuildScan() }
+        if rebuild, scan != nil { rebuildScan() }
+        updatePermissionTimer()
         objectWillChange.send()
     }
 
@@ -147,20 +278,25 @@ import SwiftUI
         owner.speech.start(text, progress: { _ in }, finished: {})
     }
 
-    private func announce(_ message: String) {
+    private func announce(_ message: String, high: Bool = false) {
         guard !message.isEmpty, message != lastAnnounced, let panel = owner?.panel, !checkMode else { return }
         lastAnnounced = message
-        NSAccessibility.post(element: panel, notification: .announcementRequested,
-                             userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        // A closed panel cannot speak, so the app itself carries the line once setup has gone.
+        let element: Any = panel.isVisible ? panel as Any : NSApp as Any
+        let level = high ? NSAccessibilityPriorityLevel.high : NSAccessibilityPriorityLevel.medium
+        NSAccessibility.post(element: element, notification: .announcementRequested,
+                             userInfo: [.announcement: message, .priority: level.rawValue])
     }
 
     /// Only ever opens the system's own prompt, or the Settings pane when macOS will not ask again. The grant is the
     /// person's own action there, and is seen only by reading the permission again.
     private func prompt(_ kind: PermissionKind) {
         guard let owner, !checkMode else { return }
+        // Read again as soon as macOS has the answer, without waiting for the timer.
+        let answered: @MainActor () -> Void = { [weak self] in self?.allowAnswered() }
         switch kind {
-        case .microphone: owner.voice.enable(micOnly: true)
-        case .speech: owner.voice.enable(speechOnly: true)
+        case .microphone: owner.voice.enable(micOnly: true, answered: answered)
+        case .speech: owner.voice.enable(speechOnly: true, answered: answered)
         case .accessibility: owner.access()
         case .screenRecording:
             if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
@@ -176,17 +312,14 @@ import SwiftUI
         // The same switch Settings shows. Turning it on needs no confirmation sheet because it does not let Proxa act.
         guard !checkMode else { return }
         ExperimentalFlags.set(WakeListener.key, on, defaults)
+        // Bring the listener in line now, so the read back says whether it is really listening.
+        owner?.syncWake()
     }
 
+    /// The page then reads the item back (`readSwitches`) and says what macOS did, including approval in Login Items.
     private func setLogin(_ on: Bool) {
         guard !checkMode else { return }
-        let login = LoginItem()
-        do {
-            let state = try login.set(on)
-            owner?.reportCaptureStatus(LoginOffer.note(after: state))
-        } catch {
-            owner?.reportCaptureStatus(LoginOffer.note(after: login.state))
-        }
+        _ = try? LoginItem().set(on)
     }
 
     private func save() {
@@ -247,7 +380,7 @@ import SwiftUI
     }
 
     private func tickDemo() {
-        perform(run.demoTick())
+        perform(run.demoTick(), rebuild: false)
     }
 
     /// The real Stop path. Everything the first run owns closes first, then `App.stop()` runs exactly as the toolbar
@@ -293,6 +426,13 @@ import SwiftUI
         guard holding, let start = stopStart else { return }
         stopStart = nil
         if keepPage { owner?.present(.idle, page: .welcome) }
+        if !keepPage {
+            // Stop closed setup. Say how to come back, and keep the place for the Proxa menu.
+            run.closedByStop()
+            save()
+            owner?.reportCaptureStatus(FirstRun.closedByStopLine)
+            announce(FirstRun.closedByStopLine, high: true)
+        }
         keepPage = false
         if run.stop.phase == .stopping {
             let millis = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
@@ -370,13 +510,28 @@ import SwiftUI
         press(control.rawValue)
     }
 
-    /// Called first by `App.handleSwitch`. Space belongs to the scan only while a scan runs on this page, so a
-    /// keyboard user's Space on a focused button is never taken.
+    /// Called first by `App.handleSwitch`. While a scan runs, Space chooses the highlighted row. With no scan, a bare
+    /// Space starts one, but only while no control has keyboard focus (Full Keyboard Access off, and no text or
+    /// control first responder), so a keyboard user's Space on a focused button is never taken.
     func handleSwitch(_ event: NSEvent) -> Bool {
         guard event.keyCode == kVK_Space, event.type == .keyDown || event.type == .keyUp else { return false }
         let bare = event.modifierFlags.intersection([.command, .option, .control, .shift, .function]).isEmpty
         let panel = owner?.panel
-        let eligible = scan != nil && bare && event.window === panel && panel?.isKeyWindow == true && panel?.isVisible == true
+        let inFront = bare && event.window === panel && panel?.isKeyWindow == true && panel?.isVisible == true
+        if spaceStartedScan {
+            if event.type == .keyUp { spaceStartedScan = false }
+            if event.type == .keyUp || event.isARepeat { return true }
+            spaceStartedScan = false
+        }
+        if scan == nil {
+            guard event.type == .keyDown, !event.isARepeat, inFront, inFrontByPerson, let panel, Self.noControlFocused(panel) else { return false }
+            spaceStartedScan = true
+            lastInput = Date()
+            rebuildScan()
+            objectWillChange.send()
+            return true
+        }
+        let eligible = inFront
         switch switchKey.handle(down: event.type == .keyDown, repeating: event.isARepeat, eligible: eligible) {
         case .pass: return false
         case .consume: return true
@@ -385,6 +540,15 @@ import SwiftUI
             chooseScanRow()
             return true
         }
+    }
+
+    /// True when Space would not press anything: Full Keyboard Access is off and no text field or control is first
+    /// responder. With Full Keyboard Access on, a SwiftUI button may hold focus, so Space is left to it and the
+    /// "Use one switch" button starts the scan instead.
+    static func noControlFocused(_ panel: NSWindow) -> Bool {
+        guard !NSApp.isFullKeyboardAccessEnabled else { return false }
+        let responder = panel.firstResponder
+        return !(responder is NSText) && !(responder is NSControl)
     }
 
     // MARK: What the view draws

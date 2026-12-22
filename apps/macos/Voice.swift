@@ -146,10 +146,13 @@ final class Voice {
     var audioSample: (Double,TimeInterval) -> Void = { _,_ in }
     var level: (Double) -> Void = { _ in }
 
-    func enable(speechOnly: Bool = false, micOnly: Bool = false) {
+    /// `answered` runs once the request has finished, whatever the answer, so a page waiting on it can read the
+    /// permissions again at once. It is a reading only: it never asks for anything.
+    func enable(speechOnly: Bool = false, micOnly: Bool = false, answered: (@MainActor () -> Void)? = nil) {
         guard !active else { return }
         permission?.cancel()
         permission = Task { [weak self] in
+            defer { answered?() }
             guard let self, !Task.isCancelled else { return }
             if !speechOnly {
                 switch AVCaptureDevice.authorizationStatus(for:.audio) {

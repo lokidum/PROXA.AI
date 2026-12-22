@@ -1,8 +1,10 @@
 import AppKit
 
 extension Island.Page {
+    /// Setup opens on a first launch even when a global shortcut failed: it explains the permissions and names the
+    /// shortcut that failed, with the ways that still work. After setup, a failed shortcut opens the console.
     static func launch(shortcutsAvailable: Bool, compact: Bool, setupSeen: Bool) -> Self {
-        guard shortcutsAvailable else { return .console }
+        guard shortcutsAvailable else { return setupSeen ? .console : .welcome }
         if compact { return .compact }
         return setupSeen ? .drive : .welcome
     }
@@ -19,7 +21,7 @@ extension Island.Page {
 
     private var setupAvailable: Bool {
         island.phase == .idle && !island.exclusive && island.imageImport == nil &&
-        island.numbersID == nil && model.failed.isEmpty && !model.active &&
+        island.numbersID == nil && !model.active &&
         !model.guided && !model.checking && !model.continuous && !voice.active &&
         !model.recovered && model.input.isEmpty && subtitles.phase == .off &&
         !pointerDriver.active && !tutor.library.busy && !tutor.speaking && !tutor.reading && !tutor.thinking
@@ -58,9 +60,13 @@ extension Island.Page {
         let probing = model.probing
         let practice = model.practice
         let failed = model.failed
+        let available = setupAvailable
         model.failed = [2]
         defaults.set(true, forKey: "proxa.compact")
-        precondition(launchPage(defaults: defaults) == .console)
+        // A failed shortcut no longer hides setup: before setup it opens, after setup the console says what failed.
+        precondition(launchPage(defaults: defaults) == .welcome)
+        precondition(Island.Page.launch(shortcutsAvailable: false, compact: true, setupSeen: true) == .console)
+        precondition(setupAvailable == available, "Voice setup stays in the menu with a failed shortcut")
         model.failed = []
         precondition(launchPage(defaults: defaults) == .compact)
         defaults.set(false, forKey: "proxa.compact")

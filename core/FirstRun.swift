@@ -53,10 +53,11 @@ enum FirstRunControl: String, CaseIterable, Equatable {
         }
     }
 
-    /// The spoken answers. Exactly ten words, each one whole utterance, with or without "Proxa" first.
+    /// The spoken answers. Exactly eleven words, each one whole utterance, with or without "Proxa" first.
+    /// "finish" is here because the last page asks for it.
     static let spokenWords: [(words: String, control: FirstRunControl)] = [
         ("next", .next), ("continue", .next), ("back", .back), ("skip", .skip), ("repeat", .repeatPage),
-        ("yes", .yes), ("no", .no), ("allow", .allow), ("not now", .notNow), ("stop", .stop)
+        ("yes", .yes), ("no", .no), ("allow", .allow), ("not now", .notNow), ("stop", .stop), ("finish", .finish)
     ]
 
     static func spoken(_ text: String) -> FirstRunControl? {
@@ -90,9 +91,14 @@ struct FirstRunAction: Equatable {
     let hint: String
     /// The one Return activates. Never a choice that turns something on.
     let primary: Bool
+    /// A key in place of the usual one, used when a global shortcut could not be registered.
+    var keyOverride: String? = nil
 
     /// The keyboard equivalent, as words. Return is the primary action. Option Escape is Stop and is never reused.
-    var key: String { control == .stop ? "Option Escape" : (primary ? "Return" : control.keyHint) }
+    var key: String {
+        if let keyOverride { return keyOverride }
+        return control == .stop ? "Option Escape" : (primary ? "Return" : control.keyHint)
+    }
 }
 
 /// What the person can still be waiting on while a capture is open. A capture is one utterance and is only
@@ -113,6 +119,8 @@ enum FirstRunEffect: Equatable {
     case haltEverything
     case setWake(Bool)
     case setLogin(Bool)
+    /// Read the always listening switch and the login item back from the system, then call `switchesRead`.
+    case readSwitches
     case save
     case close(FirstRunExit)
 }
@@ -128,15 +136,91 @@ struct FirstRunSaved: Equatable, Codable {
     var outcomes: [String: String]
 }
 
-/// Facts the brain page states. Nothing here is looked up by the first run.
+/// Facts the pages state. Nothing here is looked up by the first run.
 struct FirstRunFacts: Equatable {
     /// Installed local model names, or nil when nobody pressed "Check for local Ollama" (Proxa never looks by itself).
     var localModels: [String]?
     /// Whether Proxa reads aloud, so the Stop demo speaks its count.
     var speechOn = false
-    init(localModels: [String]? = nil, speechOn: Bool = false) {
+    /// The Settings switch "Read creative app controls visually" (`proxa.learning.vision`). Screen Recording is
+    /// only needed while it is on.
+    var visionOn = false
+    /// The global shortcuts macOS would not register, by name ("Option Space", "Option Escape").
+    var failedShortcuts: [String] = []
+
+    init(localModels: [String]? = nil, speechOn: Bool = false, visionOn: Bool = false, failedShortcuts: [String] = []) {
         self.localModels = localModels
         self.speechOn = speechOn
+        self.visionOn = visionOn
+        self.failedShortcuts = failedShortcuts
+    }
+
+    var mainKeyWorks: Bool { !failedShortcuts.contains(FirstRun.mainKeyName) }
+    var stopKeyWorks: Bool { !failedShortcuts.contains(FirstRun.stopKeyName) }
+}
+
+/// The two switches the always on page asks about, as the system reports them after any change. The page states
+/// these, never what was last chosen.
+struct FirstRunSwitches: Equatable {
+    /// The stored switch. A no turns this off whenever it is on, whether or not the listener is armed.
+    var wake: Bool
+    var login: LoginItemState
+    /// Whether the listener is armed and listening now. Only this is said as "on".
+    var listening: Bool
+    /// Whether this Mac can recognise speech on device, which the listener needs.
+    var onDevice: Bool
+
+    init(wake: Bool = false, login: LoginItemState = .off, listening: Bool? = nil, onDevice: Bool = true) {
+        self.wake = wake
+        self.login = login
+        self.listening = wake && (listening ?? onDevice)
+        self.onDevice = onDevice
+    }
+
+    /// Off, on, or switched on but not listening, with the reason when it is known.
+    var wakeWords: String {
+        if !wake { return "off" }
+        if listening { return "on" }
+        if !onDevice { return "switched on, but not listening, because on-device speech recognition is not available on this Mac" }
+        return "switched on, but not listening yet"
+    }
+
+    var loginWords: String {
+        switch login {
+        case .on: return "on"
+        case .requiresApproval: return "waiting, because macOS needs your approval in Login Items"
+        case .off, .notFound: return "off"
+        }
+    }
+
+    /// "Always listening: off. Open at login: off." The same words on the always on page and the last page.
+    var summary: String { "Always listening: \(wakeWords). Open at login: \(loginWords)." }
+}
+
+/// Why a capture on a setup page ended with nothing usable. Read from the capture's own report line, so the page
+/// says the real reason instead of "I did not hear an answer".
+enum FirstRunCaptureFailure: Equatable {
+    case nothingHeard, noInput, englishMissing, accessOff, couldNotStart
+
+    /// The capture's report line, as `Voice` writes it. Anything unknown is treated as nothing heard.
+    static func from(_ report: String) -> FirstRunCaptureFailure {
+        let line = report.lowercased()
+        if line.contains("input device") { return .noInput }
+        if line.contains("could not start the microphone") { return .couldNotStart }
+        if line.contains("offline english") { return .englishMissing }
+        for phrase in ["microphone access", "speech access", "microphone blocked", "speech blocked", "voice access changed", "restricted"]
+            where line.contains(phrase) { return .accessOff }
+        return .nothingHeard
+    }
+
+    var sentence: String {
+        switch self {
+        case .nothingHeard: return "Nothing was heard."
+        case .noInput: return "No microphone was found. Check Sound input in System Settings, then try again."
+        case .couldNotStart: return "The microphone could not start. Check Sound input in System Settings, then try again."
+        case .englishMissing: return "Offline English speech is not ready on this Mac. Turn on Dictation in System Settings, under Keyboard, so English downloads, then try again."
+        case .accessOff: return "Microphone or speech access is off. Step 2 of setup asks for it again."
+        }
     }
 }
 
@@ -147,33 +231,55 @@ struct FirstRunFacts: Equatable {
 /// - A permission page completes only when the live reading says granted, or the person declines. No spoken
 ///   word, text on screen or timeout counts as a grant, and declining is recorded as declining.
 /// - A spoken word on a permission page can only open the system prompt (after "allow"). The grant is the
-///   person's own action in the system dialog.
+///   person's own action in the system dialog. A reading never prompts: the one follow up is the speech prompt,
+///   from the answer to the person's own Allow on the voice page while that page shows.
 /// - A timeout repeats the page once and then waits in silence. It never advances and never grants.
 /// - Practice starts only from a visible control or the main key. Spoken words never start a microphone.
+/// - The always on page states the switches as the system reports them, and "on" only while the listener is
+///   armed. No, Skip and Keep it off turn a switch off when it is on. Next leaves it as it is.
 /// - Nothing here can reach a Drive command. The only effects are the ones listed above.
 struct FirstRun: Equatable {
     enum AlwaysOnStep: Equatable { case wake, login, answered }
+    /// What the always on page last asked the system to do, so the read back can be said truthfully.
+    enum SwitchAnswer: Equatable { case wake(Bool), login(Bool), skipBoth }
+
+    static let mainKeyName = "Option Space"
+    static let stopKeyName = "Option Escape"
+    /// The Settings switch that needs Screen Recording, by its label.
+    static let visionSetting = "Read creative app controls visually"
+    /// What the status line and announcement say when Stop closes setup.
+    static let closedByStopLine = "Setup closed. Choose Voice setup in the Proxa menu to continue."
 
     private(set) var page: FirstRunPage = .welcome
     private(set) var outcomes: [FirstRunPage: FirstRunOutcome] = [:]
     private(set) var permissions: PermissionSnapshot
     private(set) var facts: FirstRunFacts
+    private(set) var switches: FirstRunSwitches
     private(set) var message = ""
     private(set) var name = NamePractice()
     private(set) var stop = StopPractice()
     private(set) var capture: FirstRunCapture?
     private(set) var alwaysOn = AlwaysOnStep.wake
+    /// Chosen on in this run and not undone since. The page never shows these: it shows `switches`.
     private(set) var wakeChosen = false
     private(set) var loginChosen = false
     private(set) var exit: FirstRunExit?
     private var idleRepeats = 0
+    /// The person's own Allow opened the microphone window on the voice page, and its answer has not come back
+    /// yet. Only that answer (`allowAnswered`) may then ask macOS about speech. Cleared on any close or Stop.
+    private(set) var askedVoice = false
+    private var pendingAnswer: SwitchAnswer?
 
     var finished: Bool { exit != nil }
     var voiceReady: Bool { permissions.microphone && permissions.speech }
+    /// Screen Recording is needed only while the vision switch is on.
+    var screenNeeded: Bool { facts.visionOn }
 
-    init(permissions: PermissionSnapshot, facts: FirstRunFacts = FirstRunFacts(), resuming saved: FirstRunSaved? = nil) {
+    init(permissions: PermissionSnapshot, facts: FirstRunFacts = FirstRunFacts(), switches: FirstRunSwitches = FirstRunSwitches(),
+         resuming saved: FirstRunSaved? = nil) {
         self.permissions = permissions
         self.facts = facts
+        self.switches = switches
         if let saved, let resumed = FirstRunPage(rawValue: saved.page) { page = resumed }
         if let saved {
             for (key, value) in saved.outcomes {
@@ -189,57 +295,113 @@ struct FirstRun: Equatable {
         return FirstRunSaved(page: page.rawValue, outcomes: map)
     }
 
+    // MARK: Wording that depends on what works
+
+    /// "Press Return, or say next" while Proxa can hear, "Press Return" while it cannot.
+    private func returnOr(_ word: String) -> String {
+        voiceReady ? "Press Return, or say \(word)," : "Press Return"
+    }
+
+    /// "say not now" while Proxa can hear, "choose Not now" while it cannot.
+    private func sayOr(_ word: String, _ title: String) -> String {
+        voiceReady ? "say \(word)" : "choose \(title)"
+    }
+
+    /// How to bring setup back after System Settings opens.
+    var comeBack: String {
+        facts.mainKeyWorks ? "Press \(Self.mainKeyName) to come back here." : "Choose Voice setup in the Proxa menu to come back here."
+    }
+
+    /// Plain lines about any global shortcut that could not be registered, and what still works instead.
+    var shortcutNotes: [String] {
+        var lines: [String] = []
+        if !facts.mainKeyWorks {
+            lines.append("\(Self.mainKeyName) could not be set up, so it does nothing. Another app may use it. Use the buttons on this page, Return, Space for one switch scanning, or Answer by voice.")
+        }
+        if !facts.stopKeyWorks {
+            lines.append("\(Self.stopKeyName) could not be set up outside Proxa. Stop still works: the Stop button, the word Stop, or your switch.")
+        }
+        return lines
+    }
+
     // MARK: What each page says
 
     /// What is spoken when the page opens and when it is repeated.
     var spoken: String {
         switch page {
         case .welcome:
-            return "Welcome to Proxa. This takes a few minutes, and you can do all of it by voice, keyboard or one switch. Your microphone is off until you start it. Say next to begin, or skip to leave setup. Stop always works."
+            return "Welcome to Proxa. This takes a few minutes, and you can do all of it by voice, keyboard or one switch. Your microphone is off until you start it. \(returnOr("next")) to begin, or \(sayOr("skip", "Skip setup")) to leave setup. Press Space to scan with one switch. Stop always works."
         case .voiceAccess:
-            return voiceReady ? "Microphone and speech recognition are allowed. Say next." :
-                "Proxa needs the microphone and speech recognition to hear you. Say allow and macOS will ask you. You answer in its own window. Or say not now to go on without voice."
+            if voiceReady { return "Microphone and speech recognition are allowed. \(returnOr("next")) to go on." }
+            return "Proxa needs the microphone and speech recognition to hear you. Press Return and macOS asks you in its own window. Proxa notices your answer, or choose Check again. Or choose Not now to go on without voice."
         case .accessibility:
-            return permissions.accessibility ? "Desktop control is allowed. Say next." :
-                "Optional. Accessibility lets Proxa press controls in other apps. Say allow and macOS will take you to System Settings, where you choose. Or say not now."
+            if permissions.accessibility { return "Desktop control is allowed. \(returnOr("next")) to go on." }
+            return "Optional. Accessibility lets Proxa press controls in other apps. \(returnOr("allow")) and macOS opens System Settings, where you choose. \(comeBack) Proxa notices the change, or choose Check again. Or \(sayOr("not now", "Not now"))."
         case .screenRecording:
-            return permissions.screenRecording ? "Screen reading is allowed. Say next." :
-                "Optional. Screen Recording lets Proxa read controls that apps do not name. Say allow and macOS will ask you. Or say not now."
+            if permissions.screenRecording { return "Screen reading is allowed. \(returnOr("next")) to go on." }
+            if !screenNeeded {
+                return "Screen Recording is not needed now. Proxa uses it only when \(Self.visionSetting) is on in Settings. \(returnOr("next")) to go on."
+            }
+            return "Optional. Screen Recording lets Proxa read controls that apps do not name, because \(Self.visionSetting) is on. \(returnOr("allow")) and macOS asks you. Proxa notices your answer, or choose Check again. Or \(sayOr("not now", "Not now"))."
         case .sayName:
             return voiceReady ? "Practise the name. Choose Start practice, then say Proxa. Do this three times. Say skip to leave it for now." :
-                "Name practice needs the microphone and speech recognition. Say back to allow them, or say skip."
+                "Name practice needs the microphone and speech recognition. Choose Back to allow them, or choose Skip practice."
         case .stopPractice:
             return voiceReady ? "Practise Stop. Choose Start practice. A slow count begins. Say Stop, press Option Escape or use your switch. Do it twice. Stop always works, even in the middle of a sentence." :
-                "Stop practice needs the microphone and speech recognition to practise by voice. Say back to allow them, or say skip. Option Escape and your switch always stop Proxa."
+                "Stop practice needs the microphone and speech recognition to practise by voice. Choose Back to allow them, or choose Skip practice. Option Escape and your switch always stop Proxa."
         case .brain:
-            return "Here is what thinks for Proxa. Everything runs on this Mac. The cloud is optional and off. Say next."
+            return "Here is what thinks for Proxa. Everything runs on this Mac. The cloud is optional and off. \(returnOr("next")) to go on."
         case .alwaysOn:
             switch alwaysOn {
-            case .wake: return "Optional. Always listening is off. Do you want Proxa to listen for its name all day? Say yes or no. No is the default."
-            case .login: return "Optional. Open Proxa when you log in is off. Do you want it on? Say yes or no. No is the default."
-            case .answered: return "Both choices are made. Say next."
+            case .wake:
+                let choice = voiceReady ? " Say yes or no." : ""
+                if switches.wake {
+                    return "Optional. Always listening is \(switches.wakeWords) now. Do you want to keep it on?\(choice) Press Return to turn it off."
+                }
+                return "Optional. Always listening is off. Do you want Proxa to listen for its name all day?\(choice) No is the default. Press Return to keep it off."
+            case .login:
+                let choice = voiceReady ? " Say yes or no." : ""
+                if switches.login.switchIsOn {
+                    return "Optional. Open Proxa when you log in is \(switches.loginWords). Do you want to keep it?\(choice) Press Return to turn it off."
+                }
+                return "Optional. Open Proxa when you log in is off. Do you want it on?\(choice) No is the default. Press Return to keep it off."
+            case .answered:
+                return "Both choices are made. \(switches.summary) \(returnOr("next")) to go on."
             }
         case .done:
-            return "You are set. Here are five things to say first. Say finish to start."
+            if voiceReady { return "You are set. Here are five things to say first. Press Return, or say finish, to start." }
+            return "You are set. Here are five commands for when voice is allowed. Press Return to finish."
         }
     }
 
     /// The lines shown under the title.
     var shown: [String] {
+        shortcutNotes + pageLines
+    }
+
+    private var pageLines: [String] {
         switch page {
         case .welcome:
             return ["Use your voice to open apps, search the web and write on your Mac.",
                     "Your microphone is off. It opens only when you choose a control or press the main key, and it closes when you stop.",
                     "Your Mac processes your voice on this Mac. Practice never controls your apps.",
+                    "One switch: press Space to start scanning. Space then chooses the highlighted control. Use one switch does the same.",
                     "Stop always works: the Stop button, Option Escape, a switch, or the word Stop."]
         case .voiceAccess:
-            return ["Proxa asks macOS for Microphone and Speech Recognition. You choose in the macOS window. Proxa cannot choose for you, and nothing here counts as allowed until macOS says so.",
+            return ["Proxa asks macOS for Microphone and Speech Recognition, one after the other. You choose in the macOS window. Proxa cannot choose for you, and nothing here counts as allowed until macOS says so.",
+                    "Proxa notices your answer within a second or two. Check again reads it at once.",
                     "Without them Proxa cannot hear you. Keyboard and switch still work."]
         case .accessibility:
             return ["Accessibility lets Proxa see and press controls in other apps. You allow it in System Settings and can turn it off there any time.",
+                    "System Settings opens in front. \(comeBack)",
                     "Skipping is fine. Proxa can then listen and write, but cannot act in other apps."]
         case .screenRecording:
-            return ["Screen Recording lets Proxa read controls that an app does not name. Pictures stay on this Mac.",
+            if !screenNeeded && !permissions.screenRecording {
+                return ["Screen Recording lets Proxa read controls that an app does not name. Proxa uses it only when \(Self.visionSetting) is on in Settings, and that is off.",
+                        "Nothing is asked for here. If you turn that setting on later, Proxa asks then."]
+            }
+            return ["Screen Recording lets Proxa read controls that an app does not name, because \(Self.visionSetting) is on in Settings. Pictures stay on this Mac.",
+                    "If macOS sends you to System Settings: \(comeBack)",
                     "Skipping is fine. Proxa still uses the names apps give their controls. After allowing it, quit and reopen Proxa."]
         case .sayName:
             return ["Say Proxa once each time you start. Proxa judges it the way it would for always listening, and shows heard or not heard.",
@@ -254,7 +416,11 @@ struct FirstRun: Equatable {
         case .alwaysOn:
             return alwaysOnLines
         case .done:
-            return ["Say Proxa, then one of these. Or choose the main key and say it."] + FirstRunDone.phrases().map { "Say: " + $0 }
+            var lines = ["Drive is how you use these. Choose Finish, then Start Drive, then say Proxa and one of these."]
+            if facts.mainKeyWorks {
+                lines.append("Or, without Drive, press \(Self.mainKeyName) once and say one of these.")
+            }
+            return lines + FirstRunDone.phrases().map { "Say: " + $0 }
         }
     }
 
@@ -273,10 +439,10 @@ struct FirstRun: Equatable {
     private var alwaysOnLines: [String] {
         let wake = ExperimentalFlags.flag("proxa.wake.listen")
         var lines: [String] = []
-        lines.append("Always listen for Proxa. Off. " + (wake?.summary ?? ""))
+        lines.append("Always listen for Proxa. Now \(switches.wakeWords). " + (wake?.summary ?? ""))
         lines.append("Risk. " + (wake?.risk ?? ""))
-        lines.append(LoginOffer.title + ". Off. " + LoginOffer.detail)
-        lines.append("Both stay off unless you say yes. You can change them later in Settings.")
+        lines.append(LoginOffer.title + ". " + (switches.login.switchIsOn ? "On" : "Off") + " now. " + LoginOffer.detail)
+        lines.append("No, Keep it off and Skip turn a switch off when it is on. Next leaves a switch as it is. You can change both later in Settings.")
         return lines
     }
 
@@ -286,7 +452,8 @@ struct FirstRun: Equatable {
         case .welcome: [.next, .skip, .repeatPage, .stop]
         case .voiceAccess, .accessibility, .screenRecording: [.allow, .notNow, .next, .back, .repeatPage, .stop]
         case .sayName, .stopPractice: [.next, .back, .skip, .repeatPage, .stop]
-        case .brain, .done: [.next, .back, .repeatPage, .stop]
+        case .brain: [.next, .back, .repeatPage, .stop]
+        case .done: [.finish, .next, .back, .repeatPage, .stop]
         case .alwaysOn: [.yes, .no, .next, .back, .skip, .repeatPage, .stop]
         }
     }
@@ -297,11 +464,12 @@ struct FirstRun: Equatable {
         case .welcome: return "Next, or Skip setup to leave."
         case .voiceAccess: return "Microphone and Speech Recognition allowed in macOS, then Next. Or Not now."
         case .accessibility: return "Accessibility allowed in macOS, then Next. Or Not now."
-        case .screenRecording: return "Screen Recording allowed in macOS, then Next. Or Not now."
+        case .screenRecording:
+            return screenNeeded ? "Screen Recording allowed in macOS, then Next. Or Not now." : "Next. Nothing is needed here while \(Self.visionSetting) is off."
         case .sayName: return "Heard \(NamePractice.needed) times, then Next. Or Skip."
         case .stopPractice: return "Stop worked \(StopPractice.needed) times, then Next. Or Skip."
         case .brain: return "Next."
-        case .alwaysOn: return "Both questions answered. Anything unanswered stays off."
+        case .alwaysOn: return "Both questions answered. Next leaves a switch as it is, and a no turns it off."
         case .done: return "Finish."
         }
     }
@@ -322,13 +490,14 @@ struct FirstRun: Equatable {
             add(.skip, "Skip setup", "Leaves setup. The microphone stays off.")
         case .voiceAccess, .accessibility, .screenRecording:
             guard let kind = page.permission else { break }
-            if granted(page) {
-                add(.next, "Next", "Goes to the next step.", primary: true)
+            if granted(page) || (page == .screenRecording && !screenNeeded) {
+                add(.next, "Next", page == .screenRecording && !granted(page) ? "Goes to the next step. Nothing is asked for." : "Goes to the next step.", primary: true)
             } else {
-                add(.allow, "Allow", "Opens the macOS window for \(kind.name). You choose there.", primary: true)
-                add(.openSettings, nil, "Opens the \(kind.name) pane in System Settings.")
+                let asked: PermissionKind = (kind == .microphone && permissions.microphone) ? .speech : kind
+                add(.allow, asked == .speech && kind == .microphone ? "Allow speech" : "Allow", "Opens the macOS window for \(asked.name). You choose there.", primary: true)
+                add(.openSettings, nil, "Opens the \(asked.name) pane in System Settings.")
                 add(.checkAgain, nil, "Reads the setting again. Nothing changes.")
-                add(.notNow, "Not now", "Goes on without \(kind.name).")
+                add(.notNow, "Not now", "Goes on without \(kind == .microphone ? "voice" : kind.name).")
             }
         case .sayName:
             if voiceReady {
@@ -349,20 +518,32 @@ struct FirstRun: Equatable {
         case .alwaysOn:
             switch alwaysOn {
             case .wake:
-                add(.no, "Keep it off", "Leaves always listening off.", primary: true)
-                add(.yes, "Turn on always listening", "Turns on the switch. The microphone stays on until you turn it off.")
+                if switches.wake {
+                    add(.no, "Turn it off", "Turns always listening off.", primary: true)
+                    add(.yes, "Keep it on", "Leaves always listening on. The microphone stays on until you turn it off.")
+                } else {
+                    add(.no, "Keep it off", "Leaves always listening off.", primary: true)
+                    add(.yes, "Turn on always listening", "Turns on the switch. The microphone stays on until you turn it off.")
+                }
             case .login:
-                add(.no, "Keep it off", "Leaves open at login off.", primary: true)
-                add(.yes, "Open at login", "Asks macOS to open Proxa when you log in.")
+                if switches.login.switchIsOn {
+                    add(.no, "Turn it off", "Asks macOS to stop opening Proxa when you log in.", primary: true)
+                    add(.yes, "Keep it on", "Leaves open at login as it is.")
+                } else {
+                    add(.no, "Keep it off", "Leaves open at login off.", primary: true)
+                    add(.yes, "Open at login", "Asks macOS to open Proxa when you log in.")
+                }
             case .answered:
                 add(.next, "Next", "Goes to the last page.", primary: true)
             }
-            if alwaysOn != .answered { add(.skip, "Skip both", "Leaves both off.") }
+            if alwaysOn == .wake { add(.skip, "Skip both", "Turns off always listening and open at login if they are on, then goes on.") }
+            if alwaysOn == .login { add(.skip, "Skip", "Turns off open at login if it is on, then goes on. Always listening stays as you answered.") }
         case .done:
             add(.finish, "Finish", "Closes setup and opens Drive. The microphone stays off.", primary: true)
         }
         if voiceReady && !page.isPractice {
             add(.listen, nil, "Opens the microphone for one spoken answer.")
+            if !facts.mainKeyWorks, let last = list.indices.last { list[last].keyOverride = "Command L" }
         }
         add(.repeatPage, nil, "Says this step again.")
         if page != .welcome { add(.back, nil, "Goes to the step before.") }
@@ -378,23 +559,30 @@ struct FirstRun: Equatable {
         }
     }
 
-    /// The state in words, so nothing relies on colour or sound.
+    private func allowedWords(_ on: Bool) -> String { on ? "allowed" : "not allowed yet" }
+
+    /// The state in words, so nothing relies on colour or sound. Each permission is stated on its own.
     var status: String {
         switch page {
-        case .voiceAccess: voiceReady ? "Microphone and speech are on" : "Microphone and speech are off"
-        case .accessibility: permissions.accessibility ? "Desktop control is on" : "Desktop control is off"
-        case .screenRecording: permissions.screenRecording ? "Screen reading is on" : "Screen reading is off"
-        case .sayName: "Heard \(name.heard) of \(NamePractice.needed)"
-        case .stopPractice: "Stop worked \(stop.successes) of \(StopPractice.needed)"
-        case .alwaysOn: "Always listening: \(wakeChosen ? "on" : "off"). Open at login: \(loginChosen ? "on" : "off")"
-        default: ""
+        case .voiceAccess:
+            return "Microphone: \(allowedWords(permissions.microphone)). Speech Recognition: \(allowedWords(permissions.speech))."
+        case .accessibility:
+            return "Accessibility: \(allowedWords(permissions.accessibility))."
+        case .screenRecording:
+            if !screenNeeded && !permissions.screenRecording { return "Screen Recording: not needed while \(Self.visionSetting) is off." }
+            return "Screen Recording: \(allowedWords(permissions.screenRecording))."
+        case .sayName: return "Heard \(name.heard) of \(NamePractice.needed)"
+        case .stopPractice: return "Stop worked \(stop.successes) of \(StopPractice.needed)"
+        case .alwaysOn, .done: return switches.summary
+        case .welcome, .brain: return ""
         }
     }
 
     var pageComplete: Bool {
         switch page {
         case .welcome, .brain, .done: return true
-        case .voiceAccess, .accessibility, .screenRecording: return granted(page)
+        case .voiceAccess, .accessibility: return granted(page)
+        case .screenRecording: return granted(page) || !screenNeeded
         case .sayName: return name.complete
         case .stopPractice: return stop.complete
         case .alwaysOn: return alwaysOn == .answered
@@ -412,7 +600,8 @@ struct FirstRun: Equatable {
         case .repeatPage: return tell(spoken)
         case .back: return goBack()
         case .listen: return listen()
-        case .checkAgain: return tell("Checking.", extra: [.recheckPermissions])
+        // The native side reads the permissions just before any press, so the status here is fresh.
+        case .checkAgain: return tell(status.isEmpty ? "Checked." : "Checked. " + status, extra: [.recheckPermissions])
         case .openSettings: return openSettings()
         case .startPractice: return startPractice()
         case .allow: return allow()
@@ -425,8 +614,12 @@ struct FirstRun: Equatable {
     }
 
     /// The main key. On a practice page it starts the practice. Elsewhere it opens one spoken answer.
+    /// `byPerson` is false for the always listening wake word. That never opens a capture, starts a practice,
+    /// moves the page or changes a setting: a setup answer comes only from the person's own key, switch, button or
+    /// a capture they started.
     @discardableResult
-    mutating func mainKey() -> [FirstRunEffect] {
+    mutating func mainKey(byPerson: Bool = true) -> [FirstRunEffect] {
+        guard byPerson else { return [] }
         if page.isPractice { return press(.startPractice) }
         return press(.listen)
     }
@@ -460,20 +653,30 @@ struct FirstRun: Equatable {
         return "I did not catch that. You can say " + words.joined(separator: ", ") + "."
     }
 
-    /// A capture closed with nothing usable (silence, time limit, a closed microphone).
-    mutating func captureEnded() -> [FirstRunEffect] {
+    /// " Choose Try again to try again." with the title of a retry control that is on this page now, or nothing.
+    private var retryHint: String {
+        guard let retry = actions.first(where: { $0.control == .startPractice || $0.control == .listen }) else { return "" }
+        return " Choose \(retry.title) to try again."
+    }
+
+    /// A capture closed with nothing usable (silence, time limit, a closed microphone), or could not start. The
+    /// page says the real reason, and a capture that never started is not counted as a miss.
+    mutating func captureEnded(_ failure: FirstRunCaptureFailure = .nothingHeard) -> [FirstRunEffect] {
         let open = capture
         capture = nil
+        if open == nil { return [] }
+        if failure != .nothingHeard {
+            let rest = open == .stop ? " The demo is still counting. Press Option Escape or use your switch." : retryHint
+            return tell(failure.sentence + rest, say: false)
+        }
         switch open {
         case .name:
             name.recordNothing()
             return tell(name.feedback)
         case .stop:
             return tell("No Stop was heard. The demo is still counting. Press Option Escape or use your switch, or choose Start practice to try your voice again.", say: false)
-        case .answer:
-            return tell("I did not hear an answer. Choose Answer by voice to try again.", say: false)
-        case nil:
-            return []
+        case .answer, nil:
+            return tell("I did not hear an answer." + retryHint, say: false)
         }
     }
 
@@ -484,7 +687,9 @@ struct FirstRun: Equatable {
         return [.speak(spoken)]
     }
 
-    /// A fresh reading of the permissions. Only ever changes what is shown. Never moves the page.
+    /// A fresh reading of the permissions, from the timer, a panel coming forward or Check again. Only ever changes
+    /// what is shown, and never moves the page or asks macOS for anything. The speech request follows only from
+    /// `allowAnswered`, the answer to the person's own Allow.
     mutating func observe(_ now: PermissionSnapshot) -> [FirstRunEffect] {
         let before = permissions
         permissions = now
@@ -500,12 +705,113 @@ struct FirstRun: Equatable {
             effects.append(.speak(message))
             return effects
         }
+        if page == .voiceAccess && change.gained.contains(.microphone) && !now.speech {
+            // While the person's own Allow is waiting for its answer, that answer says the next step. Saying
+            // "choose Allow speech" first would contradict it a moment later.
+            if askedVoice { message = status; return [] }
+            message = "Microphone allowed. Choose Allow speech to answer macOS about Speech Recognition."
+            return [.speak(message)]
+        }
         if let kind = page.permission {
             let gainedKinds = change.gained
             let relevant: Bool = kind == .microphone ? (gainedKinds.contains(.microphone) || gainedKinds.contains(.speech)) : gainedKinds.contains(kind)
-            if relevant && granted(page) { effects += tell("Allowed. Say next.") }
+            let lostHere: Bool = kind == .microphone ? (change.lost.contains(.microphone) || change.lost.contains(.speech)) : change.lost.contains(kind)
+            if relevant && granted(page) {
+                askedVoice = false
+                effects += tell("Allowed. \(returnOr("next")) to go on.")
+            } else if relevant || lostHere {
+                // Say what changed without claiming more than the reading shows.
+                message = status
+            }
         }
         return effects
+    }
+
+    /// The answer to the person's own Allow on the voice page, as macOS gave it. Straight after the microphone is
+    /// allowed there, macOS is asked about speech. Any other answer, page or state asks nothing.
+    mutating func allowAnswered(_ now: PermissionSnapshot) -> [FirstRunEffect] {
+        let asked = askedVoice
+        askedVoice = false
+        var effects = observe(now)
+        guard asked, !finished, page == .voiceAccess, now.microphone, !now.speech else { return effects }
+        effects.removeAll { if case .speak = $0 { return true } else { return false } }
+        message = "Microphone allowed. Now macOS asks about Speech Recognition. You choose there."
+        return effects + [.speak(message), .openPrompt(.speech)]
+    }
+
+    /// Setup left the screen for any reason. Nothing it asked for is followed up later.
+    mutating func hidden() {
+        askedVoice = false
+    }
+
+    /// Replaces the facts the pages state (the vision switch, failed shortcuts, speech). Never moves the page.
+    mutating func update(facts now: FirstRunFacts) {
+        facts = now
+    }
+
+    /// The always listening switch and the login item as the system reports them, after any change the page asked
+    /// for. What the page says next comes from this reading, never from what was chosen.
+    mutating func switchesRead(_ now: FirstRunSwitches) -> [FirstRunEffect] {
+        switches = now
+        guard let answer = pendingAnswer else { return [] }
+        pendingAnswer = nil
+        if !now.wake { wakeChosen = false }
+        if !now.login.switchIsOn { loginChosen = false }
+        let sentence = switchSentence(answer)
+        var effects: [FirstRunEffect] = []
+        if page == .done {
+            // One line: what is now true, then the last page, so neither cuts the other off.
+            message = sentence + " " + spoken
+            effects.append(.speak(message))
+        } else {
+            message = sentence
+            effects.append(.speak(message))
+            if page == .alwaysOn { effects.append(.speak(spoken)) }
+        }
+        effects.append(.save)
+        return effects
+    }
+
+    private var wakeSentence: String {
+        if !switches.wake { return "Always listening is off." }
+        if switches.listening { return "Always listening is on. The microphone indicator stays on until you turn it off in Settings." }
+        return "Always listening is \(switches.wakeWords)."
+    }
+
+    private var loginSentence: String {
+        switch switches.login {
+        case .on: return "Open at login is on."
+        case .requiresApproval: return "Open at login is waiting. macOS needs your approval in System Settings, under General, then Login Items."
+        case .off, .notFound: return "Open at login is off."
+        }
+    }
+
+    private func switchSentence(_ answer: SwitchAnswer) -> String {
+        switch answer {
+        case .wake(let on):
+            if on && !switches.wake {
+                return (voiceReady ? "macOS did not turn always listening on. " : "Always listening needs microphone and speech access. ") + wakeSentence
+            }
+            if !on && switches.wake { return "Always listening could not be turned off here, so it is still on. Turn it off in Settings, Experimental." }
+            return wakeSentence
+        case .login(let on):
+            if on && !switches.login.switchIsOn { return "macOS did not turn open at login on. " + loginSentence }
+            if !on && switches.login.switchIsOn { return "Open at login could not be turned off here. " + loginSentence + " Turn it off in Settings." }
+            return loginSentence
+        case .skipBoth:
+            return wakeSentence + " " + loginSentence
+        }
+    }
+
+    /// Stop closed setup. Said in the status line and announced. The page and its place stay, for the menu.
+    mutating func closedByStop() {
+        askedVoice = false
+        message = Self.closedByStopLine
+    }
+
+    /// Setup is on screen again after Stop closed it. The page says itself again, not the closing line.
+    mutating func reopened() {
+        if message == Self.closedByStopLine || message == "Stopped. Nothing is running." { message = spoken }
     }
 
     /// The native side reports that the real Stop path has run on the demo.
@@ -527,7 +833,8 @@ struct FirstRun: Equatable {
     mutating func restart() -> [FirstRunEffect] {
         let keep = permissions
         let factsNow = facts
-        self = FirstRun(permissions: keep, facts: factsNow)
+        let switchesNow = switches
+        self = FirstRun(permissions: keep, facts: factsNow, switches: switchesNow)
         return [.save, .speak(spoken)]
     }
 
@@ -546,12 +853,14 @@ struct FirstRun: Equatable {
         page = target
         capture = nil
         alwaysOn = .wake
+        askedVoice = false
         idleRepeats = 0
         message = spoken
         return (halt ? [FirstRunEffect.haltEverything] : []) + [.speak(spoken), .save]
     }
 
     private mutating func stopPressed() -> [FirstRunEffect] {
+        askedVoice = false
         var effects: [FirstRunEffect] = [.haltEverything]
         capture = nil
         if page == .stopPractice && (stop.stopRequested() || stop.phase == .stopping) {
@@ -580,14 +889,15 @@ struct FirstRun: Equatable {
 
     private mutating func openSettings() -> [FirstRunEffect] {
         guard let kind = page.permission, !granted(page) else { return tell("There is nothing to open on this step.", say: false) }
-        message = "Opening System Settings. Choose there, then come back."
+        if kind == .screenRecording && !screenNeeded { return tell("Screen Recording is not needed while \(Self.visionSetting) is off.", say: false) }
+        message = "Opening System Settings. Choose there. \(comeBack) Proxa notices the change, or choose Check again."
         return [.openSettings(kind == .microphone && permissions.microphone ? .speech : kind)]
     }
 
     private mutating func startPractice() -> [FirstRunEffect] {
         guard page.isPractice else { return tell("There is no practice on this step.", say: false) }
         guard voiceReady else {
-            return tell("Practice needs microphone and speech access. Go back to allow them, or skip.", say: false)
+            return tell("Practice needs microphone and speech access. Choose Back to allow them, or Skip practice.", say: false)
         }
         if capture != nil { return tell("Already listening.", say: false) }
         if page == .sayName {
@@ -610,28 +920,34 @@ struct FirstRun: Equatable {
         guard let kind = page.permission else {
             return tell("Allow is only for the steps that ask macOS for access.", say: false)
         }
-        if granted(page) { return tell("Already allowed. Say next.") }
+        if granted(page) { return tell("Already allowed. \(returnOr("next")) to go on.") }
+        if kind == .screenRecording && !screenNeeded {
+            return tell("Screen Recording is not needed while \(Self.visionSetting) is off. \(returnOr("next")) to go on.")
+        }
         let target: PermissionKind = (kind == .microphone && permissions.microphone) ? .speech : kind
-        message = "Opening the macOS window for \(target.name). You choose there."
+        askedVoice = target == .microphone
+        let place = kind == .accessibility ? "System Settings, at \(target.name)" : "the macOS window for \(target.name)"
+        message = "Opening \(place). You choose there. \(comeBack) Proxa notices your answer, or choose Check again."
         return [.openPrompt(target)]
     }
 
     private mutating func next() -> [FirstRunEffect] {
         if page == .done { return finish() }
-        if page == .alwaysOn && alwaysOn != .answered { return no() }
+        if page == .alwaysOn && alwaysOn != .answered { return leaveAsItIs() }
         guard pageComplete, let target = page.following else { return tell(refusal) }
-        return move(to: target, outcome: .completed)
+        let outcome: FirstRunOutcome = (page == .screenRecording && !granted(page)) ? .skipped : .completed
+        return move(to: target, outcome: outcome)
     }
 
     private var refusal: String {
         switch page {
         case .voiceAccess, .accessibility, .screenRecording:
             let name = page.permission == .microphone ? "Microphone and speech" : (page.permission?.name ?? "This")
-            return "\(name) is not allowed yet. Say allow to open the macOS window, or say not now to go on without it."
+            return "\(name) is not allowed yet. \(returnOr("allow")) to open the macOS window, or \(sayOr("not now", "Not now")) to go on without it."
         case .sayName:
-            return voiceReady ? "Say Proxa three times first, or say skip." : "Practice needs microphone and speech access. Say back to allow them, or say skip."
+            return voiceReady ? "Say Proxa three times first, or say skip." : "Practice needs microphone and speech access. Choose Back to allow them, or choose Skip practice."
         case .stopPractice:
-            return voiceReady ? "Stop has to work twice first, or say skip." : "Practice needs microphone and speech access. Say back to allow them, or say skip."
+            return voiceReady ? "Stop has to work twice first, or say skip." : "Practice needs microphone and speech access. Choose Back to allow them, or choose Skip practice."
         default:
             return "This step is not finished yet."
         }
@@ -643,10 +959,52 @@ struct FirstRun: Equatable {
             message = "Setup closed. The microphone is off."
             return [.speak(message), .save, .close(.leftSetup)]
         }
-        guard let target = page.following else { return tell("There is nothing to skip here. Say finish.", say: false) }
+        guard let target = page.following else { return tell("There is nothing to skip here. \(returnOr("finish")) to finish.", say: false) }
+        if page == .alwaysOn && alwaysOn == .wake { return skipBoth(to: target) }
+        if page == .alwaysOn && alwaysOn == .login { return skipLogin(to: target) }
         var outcome = FirstRunOutcome.skipped
-        if page.permission != nil { outcome = granted(page) ? .completed : .declined }
+        if page.permission != nil { outcome = granted(page) ? .completed : (page == .screenRecording && !screenNeeded ? .skipped : .declined) }
         return move(to: target, outcome: outcome)
+    }
+
+    /// "Skip both": whatever is on is turned off, the stored choice is cleared, and the reading is said.
+    private mutating func skipBoth(to target: FirstRunPage) -> [FirstRunEffect] {
+        var effects: [FirstRunEffect] = []
+        if switches.wake { effects.append(.setWake(false)) }
+        if switches.login.switchIsOn { effects.append(.setLogin(false)) }
+        wakeChosen = false
+        loginChosen = false
+        // The last page is said once, after the read back, joined to what is now true (`switchesRead`).
+        let moved = move(to: target, outcome: .skipped).filter { if case .speak = $0 { return false } else { return true } }
+        pendingAnswer = .skipBoth
+        return effects + moved + [.readSwitches]
+    }
+
+    /// "Skip" on the login question: only open at login is turned off when it is on. The listening answer stands.
+    private mutating func skipLogin(to target: FirstRunPage) -> [FirstRunEffect] {
+        var effects: [FirstRunEffect] = []
+        if switches.login.switchIsOn { effects.append(.setLogin(false)) }
+        loginChosen = false
+        let moved = move(to: target, outcome: .skipped).filter { if case .speak = $0 { return false } else { return true } }
+        pendingAnswer = .login(false)
+        return effects + moved + [.readSwitches]
+    }
+
+    /// Next on an unanswered question: nothing is changed, and the page says how the switch is now.
+    private mutating func leaveAsItIs() -> [FirstRunEffect] {
+        let said: String
+        switch alwaysOn {
+        case .wake:
+            alwaysOn = .login
+            said = "Left as it is. " + wakeSentence
+        case .login:
+            alwaysOn = .answered
+            said = "Left as it is. " + loginSentence
+        case .answered:
+            return next()
+        }
+        message = said
+        return [.speak(said), .speak(spoken)]
     }
 
     private mutating func yes() -> [FirstRunEffect] {
@@ -656,7 +1014,7 @@ struct FirstRun: Equatable {
         case .alwaysOn:
             return answerAlwaysOn(on: true)
         case .voiceAccess, .accessibility, .screenRecording:
-            return tell("To allow it, say allow. Then macOS asks you.", say: false)
+            return tell(voiceReady ? "To allow it, say allow. Then macOS asks you." : "To allow it, press Return. Then macOS asks you.", say: false)
         case .sayName, .stopPractice:
             return tell("Choose Start practice, or say skip.", say: false)
         }
@@ -666,10 +1024,13 @@ struct FirstRun: Equatable {
         switch page {
         case .alwaysOn: return answerAlwaysOn(on: false)
         case .voiceAccess, .accessibility, .screenRecording: return skip()
-        default: return tell("Say next to go on, or skip.", say: false)
+        default: return tell(voiceReady ? "Say next to go on, or skip." : "Press Return to go on.", say: false)
         }
     }
 
+    /// One answer on the always on page. Yes turns the switch on (the wake word only with voice access). No turns
+    /// it off when it is on, and clears the stored choice. Either way the switch is read back before anything is
+    /// said, so the page never says off while it is on.
     private mutating func answerAlwaysOn(on: Bool) -> [FirstRunEffect] {
         var effects: [FirstRunEffect] = []
         switch alwaysOn {
@@ -677,28 +1038,29 @@ struct FirstRun: Equatable {
             if on {
                 if voiceReady {
                     wakeChosen = true
-                    effects.append(.setWake(true))
-                    message = "Always listening is on. The microphone indicator stays on until you turn it off in Settings."
-                } else {
-                    message = "Always listening needs microphone and speech access, so it stays off."
+                    if !switches.wake { effects.append(.setWake(true)) }
                 }
             } else {
-                message = "Always listening stays off."
+                wakeChosen = false
+                if switches.wake { effects.append(.setWake(false)) }
             }
             alwaysOn = .login
+            pendingAnswer = .wake(on)
         case .login:
             if on {
                 loginChosen = true
-                effects.append(.setLogin(true))
-                message = "Asking macOS to open Proxa at login."
+                if !switches.login.switchIsOn { effects.append(.setLogin(true)) }
             } else {
-                message = "Open at login stays off."
+                loginChosen = false
+                if switches.login.switchIsOn { effects.append(.setLogin(false)) }
             }
             alwaysOn = .answered
+            pendingAnswer = .login(on)
         case .answered:
             return next()
         }
-        return [.speak(message)] + effects + [.speak(spoken), .save]
+        message = "Checking the switch."
+        return effects + [.readSwitches]
     }
 
     private mutating func finish() -> [FirstRunEffect] {

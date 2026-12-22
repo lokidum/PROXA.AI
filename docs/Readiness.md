@@ -120,7 +120,7 @@ Thirteen pieces, all automated only. The hands-on block for each is in `docs/Man
 
 ### What landed after that
 
-Five rounds, all automated only. Each has hands-on rows in `docs/ManualTests.md`, and the ten most valuable are listed under "Run these first" there.
+Six rounds, all automated only. Each has hands-on rows in `docs/ManualTests.md`, and the ten most valuable are listed under "Run these first" there.
 
 | Round | What it did | Hands-on block |
 | --- | --- | --- |
@@ -128,6 +128,7 @@ Five rounds, all automated only. Each has hands-on rows in `docs/ManualTests.md`
 | Launch fixes | See "Launch fixes" above | "Launch fixes: what a person must time" |
 | Packs | Canva recipe presses on canva.com behind a card each, Final Cut Pro and iMovie play, pause, frame and split clip recipes, and switch scan order read from pack notes | "App knowledge packs" |
 | Drag and Mission Control shortcuts | `proxa.pointer.drag`, always reviewed, with Escape and a release at the start on Stop. "App windows" and "show desktop" send the person's own shortcut | "Pointer steps", "Next app, Mission Control and numbered desktops" |
+| First run fixes | Setup reads the permissions again when the panel comes back in front, when a request is answered, about once a second while a permission page shows, and before each press, and asks for speech straight after the microphone. "Keep it off" and "Skip both" turn always listening and the login item off if they were on, and the page states what macOS reports (a table test over every answer sequence up to four long, including Back). The five last-page commands work after the main key, with or without "Proxa", through the same steps and cards as Drive. Setup opens even when a global shortcut failed, and names it. Stop that closes setup says how to reopen it. Bare Space starts the one switch scan when no control has focus. Screen Recording is asked for only with "Read creative app controls visually" on. Capture failures give the real reason. Automated only: no permission, microphone, login item or VoiceOver was used | "Permissions and recovery", "First run: setup fixes" |
 | Private windows | One shared check on every reader, Safari confirmed by two signals, generated Chrome and Brave strings in every language, unknown browsers never read, a not-a-browser list holding VLC, web map and canvas rules | "Private window signals", "Safari (Use Proxa in Safari)" |
 
 ### The only real-Mac evidence
@@ -246,6 +247,8 @@ Also since the review of the audit fixes: a short Guest or private label (five c
 - **Desktop judges a window with the bundle of the process that owns it**, never merely the front app's.
 
 **First run, meetings and other**
+
+- **Talk once runs the five setup commands outside Drive, with limits.** After the person's own main key or Listen, a fixed command that the older Talk once path did nothing with ("zoom in", "minimise window", "full screen") runs through the same executor, checks and cards as Drive, against the window and focus read as the key was pressed. Anything the older path handled, with or without a card ("switch to Preview", "open Mail", "scroll to top"), keeps that path, so no card is lost (a table test over every default command phrase). A capture started by the always listening wake word never takes the new path and is unchanged. It refuses, before clearing anything, while anything else is on screen or running, and ends if a newer capture, Stop, Drive, a meeting or reading aloud starts. Drive's own handler is not reused, because it also needs Drive's live microphone. Typed commands keep the older grammar. Not run on a real Mac.
 
 - **The first run is not hands-free from a clean start.** The microphone, speech, Accessibility and Screen Recording are still granted by a person in macOS windows (or with macOS Voice Control or Switch Control). No live microphone has been used with the name practice, no real Stop time has been measured with the Stop practice, and no new Mac user has done it. "Choose a different wake name" is not built, because Proxa has one wake name.
 - **Per-person speaker separation inside Others is not built.** You and Others exist, with an echo rule tested only on fake timestamps, never a real call. Without headphones a caller can reach the microphone channel.
