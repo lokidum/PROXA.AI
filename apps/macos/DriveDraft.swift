@@ -42,9 +42,15 @@ struct FixedSnippets: SnippetSource {
         let event:ActivityItem.Event
         let message:String
         var dictated:DictationResult?
+        var learned:LearnedEntry?
         switch edit {
         case .add(let phrase):
             dictated = shapeDictation(phrase)
+            // "Verbatim:" with nothing after it leaves nothing to add.
+            if let dictated, dictated.shaped.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                feedback(DictationPipeline.statusLine("Nothing to add",result:dictated,wordings:false))
+                return
+            }
             guard updated.append(dictated?.shaped ?? phrase) else { feedback("Draft full"); return }
             event = .added
             message = "Added to draft"
@@ -70,7 +76,7 @@ struct FixedSnippets: SnippetSource {
             }
             event = .edited
             message = "Draft corrected"
-            learnCorrection(heard:entry.heard,spelling:entry.spelling)
+            learned = learnCorrection(heard:entry.heard,spelling:entry.spelling)
         case .insertSnippet(let name):
             guard case .loaded(let found)? = snippets else {
                 // The Keychain and the file lock can take seconds, so the read runs on the memory queue.
@@ -105,6 +111,11 @@ struct FixedSnippets: SnippetSource {
                 feedback(redo ? "Nothing to redo" : "Nothing to undo")
                 return
             }
+            // Undoing the correction that taught a pair takes the pair back out of the store.
+            if !redo, let taught = LearnedCorrection.last, taught.revision == model.revision {
+                LearnedCorrection.last = nil
+                unlearnCorrection(taught.entry)
+            }
             if redo { updated.redo() } else { updated.undo() }
             event = redo ? .restored : .undone
             message = redo ? "Draft edit restored" : "Draft edit undone"
@@ -113,18 +124,22 @@ struct FixedSnippets: SnippetSource {
             return
         }
         draft = updated
+        LearnedCorrection.last = learned.map { (model.revision,$0) }
         if case .add = edit { holdDictationInsertion(dictated) }
         driveDraftHistory = (model.revision,edit == .undo)
         note(event,reversible:edit != .undo)
         if let dictated, draft.latest == dictated.shaped {
             let others = voice.deliveredDraft?.choices ?? []
-            if !rewriteDictation(dictated,others:others) { offerSpokenWording(dictated,others:others) }
+            // What was said is offered as soon as the deterministic text is in, whatever the model does later.
+            offerSpokenWording(dictated,others:others)
+            rewriteDictation(dictated,others:others)
         } else if case .add(let phrase) = edit, let options = voice.deliveredDraft,
            options.original == phrase, draft.latest == phrase {
             offerWordings(options)
         }
-        feedback(message,success:true)
-        if model.wordings != nil { bubble.showRetryCue("Say “Proxa, show wordings”") }
+        // One high-priority line names the edit, every override or style phrase taken off the text and the
+        // wordings hint, so nothing is dropped between two announcements.
+        feedback(DictationPipeline.statusLine(message,result:dictated,wordings:model.wordings != nil),success:true)
     }
 
     func checkDriveDraft() {

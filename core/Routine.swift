@@ -127,9 +127,10 @@ struct RoutineBook: Codable, Equatable {
         return routines.firstIndex { PackText.normalised($0.name) == key }
     }
 
-    /// False when the routine is invalid, the name is taken, or the book is full.
+    /// False when the routine is invalid, cannot be replayed in full, the name is taken, or the book is full.
     mutating func save(_ routine: Routine) -> Bool {
-        guard routine.isValid, routines.count < Self.maxRoutines, index(of: routine.name) == nil else { return false }
+        guard routine.isValid, RoutineMatch.saveProblem(routine) == nil, routines.count < Self.maxRoutines,
+              index(of: routine.name) == nil else { return false }
         routines.append(routine)
         return true
     }

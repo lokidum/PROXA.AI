@@ -1,37 +1,35 @@
 import Foundation
 
-/// The encrypted memory store seen as a correction sink. Used only when the person corrects a dictated word
-/// with the learning key on. Says "unavailable" (nil) when memory is off in this launch or cannot be used.
-struct MemoryCorrectionSink: CorrectionSink {
-    let store: MemoryStore?
-
-    static var shared: MemoryCorrectionSink { MemoryCorrectionSink(store: Memory.shared) }
-
-    func corrections() -> [MemorySnapshot.Correction]? {
-        guard let store, case .available = store.status else { return nil }
-        return store.load().corrections
-    }
-
-    func save(app: String, heard: String, spelling: String) -> Bool {
-        guard let store, case .available = store.status else { return false }
-        var saved = false
-        guard (try? store.update { saved = $0.saveCorrection(app: app, heard: heard, spelling: spelling) }) != nil else { return false }
-        return saved
-    }
+/// The last correction learned from a Drive draft edit, with the draft revision that edit made. Undoing exactly
+/// that edit takes the pair out of the encrypted store again, but only when that edit created it. In memory only,
+/// and cleared by Forget everything.
+@MainActor enum LearnedCorrection {
+    static var last: (revision: UUID, entry: LearnedEntry)?
 }
 
 @MainActor extension App {
     /// The person has just corrected a word. With the learning key on, keeps the wrong and right forms and the
     /// app they were typed into. Never the sentence, and never anything when the key is off.
-    func learnCorrection(heard: String, spelling: String, sink: CorrectionSink? = nil) {
+    /// Returns what was queued, so an undo of the same edit can take it back if this edit created it.
+    @discardableResult
+    func learnCorrection(heard: String, spelling: String, sink: CorrectionSink? = nil) -> LearnedEntry? {
         let enabled = ExperimentalFlags.effective(CorrectionLearning.key)
         guard enabled, let record = CorrectionLearning.record(enabled: enabled, app: appWorkspace.active?.bundle,
-                                                              heard: heard, spelling: spelling) else { return }
+                                                              heard: heard, spelling: spelling) else { return nil }
+        let entry = LearnedEntry(record: record, generation: Memory.shared?.generation)
         // A sink given by a check runs at once and touches no store. The real one runs on the memory queue, so a
         // Keychain prompt or a second copy holding the file lock never freezes the panel or delays Stop.
-        if let sink { _ = CorrectionLearning.learn(record, into: sink); return }
+        if let sink { entry.created = CorrectionLearning.learnNew(record, into: sink).created; return entry }
         // Always: Stop does not drop a correction. A Forget runs behind it in the queue and removes it.
-        MemoryWork.shared.run(always: true) { CorrectionLearning.learn(record, into: MemoryCorrectionSink.shared) }
+        MemoryWork.shared.run(always: true) { entry.created = CorrectionLearning.learnNew(record, into: MemoryCorrectionSink.shared).created }
+        return entry
+    }
+
+    /// The person undid the draft edit that taught `entry`: take the pair back out of the store, queued behind
+    /// the save so it always runs after it, and only if that save created it. A Forget everything since then
+    /// means nothing is written at all (`MemoryCorrectionSink.since`).
+    func unlearnCorrection(_ entry: LearnedEntry) {
+        MemoryWork.shared.run(always: true) { _ = entry.undo(into: MemoryCorrectionSink(store: Memory.shared, since: entry.generation)) }
     }
 
     /// A whole-phrase correction: only the one changed run of words is learned.
@@ -74,6 +72,8 @@ struct MemoryCorrectionSink: CorrectionSink {
         let targets = ForgetEverything.targets(options)
         // Everything queued before this click is dropped, so a correction learned a moment ago cannot land after it.
         MemoryWork.shared.forgotten()
+        // An undo after this must not touch the store again.
+        LearnedCorrection.last = nil
         armMeetingAlerts()
         meetingRecords.forgetClicked()
         guard let store = Memory.shared else {

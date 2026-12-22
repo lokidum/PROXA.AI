@@ -4,9 +4,18 @@ import Foundation
 /// Digits, URLs, email addresses and quoted text are never touched.
 enum DictationClean {
     private static let fillers = try! NSRegularExpression(
-        pattern:"(?<![\\p{L}\\p{N}'’\\-])([Uu]m+|[Uu]h+|[Ee]rm?|[Aa]h|[Hh]mm+)(?![\\p{L}\\p{N}'’\\-])(?![!?]) *(,?)")
-    private static let stutters: Set<String> = ["the", "a", "an", "to", "of", "in", "on", "at", "and", "or", "but", "i",
-                                                "we", "you", "he", "she", "it", "they", "my", "for", "with"]
+        pattern:"(?<![\\p{L}\\p{N}'’\\-])(?<![Mm]m )(?<![Uu]h )(?<![Uu]h, )([Uu]m+|[Ee]rm?|[Hh]mm+|(?:[Uu]h+|[Aa]h)(?![ ,]+(?i:huh|oh|ha|uh)(?![\\p{L}\\p{N}])))(?![\\p{L}\\p{N}'’\\-])(?![!?]) *(,?)")
+    /// Short words that are a false start when said twice with a filler between ("to um to", "the uh the"). Said
+    /// twice with nothing between, only lower-case "the the" and "an an" are removed, because "up to to be
+    /// honest", "for for example", "of of course", "Henry V I I" and "The The Beatles" are real words. Only an
+    /// exact repeat, same case, is removed, and never a capitalised copy in the middle of a sentence. "in", "on",
+    /// "you", "my", "it", "a", "that", "had", "no", names and digits are left out. A filler stays when it comes
+    /// straight before a capitalised word other than "I" ("Um Kalthoum was a singer", "the um The Hague"), and
+    /// interjections ("uh huh", "uh oh", "uh uh", "uh-uh", "ah ha", "mm hmm") are words. The rewrite check uses
+    /// the same rules.
+    static let stutters: Set<String> = ["the", "an", "to", "of", "and", "or", "but", "i", "for", "with"]
+    /// Stands for a removed filler inside one line, so punctuation it leaves joins the word before.
+    private static let fillerMark = "\u{1}"
     private static let titles: Set<String> = ["mr", "mrs", "ms", "mx", "miss", "dr", "prof", "sir", "madam", "mister", "doctor",
                                                "professor", "saint", "st"]
     private static let spaces = try! NSRegularExpression(pattern:"[ \\t]+")
@@ -41,11 +50,23 @@ enum DictationClean {
                titles.contains(previous) { continue }
             if word.first?.isUppercase == true, let last = before.last, !".!?:\n".contains(last) { continue }
             if (word == "Er" || word == "Ah") && match.range(at:2).length == 0 { continue }
+            // A filler said straight before a capitalised word other than "I" may be part of a name: kept in the
+            // middle of a sentence ("the um The Hague") and when written with a capital itself ("Um Kalthoum").
+            if match.range(at:2).length == 0 {
+                let after = ns.substring(from:match.range.location + match.range.length)
+                let next = after.drop(while:{ $0 == " " }).prefix(while:{ $0.isLetter || $0 == "'" || $0 == "’" })
+                let pronoun = next == "I" || next.hasPrefix("I'") || next.hasPrefix("I’")
+                if let initial = next.first, initial.isUppercase, !pronoun {
+                    let lower = before.lowercased()
+                    let opening = before.isEmpty || ".!?:\n".contains(before.last!) || lower.hasSuffix("look up") || lower.hasSuffix("search for")
+                    if word.first?.isUppercase == true || !opening { continue }
+                }
+            }
             if word.lowercased().hasPrefix("um") {
                 let after = ns.substring(from:match.range.location + match.range.length)
                 if let next = after.first(where:{ !$0.isWhitespace }), next.isNumber { continue }
             }
-            result = result.replacingCharacters(in:match.range, with:"") as NSString
+            result = result.replacingCharacters(in:match.range, with:" " + fillerMark + " ") as NSString
         }
         return result as String
     }
@@ -56,15 +77,39 @@ enum DictationClean {
         text = replace(strayStop, in:text, with:"$1")
         text = replace(spaceBefore, in:text, with:"$1")
         var words: [String] = []
-        for word in text.split(separator:" ").map(String.init) {
+        var afterFiller = false
+        for piece in text.split(separator:" ").map(String.init) {
+            var word = piece
+            if word.contains(fillerMark) {
+                word = word.replacingOccurrences(of:fillerMark, with:"")
+                if word.isEmpty { afterFiller = true; continue }
+                // Punctuation left by a removed filler joins the word before it.
+                if !word.contains(where:{ $0.isLetter || $0.isNumber }) {
+                    if !words.isEmpty { words[words.count - 1] += word }
+                    afterFiller = true
+                    continue
+                }
+            }
+            // A stutter repeats exactly, same case, a word on the safe list ("The the" and "Will will" stay). A
+            // capitalised copy in the middle of a sentence may be a name and is never removed. A filler between the
+            // two changes nothing about this.
             if let last = words.last, let a = core(last), let b = core(word), a == b, stutters.contains(a.lowercased()),
-               last.last.map({ $0.isLetter }) == true {
+               afterFiller || a == "the" || a == "an",
+               last.last.map({ $0.isLetter }) == true, !(midSentence(words) && a != "I" && a.first?.isUppercase == true) {
                 words[words.count - 1] = last + String(word[word.range(of:b, options:.backwards)!.upperBound...])
+                afterFiller = false
                 continue
             }
             words.append(word)
+            afterFiller = false
         }
         return words.joined(separator:" ").trimmingCharacters(in:.whitespaces)
+    }
+
+    /// True when the last word in `words` is not the first of a sentence.
+    private static func midSentence(_ words:[String]) -> Bool {
+        guard words.count >= 2, let end = words[words.count - 2].last else { return false }
+        return !".!?".contains(end)
     }
 
     /// The letters of a word with surrounding punctuation removed, or nil when it holds anything else.
@@ -133,7 +178,7 @@ struct ProtectedTokens {
         (.email, expression("(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@[A-Za-z0-9-]++(?:\\.[A-Za-z0-9-]++)+")),
         (.handle, expression("(?<![\\w@])@[A-Za-z0-9_]{2,}")),
         (.tag, expression("(?<![\\w#&])#[\\p{L}\\p{N}_]+")),
-        (.number, expression("(?:(?<![\\p{L}\\p{N}])[-+\\x{2212}])?[$£€]?\\d+(?:[,.:/]\\d+)*[A-Za-z%]*")),
+        (.number, expression("(?:(?<![\\p{L}\\p{N}])[-+\\x{2212}])?\\p{Sc}?\\d+(?:[,.:/]\\d+)*[A-Za-z%]*")),
         (.numberWord, expression("[\(fractions)]|(?<![\\p{L}\\p{N}_])(?:\(numberWords))s?(?![\\p{L}\\p{N}_])", .caseInsensitive)),
         (.proper, properExpression)
     ]

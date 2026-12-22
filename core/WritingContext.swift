@@ -188,62 +188,12 @@ extension WritingContext {
         return rules.rules.first(where:{ $0.matches(context) })?.format ?? .clean
     }
 
-    private static let asPhrases: [(String, WritingFormat)] = [
-        ("make it a prompt", .prompt), ("as a prompt", .prompt), ("as an email", .email),
-        ("as a message", .message), ("as a text", .message)
-    ]
-    private static let literalPhrases: [(String, WritingFormat)] = [("word for word", .literal), ("verbatim", .literal)]
-    private static let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:",:;."))
-
-    /// Recognises a spoken format phrase at the very start or end only and removes just that phrase and the
-    /// separator punctuation next to it. Any other punctuation in the transcript is left alone.
+    /// Recognises a spoken format phrase by the same rule dictation uses (`DictationPipeline.separatedOverride`):
+    /// verbatim and word for word at the very start only, a format phrase at the start or, set apart by a comma
+    /// or full stop, at the end. Nothing left after the phrase keeps the transcript as it was.
     static func override(in transcript:String) -> (WritingFormat?, String) {
-        let body = transcript.trimmingCharacters(in:.whitespacesAndNewlines)
-        func isWord(_ char:Character?) -> Bool { char.map { $0.isLetter || $0.isNumber } ?? false }
-        func dropLeading(_ text:Substring) -> String {
-            String(text.drop(while:{ $0.unicodeScalars.allSatisfy { separators.contains($0) } }))
-        }
-        func finish(_ format:WritingFormat, _ rest:String) -> (WritingFormat?, String) {
-            rest.isEmpty ? (nil, transcript) : (format, rest)
-        }
-        for (phrase, format) in asPhrases {
-            if let hit = body.range(of:phrase, options:[.caseInsensitive, .anchored]),
-               let next = body[hit.upperBound...].first, ",:.".contains(next) {
-                return finish(format, dropLeading(body[hit.upperBound...]))
-            }
-        }
-        for (phrase, format) in literalPhrases {
-            if let hit = body.range(of:phrase, options:[.caseInsensitive, .anchored]),
-               !isWord(body[hit.upperBound...].first) {
-                return finish(format, dropLeading(body[hit.upperBound...]))
-            }
-        }
-        var tail = body
-        while let last = tail.last, last.unicodeScalars.allSatisfy({ separators.contains($0) }) { tail.removeLast() }
-        func dropTrailing(_ text:Substring) -> String {
-            var value = String(text)
-            while let last = value.last, last.unicodeScalars.allSatisfy({ separators.contains($0) }) { value.removeLast() }
-            return value
-        }
-        for (phrase, format) in asPhrases {
-            if let hit = tail.range(of:phrase, options:[.caseInsensitive, .backwards, .anchored]),
-               !isWord(tail[..<hit.lowerBound].last) {
-                return finish(format, dropTrailing(tail[..<hit.lowerBound]))
-            }
-        }
-        for (phrase, format) in literalPhrases {
-            if let hit = tail.range(of:phrase, options:[.caseInsensitive, .backwards, .anchored]) {
-                let before = dropTrailingSpaces(tail[..<hit.lowerBound])
-                if let mark = before.last, ",.:".contains(mark) { return finish(format, dropTrailing(Substring(before))) }
-            }
-        }
-        return (nil, transcript)
-    }
-
-    private static func dropTrailingSpaces(_ text:Substring) -> String {
-        var value = String(text)
-        while let last = value.last, last.isWhitespace { value.removeLast() }
-        return value
+        guard let (format, rest) = DictationPipeline.separatedOverride(in:transcript), !rest.isEmpty else { return (nil, transcript) }
+        return (format, rest)
     }
 
     /// The one call a caller needs: sensitive fields are literal and ignore any spoken override.

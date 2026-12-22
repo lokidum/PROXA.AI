@@ -102,6 +102,8 @@ import Carbon
         let table = bundledOnly ? AppPacks.trusted : AppPacks.current
         guard let id = pack.id, table.pack(id:id) == pack else { return }
         let until = ContinuousClock.now + AgentBudget.wallClock
+        // The card names where the recipe came from: the app's notes only for a bundled, trusted pack.
+        let bundled = PackRecipeRun.bundled(recipe,pack:pack,trusted:AppPacks.trusted)
         while true {
             // A dialog step of a bundled web pack, on that pack's own page: read the focus again before the gate.
             var expectsDialog = false
@@ -146,7 +148,7 @@ import Carbon
                 guard case .step(let step) = PackRecipeBind.step(stored,in:screen,slots:slots,web:owner) else { run.unbound(); continue }
                 let result = await app.agentExecutor.perform(step,screen:screen,origin:origin,binding:binding,onset:onset,
                                                              app:app,authorised:live,
-                                                             source:.recipe(until:until,web:owner,dialog:expectsDialog))
+                                                             source:.recipe(until:until,web:owner,dialog:expectsDialog,bundled:bundled))
                 run.performed(outcome(result,app:app))
             }
         }

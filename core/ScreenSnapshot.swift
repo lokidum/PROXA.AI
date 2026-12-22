@@ -73,7 +73,7 @@ struct ScreenSnapshot: Sendable {
             else { truncated = true; continue }
             valid.append(Element(role:item.role,label:[.row,.field].contains(item.role) ? "" : Self.mask(item.label),
                                  enabled:item.enabled,focused:item.focused,frame:item.frame,
-                                 source:item.source,path:item.path,labelRisk:max(item.labelRisk,RiskTier.label(item.label))))
+                                 source:item.source,path:item.path,labelRisk:max(item.labelRisk,RiskTier.label(item.label,role:item.role.rawValue))))
         }
         let focus = valid.first(where: { $0.focused })?.frame
         func rank(_ e:Element) -> Int {

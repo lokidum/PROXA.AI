@@ -19,14 +19,20 @@ func runVocabularyTests() {
     check(add("new", "Neu"), "add overlapping shorter word")
     check(add("Nunik", "Nunik Co"), "allow chained source")
     check(vocabulary.lookup(" NEW nick ")?.spelling == "Nunik", "normalised lookup")
-    check(vocabulary.applying(to: "New  nick, new Nick. New Nunik!") == "Nunik, Nunik. Neu Nunik Co!", "one pass and longest first")
+    // One step over the words as said, longest heard form first. A spelling written exactly is kept, so a
+    // written "Nunik" stays and a pair's output is never fed to another pair; a spoken "nunik" still gets its pair.
+    check(vocabulary.applying(to: "New  nick, new Nick. New Nunik!") == "Nunik, Nunik. Neu Nunik!", "longest first and stable")
+    check(vocabulary.applying(to: "nunik") == "Nunik Co", "spoken nunik gives Nunik Co")
+    check(vocabulary.applying(to: "nunik's site") == "Nunik Co's site", "possessive kept after a replacement")
+    check(vocabulary.applying(to: "Nunik Co is here") == "Nunik Co is here", "a written spelling is not replaced again")
     check(vocabulary.applying(to: "New, Nick. New\nNick. “new nick”") == "Neu, Nick. Neu\nNick. “Nunik”", "preserve punctuation and line boundaries")
     check(add("new NICK", "NUNIK"), "update existing phrase")
     check(vocabulary.entries.count == 3 && vocabulary.lookup("new nick")?.saved == false, "replace entry without duplicates")
     vocabulary.remove("New   Nick")
     check(vocabulary.lookup("new nick") == nil && vocabulary.entries.count == 2, "remove by canonical source")
-    let protected = "new2 2new new.com https://new.com/new?q=new @new #new x@new.io new_name my-new new's new’s newness renew /new/ NEW９ a.new new+"
+    let protected = "new2 2new new.com https://new.com/new?q=new @new #new x@new.io new_name my-new newness renew /new/ NEW９ a.new new+"
     check(vocabulary.applying(to: protected) == protected, "leave addresses, identifiers and numbers alone")
+    check(vocabulary.applying(to: "new's and new’s") == "Neu's and Neu’s", "a possessive keeps its mark after a replacement")
     check(add("Café", "Coffee") && add("東京", "Tokyo"), "Unicode sources")
     check(vocabulary.applying(to: "CAFÉ Cafe\u{301} Cafe 東京。 東京都") == "Coffee Coffee Cafe Tokyo。 東京都", "Unicode case folding and boundaries")
     check(add("example", "O’Neill & Co. 2"), "ordinary spelling punctuation")

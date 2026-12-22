@@ -263,4 +263,6 @@ checkDraftClear()
 checkEfficiency()
 checkNetworkStatus()
 checkSeamFixes()
+
+checkDictationMeaning()
 print("\(checks) checks passed")

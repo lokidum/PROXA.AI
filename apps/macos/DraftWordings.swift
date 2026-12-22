@@ -7,15 +7,18 @@ struct DraftWordings {
     var ticket:UUID
     let deadline:TimeInterval
     let original:String
-    let choices:[String]
+    /// A model suggestion may be added later to the offer for the same phrase (`rewriteDictation`).
+    var choices:[String]
     var drive = false
     var shown = false
     var mode = ProxaMode.selfDrive
 }
 
 @MainActor extension App {
+    /// The same matcher dictation uses: quoted text, links and addresses are never rewritten, and a spelling
+    /// already written is passed over, so a phrase the saved spellings shaped passes its own recheck.
     func unchangedByDictionary(_ phrase:String) -> Bool {
-        model.vocabulary.applying(to:phrase) == phrase &&
+        phrase.utf16.count <= 1000 && DictationVocabulary.apply(model.vocabulary, to:phrase) == phrase &&
         !DictationHints(model.vocabulary.entries.map(\.spelling)).likelyEcho(phrase)
     }
 
@@ -50,6 +53,7 @@ struct DraftWordings {
             return
         }
         draft = updated
+        chooseDictationWording(list.choices[index])
         note(.edited,reversible:true)
         report("Wording updated")
         finish("Wording updated",undo:.undoDraft,outcome:.verified)

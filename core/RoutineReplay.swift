@@ -42,6 +42,14 @@ struct RoutineCapture {
               RoutineSaveOffer.shouldOffer(taskSucceeded: true, turns: turns, book: book) else { return false }
         return draft.steps.count >= RoutineSaveOffer.minimumSteps && draft.steps.allSatisfy(RoutineMatch.replayable)
     }
+
+    /// For a task that would otherwise be offered, why it cannot be saved: which step and why. Nil when it can be
+    /// offered, or when it would not be offered for another reason. Said only if the person asks to save it.
+    func saveProblem(done: Bool, asked: Bool, book: RoutineBook) -> String? {
+        guard done, !asked, !spoiled, let draft, draft.steps.count >= RoutineSaveOffer.minimumSteps,
+              RoutineSaveOffer.shouldOffer(taskSucceeded: true, turns: turns, book: book) else { return nil }
+        return RoutineMatch.saveProblem(draft)
+    }
 }
 
 /// Words the person says to save or run a routine, after the wake word.
@@ -57,8 +65,11 @@ enum RoutineSpeech {
     private static func after(_ prefixes: [String], in command: String) -> String? {
         let said = tidy(command)
         let lower = said.lowercased()
-        for prefix in prefixes where lower.hasPrefix(prefix + " ") {
-            let name = tidy(String(said.dropFirst(prefix.count + 1)))
+        for prefix in prefixes where lower.hasPrefix(prefix + " ") || lower.hasPrefix(prefix + ",") || lower.hasPrefix(prefix + ":") {
+            // "forget routine, Tidy": a pause after the phrase is not part of the name.
+            var rest = Substring(said.dropFirst(prefix.count))
+            while let first = rest.first, first == " " || first == "," || first == ":" { rest = rest.dropFirst() }
+            let name = tidy(String(rest))
             return Routine.validName(name) ? name : nil
         }
         return nil
@@ -72,8 +83,48 @@ enum RoutineSpeech {
     /// Nil for anything else, so “save as PDF” stays an ordinary goal.
     static func saveName(_ command: String) -> String? { after(savePrefixes, in: command) }
 
+    /// “forget routine Morning tidy” or “forget my routine Morning tidy”.
+    /// Words that name no one routine. "forget routine everything" is refused, never read as a name.
+    static func forgetName(_ command: String) -> String? {
+        var found = after(forgetPrefixes, in: command)
+        if found == nil {
+            let said = tidy(command)
+            let range = NSRange(location: 0, length: (said as NSString).length)
+            if let match = nameFirst.firstMatch(in: said, range: range) {
+                let name = tidy((said as NSString).substring(with: match.range(at: 1)))
+                if Routine.validName(name) { found = name }
+            }
+        }
+        guard let name = found, !notNames.contains(name.lowercased()),
+              !name.lowercased().split(separator: " ").contains(where: { ["routine", "routines"].contains($0) }) else { return nil }
+        return name
+    }
+    private static let notNames: Set<String> = ["all", "everything", "all of them", "them", "the", "my", "all routines",
+                                                "routines", "every routine", "each", "both", "any", "every", "that",
+                                                "this", "these", "those", "all my", "all the", "all of my", "about my",
+                                                "about the", "about", "each of my", "every one of my"]
+
     private static let runPrefixes = ["run my routine", "run routine"]
     private static let savePrefixes = ["save this routine as", "save routine as"]
+    private static let forgetPrefixes: [String] = ["forget", "delete", "remove", "erase"].flatMap { verb in
+        ["the routine", "my routine", "routine"].map { verb + " " + $0 }
+    }
+    private static let listPhrases: Set<String> = [
+        "list routines", "list my routines", "list the routines", "list all routines", "list all my routines",
+        "list routines please", "list my routines please", "list all routines please", "please list my routines",
+        "please list routines", "what routines do i have", "which routines do i have", "what routines have i saved",
+        "what are my routines", "show my routines", "show routines", "show all routines", "show all my routines"]
+    /// A forget phrase with "routine" or "routines" anywhere in it. Every such phrase is a routine request: it
+    /// names one routine or gets the fixed line, and never reaches the plan loop.
+    private static let forgetAny = try! NSRegularExpression(
+        pattern: "^forget\\b.*(?<![\\p{L}\\p{N}])routines?(?![\\p{L}\\p{N}])")
+    /// "delete", "remove" or "erase" is a routine request without a name only in exactly this form:
+    /// "delete my routines", "remove every routine", "erase the routine".
+    private static let eraseAll = try! NSRegularExpression(
+        pattern: "^(?:delete|remove|erase) (?:(?:my|the|all|every|all my|all the|all of my|each) )?routines?$")
+    /// "delete my morning routine", "forget the Tidy routine": the name before the word "routine".
+    private static let nameFirst = try! NSRegularExpression(
+        pattern: "^(?:forget|delete|remove|erase) (?:my |the )?(.+?) routine$", options: [.caseInsensitive])
 
     private static func starts(_ prefixes: [String], _ command: String) -> Bool {
         let lower = tidy(command).lowercased()
@@ -85,18 +136,76 @@ enum RoutineSpeech {
         case goal
         case save(String)
         case run(String)
+        /// “forget routine” and a name: a review card names it before anything is deleted.
+        case forget(String)
+        /// “list routines”: the saved names, spoken.
+        case list
         /// A routine phrase with a name that cannot be a routine name.
         case badName
+        /// "forget my routines", "forget all routines" or any other forget phrase that does not name one routine.
+        /// Never a goal for the planner: Proxa says `RoutineWords.forgetOne`.
+        case forgetOne
+        /// A routine phrase while `proxa.routines` is off: Proxa says `RoutineWords.off`, never the planner.
+        case off
+        /// "delete", "remove" or "erase" and a name: the forget card only when a saved routine has exactly this
+        /// name; otherwise the request goes to the plan loop unchanged.
+        case forgetIfSaved(String)
     }
 
     /// Where a wake-addressed request goes. Only the exact routine phrases,
     /// only with `proxa.routines` on and only after exactly “Proxa”.
     static func route(_ command: String, raw: String, enabled: Bool) -> Route {
-        guard enabled, AgentPlan.startsGoal(raw) else { return .goal }
+        guard AgentPlan.startsGoal(raw) else { return .goal }
+        let found = phrase(command)
+        if case .forgetIfSaved = found, !enabled { return .goal }
+        return enabled || found == .goal ? found : .off
+    }
+
+    private static func phrase(_ command: String) -> Route {
         if starts(savePrefixes, command) { return saveName(command).map(Route.save) ?? .badName }
         if starts(runPrefixes, command) { return runName(command).map(Route.run) ?? .badName }
+        let lower = tidy(command).lowercased()
+        let whole = NSRange(location: 0, length: (lower as NSString).length)
+        if forgetAny.firstMatch(in: lower, range: whole) != nil {
+            return forgetName(command).map(Route.forget) ?? .forgetOne
+        }
+        if eraseAll.firstMatch(in: lower, range: whole) != nil { return .forgetOne }
+        // "delete routine Tidy", "remove my Tidy routine": a routine request only if a saved routine has exactly
+        // that name, which the app checks. Anything else ("remove routine from the title", "erase routine notes")
+        // goes to the plan loop as before.
+        if lower.hasPrefix("delete ") || lower.hasPrefix("remove ") || lower.hasPrefix("erase "),
+           let name = forgetName(command) { return .forgetIfSaved(name) }
+        if listPhrases.contains(lower) { return .list }
         return .goal
     }
+}
+
+/// The lines said for the routine list and for forgetting one routine. Names only, never steps.
+enum RoutineWords {
+    static let none = "You have no saved routines"
+    static let missing = "I don’t have a routine with that name"
+    static let unavailable = "Routines can’t be read right now"
+    static let forgetOne = "Name one routine to forget, for example “Proxa, forget routine Morning tidy”, or say “Proxa, forget everything”"
+    static let off = "Routines are off. Turn on Routines in Settings to use them"
+    /// A forget phrase whose name matches no saved routine.
+    static let forgetMissing = "I don’t have a routine with that name. " + forgetOne
+
+    /// "You have 2 routines: Morning tidy and Inbox zero". At most ten names are read out.
+    static func list(_ names: [String]) -> String {
+        let shown = names.compactMap { AgentPlan.clean($0, limit: 60) }
+        guard !shown.isEmpty else { return none }
+        let count = shown.count == 1 ? "1 routine" : "\(shown.count) routines"
+        let read = Array(shown.prefix(10))
+        var joined = read.count == 1 ? read[0] : read.dropLast().joined(separator: ", ") + " and " + read[read.count - 1]
+        if shown.count > read.count { joined += ", and \(shown.count - read.count) more" }
+        return "You have " + count + ": " + joined
+    }
+
+    static func cardTitle(_ name: String) -> String { "Forget the routine “" + (AgentPlan.clean(name, limit: 60) ?? "this") + "”?" }
+    static let cardDetail = "Its steps are removed from this Mac. This can’t be undone."
+    static let confirm = "Forget"
+    static func forgotten(_ name: String) -> String { "Forgot the routine " + (AgentPlan.clean(name, limit: 60) ?? "") }
+    static let notForgotten = "I couldn’t forget that routine"
 }
 
 /// The one save offer, held for a short time. In memory only. Taking it removes
@@ -109,24 +218,34 @@ struct RoutineSaveHold {
         let draft: Routine
         let binding: AgentFollowUp.Binding
         let offered: ContinuousClock.Instant
+        /// Set when the task cannot be saved as a routine: which step and why. No routine is ever made from it.
+        var problem: String? = nil
 
-        /// The routine to save when the utterance names it, the offer is
-        /// fresh and the screen is still the same app, process, window and mode.
+        /// The routine to save when the utterance names it, the offer is fresh, the screen is still the same app,
+        /// process, window and mode, and every step can be replayed in full.
         func routine(_ command: String, binding now: AgentFollowUp.Binding, at time: ContinuousClock.Instant,
                      created: Date = Date()) -> Routine? {
-            guard time >= offered, time - offered <= RoutineSaveHold.window, binding == now,
+            guard problem == nil, time >= offered, time - offered <= RoutineSaveHold.window, binding == now,
                   let name = RoutineSpeech.saveName(command) else { return nil }
             var routine = draft
             routine.name = name
             routine.created = created
-            return routine.isValid ? routine : nil
+            return routine.isValid && RoutineMatch.saveProblem(routine) == nil ? routine : nil
+        }
+
+        /// What to tell the person who asked to save a task that cannot replay in full, or nil.
+        func refusal(_ command: String, binding now: AgentFollowUp.Binding, at time: ContinuousClock.Instant) -> String? {
+            guard time >= offered, time - offered <= RoutineSaveHold.window, binding == now,
+                  RoutineSpeech.saveName(command) != nil else { return nil }
+            return problem ?? RoutineMatch.saveProblem(draft)
         }
     }
 
     private(set) var pending: Pending?
 
-    mutating func offer(_ draft: Routine, binding: AgentFollowUp.Binding, now: ContinuousClock.Instant = .now) {
-        pending = draft.isValid && !binding.bundle.isEmpty ? Pending(draft: draft, binding: binding, offered: now) : nil
+    mutating func offer(_ draft: Routine, binding: AgentFollowUp.Binding, now: ContinuousClock.Instant = .now,
+                        problem: String? = nil) {
+        pending = draft.isValid && !binding.bundle.isEmpty ? Pending(draft: draft, binding: binding, offered: now, problem: problem) : nil
     }
 
     mutating func take() -> Pending? {
@@ -143,10 +262,60 @@ enum RoutineMatch {
     /// typed text, so only these can be rebuilt without guessing.
     static let ops: Set<AgentStep.Op> = [.press, .doublePress, .menu]
 
-    static func replayable(_ step: Routine.Step) -> Bool {
-        guard let op = AgentStep.Op(rawValue: step.op), ops.contains(op), step.text == nil, step.reviewFirst != true
-        else { return false }
-        return op == .menu ? step.target == nil && (2...6).contains(step.words.count) : step.target != nil && step.words.isEmpty
+    static func replayable(_ step: Routine.Step) -> Bool { problem(step) == nil }
+
+    /// The label part of a stored target, or nil when there is no target.
+    static func label(_ step: Routine.Step) -> String? {
+        guard let target = step.target, let colon = target.firstIndex(of: ":") else { return nil }
+        return String(target[target.index(after: colon)...])
+    }
+
+    /// Why a stored step cannot be found again and replayed, in words for the person, or nil when it can. A press
+    /// needs a control with a name: a name the screen reader hid (one with a digit, "@" or "/") is stored empty,
+    /// and a replay could never find that control, so it would stop part way with earlier steps done.
+    static func problem(_ step: Routine.Step) -> String? {
+        guard let op = AgentStep.Op(rawValue: step.op), step.text == nil else { return "it cannot be stored" }
+        switch op {
+        case .press, .doublePress, .menu: break
+        case .scroll: return "it scrolls, and a routine can only repeat presses and menu choices"
+        case .wait: return "it waits, and a routine can only repeat presses and menu choices"
+        case .select: return "it selects text, and a routine can only repeat presses and menu choices"
+        case .type: return "it types, and a routine never keeps typed text"
+        default: return "a routine can only repeat presses and menu choices"
+        }
+        if op == .menu {
+            return step.target == nil && (2...6).contains(step.words.count) ? nil : "its menu path is not complete"
+        }
+        if step.reviewFirst == true { return "it presses an item in a list or page, which I can’t find again by name" }
+        guard step.words.isEmpty, let name = label(step) else { return "it has no control I can find again" }
+        let shown = ScreenSnapshot.mask(name)
+        guard !name.isEmpty, shown == name else {
+            return "it presses a control with no name I can read, such as one with a number, @ or / in its name"
+        }
+        return nil
+    }
+
+    /// What to tell the person when this routine cannot be saved: the first step that could not be replayed, and
+    /// why. Nil when every step can be replayed.
+    /// What to say when a stored routine cannot start a replay here, or nil when it can. A routine saved before
+    /// the replay rule (one whose step has no readable name) says which step, and how to forget it by name.
+    static func replayProblem(_ routine: Routine, bundle: String, host: String?) -> String? {
+        for (index, step) in routine.steps.enumerated() {
+            if let why = problem(step) {
+                return "That routine can’t be replayed. Step \(index + 1) " + why + ". To remove it, say “Proxa, forget routine "
+                    + (AgentPlan.clean(routine.name, limit: 60) ?? "") + "”."
+            }
+        }
+        guard routine.isValid else { return "That routine can’t be read" }
+        guard routine.bundle == bundle, routine.host == host else { return "That routine was saved in another app or page" }
+        return nil
+    }
+
+    static func saveProblem(_ routine: Routine) -> String? {
+        for (index, step) in routine.steps.enumerated() {
+            if let why = problem(step) { return "I can’t save that routine. Step \(index + 1) " + why + ", so a replay would stop there." }
+        }
+        return nil
     }
 
     /// A step for this snapshot, or nil when the snapshot is another app or

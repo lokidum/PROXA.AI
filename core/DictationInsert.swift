@@ -170,8 +170,12 @@ extension DictationInsert {
     /// `web` is `proxa.dictation.insert.web` and `safari` is `proxa.browser.safari`. A web text box goes to
     /// `WebFieldInsert.gate` only with `web` on, in Chrome, or in Safari with `safari` on too. Every other web text
     /// box is refused with the sentence the build always said.
+    /// `fieldFormat` is the format of the field bound at speech onset, before any spoken override. The compose rule
+    /// and the line break rule read it, so "verbatim" said into a Mail or Messages compose field is decided like any
+    /// other text there. Nil means the same as `format`.
     static func gate(text:String, format:WritingFormat, onset:InsertTarget, now:InsertField?,
-                     onsetSheet:Bool = false, stopped:Bool = false, web:Bool = false, safari:Bool = false) -> Gate {
+                     onsetSheet:Bool = false, stopped:Bool = false, web:Bool = false, safari:Bool = false,
+                     fieldFormat:WritingFormat? = nil) -> Gate {
         let none = " Nothing inserted."
         if stopped { return .refuse("Stopped." + none) }
         guard let now else { return .refuse("Could not read the field." + none) }
@@ -180,7 +184,8 @@ extension DictationInsert {
             return .refuse("This app is protected." + none)
         }
         if web, now.webField != nil, WebFieldInsert.browserAllowed(bundle, safari: safari) {
-            return WebFieldInsert.gate(text: text, format: format, onset: onset, now: now, safari: safari, onsetSheet: onsetSheet)
+            return WebFieldInsert.gate(text: text, format: format, onset: onset, now: now, safari: safari, onsetSheet: onsetSheet,
+                                       fieldFormat: fieldFormat)
         }
         guard let row = app(bundle: bundle) else {
             if now.web || now.context.host != nil || isBrowser(bundle) {
@@ -206,7 +211,7 @@ extension DictationInsert {
         guard now.length <= documentLimit else { return .refuse("There is too much text in this field." + none) }
         let oneLine = role == "AXTextField" || onset.singleLine || now.context.singleLine
         guard text.utf16.count <= textLimit else { return .refuse("The draft is too long for one insertion." + none) }
-        let breaks = oneLine || lineBreakFormats.contains(format)
+        let breaks = oneLine || lineBreakFormats.contains(format) || fieldFormat.map(lineBreakFormats.contains) == true
         guard let final = finalText(text, oneLine: breaks) else {
             return .refuse((breaks ? "A line break could send this, or this field takes one line. Insert it yourself." :
                 "Use plain text and line breaks in your draft.") + none)
@@ -216,7 +221,7 @@ extension DictationInsert {
         }
         let compose = AgentWide.consequentialBundles.contains(bundle.lowercased())
         if control || compose {
-            guard compose, composeFormats.contains(format) else {
+            guard compose, composeFormats.contains(fieldFormat ?? format) else {
                 return .refuse("This window has a send or submit control." + none)
             }
             return .ask(final, warning: "Proxa only inserts the text. It never sends. Check it, then send it yourself.")
@@ -234,6 +239,8 @@ struct DictationInsertion: Equatable {
 
     let onset: InsertTarget
     let format: WritingFormat
+    /// The format of the field bound at onset, before any spoken override.
+    let fieldFormat: WritingFormat
     /// What goes in: the phrases dictated into this field, latest phrase as shaped.
     private(set) var shaped: String
     /// The same text with the latest phrase as heard, override and style words included.
@@ -260,6 +267,7 @@ struct DictationInsertion: Equatable {
         let head = String(draft.dropLast(result.shaped.count))
         self.onset = onset
         format = result.format
+        fieldFormat = result.fieldFormat ?? result.format
         inserted = nil
         var excluded = head
         var lead = ""
@@ -285,6 +293,17 @@ struct DictationInsertion: Equatable {
         raw = leadRaw + result.spoken
     }
 
+    /// The same insertion after the person chose another wording for the latest phrase. The field bound at speech
+    /// onset, the heard words and every check made when inserting stay as they were; only the shaped text follows
+    /// the draft. Nil once inserted, for a refused insertion, or when the draft does not end with that wording.
+    func choosing(_ wording:String, draft:String) -> DictationInsertion? {
+        guard inserted == nil, refusal == nil, !wording.isEmpty, draft == excluded + lead + wording,
+              DraftTransfer.accepts(draft) else { return nil }
+        var next = self
+        next.shaped = lead + wording
+        return next
+    }
+
     /// The same insertion after a rewrite changed the latest phrase. Nil once inserted or when the draft no longer fits.
     func refreshed(draft:String, result:DictationResult) -> DictationInsertion? {
         guard inserted == nil, !result.sensitive, !result.shaped.isEmpty, draft.hasPrefix(excluded + lead),
@@ -296,7 +315,9 @@ struct DictationInsertion: Equatable {
     }
 
     /// Whether a line break could send or submit in this kind of field.
-    private var breaksSubmit: Bool { onset.singleLine || [.message, .query, .entry].contains(format) }
+    private var breaksSubmit: Bool {
+        onset.singleLine || [.message, .query, .entry].contains(format) || [.message, .query, .entry].contains(fieldFormat)
+    }
 
     func text(_ version:Version) -> String { version == .shaped ? shaped : raw }
 
@@ -325,7 +346,8 @@ struct DictationInsertion: Equatable {
                 onsetSheet:Bool = false, stopped:Bool = false, web:Bool = false, safari:Bool = false) -> DictationInsert.Decision {
         let planned = plan(phrase, enabled:enabled, now:now.map { InsertTarget(pid:$0.pid, context:$0.context) }, draft:draft)
         guard case .insert(let text) = planned else { return planned }
-        switch DictationInsert.gate(text:text, format:format, onset:onset, now:now, onsetSheet:onsetSheet, stopped:stopped, web:web, safari:safari) {
+        switch DictationInsert.gate(text:text, format:format, onset:onset, now:now, onsetSheet:onsetSheet, stopped:stopped, web:web,
+                                    safari:safari, fieldFormat:fieldFormat) {
         case .insert(let kept): return .insert(kept)
         case .ask(let kept, let warning): return .ask(kept, warning:warning)
         case .refuse(let reason): return .refuse(reason)

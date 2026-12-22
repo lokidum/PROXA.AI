@@ -32,10 +32,12 @@ import Cocoa
     }
 
     /// A model rewrite changed the latest phrase. The held insertion follows it, still bound to the same field.
-    func refreshDictationInsertion(_ result: DictationResult) {
-        guard dictationInsertOn, let held = dictationInsertion, held.inserted == nil,
-              let next = held.refreshed(draft: draft.text, result: result) else { return }
-        dictationInsertion = next
+    /// The person chose another wording for the latest phrase: "Proxa, insert it" now inserts that wording into
+    /// the same field, bound at speech onset, with the same checks and warning card. Anything that no longer fits
+    /// drops the held insertion, so "insert it" says there is nothing to insert rather than an older text.
+    func chooseDictationWording(_ wording: String) {
+        guard dictationInsertOn, let held = dictationInsertion, held.inserted == nil else { return }
+        dictationInsertion = held.choosing(wording, draft: draft.text)
     }
 
     /// A shaped draft goes in as it is. The heard words go in only when this is the unchanged draft they came from.

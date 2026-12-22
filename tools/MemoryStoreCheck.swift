@@ -226,6 +226,33 @@ struct FakeLogin: LoginItemService {
         check(store.load().isEmpty && store.status == .available(exists: false), "empty after forgetting")
         do { try store.update { _ = $0.saveSnippet(name: "New", text: "x") } } catch { check(false, "save after forget") }
         check(keys.creates == 2, "a new key is made after forgetting")
+        // A write that began before a Forget everything is dropped and makes no file or key.
+        let began = store.generation
+        do { try store.forgetAll() } catch { check(false, "second forget failed") }
+        let createsBefore = keys.creates
+        do { try store.update(since: began) { _ = $0.saveSnippet(name: "Late", text: "x") }; check(false, "a stale write was kept") }
+        catch { check(error as? MemoryStore.Failure == .busy, "a stale write is refused") }
+        check(!FileManager.default.fileExists(atPath: file.path) && keys.stored == nil && keys.creates == createsBefore,
+              "a stale write makes no memory file and no key")
+        do { try store.update(since: store.generation) { _ = $0.saveSnippet(name: "New", text: "x") } } catch { check(false, "a current write saves") }
+        check(store.load().snippets.count == 1 && keys.creates == 3, "a write that began after the forget is kept")
+        // An undone correction: only a pair this edit created is removed, and after a Forget everything the undo
+        // writes nothing at all, no memory file and no key.
+        let record = CorrectionLearning.Record(app: "com.example.notes", heard: "new nick", spelling: "Nunik")
+        let entry = LearnedEntry(record: record, generation: store.generation)
+        entry.created = CorrectionLearning.learnNew(record, into: MemoryCorrectionSink(store: store)).created
+        check(entry.created && store.load().corrections.count == 1, "a new correction is created by the edit")
+        let repeated = LearnedEntry(record: record, generation: store.generation)
+        repeated.created = CorrectionLearning.learnNew(record, into: MemoryCorrectionSink(store: store)).created
+        check(!repeated.created && !repeated.undo(into: MemoryCorrectionSink(store: store, since: repeated.generation)) &&
+              store.load().corrections.count == 1, "undoing an edit that did not create the pair keeps it")
+        do { try store.forgetAll() } catch { check(false, "forget before undo failed") }
+        let createsBeforeUndo = keys.creates
+        check(!entry.undo(into: MemoryCorrectionSink(store: store, since: entry.generation)), "an undo after a forget removes nothing")
+        check(!FileManager.default.fileExists(atPath: file.path) && keys.stored == nil && keys.creates == createsBeforeUndo,
+              "an undo after a forget makes no memory file and no key")
+        do { try store.update { _ = $0.saveSnippet(name: "New", text: "x") } } catch { check(false, "save after undo check") }
+        check(keys.creates == createsBeforeUndo + 1, "the store still works after the undo check")
         // Forget also works on an unreadable file
         try? Data("junk".utf8).write(to: file)
         check(store.status == .unreadable, "junk file unreadable")
@@ -242,7 +269,7 @@ struct FakeLogin: LoginItemService {
             do { try store.save(.empty); check(false, "overwrote newer file") } catch { check(error as? MemoryStore.Failure == .newer, "newer file is not overwritten") }
             do { try store.update { _ = $0.saveSnippet(name: "x", text: "y") }; check(false, "updated newer file") } catch { check(error as? MemoryStore.Failure == .newer, "newer file is not updated") }
             check((try? Data(contentsOf: file)) == future, "newer file untouched")
-            check(keys.creates == 2, "newer file never creates a key")
+            check(keys.creates == 4, "newer file never creates a key")
             try store.forgetAll()
         } catch { check(false, "newer test setup \(error)") }
 

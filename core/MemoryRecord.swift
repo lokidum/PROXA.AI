@@ -178,11 +178,23 @@ struct MemorySnapshot: Codable, Equatable {
         return true
     }
 
+    /// Removes the pair the person just undid: the same app, the same heard words and the same spelling.
+    /// A pair with another spelling, stored since, is left alone.
+    @discardableResult mutating func removeCorrection(app: String, heard: String, spelling: String) -> Bool {
+        guard let entry = Vocabulary.Entry(heard: heard, spelling: spelling, saved: true) else { return false }
+        let before = corrections.count
+        corrections.removeAll {
+            $0.app == app && $0.spelling == entry.spelling && Vocabulary.Entry(heard: $0.heard, spelling: "x", saved: true)?.id == entry.id
+        }
+        return corrections.count != before
+    }
+
     /// A new routine is stored unreviewed. Replacing a routine of the same name resets the review flag too,
     /// so changed steps are always seen once before they run.
     @discardableResult mutating func saveRoutine(_ routine: Routine) -> Bool {
         let routine = routine.wholeSecond
-        guard routine.isValid else { return false }
+        // Never store a routine that cannot replay in full: it would stop part way with earlier steps done.
+        guard routine.isValid, RoutineMatch.saveProblem(routine) == nil else { return false }
         let key = Self.normalised(routine.name)
         if let at = routines.firstIndex(where: { Self.normalised($0.routine.name) == key }) {
             routines[at] = StoredRoutine(routine: routine)

@@ -108,6 +108,7 @@ import SwiftUI
                 return
             }
             draft = updated
+            chooseDictationWording(list.choices[number-1])
             if model.continuous { driveDraftHistory = (model.revision,false) }
             note(.edited,reversible:true)
             reportCaptureStatus("Wording updated")

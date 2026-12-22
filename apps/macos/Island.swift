@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case welcome, permission, video, preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
-    enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t), clearDraft(DraftClear.Plan) }
+    enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t), clearDraft(DraftClear.Plan), forgetRoutine(String) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -23,11 +23,12 @@ import AppKit
         var adaptiveReview: Bool {
             switch action {
             case .plan, .search, .image, .transfer: false
-            case .pointer, .launchPlan, .switchApp, .window, .word, .copy, .desktop, .clearDraft: true
+            case .pointer, .launchPlan, .switchApp, .window, .word, .copy, .desktop, .clearDraft, .forgetRoutine: true
             }
         }
         var isLaunch:Bool { if case .launchPlan = action { return true }; return false }
         var isClearDraft:Bool { if case .clearDraft = action { return true }; return false }
+        var isForgetRoutine:Bool { if case .forgetRoutine = action { return true }; return false }
         /// Cards that listen for the spoken "Proxa, confirm ..." while Drive is on.
         var spokenApproval:Bool { isLaunch || isClearDraft }
         var isWord:Bool { if case .word = action { return true }; return false }
@@ -343,6 +344,7 @@ import AppKit
         case .word: island.deadline = now + 60
         case .copy: island.deadline = now + 24
         case .clearDraft: island.deadline = now + 30
+        case .forgetRoutine: island.deadline = now + 30
         }
         guard island.deadline > now else { expireRequest(); return }
         let id = request.id
@@ -365,12 +367,14 @@ import AppKit
         }
     }
     func expireRequest() {
-        if model.continuous, island.phase == .approval, island.request?.spokenApproval == true {
+        if model.continuous, island.phase == .approval,
+           island.request?.spokenApproval == true || island.request?.isForgetRoutine == true {
             let clearing = island.request?.isClearDraft == true
+            let forgetting = island.request?.isForgetRoutine == true
             ticket = UUID()
             canvaFollowUp = nil
             resetIsland()
-            report(clearing ? DraftClear.expiredLine : "Approval expired. Nothing opened.")
+            report(clearing ? DraftClear.expiredLine : forgetting ? "Approval expired. Nothing was forgotten." : "Approval expired. Nothing opened.")
             finish("Expired · Drive on")
             return
         }
@@ -415,6 +419,7 @@ import AppKit
             queue(.write(transfer.text),pid:pid,transfer:transfer)
         case let .desktop(command,pid): queue(command,pid:pid)
         case let .clearDraft(plan): clearDraftConfirmed(plan)
+        case let .forgetRoutine(name): forgetRoutineConfirmed(name)
         }
     }
     func queue(_ command:Command,pid:pid_t,transfer:DraftTransfer? = nil) {

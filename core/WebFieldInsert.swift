@@ -351,7 +351,7 @@ enum WebFieldInsert {
     /// The one decision for a web text box. Pure: it reads nothing, writes nothing and never decides to press
     /// anything. Every refusal says nothing was inserted and the words stay in the draft.
     static func gate(text: String, format: WritingFormat, onset: InsertTarget, now: InsertField,
-                     safari: Bool, onsetSheet: Bool = false) -> DictationInsert.Gate {
+                     safari: Bool, onsetSheet: Bool = false, fieldFormat: WritingFormat? = nil) -> DictationInsert.Gate {
         let bundle = now.context.bundle ?? ""
         guard let web = now.webField else { return .refuse("Web text boxes are not supported yet. Nothing inserted.") }
         if let why = fieldRefusal(web, bundle: bundle, safari: safari) { return .refuse(why) }
@@ -368,7 +368,8 @@ enum WebFieldInsert {
         guard now.length <= DictationInsert.documentLimit else { return .refuse("There is too much text in this box." + none) }
         guard text.utf16.count <= DictationInsert.textLimit else { return .refuse("The draft is too long for one insertion." + none) }
         let oneLine = web.role == "AXTextField" || web.role == "AXSearchField" || onset.singleLine || now.context.singleLine
-        let breaks = oneLine || DictationInsert.lineBreakFormats.contains(format)
+        let breaks = oneLine || DictationInsert.lineBreakFormats.contains(format) ||
+            fieldFormat.map(DictationInsert.lineBreakFormats.contains) == true
         guard let final = DictationInsert.finalText(text, oneLine: breaks) else {
             return .refuse((breaks ? "A line break could send this, or this box takes one line. Insert it yourself." :
                 "Use plain text and line breaks in your draft.") + none)
@@ -386,7 +387,7 @@ enum WebFieldInsert {
         if now.consequentialControl || buttons.contains(where: { buttonRisk($0) == .consequential }) {
             // The existing rule for native fields: typing into a draft is reversible, sending always asks. Only an
             // email or message compose box may take text behind the warning card. Proxa never presses the button.
-            guard DictationInsert.composeFormats.contains(format) else {
+            guard DictationInsert.composeFormats.contains(fieldFormat ?? format) else {
                 return .refuse("This form has a send or submit control." + none)
             }
             return .ask(final, warning: askNote)

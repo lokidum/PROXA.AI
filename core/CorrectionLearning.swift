@@ -7,6 +7,12 @@ protocol CorrectionSink {
     func corrections() -> [MemorySnapshot.Correction]?
     /// True only when the correction was stored.
     func save(app: String, heard: String, spelling: String) -> Bool
+    /// True only when a stored pair was removed. A sink that cannot remove says false.
+    func remove(app: String, heard: String, spelling: String) -> Bool
+}
+
+extension CorrectionSink {
+    func remove(app: String, heard: String, spelling: String) -> Bool { false }
 }
 
 /// Learning from the person's own corrections of a dictated word. Pure decisions and record shaping.
@@ -59,6 +65,24 @@ enum CorrectionLearning {
               entry.heard.split(separator: " ").count <= maxWords,
               entry.heard != entry.spelling else { return nil }
         return Record(app: app, heard: entry.heard, spelling: entry.spelling)
+    }
+
+    /// Stores a record and says whether this save created the pair: no pair for the same app and heard words
+    /// was stored before it. Only a created pair is taken back by an undo.
+    static func learnNew(_ record: Record, into sink: CorrectionSink?) -> (outcome: Outcome, created: Bool) {
+        guard let sink, let stored = sink.corrections() else { return (.unavailable, false) }
+        let id = Vocabulary.Entry(heard: record.heard, spelling: "x", saved: true)?.id
+        let existed = stored.contains {
+            $0.app == record.app && Vocabulary.Entry(heard: $0.heard, spelling: "x", saved: true)?.id == id
+        }
+        let outcome = learn(record, into: sink)
+        return (outcome, outcome == .saved && !existed)
+    }
+
+    /// Takes back a record the person undid. True only when the pair was stored and is now gone.
+    static func unlearn(_ record: Record, from sink: CorrectionSink?) -> Bool {
+        guard let sink, sink.corrections() != nil else { return false }
+        return sink.remove(app: record.app, heard: record.heard, spelling: record.spelling)
     }
 
     /// Stores a record. A correction that replaces an existing one is always allowed. A new one is refused

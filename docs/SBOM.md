@@ -56,7 +56,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreImage | 1 |
 | CryptoKit | 5 |
 | Darwin | 10 |
-| Foundation | 220 |
+| Foundation | 221 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
 | MetricKit | 1 |
@@ -79,7 +79,7 @@ No model weight is stored in this repository or bundled in the app. Each row is 
 
 | Model or engine | Where named | How it is obtained | Licence known from this repository |
 | --- | --- | --- | --- |
-| Ollama `llama3.2:3b` (named in a developer comparison tool only, never loaded by the app) | `tests/ExperimentalTests.swift:131`, `tests/ExperimentalTests.swift:143`, `tests/ExperimentalTests.swift:145`, `tools/AgentLoopCheck.swift:1085` and 1 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
+| Ollama `llama3.2:3b` (named in a developer comparison tool only, never loaded by the app) | `tests/ExperimentalTests.swift:131`, `tests/ExperimentalTests.swift:143`, `tests/ExperimentalTests.swift:145`, `tools/AgentLoopCheck.swift:1102` and 1 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Ollama `mistral:7b` (named in a developer comparison tool only, never loaded by the app) | `tools/ModelPickerCheck.swift:19`, `tools/ModelPickerCheck.swift:23` | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |
 | Ollama `qwen3.5:4b` (named in a developer comparison tool only, never loaded by the app) | `tools/ModelComparison.swift:69`, `tools/QwenProbe.swift:105`, `tools/QwenProbe.swift:114`, `tools/QwenProbe.swift:5` and 2 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | Apache 2.0 for the 4B card per `docs/Intelligence.md`; the distributed artefact is not reviewed |
 | Ollama `qwen3:8b` (the default plan loop planner, `OllamaPlanner.fallback`) | `apps/macos/Planner.swift:96`, `core/LocalModels.swift:44`, `core/LocalModels.swift:46`, `tests/ExperimentalTests.swift:130` and 23 more | the person pulls it with Ollama on their own Mac; Ollama serves it on 127.0.0.1:11434 | not stated in this repository |

@@ -169,6 +169,10 @@ final class MemoryStore: @unchecked Sendable {
     let directory: URL
     private let keys: MemoryKeyProvider
     private let lock = NSLock()
+    /// Counts Forget everything in this launch. Its own lock, so the main thread can read it without waiting for
+    /// a Keychain or file operation.
+    private let generationLock = NSLock()
+    private var forgets = 0
     static let filename = "memory.bin"
     /// Saved meetings are their own kind of record in the same store: a separate sealed file, the same key, its
     /// own header and its own bound context, so neither file can be swapped for the other.
@@ -348,10 +352,20 @@ final class MemoryStore: @unchecked Sendable {
         } catch { throw Failure.unavailable }
     }
 
-    /// Read, change, write. The change is discarded if it leaves an invalid record.
+    /// The Forget everything count now. A caller that starts work which writes later (a replay that counts itself
+    /// when it ends) takes this first and passes it to `update(since:)`.
+    var generation: Int {
+        generationLock.lock(); defer { generationLock.unlock() }
+        return forgets
+    }
+
+    /// Read, change, write. The change is discarded if it leaves an invalid record. `since` is the `generation`
+    /// the caller's work began in: when a Forget everything came after it, the write is dropped, so work that ends
+    /// after a Forget never makes a new memory file or key.
     @discardableResult
-    func update(_ change: (inout MemorySnapshot) -> Void) throws -> MemorySnapshot {
+    func update(since: Int? = nil, _ change: (inout MemorySnapshot) -> Void) throws -> MemorySnapshot {
         lock.lock(); defer { lock.unlock() }
+        if let since, since < generation { throw Failure.busy }
         guard folderProblem() == nil else { throw Failure.unavailable }
         return try withFileLock {
             var snapshot: MemorySnapshot
@@ -494,6 +508,9 @@ final class MemoryStore: @unchecked Sendable {
     /// fails. Saved meetings are always forgotten with the memory file, never kept: with `keepingSpellings` the meetings file is deleted after the new key exists and before the new memory file is swapped in, so no file is ever left sealed with a key that has gone. Activity history is not in this file.
     func forgetAll(keepingSpellings keep: Bool = false) throws {
         lock.lock(); defer { lock.unlock() }
+        generationLock.lock()
+        forgets += 1
+        generationLock.unlock()
         var kept: [MemorySnapshot.Spelling] = []
         let present = FileManager.default.fileExists(atPath: file.path)
         if keep && present {
@@ -920,9 +937,60 @@ struct RoutineStore {
 
     /// Call once a reviewed replay of exactly this routine has completed. If the routine was replaced while
     /// it ran, nothing is marked and the new version still needs review.
-    @discardableResult func markReplayed(_ routine: Routine) throws -> Bool {
+    /// `since` is `memory.generation` taken when the replay began: a replay that ends after Forget everything
+    /// writes nothing.
+    @discardableResult func markReplayed(_ routine: Routine, since: Int? = nil) throws -> Bool {
         var marked = false
-        try memory.update { marked = $0.markReplayed(routine) }
+        try memory.update(since: since) { marked = $0.markReplayed(routine) }
         return marked
+    }
+}
+
+/// The encrypted memory store seen as a correction sink. Used only when the person corrects a dictated word
+/// with the learning key on. Says "unavailable" (nil) when memory is off in this launch or cannot be used.
+/// `since` is the Forget everything count when the work began: a removal after a Forget writes nothing.
+struct MemoryCorrectionSink: CorrectionSink {
+    let store: MemoryStore?
+    var since: Int? = nil
+
+    static var shared: MemoryCorrectionSink { MemoryCorrectionSink(store: Memory.shared) }
+
+    func corrections() -> [MemorySnapshot.Correction]? {
+        guard let store, case .available = store.status else { return nil }
+        return store.load().corrections
+    }
+
+    func save(app: String, heard: String, spelling: String) -> Bool {
+        guard let store, case .available = store.status else { return false }
+        var saved = false
+        guard (try? store.update { saved = $0.saveCorrection(app: app, heard: heard, spelling: spelling) }) != nil else { return false }
+        return saved
+    }
+
+    /// Never makes a memory file or a key: with no file there is nothing to remove.
+    func remove(app: String, heard: String, spelling: String) -> Bool {
+        guard let store, case .available(exists: true) = store.status else { return false }
+        var removed = false
+        guard (try? store.update(since: since) { removed = $0.removeCorrection(app: app, heard: heard, spelling: spelling) }) != nil else { return false }
+        return removed
+    }
+}
+
+/// One correction queued from a draft edit. `created` is set on the memory queue by the save, which runs before
+/// any undo of it on the same serial queue, and read only there.
+final class LearnedEntry: @unchecked Sendable {
+    let record: CorrectionLearning.Record
+    let generation: Int?
+    var created = false
+
+    init(record: CorrectionLearning.Record, generation: Int?) {
+        self.record = record
+        self.generation = generation
+    }
+
+    /// Takes the pair back out only if this edit created it. True when it was removed.
+    func undo(into sink: CorrectionSink) -> Bool {
+        guard created else { return false }
+        return CorrectionLearning.unlearn(record, from: sink)
     }
 }

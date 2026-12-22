@@ -76,7 +76,9 @@ private func checkStylePhrases() {
     check(leading?.0 == [.moreFormal] && leading?.1 == "tell Sam", "leading more formal")
     let trailing = extract("tell Sam we are late, shorter.")
     check(trailing?.0 == [.shorter] && trailing?.1 == "tell Sam we are late", "trailing shorter")
-    check(extract("tell Sam we are late: Australian spelling")?.0 == [.australianSpelling], "colon before a trailing phrase")
+    check(extract("tell Sam we are late: Australian spelling") == nil, "a colon does not set a trailing phrase apart")
+    check(extract("tell Sam we are late. Australian spelling") == nil, "a full stop does not set a trailing phrase apart")
+    check(extract("Australian spelling: tell Sam")?.0 == [.australianSpelling], "a colon sets a leading phrase apart")
     let stacked = extract("make it shorter, more formal, tell Sam the plan")
     check(stacked?.0 == [.shorter, .moreFormal] && stacked?.1 == "tell Sam the plan", "stacked phrases")
     for words in ["make the days shorter", "a more formal letter", "shorter", "more formal,", "the days are shorter in winter"] {
@@ -182,13 +184,34 @@ private func checkAustralianSpelling() {
           "case is preserved")
     check(au("The Color Run is at Center Parcs and Honor Society meets") == "The Color Run is at Center Parcs and Honor Society meets",
           "capitalised names in the middle of a sentence stay")
-    check(au("Visit Center Parcs. Center it.") == "Visit Center Parcs. Centre it.", "a capital at a sentence start is a word, a name before it stays")
+    // A word written with a capital in the middle of a sentence anywhere in the text is a name, so it is kept
+    // even where it starts a sentence.
+    check(au("Visit Center Parcs. Center it.") == "Visit Center Parcs. Centre it.", "a name mid-sentence is kept only where it is written")
+    check(au("Gray will call. I spoke to Gray today.") == "Gray will call. I spoke to Gray today.", "Gray the person is not respelt")
+    check(au("Gray paint is fine. The gray one.") == "Grey paint is fine. The grey one.", "gray the colour is respelt")
+    check(au("Color it in.") == "Colour it in.", "a capital at a sentence start alone is still a word")
     check(au("Visit www.color.com or color.example.org/center now") == "Visit www.color.com or color.example.org/center now", "links stay")
     check(au("Email color@center.com about the color") == "Email color@center.com about the colour", "addresses stay")
     check(au("The sign says \"color center\" so the color is set") == "The sign says \"color center\" so the colour is set", "quotes stay")
     check(au("Open color.js and text-color and my_color and /usr/color/center and #color and @color") ==
           "Open color.js and text-color and my_color and /usr/color/center and #color and @color", "code, paths, handles and tags stay")
-    check(au("A color-blind person") == "A colour-blind person", "a hyphen after the word is fine")
+    check(au("A color-blind person") == "A colour-blind person", "a hyphenated compound of plain words is respelt")
+    check(au("gray-blue color") == "grey-blue colour", "a colour compound is respelt consistently")
+    check(au("the color-picker and background-color: gray") == "the color-picker and background-color: gray", "code-like compounds stay")
+    check(au("color: red; the color") == "color: red; the colour", "only the style sheet pair is left alone")
+    check(au("background: gray and the gray wall") == "background: gray and the grey wall", "a pair without a semicolon is still a span")
+    check(au("text-align: center and the center") == "text-align: center and the centre", "text-align keeps its value")
+    check(au("set the CSS color to gray") == "set the CSS colour to grey", "a mention of CSS is ordinary prose")
+    check(au("I brew coffee in my favorite gray mug") == "I brew coffee in my favourite grey mug", "a bare brew is a word")
+    check(au("run npm install color and pick a color") == "run npm install color and pick a colour", "only the package name stays")
+    check(au("in the '80s the color was gray") == "in the '80s the colour was grey", "an apostrophe before digits opens no quote")
+    check(au("the kids' favorite color") == "the kids' favourite colour", "a plural possessive opens no quote")
+    check(au("she said 'the color red' and the color") == "she said 'the color red' and the colour", "single quotes stay")
+    check(au("the `color` variable and the color") == "the `color` variable and the colour", "backticks stay")
+    check(au("Sam's color") == "Sam's colour", "an apostrophe opens no quote")
+    check(au("Center for Disease Control") == "Center for Disease Control", "a name with for and a capital stays")
+    check(au("Center of Excellence opened") == "Center of Excellence opened", "a name with of and a capital stays")
+    check(au("Center for the page") == "Centre for the page", "for without a capital after it is a word")
     check(au("My brand is colorpal and the colors") == "My brand is colorpal and the colours", "whole words only")
     check(au("The color and the Colorado river") == "The colour and the Colorado river", "longer words are not touched")
     check(au("the color and the center", keep:["color"]) == "the color and the centre", "a saved spelling is kept")
@@ -203,19 +226,34 @@ private func checkStyleInPipeline() {
     let mail = ctx("com.apple.mail")
     let notes = ctx("com.apple.Notes")
     let formalRun = DictationPipeline.run("um we can't make it on 5 May, more formal", context:mail)
-    check(formalRun.shaped == "We cannot make it on 5 May", "more formal in a draft")
+    // "Shorter" and "more formal" can drop or change words, so the draft keeps the clean text and the styled
+    // text is only offered as a wording.
+    check(formalRun.shaped == "We can't make it on 5 May", "more formal is not applied in a draft")
+    check(formalRun.styled == "We cannot make it on 5 May", "more formal is offered")
     check(formalRun.transforms == [.moreFormal] && formalRun.format == .email, "more formal is recorded and the format kept")
     check(formalRun.spoken == "um we can't make it on 5 May, more formal" && formalRun.changed, "the spoken words are kept whole")
-    check(DictationPipeline.wordings(for:formalRun) == ["um we can't make it on 5 May, more formal"], "use what I said restores the spoken words")
+    check(DictationPipeline.wordings(for:formalRun) == ["We cannot make it on 5 May", "um we can't make it on 5 May, more formal"],
+          "the styled wording is offered first, then what was said")
     let short = DictationPipeline.run("shorter, um basically I think we should go home actually", context:notes)
-    check(short.shaped == "We should go home" && short.transforms == [.shorter], "shorter in a draft: " + short.shaped)
+    check(short.shaped == "Basically I think we should go home actually" && short.transforms == [.shorter], "shorter is not applied: " + short.shaped)
+    check(short.styled == "We should go home", "shorter is offered: " + (short.styled ?? "none"))
     let spelled = DictationPipeline.run("um organize the color scheme for 3 centers, Australian spelling", context:notes)
     check(spelled.shaped == "Organise the colour scheme for 3 centres", "Australian spelling in a draft: " + spelled.shaped)
     let stacked = DictationPipeline.run("make it shorter, more formal, um basically I'm not going to organize the color", context:notes)
     check(stacked.transforms == [.shorter, .moreFormal], "stacked phrases come off")
-    check(stacked.shaped == "I am not going to organize the color", "stacked phrases apply, spelling stays as heard: " + stacked.shaped)
+    check(stacked.shaped == "Basically I'm not going to organize the color", "stacked phrases are only offered: " + stacked.shaped)
+    check(stacked.styled == "I am not going to organize the color", "stacked phrases offered, spelling stays as heard")
     let withFormat = DictationPipeline.run("as a message, um we can't go, more formal", context:mail)
-    check(withFormat.format == .message && withFormat.shaped == "We cannot go", "a style phrase and a format phrase together")
+    check(withFormat.format == .message && withFormat.shaped == "We can't go" && withFormat.styled == "We cannot go",
+          "a style phrase and a format phrase together")
+    // The review's meaning losses: the draft keeps every word, and the styled text is only a choice.
+    for (said, kept, offered) in [("please answer honestly, shorter", "Please answer honestly", "Please answer"),
+                                  ("speak frankly to him, shorter", "Speak frankly to him", "Speak to him"),
+                                  ("anyway you look at it it fails, more formal", "Anyway you look at it it fails", "You look at it it fails")] {
+        let run = DictationPipeline.run(said, context:notes)
+        check(run.shaped == kept, "the draft keeps the meaning words: " + said + " gave " + run.shaped)
+        check(run.styled == offered && DictationPipeline.wordings(for:run).first == offered, "the styled text is only offered: " + said)
+    }
     let kept = DictationPipeline.run("um the color, Australian spelling", context:notes, keep:["color"])
     check(kept.shaped == "The color", "a saved spelling is kept in the pipeline")
 
@@ -250,8 +288,10 @@ private func checkStyleInPipeline() {
     check(base.shaped == "Tell Sam invoice 4471 is not paid", "base for the gate: " + base.shaped)
     for bad in ["Please tell Sam that invoice 4417 is not paid.", "Please tell Sam that invoice 4471 is paid.",
                 "Please tell Jo that invoice 4471 is not paid."] {
-        check(DictationPipeline.accept(rewritten:bad, spoken:base.body, shaped:base.shaped) == base.shaped, "a rewrite that breaks a fact is discarded")
+        check(DictationPipeline.alternative(rewritten:bad, spoken:base.body, shaped:base.shaped) == nil, "a rewrite that breaks a fact is discarded")
     }
-    check(DictationPipeline.accept(rewritten:"Please tell Sam that invoice 4471 is not paid.", spoken:base.body, shaped:base.shaped) ==
-          "Please tell Sam that invoice 4471 is not paid.", "a faithful rewrite still passes")
+    check(DictationPipeline.alternative(rewritten:"Please tell Sam that invoice 4471 is not paid.", spoken:base.body, shaped:base.shaped) == nil,
+          "a rewrite that adds words is not offered")
+    check(DictationPipeline.alternative(rewritten:"Tell Sam invoice 4471 is not paid.", spoken:base.body, shaped:base.shaped) ==
+          "Tell Sam invoice 4471 is not paid.", "a faithful wording is still offered")
 }

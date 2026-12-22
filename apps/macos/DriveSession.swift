@@ -127,7 +127,7 @@ import Cocoa
     func dismissDriveRequest() {
         guard model.continuous, island.phase == .approval, let request = island.request else { stop(); return }
         switch request.action {
-        case .launchPlan, .pointer, .clearDraft:
+        case .launchPlan, .pointer, .clearDraft, .forgetRoutine:
             ticket = UUID()
             resetIsland()
             report("Cancelled")

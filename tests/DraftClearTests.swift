@@ -194,7 +194,7 @@ private func checkDraftClearPins() {
     } else {
         check(false, "pin: Stop comes first")
     }
-    check(session.contains("case .launchPlan, .pointer, .clearDraft:"), "pin: Cancel on the card keeps driving and keeps the draft")
+    check(session.contains("case .launchPlan, .pointer, .clearDraft, .forgetRoutine:"), "pin: Cancel on the card keeps driving and keeps the draft")
     let island = (try? String(contentsOfFile: "apps/macos/Island.swift", encoding: .utf8)) ?? ""
     check(island.contains("case let .clearDraft(plan): clearDraftConfirmed(plan)"), "pin: approval runs the checked clear")
     check(island.contains("var spokenApproval:Bool { isLaunch || isClearDraft }"), "pin: only launch and clear cards listen for a spoken confirmation")

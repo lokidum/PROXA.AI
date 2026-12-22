@@ -303,7 +303,7 @@ private func checkRoutineRecords() {
 
     // Content roles never keep their text
     let content = Routine.record(name: "Open mail", bundle: nil, host: nil,
-        turns: [turn(.press, "row:Dr Jane Smith biopsy results"), turn(.press, "link:Unsubscribe from Jane's list"), turn(.select, "item:Project Falcon"), turn(.press, bold)])!
+        turns: [turn(.press, "row:Dr Jane Smith biopsy results"), turn(.press, "link:Newsletter from Jane's list"), turn(.select, "item:Project Falcon"), turn(.press, bold)])!
     check(content.steps.map(\.target) == ["row:", "link:", "item:", "button:Bold"], "row, link and item labels are not stored, controls keep theirs")
     check(content.steps.map(\.reviewFirst) == [true, true, true, nil], "content steps are marked for review")
     let storedText = String(decoding: (try? JSONEncoder().encode(content)) ?? Data(), as: UTF8.self)

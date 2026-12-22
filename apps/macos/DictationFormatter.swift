@@ -303,6 +303,8 @@ extension FoundationPlanner: DictationRewriter {
             dictationCapture.clear()
             return nil
         }
+        // The language signal is the recogniser's locale, not a reading of each phrase. Only an English locale
+        // ever asks a model, and even then a rewrite is only offered, never inserted.
         let language = (voice.installed ?? Locale.current).language.languageCode?.identifier
         let result = DictationPipeline.run(phrase, context: context, vocabulary: DictationVocabulary.step(model.vocabulary),
                                            rules: DictationRulesFile.loaded.rules, english: language == nil || language == "en",
@@ -324,25 +326,21 @@ extension FoundationPlanner: DictationRewriter {
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.expireWording(id) }
     }
 
-    /// The same guards as every other Drive draft edit, minus the microphone (Drive is already listening again) but
-    /// with no utterance begun, no wording choices open and no review waiting.
-    private var dictationEditAllowed: Bool {
-        model.continuous && model.mode == .selfDrive && !model.practice && !model.guided && !model.meetingLive &&
-        !model.meetingDraft && !model.checking && !model.recovered && model.input.isEmpty && island.request == nil &&
-        island.queued == nil && !island.exclusive && !island.paused && model.wordings == nil && wordingCapture == nil &&
-        !wordingOnly && speechOrigin == nil && (island.phase == .listening || island.phase == .thinking)
-    }
-
-    /// Off by default. Asks a local model to rewrite within two seconds and keeps the answer only if the gate in
-    /// `DictationPipeline.accept` passes. The answer is data: it only replaces the latest draft phrase. Wordings are
-    /// offered once the outcome is known, so a rewrite never clears an open wording offer.
-    /// Returns true when it took over offering wordings.
-    @discardableResult
-    func rewriteDictation(_ result: DictationResult, others: [String]) -> Bool {
-        guard DictationFormatter.rewriteEnabled, DictationPipeline.rewritable(result), !model.practice else { return false }
+    /// Off by default. Asks a local model to rewrite within two seconds. The answer is data and is never inserted:
+    /// the deterministic text is already in the draft and stays there. A rewrite that passes
+    /// `DictationPipeline.alternative` is added to the other wordings for this phrase, where the person hears it
+    /// read back and chooses it. Nothing extra is announced. It only joins the offer already open for this phrase;
+    /// with none, or when the list is full or being read, the phrase is no longer the latest or Stop was used, the
+    /// rewrite is dropped.
+    /// "Use what I said" never waits for this: it is offered when the deterministic text goes in.
+    func rewriteDictation(_ result: DictationResult, others: [String]) {
+        guard DictationFormatter.rewriteEnabled, DictationPipeline.rewritable(result), !model.practice,
+              model.wordings?.original == result.shaped else { return }
         dictationCapture.rewrite?.cancel()
         let session = dictationCapture.session
         let revision = model.revision
+        // The expiry id is the offer's stable key: Drive re-arming gives the offer a new id but keeps this one.
+        let offered = model.wordings?.expiryID
         let prompt = DictationPipeline.rewritePrompt(spoken: result.body, format: result.format, transforms: result.transforms)
         dictationCapture.rewrite = Task { @MainActor [weak self] in
             let reply = try? await PlannerDeadline.run(DictationFormatter.rewriteLimit) {
@@ -352,26 +350,24 @@ extension FoundationPlanner: DictationRewriter {
                 }
                 throw PlannerFailure.unavailable
             }
-            guard let self, !Task.isCancelled, self.dictationCapture.session == session, self.dictationEditAllowed,
-                  self.model.revision == revision, self.draft.latest == result.shaped else { return }
-            var final = result
-            if let reply {
-                var accepted = DictationPipeline.accept(rewritten: reply, spoken: result.body, shaped: result.shaped)
-                // The deterministic style steps still apply to an accepted rewrite.
-                if accepted != result.shaped { accepted = DictationTransform.apply(result.transforms, to: accepted, keep: self.dictationKeep) }
-                var updated = self.draft
-                if accepted != result.shaped, updated.replaceLatest(with: accepted) {
-                    self.draft = updated
-                    self.driveDraftHistory = (self.model.revision, false)
-                    self.note(.edited, reversible: true)
-                    final = DictationResult(format: result.format, transcript: result.transcript, spoken: result.spoken,
-                                            body: result.body, shaped: accepted, sensitive: false,
-                                            transforms: result.transforms)
-                    self.refreshDictationInsertion(final)
-                }
-            }
-            self.offerSpokenWording(final, others: others)
+            // Stop and a Drive restart rotate the session: nothing is offered after them.
+            guard let self, self.dictationCapture.session == session, let reply, !Task.isCancelled,
+                  self.model.revision == revision, self.draft.latest == result.shaped, !self.model.practice,
+                  var alternative = DictationPipeline.alternative(rewritten: reply, spoken: result.body, shaped: result.shaped)
+            else { return }
+            // The deterministic style steps still apply to an offered rewrite.
+            let applied = result.transforms.filter { DictationTransform.applied.contains($0) }
+            if !applied.isEmpty { alternative = DictationTransform.apply(applied, to: alternative, keep: self.dictationKeep) }
+            guard alternative != result.shaped, alternative.utf16.count <= 1000, self.unchangedByDictionary(alternative) else { return }
+            // A suggestion only joins the offer already open for this very phrase (Proxa offers the words you said
+            // whenever its clean-up changed them). Drive re-arming gives that offer a new id but keeps its expiry id,
+            // so the expiry id is the key, and the offer is kept as it is so a capture bound to it still matches.
+            // With no such offer, or while its choices are being read, the suggestion is dropped.
+            guard var open = self.model.wordings, let offered, open.expiryID == offered, open.revision == revision,
+                  open.original == result.shaped, !open.shown, open.choices.count < 3,
+                  !open.choices.contains(alternative) else { return }
+            open.choices.append(alternative)
+            self.model.wordings = open
         }
-        return true
     }
 }

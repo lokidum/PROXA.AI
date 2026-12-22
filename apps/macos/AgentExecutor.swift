@@ -321,7 +321,7 @@ import Carbon
         var sourceUntil:ContinuousClock.Instant?
         if case .planner(_,let until) = source { sourceUntil = until }
         if case .routine(let ticket) = source { sourceUntil = ticket.until }
-        if case .recipe(let until,_,_) = source { sourceUntil = until }
+        if case .recipe(let until,_,_,_) = source { sourceUntil = until }
         if let sourceUntil { deadline = min(deadline,sourceUntil) }
         let live:@MainActor () -> Bool = { [gate] in
             gate.accepts(token) && !Task.isCancelled && authorised() && ContinuousClock.now < deadline &&
@@ -352,7 +352,7 @@ import Carbon
         // control the way a press by number does, and every rule below still applies on top.
         var webPack:AppPack?
         var dialogStep = false
-        if case .recipe(_,let owner,let dialog) = source { webPack = owner; dialogStep = dialog }
+        if case .recipe(_,let owner,let dialog,_) = source { webPack = owner; dialogStep = dialog }
         let webRecipe = webPack != nil && step.op == .press && item?.source == .web
         // A dialog step reads the page's one dialog again after the card, the way its own snapshot was read.
         let webDialog = webRecipe && dialogStep
@@ -575,8 +575,8 @@ import Carbon
                 prompt = marked
                 replay = true
             }
-            if case .recipe = source {
-                guard let marked = PackRecipeRun.reviewDetail(prompt) else { return .refused }
+            if case .recipe(_,_,_,let bundled) = source {
+                guard let marked = PackRecipeRun.reviewDetail(prompt,bundled:bundled) else { return .refused }
                 prompt = marked
                 replay = true
             }

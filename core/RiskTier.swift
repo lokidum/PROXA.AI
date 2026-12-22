@@ -10,8 +10,67 @@ enum RiskTier:Int, Comparable, Sendable {
         "install","uninstall","sign","grant","allow","logout","signout","upload","invite",
         "discard","empty","replace","overwrite","transfer","subscribe","purchase","confirm",
         "authorise","authorize","approve","resend","trash","reset","paywall","export",
-        "quit","revert"
+        "quit","revert","eject","unsubscribe","revoke"
     ]
+    /// Two words that together end or leave something, read from the label split at spaces and at camel case
+    /// ("EndCall", "HangUp").
+    private static let endPairs:Set<String> = ["endcall","hangup","leavemeeting","endmeeting","leavecall"]
+    /// "Archive" is an action only as a button or menu label of its own: "Archive", "Archive…", "Archive
+    /// Message", "Archive Conversation", "Move to Archive". "Archives", "Archive Utility", "Show Archive" and a
+    /// mailbox, tab, row or text named Archive are not.
+    private static let archiveObjects:Set<String> = ["message","messages","conversation","conversations","thread","threads",
+                                                     "email","emails","mail","item","items","chat","chats","all","selected","note","notes"]
+    /// Roles that name a place or a piece of text, never an action.
+    private static let placeRoles:Set<String> = ["axtab","tab","axrow","row","axoutlinerow","outlinerow","axstatictext","statictext",
+                                                 "axcell","cell","axradiobutton","axtabgroup","axoutline","axgroup","heading","axheading"]
+
+    static func archiveAction(_ words:[String]) -> Bool {
+        if words == ["archive"] || words == ["move","to","archive"] || words == ["move","to","the","archive"] { return true }
+        return words.count == 2 && words[0] == "archive" && archiveObjects.contains(words[1])
+    }
+
+    /// The same as `label`, with the element role when the caller has it. A tab, row or text named Archive is a
+    /// place, so only the archive rule looks at the role; every other word is judged as before.
+    /// Roles that act when pressed: a button or a menu item.
+    private static let actionRoles:Set<String> = ["button","axbutton","menubutton","axmenubutton","item","menuitem","axmenuitem","popup"]
+    /// A button or menu item that ends or leaves something, or cuts someone off, asks first. Its first word is
+    /// one of these, followed by at most three more words: "Leave", "End for All", "Block this Caller", "Decline",
+    /// "Reject Call", "Disconnect Call", "Ban", "Kick". "Stop Sharing", "Stop Recording", "Exit Meeting", "Hang Up",
+    /// "Report and Block" and "Remove from" a call or group start the same way. Whole words only, so "EndNote",
+    /// "Endpoint", "Kickoff" and "Weekend Call" stay plain, and so do the plain uses below.
+    private static let endFirstWords:Set<String> = ["leave","end","block","ban","kick","decline","reject","disconnect"]
+    private static let endOpenings:[[String]] = [["stop","sharing"],["stop","recording"],["stop","share"],["exit","meeting"],
+                                                 ["exit","call"],["hang","up"],["report","and","block"],["remove","from"]]
+    /// Plain uses of those words: "Block Quote", "End of Document", "Leave Request form", "Leave Balance".
+    private static let plainOpenings:[[String]] = [["block","quote"],["block","quotes"],["block","comment"],["block","format"],
+                                                   ["block","style"],["end","of"],["end","date"],["end","time"],["end","note"],
+                                                   ["leave","request"],["leave","requests"],["leave","balance"],["leave","policy"],
+                                                   ["leave","type"],["leave","blank"],["leave","as","is"],["ban","list"]]
+    static func endsSomething(_ words:[String]) -> Bool {
+        guard let first = words.first else { return false }
+        func opens(_ list:[[String]]) -> [String]? { list.first { words.count >= $0.count && Array(words.prefix($0.count)) == $0 } }
+        if opens(plainOpenings) != nil { return false }
+        if let opening = opens(endOpenings) { return words.count <= opening.count + 3 }
+        return endFirstWords.contains(first) && words.count <= 4
+    }
+
+    static func label(_ raw:String, role:String?) -> Self {
+        var tier = label(raw)
+        if tier < .consequential, let role, actionRoles.contains(role.lowercased()),
+           endsSomething(foldedText(raw).split(whereSeparator:{ !$0.isLetter }).map(String.init)) {
+            tier = .consequential
+        }
+        guard tier == .consequential, let role, placeRoles.contains(role.lowercased()) else { return tier }
+        let words = foldedText(raw).split(whereSeparator:{ !$0.isLetter }).map(String.init)
+        guard archiveAction(words) else { return tier }
+        // Only the archive rule made it consequential: judge the label again without it.
+        return basic(raw, archive:false)
+    }
+
+    private static func foldedText(_ raw:String) -> String {
+        raw.precomposedStringWithCompatibilityMapping.folding(options:[.diacriticInsensitive,.caseInsensitive,.widthInsensitive],
+                                                              locale:Locale(identifier:"en_AU"))
+    }
     /// A leading word that names an action in the present participle or third
     /// person (Sending, Deletes). Only the first word counts, so a noun phrase
     /// such as "Shared with You" or "Installed Apps" stays plain, and past forms
@@ -33,7 +92,9 @@ enum RiskTier:Int, Comparable, Sendable {
 
     /// Process the original AX name, before a number or email masks its meaning.
     /// Ignore format controls for comparison, but never treat them as safe metadata.
-    static func label(_ raw:String) -> Self {
+    static func label(_ raw:String) -> Self { basic(raw, archive:true) }
+
+    private static func basic(_ raw:String, archive:Bool) -> Self {
         guard raw.utf8.count <= 1024 else { return .blocked }
         let normal = raw.precomposedStringWithCompatibilityMapping
         let stripped = normal.unicodeScalars.filter { $0.properties.generalCategory != .format }
@@ -44,6 +105,16 @@ enum RiskTier:Int, Comparable, Sendable {
         let tokens = Set(words)
         let pairs = Set(zip(words,words.dropFirst()).map { $0 + $1 })
         let joined = words.joined()
+        // Camel case read as two words, for the end and leave pairs only ("EndCall", "HangUp").
+        var spaced = ""
+        var previous:Character?
+        for char in plain {
+            if let previous, previous.isLowercase, char.isUppercase { spaced.append(" ") }
+            spaced.append(char)
+            previous = char
+        }
+        let camel = foldedText(spaced).split(whereSeparator:{ !$0.isLetter }).map(String.init)
+        let camelPairs = Set(zip(camel,camel.dropFirst()).map { $0 + $1 })
         if !tokens.isDisjoint(with:refuse) || refuse.contains(joined) ||
             !pairs.isDisjoint(with:["creditcard","placeorder","buynow","paynow","applepay",
                                     "checkout","systemsettings","securitysettings","paymentmethod"]) { return .blocked }
@@ -51,6 +122,7 @@ enum RiskTier:Int, Comparable, Sendable {
             words.first.map(leading.contains) == true ||
             joined.contains("withoutsaving") || joined.contains("dontsave") || joined.contains("donotsave") ||
             !pairs.isDisjoint(with:["logout","signout","signin","logoff","movebin","tobin"]) ||
+            !camelPairs.isDisjoint(with:endPairs) || endPairs.contains(joined) || (archive && archiveAction(words)) ||
             plain != normal || raw.rangeOfCharacter(from:.controlCharacters) != nil { return .consequential }
         return .read
     }

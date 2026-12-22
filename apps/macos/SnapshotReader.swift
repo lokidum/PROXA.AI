@@ -89,17 +89,18 @@ enum SnapshotReader {
         return pair
     }
 
-    static func controlName<T:SnapshotTree>(_ tree:T,_ node:T.Node) throws -> (String,RiskTier) {
+    /// `role` lets a tab named Archive read as a place, not the Archive action (`RiskTier.label(_:role:)`).
+    static func controlName<T:SnapshotTree>(_ tree:T,_ node:T.Node,role:String? = nil) throws -> (String,RiskTier) {
         let names = try ["AXTitle","AXDescription","AXHelp"].map { try tree.text(node,$0) ?? "" }
         let preferred = names[0].isEmpty ? names[1] : names[0]
-        return (ScreenSnapshot.mask(preferred),names.map(RiskTier.label).max() ?? .blocked)
+        return (ScreenSnapshot.mask(preferred),names.map { RiskTier.label($0,role:role) }.max() ?? .blocked)
     }
 
     private static func label<T:SnapshotTree>(_ tree:T, _ node:T.Node, role:ScreenSnapshot.Role) throws -> (String,RiskTier) {
         switch role {
         case .button, .menuButton, .checkbox, .radio, .tab, .popup:
             guard try !tree.flag(node,"AXEditable") else { return ("",.consequential) }
-            return try controlName(tree,node)
+            return try controlName(tree,node,role:role.rawValue)
         case .slider where ExperimentalFlags.effective(AgentWide.flag):
             // A slider's name only matters to a drag (core/AgentPointer.swift), so it is read only with the agent loop and wide keys both on (the wide key needs the loop).
             return try controlName(tree,node)

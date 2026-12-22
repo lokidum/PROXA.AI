@@ -33,7 +33,7 @@ All 23 switches are off by default (`core/ExperimentalFlags.swift`, listed with 
 | Read pages aloud | `proxa.page.read` | None |
 | Dwell to click | `proxa.pointer.dwell` | None |
 
-Other switches (Carry on after a switch, Routines, Hint after a pause, Tidy dictated drafts, Meeting commands, Act on a finished meeting, Show state in words, Sleep and wake by voice, Always listen for Proxa, Learn my corrections) are listed in `docs/Readiness.md` and `docs/Drive.md`. "Wider actions" is read by the executor (`AgentWideMac.enabled` in `apps/macos/AgentWideNative.swift`, through `ExperimentalFlags.effective`), so it is off whenever Agent is off. "Ask Claude (cloud)" is read by the planner router (`core/CloudGate.swift`, `apps/macos/ClaudePlanner.swift`). Neither has been turned on in a running app. Every row below that says Experimental is automated only unless a note says otherwise.
+Other switches (Carry on after a switch, Routines, Hint after a pause, Suggest tidier wordings, Meeting commands, Act on a finished meeting, Show state in words, Sleep and wake by voice, Always listen for Proxa, Learn my corrections) are listed in `docs/Readiness.md` and `docs/Drive.md`. "Wider actions" is read by the executor (`AgentWideMac.enabled` in `apps/macos/AgentWideNative.swift`, through `ExperimentalFlags.effective`), so it is off whenever Agent is off. "Ask Claude (cloud)" is read by the planner router (`core/CloudGate.swift`, `apps/macos/ClaudePlanner.swift`). Neither has been turned on in a running app. Every row below that says Experimental is automated only unless a note says otherwise.
 
 ## Matrix
 

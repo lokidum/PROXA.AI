@@ -29,7 +29,9 @@ enum AgentStepSource: Equatable, Sendable {
     /// `dialog` is true only for a step whose bundled notes expect the control inside the page's one dialog
     /// (core/PackWebDialog.swift), set by the recipe flow after `PackWebDialog.mayRead`. The executor's fresh read
     /// for that step then reads the dialog alone.
-    case recipe(until: ContinuousClock.Instant, web: AppPack? = nil, dialog: Bool = false)
+    /// `bundled` is true only when the recipe is exactly one in a bundled, trusted pack (`PackRecipeRun.bundled`).
+    /// Otherwise it came from the person's own or a downloaded notes file, and the card says so.
+    case recipe(until: ContinuousClock.Instant, web: AppPack? = nil, dialog: Bool = false, bundled: Bool = false)
 }
 
 /// Everything the loop touches is injected. The perform closure is the only

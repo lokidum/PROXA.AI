@@ -860,9 +860,26 @@ import Foundation
         routes.append(("save this routine as Tidy","Proxa save this routine as Tidy",true,.save("Tidy")))
         routes.append(("run routine ../x","Proxa, run routine ../x",true,.badName))
         routes.append(("save routine as","Proxa, save routine as",true,.badName))
-        routes.append(("run routine Tidy","Proxa, run routine Tidy",false,.goal))
-        routes.append(("save routine as Tidy","Proxa, save routine as Tidy",false,.goal))
+        routes.append(("run routine Tidy","Proxa, run routine Tidy",false,.off))
+        routes.append(("save routine as Tidy","Proxa, save routine as Tidy",false,.off))
         routes.append(("run routine Tidy","Proxy, run routine Tidy",true,.goal))
+        routes.append(("forget routine Tidy","Proxa, forget routine Tidy",true,.forget("Tidy")))
+        routes.append(("forget my routine Tidy","Proxa forget my routine Tidy",true,.forget("Tidy")))
+        routes.append(("forget routine","Proxa, forget routine",true,.forgetOne))
+        routes.append(("forget my routines","Proxa, forget my routines",true,.forgetOne))
+        routes.append(("forget all routines","Proxa, forget all routines",true,.forgetOne))
+        routes.append(("forget the routine Tidy","Proxa, forget the routine Tidy",true,.forget("Tidy")))
+        routes.append(("what routines do I have","Proxa, what routines do I have",true,.list))
+        routes.append(("list routines","Proxa, list routines",true,.list))
+        routes.append(("list my routines","Proxa list my routines",true,.list))
+        routes.append(("forget routine Tidy","Proxa, forget routine Tidy",false,.off))
+        routes.append(("run the numbers","Proxa, run the numbers",false,.goal))
+        routes.append(("delete routine Tidy","Proxa, delete routine Tidy",true,.forgetIfSaved("Tidy")))
+        routes.append(("remove routine from the title","Proxa, remove routine from the title",false,.goal))
+        routes.append(("delete my routines","Proxa, delete my routines",true,.forgetOne))
+        routes.append(("forget every routine","Proxa, forget every routine",true,.forgetOne))
+        routes.append(("forget everything","Proxa, forget everything",true,.goal))
+        routes.append(("list my files","Proxa, list my files",true,.goal))
         for (command,raw,enabled,want) in routes {
             check(RoutineSpeech.route(command,raw:raw,enabled:enabled) == want,"route '\(raw)' \(enabled)")
         }
@@ -985,7 +1002,7 @@ import Foundation
         let summary = RoutineReplay.summary(saved)
         check(summary?.contains("1. press “Back”") == true && summary?.contains("2. choose View > Show Sidebar") == true,"the review lists every step")
         let long = Routine(name:"Long",bundle:origin.bundle,host:nil,created:Date(),steps:(0..<12).map { n in
-            .init(op:"press",target:"button:" + String(repeating:"Label",count:11) + "\(n)",text:nil,words:[]) })
+            .init(op:"press",target:"button:" + String(repeating:"Label",count:11) + String(Character(Unicode.Scalar(UInt8(65 + n)))),text:nil,words:[]) })
         check(long.isValid && RoutineReplay.summary(long) == nil,"too long to show in full is never shown in part")
 
         // The replay loop's gates, driven through `RoutineReplay.action` exactly as the native loop does,
@@ -1045,7 +1062,7 @@ import Foundation
         check(counted.action(live:true,timedOut:false) == .end("Routine finished"),"never marked twice")
         check(counted.action(live:false,timedOut:false) == .end("Routine finished"),"Stop after counting changes nothing")
         let unshown = Routine(name:"Long",bundle:origin.bundle,host:nil,created:Date(),steps:(0..<12).map { n in
-            .init(op:"press",target:"button:" + String(repeating:"Label",count:11) + "\(n)",text:nil,words:[]) })
+            .init(op:"press",target:"button:" + String(repeating:"Label",count:11) + String(Character(Unicode.Scalar(UInt8(65 + n)))),text:nil,words:[]) })
         var hidden = RoutineReplay(unshown,needsReview:true,bundle:origin.bundle,host:nil)!
         check(hidden.action(live:true,timedOut:false) == .end("That routine is too long to show, so I didn’t run it"),"an unshowable routine never runs")
         check(RoutineReplay.reviewDetail("Back") == "From your saved routine. Check before you continue.\nBack","the card says it is from the saved routine")

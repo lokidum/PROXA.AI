@@ -155,10 +155,21 @@ struct PackRecipeRun {
         }
     }
 
-    /// The marker line on a review card for a recipe step. Fake approvals refuse.
-    static func reviewDetail(_ detail: String) -> String? {
+    /// The marker line on a review card for a recipe step. Fake approvals refuse. Only a recipe from a bundled,
+    /// trusted pack is called the app's notes. Anything from the person's own or a downloaded file is "your notes
+    /// file" (core/AppPack.swift, `userLines`), which is also the answer when the source is not known.
+    static func reviewDetail(_ detail: String, bundled: Bool = false) -> String? {
         guard !AgentPlan.impersonates(detail), detail.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
-        return "From the app’s notes. Check before you continue.\n" + detail
+        let source = bundled ? "From the app’s notes." : "From your notes file."
+        return source + " Check before you continue.\n" + detail
+    }
+
+    /// True only when the whole pack entry that supplied the recipe (id, bundles, hosts, every recipe and note)
+    /// equals the bundled one in the trusted table, which holds only the files that ship with Proxa, and the
+    /// recipe is in it. A person's file that adds to a bundled pack changes the entry, so it is never bundled.
+    static func bundled(_ recipe: AppPack.TypedRecipe, pack: AppPack, trusted: AppPacks) -> Bool {
+        guard let id = pack.id, let own = trusted.pack(id: id), own == pack else { return false }
+        return (own.typedRecipes ?? []).contains(recipe)
     }
 }
 

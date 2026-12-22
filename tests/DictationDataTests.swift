@@ -558,6 +558,25 @@ private func checkInsertScope() {
     check(second?.refreshed(draft:"other", result:rewritten) == nil, "a rewrite for a different draft is refused")
     let rewrittenOther = other.refreshed(draft:secret + rewritten.shaped, result:rewritten)
     check(rewrittenOther?.shaped == rewritten.shaped && rewrittenOther?.excluded == secret, "the excluded head survives a rewrite")
+
+    // A wording the person chose for the latest phrase is what "Proxa, insert it" puts into the same field.
+    let chosen = "Bring the keys, please"
+    let chosenDraft = one.shaped + " " + chosen
+    if let held = second {
+        if case .ask(let text, _) = held.decide(.insert, enabled:true, now:now, draft:chosenDraft) {
+            check(false, "before choosing, a changed draft is not inserted: " + text)
+        } else { check(true, "before choosing, a changed draft is not inserted") }
+        let picked = held.choosing(chosen, draft:chosenDraft)
+        check(picked?.shaped == chosenDraft && picked?.raw == held.raw, "a chosen wording follows the latest phrase, heard words kept")
+        if case .ask(let text, _)? = picked?.decide(.insert, enabled:true, now:now, draft:chosenDraft) {
+            check(text == chosenDraft, "the chosen wording is inserted behind the same card")
+        } else { check(false, "the chosen wording is inserted behind the same card") }
+        check(held.choosing(chosen, draft:"something else") == nil, "a wording for another draft is refused")
+        check(held.choosing("", draft:one.shaped + " ") == nil, "an empty wording is refused")
+        var inserted = held
+        inserted.didInsert(.shaped)
+        check(inserted.choosing(chosen, draft:chosenDraft) == nil, "nothing is offered again once inserted")
+    } else { check(false, "two phrases held for choosing") }
 }
 
 private func checkInsertClaims() {

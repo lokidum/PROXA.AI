@@ -41,6 +41,10 @@ import Foundation
             return
         }
         draft = updated
+        // Text held for "insert it" came from the draft that was just cleared, so it goes too.
+        dictationInsertion = nil
+        dictationBinding = nil
+        dictationPending = nil
         // The spoken "Proxa, undo draft" accepts the next undo, as it does after any other draft edit.
         driveDraftHistory = (model.revision, false)
         note(.draftCleared, reversible: true)

@@ -54,6 +54,11 @@ struct ActivityItem: Identifiable {
         case .teach(let entry):
             let old = model.vocabulary.lookup(entry.heard)
             guard old != nil || model.vocabulary.entries.count < 100 else { wordError("Remove a spelling before adding another."); return }
+            // One step only: a pair whose output another pair would change again is refused, never chained.
+            guard !model.vocabulary.conflicts(adding:entry) else {
+                wordError("That spelling would be changed again by another saved spelling, so it was not added. Forget the other one first.")
+                return
+            }
             let scope = entry.saved ? "Save in Proxa’s encrypted store on this Mac for spoken drafts." : "Spoken drafts until Proxa quits."
             let previous = old.map { "Replaces “\($0.spelling)”" + ($0.saved && !entry.saved ? " and removes the saved copy." : ".") } ?? ""
             ask(.init(action:.word(.put(entry)),title:entry.saved ? "Save this spelling?" : "Use this spelling?",
@@ -200,6 +205,10 @@ struct ActivityItem: Identifiable {
         let event: ActivityItem.Event
         switch proposal {
         case .put(let entry):
+            guard !updated.conflicts(adding:entry) else {
+                wordError("That spelling would be changed again by another saved spelling, so it was not added. Forget the other one first.")
+                return
+            }
             guard updated.put(entry) else { wordError("Vocabulary full."); return }
             event = .taught
         case .remove(let entry):
