@@ -11,6 +11,19 @@ enum CloudKeys {
     static let model = "proxa.planner.cloud.model"
 }
 
+/// What is known about the window a page came from. Chrome does not say when a window is private, so a browser
+/// window is `.unknown` and never `.ordinary`; only a state that was positively confirmed may be `.ordinary`.
+enum PagePrivacy: Equatable, Sendable { case ordinary, privateWindow, unknown }
+
+/// The answer from the preview card.
+enum CloudDecision: Equatable, Sendable {
+    case cancel
+    /// Send this request: no page text.
+    case send
+    /// Send the variant that carries the first 80 characters of the page. Only ever from a tick on the card.
+    case sendWithPageLead
+}
+
 /// What a planner call is for. Only the agent loop's next step may ever go to the cloud in this version.
 enum CloudPurpose: Equatable, Sendable { case agentPlan, guide, dictationRewrite, meeting }
 
@@ -47,6 +60,14 @@ enum CloudGate {
     /// origin app still in front. `asked` is what held when the card was shown.
     static func holdsAfterClick(asked: CloudConditions, now: CloudConditions) -> Bool {
         permits(now) && now.purpose == asked.purpose && now.explicit == asked.explicit && now.localAvailable == asked.localAvailable
+    }
+
+    /// Whether the start of a page may even be offered on the card. All of it: the goal asks to read or summarise
+    /// the page (decided from the spoken goal alone), a start of the page exists, and the window is positively known
+    /// to be an ordinary one. A private window and an unknown state both refuse. The offer is still only a tick box
+    /// on the card for this one request, off until the person ticks it, and it is asked again after the click.
+    static func mayOfferPageLead(goal: String, privacy: PagePrivacy, leadPresent: Bool) -> Bool {
+        leadPresent && privacy == .ordinary && PageText.asksToReadOrSummarise(goal)
     }
 
     /// Whether the phrase may be stripped from the goal at all. Key off means no difference: nothing changes

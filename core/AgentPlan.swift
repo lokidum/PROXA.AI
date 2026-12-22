@@ -224,14 +224,19 @@ enum AgentPrompt {
     }
 
     static func repair(_ built: Built, error: AgentPlan.ParseError) -> String {
-        built.text + "\n\nYour previous reply was rejected: " + error.rawValue +
+        built.text + repairNote(error)
+    }
+
+    /// The only wording that may follow a prompt after a rejected reply. Fixed text, one per error class.
+    static func repairNote(_ error: AgentPlan.ParseError) -> String {
+        "\n\nYour previous reply was rejected: " + error.rawValue +
             ". Copy one of the example replies exactly, changing only its arguments. Reply with exactly one JSON array and nothing else."
     }
 }
 
 enum AgentPlan {
     /// Error classes only. Model output is never echoed or logged.
-    enum ParseError: String, Error, Sendable {
+    enum ParseError: String, Error, Sendable, CaseIterable {
         case noJSON = "no JSON array found"
         case extra = "more than one JSON value"
         case shape = "not a valid step"

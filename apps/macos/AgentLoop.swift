@@ -47,8 +47,9 @@ import Carbon
         let asked = considering ? CloudGate.explicitRequest(in: goal) : (goal: goal, explicit: false)
         let cloudContext = CloudContext(explicit: asked.explicit, purpose: .agentPlan, live: {
             // A private window never yields a snapshot (SnapshotReader refuses it), so none can reach the cloud.
+            // Chrome cannot confirm a window is ordinary, so the privacy state is unknown and no page text can go.
             CloudLive(meetingLive: app.model.meetingLive, protectedApp: DirectControl.isProtected(context.origin.bundle),
-                      privateWindow: false, authorised: live(), originFront: MacWorkspace().active == context.origin)
+                      privateWindow: false, privacy: .unknown, authorised: live(), originFront: MacWorkspace().active == context.origin)
         })
         guard live(), let planner = await router.resolve(cloud: shown == nil ? cloud : nil, context: cloudContext), live() else {
             if valid() {

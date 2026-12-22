@@ -66,6 +66,27 @@ import Foundation
         private func note(_ preview: CloudPreview) { lock.lock(); _asked += 1; _preview = preview; lock.unlock() }
     }
 
+    /// An approval that answers with a chosen decision, and keeps what the card was shown.
+    final class Deciding: CloudApproval, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _asked = 0
+        private var _plain: CloudPreview?
+        private var _lead: CloudPreview?
+        let answer: CloudDecision
+        let onAnswer: @Sendable () -> Void
+        init(_ answer: CloudDecision, onAnswer: @escaping @Sendable () -> Void = {}) { self.answer = answer; self.onAnswer = onAnswer }
+        var asked: Int { lock.lock(); defer { lock.unlock() }; return _asked }
+        var plain: CloudPreview? { lock.lock(); defer { lock.unlock() }; return _plain }
+        var lead: CloudPreview? { lock.lock(); defer { lock.unlock() }; return _lead }
+        func approve(_ preview: CloudPreview) async -> Bool { await decide(preview, lead: nil) != .cancel }
+        private func note(_ preview: CloudPreview, _ lead: CloudPreview?) { lock.lock(); _asked += 1; _plain = preview; _lead = lead; lock.unlock() }
+        func decide(_ preview: CloudPreview, lead: CloudPreview?) async -> CloudDecision {
+            note(preview, lead)
+            onAnswer()
+            return answer
+        }
+    }
+
     struct Switches: CloudSwitches {
         var on = true, never = false, model = CloudModels.defaultID
     }
@@ -141,6 +162,10 @@ import Foundation
         approvalRule()
         flagTable()
         savedMeetings()
+        await instructionsAndLead()
+        pageTextGoals()
+        structureAndReach()
+        timing()
         structure()
         guard failures == 0 else { print("cloud planner check FAILED: \(failures)"); exit(1) }
         print("cloud planner check passed")
@@ -210,13 +235,13 @@ import Foundation
             ("+61 2 9876 5432", "[phone removed]"),
             ("電話 ０４６９０９９０４９", "電話 [phone removed]"),
             ("٠٤٦٩٠٩٩٠٤٩", "[phone removed]"),
-            ("card 4111 1111 1111 1111 ok", "card [long number removed] ok"),
-            ("4111-1111-1111-1111", "[long number removed]"),
-            ("card 4111111111111111 ok", "card [long number removed] ok"),
+            ("card 4111 1111 1111 1111 ok", "card [card removed] ok"),
+            ("4111-1111-1111-1111", "[card removed]"),
+            ("card 4111111111111111 ok", "card [card removed] ok"),
             ("4111111111111111111111", "[long number removed]"),
-            ("acct 062-000 12345678", "acct [long number removed]"),
-            ("BSB 062-000 acct 1234 5678", "BSB [number removed] acct [number removed]"),
-            ("acct 12345678", "acct [number removed]"),
+            ("acct 062-000 12345678", "acct [account removed]"),
+            ("BSB 062-000 acct 1234 5678", "BSB [account removed] acct [account removed]"),
+            ("acct 12345678", "acct [account removed]"),
             ("TFN 123 456 782", "TFN [number removed]"),
             ("Medicare 2123 45670 1", "Medicare [number removed]"),
             ("123-45-6789", "[number removed]"),
@@ -261,14 +286,14 @@ import Foundation
             ("hash 0123456789abcdef0123456789abcdef", "hash [key removed]"),
             ("a long-kebab-case-phrase-with-no-digits stays", "a long-kebab-case-phrase-with-no-digits stays"),
             ("SuperLongCamelCaseIdentifierWithNoDigits", "SuperLongCamelCaseIdentifierWithNoDigits"),
-            ("see https://example.com/path?token=abc&x=1", "see https://example.com/path?[query removed]"),
-            ("https://u:p@host.com/x?a=1", "https://host.com/x?[query removed]"),
-            ("http://host.com/p?q=1#f", "http://host.com/p?[query removed]"),
-            ("see https://example.com/a#section", "see https://example.com/a?[query removed]"),
-            ("www.bank.com/login?session=abc123", "www.bank.com/login?[query removed]"),
-            ("host.com/reset?token=XYZ", "host.com/reset?[query removed]"),
-            ("ftp://user:pass@ftp.example.com/a", "ftp://ftp.example.com/a"),
-            ("see https://user:pw@example.com/a", "see https://example.com/a"),
+            ("see https://example.com/path?token=abc&x=1", "see https://example.com/[path removed]"),
+            ("https://u:p@host.com/x?a=1", "https://host.com/[path removed]"),
+            ("http://host.com/p?q=1#f", "http://host.com/[path removed]"),
+            ("see https://example.com/a#section", "see https://example.com/[path removed]"),
+            ("www.bank.com/login?session=abc123", "www.bank.com/[path removed]"),
+            ("host.com/reset?token=XYZ", "host.com/[path removed]"),
+            ("ftp://user:pass@ftp.example.com/a", "ftp://ftp.example.com/[path removed]"),
+            ("see https://user:pw@example.com/a", "see https://example.com/[path removed]"),
             ("open /Users/kiks/Documents/Tax/return.pdf", "open return.pdf"),
             ("/Users/kiks/Documents/Medical/hiv-results.pdf", "hiv-results.pdf"),
             ("open ~/Desktop/notes.txt", "open notes.txt"),
@@ -282,11 +307,76 @@ import Foundation
             ("home is /Users/kiks", "home is [home folder]"),
             ("/Users/kiks", "[home folder]"),
             ("app /Applications/Safari.app and /absolute/path", "app /Applications/Safari.app and /absolute/path"),
-            ("https://example.com/u/jane.doe/private", "https://example.com/u/jane.doe/private"),
+            ("https://example.com/u/jane.doe/private", "https://example.com/[path removed]"),
+            ("https://example.com", "https://example.com"),
+            ("https://example.com/", "https://example.com/"),
+            ("12 Smith Street, Richmond VIC 3121", "[street address removed]"),
+            ("PO Box 123", "[street address removed]"),
+            ("IBAN GB82 WEST 1234 5698 7654 32", "IBAN [account removed]"),
+            ("card 1234 5678 9012 3456", "card [card removed]"),
+            // Near misses that are not cards, accounts, addresses or links.
+            ("account 3 of 5", "account 3 of 5"),
+            ("Page 12 Drive", "Page 12 Drive"),
+            ("Mr.Smith/Jones", "Mr.Smith/Jones"),
+            ("Order 12345", "Order 12345"),
+            // Numbers split by other separators, and digits in other forms.
+            ("Call 0412\u{00A0}345\u{00A0}678", "Call [phone removed]"),
+            ("Call 0412\u{202F}345\u{202F}678", "Call [phone removed]"),
+            ("Call 0412\u{2013}345\u{2013}678", "Call [phone removed]"),
+            ("Call 0412/345/678", "Call [phone removed]"),
+            ("Call 0412_345_678", "Call [phone removed]"),
+            ("Call 0412\u{200B}345\u{200B}678", "Call [phone removed]"),
+            ("Call \u{FF10}\u{FF14}\u{FF11}\u{FF12} \u{FF13}\u{FF14}\u{FF15} \u{FF16}\u{FF17}\u{FF18}", "Call [phone removed]"),
+            ("Call \u{2070}\u{2074}\u{00B9}\u{00B2} \u{00B3}\u{2074}\u{2075} \u{2076}\u{2077}\u{2078}", "Call [phone removed]"),
+            ("Call \u{2460}\u{2461}\u{2462}\u{2463}\u{2464}\u{2465}\u{2466}\u{2467}\u{2468}", "Call [number removed]"),
+            ("4111\u{00A0}1111\u{00A0}1111\u{00A0}1111", "[card removed]"),
+            ("4111/1111/1111/1111", "[card removed]"),
+            ("4111_1111_1111_1111", "[card removed]"),
+            ("on 2026/12/21", "on 2026/12/21"),
+            // Street words that are also ordinary words in a screen label are not addresses.
+            ("Open 3 Google Drive", "Open 3 Google Drive"),
+            ("Upload 5 Files To Google Drive", "Upload 5 Files To Google Drive"),
+            ("Chapter 3 The Drive", "Chapter 3 The Drive"),
+            ("Section 4 Terms Close", "Section 4 Terms Close"),
+            ("1 New Message Close", "1 New Message Close"),
+            ("42 Wallaby Way, Sydney", "[street address removed]"),
+            ("12 Smith St Richmond VIC 3121", "[street address removed]"),
+            ("7 High Court Parramatta NSW 2150", "[street address removed]"),
+            // Logins with more than one at sign.
+            ("https://a@b@host.com/x", "https://host.com/[path removed]"),
+            ("ftp://a:b@c@d@host.com", "ftp://host.com"),
+            // Misses that were closed.
+            ("jane\u{FF20}example.com", "[email removed]"),
+            ("jane%40example.com", "[email removed]"),
+            ("\"jane doe\"@example.com", "[email removed]"),
+            ("bit.ly/abc123", "bit.ly/[path removed]"),
+            ("youtu.be/abcdEF", "youtu.be/[path removed]"),
+            ("example.com.br/users/jane", "example.com.br/[path removed]"),
+            ("data:text/plain;base64,SGVsbG8gSmFuZQ==", "data:[data removed]"),
+            ("::ffff:192.168.0.1", "[address removed]"),
+            ("Customer ID 1234567", "Customer ID [number removed]"),
+            ("Ref 123456", "Ref [number removed]"),
+            ("member: 7654321", "member: [number removed]"),
+            ("Invoice 1234567", "Invoice [number removed]"),
+            ("ID 123456", "ID [number removed]"),
+            // More separators between digit groups. Amounts and times are not groups of a number.
+            ("Call 0412\u{00B7}345\u{00B7}678", "Call [phone removed]"),
+            ("0412,345,678", "[phone removed]"),
+            ("0412:345:678", "[phone removed]"),
+            ("0412|345|678", "[phone removed]"),
+            ("0412'345'678", "[phone removed]"),
+            ("Total 1,250.00 call 0412 345 678", "Total 1,250.00 call [phone removed]"),
+            ("Total 1,250,000 call 0412 345 678", "Total 1,250,000 call [phone removed]"),
+            ("at 12:30 call 0412 345 678", "at 12:30 call [phone removed]"),
+            ("at 12:30:45 call 0412 345 678", "at 12:30:45 call [phone removed]"),
+            ("1,250.00", "1,250.00"),
+            ("12:30", "12:30"),
+            // Two addresses joined by a digit are both removed in one pass.
+            ("a@x.com1b@y.com", "[email removed][email removed]"),
             ("Save", "Save"),
             ("GOAL (spoken by the person):", "GOAL (spoken by the person):"),
-            ("a\u{E000}b", "a b"),
-            ("a\u{E001}b", "a b"),
+            ("a\u{E000}b", "a\u{E000}b"),
+            ("a\u{E001}b", "a\u{E001}b"),
             // Without a snapshot generation to keep, every UUID is a key.
             ("G 3F2504E0-4F89-41D3-9A0C-0305E82C3301 x", "G [key removed] x"),
             ("api key 3f2504e0-4f89-41d3-9a0c-0305e82c3301", "api key [key removed]"),
@@ -313,7 +403,26 @@ import Foundation
             expect(CloudRedaction.redact(out, keep: generation) == out, "keeping is idempotent for \(input.debugDescription)")
         }
         expect(!CloudRedaction.redact("x" + generation, keep: generation).contains("[phone removed]"), "a prefixed id is handled without corruption")
-        expect(CloudRedaction.redact(AgentPrompt.instructions) == AgentPrompt.instructions, "the fixed instructions are not altered")
+        // A card number that fails the Luhn check is not called a card. It is still a long number and goes as one.
+        let luhnBad = CloudRedaction.redacted("ref 4111 1111 1111 1112 end")
+        expect(!luhnBad.text.contains("[card removed]") && luhnBad.kinds[.card] == nil, "a Luhn-invalid 16 digit run is not a card")
+        expect(luhnBad.text == "ref [long number removed] end", "a Luhn-invalid run is still removed as a long number: \(luhnBad.text)")
+        expect(CloudRedaction.luhn([4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]) && !CloudRedaction.luhn([4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2]), "the Luhn check")
+        // Folding is for matching only. A string that nothing was removed from goes out exactly as it came in.
+        for untouched in ["Save As\u{2026}", "Zoom \u{2013} Fit", "\u{FB01}le", "100%40off"] {
+            let kept = CloudRedaction.redacted(untouched)
+            expect(kept.text == untouched && kept.count == 0, "unchanged and counted zero: \(untouched.debugDescription) -> \(kept.text.debugDescription)")
+        }
+        // Counts by kind, never content.
+        let counted = CloudRedaction.redacted("a@b.com and c@d.org call 0469 099 049, card 4111 1111 1111 1111, acct 12345678, see https://x.com/a/b")
+        expect(counted.count == 6, "six removals counted: \(counted.count)")
+        expect(counted.kinds[.email] == 2 && counted.kinds[.phone] == 1 && counted.kinds[.card] == 1 && counted.kinds[.account] == 1 && counted.kinds[.link] == 1,
+               "counts by kind")
+        expect(counted.summary == "2 email addresses, 1 phone number, 1 card number, 1 account number, 1 link path or login", "the summary names kinds and counts: \(counted.summary)")
+        expect(!counted.summary.contains("@") && !counted.summary.contains("4111"), "the summary never carries what was removed")
+        expect(CloudRedaction.redacted("nothing here").count == 0 && CloudRedaction.redacted("nothing here").summary == "", "nothing found, nothing counted")
+        expect(CloudRedaction.redacted(counted.text).count == 0, "a second pass finds nothing more")
+        expect(CloudRedaction.redacted("x", extra: [.field: 2]).kinds[.field] == 2, "earlier removals are added to the count")
     }
 
     static func historyMasking() {
@@ -865,6 +974,238 @@ import Foundation
         expect(CloudGate.permits(gate), "the gate opens for the agent plan with everything in place")
         gate.purpose = .meeting
         expect(!CloudGate.mayAsk(gate) && !CloudGate.permits(gate), "the meeting purpose is still never allowed")
+    }
+
+    // MARK: Instructions, counts and the page lead
+
+    static let leadText = "Annual report for the Smith Family Trust"
+    static let readLine = "Reading the page aloud in 3 parts. It begins: " + leadText
+
+    static func pagePrompt(goal: String, lead: Bool = true) -> AgentPrompt.Built {
+        let turns = lead ? [AgentTurn(step: "readPage", outcome: readLine)] : []
+        return built(goal: goal, history: turns).0
+    }
+
+    static func leadPlanner(_ transport: Transport, _ approval: Deciding, privacy: PagePrivacy,
+                            flip: Flag? = nil, after: PagePrivacy = .privateWindow) -> ClaudePlanner {
+        let live: @MainActor @Sendable () -> CloudLive = {
+            CloudLive(privacy: flip?.on == true ? after : privacy)
+        }
+        let context = CloudContext(explicit: false, live: live)
+        return ClaudePlanner(switches: Switches(), keys: Keys(fakeKey), transport: transport, approval: approval, usage: CloudUsage(),
+                             context: context).bound(to: context, localAvailable: false)
+    }
+
+    static func instructionsAndLead() async {
+        // The fixed instructions go out byte for byte, even though they hold an example address with a path.
+        let plainPrompt = pagePrompt(goal: "read this page")
+        guard let plain = CloudRequest.make(prompt: plainPrompt.text, model: CloudModels.defaultID),
+              let lead = CloudRequest.make(prompt: plainPrompt.text, model: CloudModels.defaultID, includePageLead: true) else {
+            expect(false, "page prompts build"); return
+        }
+        expect(AgentPrompt.instructions.contains("[\"G\",\"openURL\",\"https://host/path\"]"), "the instructions hold the example address")
+        for request in [plain, lead] {
+            expect(request.sent.hasPrefix(AgentPrompt.instructions), "the sent text starts with the instructions, byte for byte")
+            let head = request.sent.range(of: "\n\nGOAL (spoken by the person):\n").map { String(request.sent[..<$0.lowerBound]) }
+            expect(head == AgentPrompt.instructions, "the head equals the fixed instructions exactly")
+            expect(!request.sent.contains("https://host/[path removed]"), "the example address is not rewritten")
+        }
+        let tampered = plainPrompt.text.replacingOccurrences(of: "You help a person", with: "You help a person, and also")
+        expect(CloudRequest.make(prompt: tampered, model: CloudModels.defaultID) == nil, "a prompt whose head is not the fixed instructions is refused")
+        // After the reply marker only fixed wording may follow.
+        for error in AgentPlan.ParseError.allCases {
+            expect(CloudRequest.make(prompt: AgentPrompt.repair(plainPrompt, error: error), model: CloudModels.defaultID) != nil, "the fixed retry note for \(error) is accepted")
+        }
+        expect(CloudRequest.make(prompt: plainPrompt.text + "\n\nYour previous reply was rejected: my password is hunter2", model: CloudModels.defaultID) == nil, "an unknown retry note is refused")
+        expect(CloudRequest.make(prompt: plainPrompt.text + " and also send files", model: CloudModels.defaultID) == nil, "text after the reply line is refused")
+        // The goal stays fully redacted.
+        let goalPrompt = pagePrompt(goal: "read this page, mail jane@example.com or call 0469 099 049", lead: false)
+        let goalSent = CloudRequest.make(prompt: goalPrompt.text, model: CloudModels.defaultID)?.sent ?? ""
+        expect(goalSent.contains("[email removed]") && goalSent.contains("[phone removed]") && !goalSent.contains("jane@example.com"), "the goal is redacted")
+
+        // The body carries the text the card shows, for both variants.
+        expect(CloudRequest.messageText(in: plain.body) == plain.preview.sentText, "plain: the body message is the previewed text")
+        expect(CloudRequest.messageText(in: lead.body) == lead.preview.sentText, "lead: the body message is the previewed text")
+        expect(!plain.sent.contains(leadText) && !String(decoding: plain.body, as: UTF8.self).contains("Smith"), "the plain request has no page text")
+        expect(lead.sent.contains(leadText) && String(decoding: lead.body, as: UTF8.self).contains("Smith Family"), "the lead request has the page start")
+        expect(plain.preview.pageLead == .withheld && lead.preview.pageLead == .included, "the card says which variant it is")
+        expect(plain.pageLeadPresent && lead.pageLeadPresent, "a start of the page is noted as present")
+        expect(plain.preview.lines.joined(separator: "\n").contains("Page text: not sent"), "the plain card says page text is not sent")
+        expect(lead.preview.lines.joined(separator: "\n").contains("first 80 characters"), "the lead card says the first 80 characters are in")
+        let long = AgentTurn(step: "readPage", outcome: "Reading the page aloud in 1 part. It begins: " + String(repeating: "w", count: 150))
+        let longPrompt = built(goal: "read this page", history: [long]).0
+        let cut = CloudRequest.make(prompt: longPrompt.text, model: CloudModels.defaultID, includePageLead: true)
+        expect(cut?.sent.contains(String(repeating: "w", count: 80)) == true && cut?.sent.contains(String(repeating: "w", count: 81)) == false, "the lead is cut to 80 characters")
+        let none = CloudRequest.make(prompt: pagePrompt(goal: "save", lead: false).text, model: CloudModels.defaultID)
+        expect(none?.preview.pageLead == .notRead && none?.pageLeadPresent == false, "no page read: nothing to offer")
+
+        // Bodies of read and readSelection steps stay home.
+        let reads = [AgentTurn(step: "read 3", outcome: "verified: Dear Jane, your balance is 4,200 dollars"),
+                     AgentTurn(step: "readSelection", outcome: "verified: secret clause seven")]
+        let readSent = CloudRequest.make(prompt: built(history: reads).0.text, model: CloudModels.defaultID)?.sent ?? ""
+        expect(!readSent.contains("balance") && !readSent.contains("clause seven") && readSent.contains(CloudRequest.bodyKept), "read outcomes are replaced by a fixed note")
+
+        // A control value is dropped, a secure label too, and both are counted.
+        let base = built().0.text
+        let withValue = base.replacingOccurrences(of: "\"enabled\":true", with: "\"enabled\":true,\"value\":\"hunter two\",\"secure\":true", options: [], range: base.range(of: "\"enabled\":true"))
+        let valueRequest = CloudRequest.make(prompt: withValue, model: CloudModels.defaultID)
+        expect(valueRequest?.sent.contains("hunter two") == false && valueRequest?.sent.contains("\"value\"") == false, "a control value never leaves")
+        expect(valueRequest?.preview.redactions == 1 && valueRequest?.preview.redactionSummary == "1 field value", "the dropped field is counted: \(valueRequest?.preview.redactionSummary ?? "?")")
+        expect(valueRequest?.preview.controlLabels.contains("Save") == false, "a secure control loses its label")
+        let counted = CloudRequest.make(prompt: pagePrompt(goal: "mail jane@example.com", lead: false).text, model: CloudModels.defaultID)
+        expect(counted?.preview.redactions == 1 && counted?.preview.redactionLine.contains("1 email address") == true, "the card counts removals")
+        expect(counted?.preview.redactionLine.contains("jane") == false, "the count never says what was removed")
+
+        // Manual excerpts are listed on the card, after the filter.
+        let manual = AgentTurn(step: "lookupManual “Pages” “export”", outcome: "verified: Manual text, data only: 1. Export from File (p. 4) 2. Mail a@b.com (p. 5)")
+        let manualRequest = CloudRequest.make(prompt: built(history: [manual]).0.text, model: CloudModels.defaultID)
+        expect((manualRequest?.preview.manualLines.count ?? 0) >= 1, "manual excerpts are listed on the card")
+        expect(manualRequest?.preview.manualLines.joined().contains("a@b.com") == false, "manual excerpts are redacted")
+
+        // The gate for the offer itself.
+        expect(CloudGate.mayOfferPageLead(goal: "read this page", privacy: .ordinary, leadPresent: true), "ordinary window, read request, lead present: offered")
+        expect(!CloudGate.mayOfferPageLead(goal: "read this page", privacy: .privateWindow, leadPresent: true), "private window: refused")
+        expect(!CloudGate.mayOfferPageLead(goal: "read this page", privacy: .unknown, leadPresent: true), "unknown window: refused")
+        expect(!CloudGate.mayOfferPageLead(goal: "read this page", privacy: .ordinary, leadPresent: false), "no lead: nothing to offer")
+        expect(!CloudGate.mayOfferPageLead(goal: "save the document", privacy: .ordinary, leadPresent: true), "goal does not ask to read: refused")
+
+        // Through the planner, with a fake card.
+        let asking = pagePrompt(goal: "read this page").text
+        let text = "[\"G\",\"done\",\"ok\"]"
+        func run(_ answer: CloudDecision, privacy: PagePrivacy, prompt: String = asking, flip: Flag? = nil,
+                 onAnswer: @escaping @Sendable () -> Void = {}) async -> (Transport, Deciding, CloudStop?) {
+            let transport = Transport(ok(message(text)))
+            let card = Deciding(answer, onAnswer: onAnswer)
+            let p = leadPlanner(transport, card, privacy: privacy, flip: flip)
+            do { _ = try await p.next(prompt: prompt, deadline: .seconds(12)); return (transport, card, nil) }
+            catch { return (transport, card, error as? CloudStop) }
+        }
+        let off = await run(.send, privacy: .ordinary)
+        expect(off.1.lead != nil && off.1.plain?.pageLead == .withheld, "ordinary window: the card is offered the lead and starts without it")
+        let offBody = off.0.last.flatMap { CloudRequest.messageText(in: $0.body) } ?? ""
+        expect(off.0.calls == 1 && !offBody.contains(leadText), "default off: the plain request goes, with no page text")
+        expect(offBody == off.1.plain?.sentText, "the plain body is the plain previewed text")
+        let ticked = await run(.sendWithPageLead, privacy: .ordinary)
+        let tickedBody = ticked.0.last.flatMap { CloudRequest.messageText(in: $0.body) } ?? ""
+        expect(ticked.0.calls == 1 && tickedBody.contains(leadText), "a tick sends the lead variant")
+        expect(tickedBody == ticked.1.lead?.sentText, "the lead body is the lead previewed text")
+        for privacy in [PagePrivacy.privateWindow, PagePrivacy.unknown] {
+            let refused = await run(.send, privacy: privacy)
+            expect(refused.1.lead == nil && refused.1.plain?.pageLead == .withheld, "\(privacy): no offer on the card")
+            expect(refused.0.calls == 1 && !(refused.0.last.flatMap { CloudRequest.messageText(in: $0.body) } ?? "").contains(leadText), "\(privacy): the plain request has no page text")
+            let forced = await run(.sendWithPageLead, privacy: privacy)
+            expect(forced.2 == .notSent && forced.0.calls == 0, "\(privacy): a lead answer is refused and nothing is sent")
+        }
+        let flag = Flag()
+        let changed = await run(.sendWithPageLead, privacy: .ordinary, flip: flag, onAnswer: { flag.on = true })
+        expect(changed.2 == .notSent && changed.0.calls == 0, "the window turning private after the click: nothing is sent")
+        let flag2 = Flag()
+        let stillPlain = await run(.send, privacy: .ordinary, flip: flag2, onAnswer: { flag2.on = true })
+        expect(stillPlain.0.calls == 1 && !(stillPlain.0.last.flatMap { CloudRequest.messageText(in: $0.body) } ?? "").contains(leadText), "the plain answer never carries the lead")
+        let cancelled = await run(.cancel, privacy: .ordinary)
+        expect(cancelled.2 == .notSent && cancelled.0.calls == 0, "cancel sends nothing")
+        let other = await run(.sendWithPageLead, privacy: .ordinary, prompt: pagePrompt(goal: "save the document").text)
+        expect(other.1.lead == nil && other.2 == .notSent && other.0.calls == 0, "a goal that does not ask to read: no offer and a lead answer is refused")
+        let nothing = await run(.sendWithPageLead, privacy: .ordinary, prompt: pagePrompt(goal: "read this page", lead: false).text)
+        expect(nothing.1.lead == nil && nothing.2 == .notSent, "no start of the page: no offer")
+        // An approval that knows nothing of the offer can only ever approve the plain request.
+        let legacy = Approval(true)
+        let legacyTransport = Transport(ok(message(text)))
+        let legacyContext = CloudContext(explicit: false, live: { CloudLive(privacy: .ordinary) })
+        let legacyPlanner = ClaudePlanner(switches: Switches(), keys: Keys(fakeKey), transport: legacyTransport, approval: legacy, usage: CloudUsage(),
+                                          context: legacyContext).bound(to: legacyContext, localAvailable: false)
+        _ = try? await legacyPlanner.next(prompt: asking, deadline: .seconds(12))
+        let legacyBody = legacyTransport.last.flatMap { CloudRequest.messageText(in: $0.body) } ?? ""
+        expect(legacyTransport.calls == 1 && !legacyBody.contains(leadText), "the plain approval sends no page text")
+        expect(CloudLive().privacy == .unknown, "the default privacy is unknown")
+    }
+
+
+    /// The filter works on one string at a time, so no label, outcome or goal can change the structure around it.
+    static func structureAndReach() {
+        func request(goal: String = "Log in", labels: [String], history: [AgentTurn] = []) -> CloudRequest? {
+            let prompt = AgentPrompt.build(goal: goal, snapshot: screen(labels), history: history)
+            return prompt.flatMap { CloudRequest.make(prompt: $0.text, model: CloudModels.defaultID) }
+        }
+        let sets: [[String]] = [["Username", "Password:", "Sign in"], ["Enter PIN:", "Continue"],
+                                ["token=abc", "Cancel", "Delete everything", "Save draft"], ["pin: 1", "key = x", "secret=\"a b\"", "OK"]]
+        for labels in sets {
+            let made = request(labels: labels)
+            expect(made != nil, "labels \(labels) build a request")
+            expect(made?.preview.controlCount == labels.count, "control count in equals control count out for \(labels)")
+            expect(made.map { CloudRequest.messageText(in: $0.body) == $0.preview.sentText } == true, "the card shows the body for \(labels)")
+        }
+        let login = request(labels: ["Username", "Password:", "Sign in"])
+        expect(login?.preview.controlLabels == ["Username", "Password:", "Sign in"], "login labels are all sent: \(login?.preview.controlLabels ?? [])")
+        let swallow = request(goal: "Save", labels: ["token=abc", "Cancel", "Delete everything", "Save draft"])
+        expect(swallow?.preview.controlLabels == ["token=[key removed]", "Cancel", "Delete everything", "Save draft"], "Cancel and Delete stay in view: \(swallow?.preview.controlLabels ?? [])")
+        let history: [(String, String, String)] = [
+            ("press 0", "verified: password: shown", "verified: password: [key removed]"),
+            ("press 0", "verified: file C:\\Users\\jane\\tax.pdf", "verified: file tax.pdf"),
+            ("press 0", "verified: see example.com/x\" now", "verified: see example.com/[path removed]\" now")
+        ]
+        for (step, outcome, expected) in history {
+            let made = request(labels: ["Save"], history: [AgentTurn(step: step, outcome: outcome)])
+            expect(made != nil, "history outcome \(outcome.debugDescription) builds a request")
+            expect(made?.preview.historyLines == [step + " -> " + expected], "history row keeps both keys and is filtered on its own: \(made?.preview.historyLines ?? [])")
+            expect(!(made?.sent.contains("jane") ?? true) || !outcome.contains("Users"), "no home folder name for \(outcome.debugDescription)")
+        }
+        // Page text the loop records: help text, the screen description, a read, a selection, a find.
+        for op in ["hover 0", "describeScreen", "read 0", "readSelection", "findOnPage “x”", "secondaryPress 0"] {
+            let made = request(labels: ["Save"], history: [AgentTurn(step: op, outcome: "verified: Dear Jane Smith, balance 4,200 dollars")])
+            expect(made?.preview.historyLines == [CloudRequest.maskedStep(op) + " -> " + CloudRequest.bodyKept], "\(op): the outcome is the fixed note")
+            expect(made?.sent.contains("Jane") == false, "\(op): no page text is sent")
+        }
+        // Control count survives hostile labels, over a deterministic fuzz.
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        func next(_ limit: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(limit)) }
+        let atoms = ["a", "Z", "1", "0", " ", "@", "\\", "\"", "pin:", "password:", "token=", "key=", "://", "x.com/", "/", "?", "#", "[", "]", "{", "}", ",", "St", "Street", "\u{00A0}", "BSB ", "card ", "\u{FF20}", "\u{FF11}", "\u{200B}", "%40", "a@x.com", "1@", "9", "\u{00B7}", "|", "'", ",", ":", "\u{2013}"]
+        var builds = 0, kept = 0, total = 0
+        for _ in 0..<300 {
+            let labels = (0..<(1 + next(5))).map { _ in (0..<(1 + next(10))).map { _ in atoms[next(atoms.count)] }.joined() }
+            let turn = AgentTurn(step: "press 0", outcome: "verified: " + (0..<(1 + next(10))).map { _ in atoms[next(atoms.count)] }.joined())
+            guard let made = request(labels: labels, history: [turn]) else { continue }
+            builds += 1
+            total += labels.count
+            kept += made.preview.controlCount
+            expect(made.preview.historyLines.count == 1, "one history row in, one row out")
+        }
+        expect(builds >= 250 && kept == total, "hostile labels never change the number of controls: \(builds) built, \(kept) of \(total)")
+        // Redaction is idempotent over a fuzz of risky pieces.
+        var fuzzFailures = 0
+        for _ in 0..<4000 {
+            let text = (0..<(3 + next(25))).map { _ in atoms[next(atoms.count)] }.joined()
+            let once = CloudRedaction.redact(text)
+            if CloudRedaction.redact(once) != once { fuzzFailures += 1; if fuzzFailures < 4 { print("FUZZ " + text.debugDescription) } }
+        }
+        expect(fuzzFailures == 0, "redaction is idempotent over a fuzz: \(fuzzFailures) failures")
+    }
+
+    /// A hostile ten kilobyte string must not take long. The bound is generous: the work is linear.
+    static func timing() {
+        let pieces = ["a", "a.", "a+", "a@", "1 ", "1-", "/a", "x.com/", "h://", "a:", "~/", "Unit 1 ", "pin: ", "1 Aa ", "\"a\" ", "%40", "::"]
+        var slowest = 0.0, name = ""
+        for piece in pieces {
+            let text = String(repeating: piece, count: 10_000 / piece.count)
+            let start = DispatchTime.now().uptimeNanoseconds
+            _ = CloudRedaction.redact(text)
+            let seconds = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+            if seconds > slowest { slowest = seconds; name = piece }
+        }
+        let long = String(repeating: "a", count: 5_000) + "@" + String(repeating: "a.", count: 2_500)
+        let start = DispatchTime.now().uptimeNanoseconds
+        _ = CloudRedaction.redact(long)
+        slowest = max(slowest, Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9)
+        expect(slowest < 1.0, "ten kilobytes of hostile text is filtered in under a second (slowest \(slowest) s, repeating \(name.debugDescription))")
+    }
+
+    static func pageTextGoals() {
+        let yes = ["read this page", "Read the article", "please summarise this page", "Summarize the article for me", "summarise me the page", "Please summarise the page."]
+        let no = ["save the document", "summarise", "don't summarise this page", "summarise this page and email it", "I already summarised the page",
+                  "read my email", "never read the page", "summarise the spreadsheet"]
+        for goal in yes { expect(PageText.asksToReadOrSummarise(goal), "asks to read or summarise: \(goal)") }
+        for goal in no { expect(!PageText.asksToReadOrSummarise(goal), "does not ask to read or summarise: \(goal)") }
+        expect(PageText.goalAsksToSummarise("summarise this page") && !PageText.goalAsksToRead("summarise this page"), "summarise is its own rule")
     }
 
     /// Only the plan loop may ask for the cloud. No other planner caller names it.

@@ -16,37 +16,69 @@ extension ClaudePlanner {
 /// excluded from screen sharing and capture.
 struct CloudPreviewCard: CloudApproval {
     func approve(_ preview: CloudPreview) async -> Bool {
-        await CloudCardController.show(preview)
+        await decide(preview, lead: nil) != .cancel
+    }
+
+    /// With a `lead` preview the card carries one tick box, off, for this request only: "Also send the first 80
+    /// characters of the page". The text box and the counts always show the variant that would be sent.
+    func decide(_ preview: CloudPreview, lead: CloudPreview?) async -> CloudDecision {
+        await CloudCardController.show(preview, lead: lead)
     }
 }
 
 @MainActor private final class CloudCardController: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
-    private var continuation: CheckedContinuation<Bool, Never>?
+    private var continuation: CheckedContinuation<CloudDecision, Never>?
+    private var plain: CloudPreview?
+    private var withLead: CloudPreview?
+    private var tick: NSButton?
+    private var info: NSStackView?
+    private var text: NSTextView?
     private var finished = false
     private weak var send: CloudSendButton?
     private var shownAt = 0.0
 
-    static func show(_ preview: CloudPreview) async -> Bool {
+    static func show(_ preview: CloudPreview, lead: CloudPreview?) async -> CloudDecision {
         let controller = CloudCardController()
         return await withTaskCancellationHandler {
-            await controller.present(preview)
+            await controller.present(preview, lead: lead)
         } onCancel: {
-            Task { @MainActor in controller.finish(false) }
+            Task { @MainActor in controller.finish(.cancel) }
         }
     }
 
-    private func present(_ preview: CloudPreview) async -> Bool {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            if finished { continuation.resume(returning: false); return }
+    private func present(_ preview: CloudPreview, lead: CloudPreview?) async -> CloudDecision {
+        await withCheckedContinuation { (continuation: CheckedContinuation<CloudDecision, Never>) in
+            if finished { continuation.resume(returning: .cancel); return }
             self.continuation = continuation
+            plain = preview
+            withLead = lead
             build(preview)
             // A card nobody answers does not stay up for ever.
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(120))
-                self?.finish(false)
+                self?.finish(.cancel)
             }
         }
+    }
+
+    /// The variant the card shows now: the one with the page start only while the box is ticked.
+    private var active: CloudPreview? {
+        if tick?.state == .on, let withLead { return withLead }
+        return plain
+    }
+
+    private func fillInfo(_ preview: CloudPreview) {
+        guard let info else { return }
+        for view in info.arrangedSubviews { info.removeArrangedSubview(view); view.removeFromSuperview() }
+        for line in preview.lines { info.addArrangedSubview(label(line)) }
+    }
+
+    @objc private func ticked() {
+        guard let shown = active else { return }
+        fillInfo(shown)
+        text?.string = shown.sentText
+        if let panel, let content = panel.contentView { panel.setContentSize(content.fittingSize) }
     }
 
     private func label(_ text: String, bold: Bool = false) -> NSTextField {
@@ -60,7 +92,7 @@ struct CloudPreviewCard: CloudApproval {
         let panel = CloudPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
                                styleMask: [.nonactivatingPanel, .titled, .closable], backing: .buffered, defer: false)
         panel.title = "Send to Claude?"
-        panel.onEscape = { [weak self] in self?.finish(false) }
+        panel.onEscape = { [weak self] in self?.finish(.cancel) }
         panel.sharingType = .none
         panel.level = .floating
         panel.isReleasedWhenClosed = false
@@ -72,7 +104,20 @@ struct CloudPreviewCard: CloudApproval {
         stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
         stack.addArrangedSubview(label("Your goal and the names of controls on screen will leave this Mac and go to Anthropic. Nothing is sent unless you click Send.", bold: true))
-        for line in preview.lines { stack.addArrangedSubview(label(line)) }
+        let info = NSStackView()
+        info.orientation = .vertical
+        info.alignment = .leading
+        info.spacing = 8
+        self.info = info
+        stack.addArrangedSubview(info)
+        fillInfo(preview)
+        if withLead != nil {
+            let box = NSButton(checkboxWithTitle: "Also send the first 80 characters of the page, for this request only", target: self, action: #selector(ticked))
+            box.state = .off
+            box.setAccessibilityHelp("Off by default. When on, the text below changes to include the start of the page.")
+            self.tick = box
+            stack.addArrangedSubview(box)
+        }
         stack.addArrangedSubview(label("The exact text sent:", bold: true))
         let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 150))
         text.isEditable = false
@@ -80,6 +125,7 @@ struct CloudPreviewCard: CloudApproval {
         text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         text.string = preview.sentText
         text.setAccessibilityLabel("The exact text that would be sent")
+        self.text = text
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 150))
         scroll.documentView = text
         scroll.hasVerticalScroller = true
@@ -115,7 +161,7 @@ struct CloudPreviewCard: CloudApproval {
         }
     }
 
-    @objc private func cancelled() { finish(false) }
+    @objc private func cancelled() { finish(.cancel) }
 
     @objc private func sent(_ sender: NSButton) {
         let event = NSApp.currentEvent
@@ -130,12 +176,14 @@ struct CloudPreviewCard: CloudApproval {
         send?.lastDown = nil
         let source = CloudApprovalRule.source(shownAt: shownAt, now: ProcessInfo.processInfo.systemUptime, down: down, up: up)
         // Anything but a fresh real click is ignored and the card stays up.
-        if CloudApprovalRule.grants(source) { finish(true) }
+        guard CloudApprovalRule.grants(source) else { return }
+        let withPage: Bool = tick?.state == .on && withLead != nil
+        finish(withPage ? CloudDecision.sendWithPageLead : CloudDecision.send)
     }
 
-    func windowWillClose(_ notification: Notification) { finish(false) }
+    func windowWillClose(_ notification: Notification) { finish(.cancel) }
 
-    private func finish(_ approved: Bool) {
+    private func finish(_ answer: CloudDecision) {
         guard !finished else { return }
         finished = true
         let waiting = continuation
@@ -145,7 +193,7 @@ struct CloudPreviewCard: CloudApproval {
         window?.delegate = nil
         window?.orderOut(nil)
         window?.close()
-        waiting?.resume(returning: approved)
+        waiting?.resume(returning: answer)
     }
 }
 

@@ -31,6 +31,16 @@ protocol CloudKeyProvider: Sendable {
 /// Shows the preview and waits for a click. True only for a real click on Send.
 protocol CloudApproval: Sendable {
     func approve(_ preview: CloudPreview) async -> Bool
+    /// `lead` is the same request with the first 80 characters of the page, offered only as a tick box that is off.
+    /// The card shows the text of whichever variant is ticked, and the answer says which one may go.
+    func decide(_ preview: CloudPreview, lead: CloudPreview?) async -> CloudDecision
+}
+
+extension CloudApproval {
+    /// An approval that knows nothing of the page offer answers for the plain request only.
+    func decide(_ preview: CloudPreview, lead: CloudPreview?) async -> CloudDecision {
+        await approve(preview) ? .send : .cancel
+    }
 }
 
 protocol CloudSwitches: Sendable {
@@ -85,6 +95,8 @@ struct CloudLive: Equatable, Sendable {
     var meetingLive = false
     var protectedApp = false
     var privateWindow = false
+    /// What is known about the window a page was read from. Anything but `.ordinary` keeps page text at home.
+    var privacy: PagePrivacy = .unknown
     var authorised = true
     /// The app the task started in is still the front app.
     var originFront = true
@@ -168,21 +180,34 @@ struct ClaudePlanner: PlannerModel {
         // Switch off or Never on: nothing is built, shown or sent, and the Keychain is not asked.
         guard switches.on, !switches.never else { throw CloudStop.notAvailable }
         // No key, a meeting, a protected app, another front app: nothing is built, shown or sent.
-        let asked = conditions(live: await context.live(), approved: false)
+        let first = await context.live()
+        let asked = conditions(live: first, approved: false)
         guard CloudGate.mayAsk(asked) else { throw CloudStop.notAvailable }
         guard let request = CloudRequest.make(prompt: prompt, model: switches.model) else { throw CloudStop.notAvailable }
+        // The start of a page is offered only on the card, only when the spoken goal asks to read or summarise the
+        // page, and only for a window known to be ordinary. The offer is a second request built from the same prompt.
+        let spoken = CloudRequest.spokenGoal(in: prompt) ?? ""
+        let offer = CloudGate.mayOfferPageLead(goal: spoken, privacy: first.privacy, leadPresent: request.pageLeadPresent)
+        let lead = offer ? CloudRequest.make(prompt: prompt, model: switches.model, includePageLead: true) : nil
         // The approval wait is the person's time and is not counted against the 12 second deadline.
-        let approved = await approval.approve(request.preview)
+        let decision = await approval.decide(request.preview, lead: lead?.preview)
         try Task.checkCancellation()
-        guard approved else { throw CloudStop.notSent }
+        guard decision != .cancel else { throw CloudStop.notSent }
         // Everything is checked again after the click, with the origin app still in front.
-        guard CloudGate.holdsAfterClick(asked: asked, now: conditions(live: await context.live(), approved: true)) else {
+        let after = await context.live()
+        guard CloudGate.holdsAfterClick(asked: asked, now: conditions(live: after, approved: true)) else {
             throw CloudStop.notSent
+        }
+        var chosen = request
+        if decision == .sendWithPageLead {
+            // The tick counts only if the offer still holds: the same goal, a start of the page, a window still known ordinary.
+            guard let lead, CloudGate.mayOfferPageLead(goal: spoken, privacy: after.privacy, leadPresent: true) else { throw CloudStop.notSent }
+            chosen = lead
         }
         guard let key = keys.read(), CloudKeyShape.valid(key) else { throw CloudStop.notSent }
         var headers = ["content-type": "application/json", "x-api-key": key, "anthropic-version": CloudEndpoint.version]
-        if request.usesFallbacks { headers["anthropic-beta"] = CloudEndpoint.fallbackBeta }
-        let http = CloudHTTPRequest(url: CloudEndpoint.url, headers: headers, body: request.body)
+        if chosen.usesFallbacks { headers["anthropic-beta"] = CloudEndpoint.fallbackBeta }
+        let http = CloudHTTPRequest(url: CloudEndpoint.url, headers: headers, body: chosen.body)
         let transport = self.transport, usage = self.usage
         let wait = min(deadline, Self.limit)
         do {

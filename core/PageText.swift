@@ -147,6 +147,28 @@ enum PageText {
         return ["", "aloud", "out loud", "to me"].contains(tail)
     }
 
+    /// The same whole request rule for a summary: "summarise this page", "please summarize the article for me".
+    /// A denial or a report is never a request. Decided from the spoken goal alone.
+    static func goalAsksToSummarise(_ goal: String) -> Bool {
+        let folded = goal.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        var words = folded.split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
+        let denials: Set<String> = ["don't", "dont", "do", "not", "never", "stop", "already", "can't", "cant", "cannot", "won't",
+                                    "wont", "didn't", "didnt", "no", "without", "instead"]
+        if !denials.isDisjoint(with: Set(words)) { return false }
+        if words.first == "please" { words.removeFirst() }
+        if words.last == "please" { words.removeLast() }
+        guard let first = words.first, ["summarise", "summarize"].contains(first) else { return false }
+        var rest = Array(words.dropFirst())
+        if rest.first == "me" { rest.removeFirst() }
+        guard rest.count >= 2, ["this", "the"].contains(rest[0]), ["page", "article"].contains(rest[1]) else { return false }
+        return ["", "for me", "to me"].contains(rest.dropFirst(2).joined(separator: " "))
+    }
+
+    /// Whether the spoken goal is a whole request to read or to summarise the page.
+    static func asksToReadOrSummarise(_ goal: String) -> Bool {
+        goalAsksToRead(goal) || goalAsksToSummarise(goal)
+    }
+
     /// The readable units of a page, or nil when nothing worth reading is left.
     static func extract(_ blocks: [Block]) -> Page? {
         var rows = [(kind: Kind, text: String)]()
