@@ -15,6 +15,14 @@ import SwiftUI
     @Published private(set) var lastChecked: Date?
     @Published private(set) var progress = 0.0
     @Published private(set) var notice = ""
+    /// What the notice says Install waits for, so the panel can offer Install anyway on the draft block only.
+    @Published private(set) var waitingOn: UpdateInstallBlock?
+    /// The "Your draft will be lost" confirmation is showing.
+    @Published private(set) var confirmingDraftLoss = false
+    /// Set only by the person's own press of "Install and lose the draft", for the draft as it was then and
+    /// that update (`UpdateDraftConsent`). Any edit, a wait, an install that did not start, a swap put back,
+    /// Stop and the end of the update clear it, so the person is asked again.
+    private var consent: UpdateDraftConsent?
     /// False while the panel is closed or covered, which stops the wave's timeline.
     @Published private(set) var visible = false
     /// Three launches in a row left an unfinished update alone because Gatekeeper's answer was unknown.
@@ -26,6 +34,11 @@ import SwiftUI
     var exporting: () -> Bool = { false }
     /// True when quitting was deferred (terminateLater), not cancelled. Set by the app.
     var quitPending: () -> Bool = { false }
+    /// Unsaved work held only in memory, which the restart after an install would lose. Yes or no only, never
+    /// any of the text. Set by the app.
+    var unsaved: () -> (draft: Bool, recovered: Bool, meetingReview: Bool) = { (false, false, false) }
+    /// A token that changes on every edit to the draft or the text being edited. Never the text. Set by the app.
+    var draftToken: () -> Int = { 0 }
 
     let engine: UpdateEngine
     private var timer: Timer?
@@ -105,7 +118,92 @@ import SwiftUI
                                       export: exporting(), expensive: expensive, constrained: constrained)
     }
 
-    var installAllowed: Bool { UpdateSchedule.installAllowed(context(automatic: true)) }
+    /// Running work and unsaved work, for an install only. Checks never look at drafts.
+    private var plainContext: UpdateSchedule.Context {
+        var c = context(automatic: true)
+        let held = unsaved()
+        c.draft = held.draft
+        c.recovered = held.recovered
+        c.meetingReview = held.meetingReview
+        return c
+    }
+
+    /// As `plainContext`, with the person's confirmed loss of the draft, which clears the draft block only.
+    private var installContext: UpdateSchedule.Context {
+        var c = plainContext
+        c.draftLossConfirmed = UpdateDraftConsent.valid(consent, draft: draftToken(), update: offeredTag)
+        return c
+    }
+
+    var installAllowed: Bool { UpdateSchedule.installAllowed(installContext) }
+
+    /// The plain reason Install waits, or nil.
+    private var installBlock: UpdateInstallBlock? { UpdateSchedule.installBlock(installContext) }
+
+    /// True when the panel shows Install anyway: the draft is the one thing in the way of an install.
+    var offersInstallAnyway: Bool {
+        guard waitingOn == .draft, Self.mayConfirm(state) else { return false }
+        return UpdateSchedule.offersInstallAnyway(plainContext)
+    }
+
+    private static func mayConfirm(_ state: UpdateState) -> Bool {
+        if case .available = state { return true }
+        return state == .readyToInstall
+    }
+
+    /// The release this install is for: the offer, or the verified copy that waits.
+    private var offeredTag: String? {
+        if case .available(let offer) = state { return offer.tag }
+        return engine.heldTag
+    }
+
+    private func show(_ block: UpdateInstallBlock) {
+        notice = block.message
+        waitingOn = block
+    }
+
+    /// After an install or "Install now" that stopped at readyToInstall because something appeared meanwhile,
+    /// the panel says why. Nothing installs on its own later.
+    /// Whenever the install stops short of the swap (it waits, or did not start) the consent is void.
+    private func explainWait() {
+        if state != .installing {
+            let event: UpdateDraftConsent.Event = engine.waiting ? .waited : .notStarted
+            consent = UpdateDraftConsent.after(event, consent)
+        }
+        guard state == .readyToInstall, engine.waiting, let block = installBlock else { return }
+        show(block)
+    }
+
+    /// Install anyway, offered on the draft block only, opens the confirmation. Nothing is installed yet.
+    func askInstallAnyway() {
+        guard offersInstallAnyway else { return }
+        confirmingDraftLoss = true
+        let text = "Your draft will be lost. This cannot be undone. Cancel keeps it."
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    func cancelInstallAnyway() { confirmingDraftLoss = false }
+
+    /// Reached only from the "Install and lose the draft" button: a press in Proxa's own panel, which the agent
+    /// never acts on (it never targets Proxa's own process) and which no spoken phrase or screen text answers.
+    /// The confirmation clears the draft block only; anything else in the way still stops the install.
+    func confirmInstallAnyway() {
+        guard confirmingDraftLoss else { return }
+        confirmingDraftLoss = false
+        guard offersInstallAnyway else {
+            if let block = installBlock { show(block) }
+            return
+        }
+        guard let tag = offeredTag else { return }
+        consent = UpdateDraftConsent(draft: draftToken(), update: tag)
+        if state == .readyToInstall { installNow() } else { install() }
+    }
+
+    private func forgetConfirmation() {
+        consent = UpdateDraftConsent.after(.ended, consent)
+        confirmingDraftLoss = false
+    }
 
     func automaticCheck() {
         guard !engine.busy, !state.active, UpdateSchedule.automaticAllowed(context(automatic: automatic)) else { return }
@@ -134,28 +232,40 @@ import SwiftUI
     }
 
     func install() {
-        guard installAllowed else {
-            notice = "Proxa installs once the meeting, capture, agent task or video export has ended."
+        if let block = installBlock {
+            show(block)
             return
         }
         notice = ""
-        Task { await engine.install() }
+        waitingOn = nil
+        Task {
+            await engine.install()
+            explainWait()
+        }
     }
 
     /// From readyToInstall when the swap had to wait or was put back.
     func installNow() {
-        guard installAllowed else {
-            notice = "Proxa installs once the meeting, capture, agent task or video export has ended."
+        if let block = installBlock {
+            show(block)
             return
         }
         notice = ""
-        Task { await engine.finish() }
+        waitingOn = nil
+        Task {
+            await engine.finish()
+            explainWait()
+        }
     }
 
     /// Stop: ends a check, download or verification. The swap itself cannot be stopped.
-    func stop() { engine.cancel() }
+    func stop() {
+        forgetConfirmation()
+        engine.cancel()
+    }
 
     func later() {
+        forgetConfirmation()
         engine.later()
         window?.close()
     }
@@ -173,7 +283,15 @@ import SwiftUI
     }
 
     private func changed(_ new: UpdateState) {
+        let old = state
         state = new
+        // The confirmation is for one install: it ends with the update, and a swap put back asks again.
+        if !Self.mayConfirm(new) { confirmingDraftLoss = false }
+        if Self.ended(new) || (old == .installing && new == .readyToInstall) {
+            forgetConfirmation()
+            consent = UpdateDraftConsent.after(.putBack, consent)
+            waitingOn = nil
+        }
         if case .downloading(let p) = new { progress = p }
         if new == .checking { progress = 0 }
         guard let phase = Self.phase(new) else { spoken = nil; return }
@@ -183,6 +301,13 @@ import SwiftUI
                                  userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
         spoken = current
+    }
+
+    private static func ended(_ state: UpdateState) -> Bool {
+        switch state {
+        case .idle, .upToDate, .failed, .unsupportedBuild, .checking: true
+        default: false
+        }
     }
 
     static func phase(_ state: UpdateState) -> UpdateWavePhase? {
@@ -281,6 +406,7 @@ struct UpdatePanelView: View {
     static let notesLabel = "From the release page (not checked by Proxa):"
     @ObservedObject var controller: UpdateController
     @Environment(\.colorScheme) private var scheme
+    @FocusState private var cancelFocused: Bool
     private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
 
     var body: some View {
@@ -312,7 +438,7 @@ struct UpdatePanelView: View {
         case .available(let offer): return "Proxa \(offer.version.core) is available. You have \(current)."
         case .downloading(let p): return "Downloading, \(UpdateWaveMotion.percent(p)) per cent. Stop cancels it."
         case .verifying: return "Checking the signature, the developer team, notarisation and the version. Stop cancels it."
-        case .readyToInstall: return "Every check passed. Proxa replaces itself and restarts as soon as no meeting, capture, agent task or export is running. Install now does it at once, Stop discards it."
+        case .readyToInstall: return "Every check passed and the update is ready. Press Install now to put it in place and restart Proxa once nothing is running. Stop discards it."
         case .installing: return "Replacing Proxa and restarting. This takes under a second and cannot be stopped."
         case .failed(let reason): return reason.message
         case .unsupportedBuild(let version):
@@ -349,6 +475,55 @@ struct UpdatePanelView: View {
     }
 
     @ViewBuilder private var buttons: some View {
+        if controller.confirmingDraftLoss {
+            draftLossConfirmation
+        } else {
+            choices
+            if controller.offersInstallAnyway {
+                Button { controller.askInstallAnyway() } label: {
+                    Text("Install anyway").frame(minHeight: 44).padding(.horizontal, 12).contentShape(.rect)
+                }
+                .buttonStyle(PanelActionStyle(.secondary))
+                .accessibilityLabel(Text("Install anyway"))
+                .accessibilityHint("Asks first. Installing restarts Proxa and your draft is lost.")
+            }
+        }
+    }
+
+    /// Default and Escape are Cancel. Only a press answers it: no voice command or screen text does.
+    private var draftLossConfirmation: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Your draft will be lost. This cannot be undone.")
+                .font(.body.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                Button { controller.cancelInstallAnyway() } label: {
+                    Text("Cancel").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(PanelActionStyle(.secondary))
+                .keyboardShortcut(.defaultAction)
+                .focused($cancelFocused)
+                .accessibilityHint("Keeps your draft. Nothing is installed.")
+                Button { controller.confirmInstallAnyway() } label: {
+                    Text("Install and lose the draft").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(PanelActionStyle(.destructive))
+                .accessibilityHint("Installs the update and restarts Proxa. Your draft is deleted.")
+            }
+            // Escape is Cancel as well. Hidden from VoiceOver and the focus order: the visible Cancel is the control.
+            Button("Cancel") { controller.cancelInstallAnyway() }
+                .keyboardShortcut(.cancelAction)
+                .focusable(false)
+                .accessibilityHidden(true)
+                .frame(width: 0, height: 0)
+                .opacity(0)
+        }
+        .onAppear { cancelFocused = true }
+        .onExitCommand { controller.cancelInstallAnyway() }
+    }
+
+    @ViewBuilder private var choices: some View {
         HStack {
             switch controller.state {
             case .available:

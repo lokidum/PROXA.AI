@@ -78,6 +78,30 @@ final class Strip: NSPanel {
         get { model.draft }
         set { model.wordings = nil; model.draft = newValue; model.revision = UUID() }
     }
+    /// For the updater: whether unsaved work is held in memory. Reads only whether text is there, never the text
+    /// itself leaves this function. Any open meeting review counts, saved or not, because edits to its notes or
+    /// email made after Save are not tracked; so do a held record not saved as shown and captions from an ended
+    /// meeting. Closing the review clears all three.
+    /// For the updater's "Install and lose the draft": changes on every draft edit (`model.revision`) and on every
+    /// change to the text being edited, which does not move the revision. A hash kept in memory, never the text.
+    func draftTokenForUpdate() -> Int {
+        var hasher = Hasher()
+        hasher.combine(model.revision)
+        hasher.combine(model.meetingDraft)
+        hasher.combine(model.writing)
+        return hasher.finalize()
+    }
+    func unsavedForUpdate() -> (draft: Bool, recovered: Bool, meetingReview: Bool) {
+        func filled(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let retention = meetingRecords.retention
+        let savedAsShown = retention.saved && retention.record == retention.savedCopy
+        let heldRecord = retention.record != nil && !savedAsShown
+        let endedCaptions = !model.meetingLive && filled(model.meetingText)
+        let meetingReview = model.meetingDraft || heldRecord || endedCaptions
+        let draft = filled(model.draft.text) || (!model.meetingDraft && filled(model.writing))
+        let recovered = model.recovered && filled(model.input)
+        return (draft, recovered, meetingReview)
+    }
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
     func drawer(_ value: ConsoleState.Drawer?) {
         if voice.dictatingNote && value != .draft { stop() }
@@ -714,6 +738,12 @@ final class Strip: NSPanel {
         }
         // An export still draining means applicationShouldTerminate answered terminateLater, not cancel.
         UpdateController.shared.quitPending = { [weak self] in !(self?.video.draining.isEmpty ?? true) }
+        // Drafts live in memory only, so an install's restart would lose them. Yes or no only, never the text.
+        UpdateController.shared.draftToken = { [weak self] in self?.draftTokenForUpdate() ?? 0 }
+        UpdateController.shared.unsaved = { [weak self] in
+            guard let self else { return (false, false, false) }
+            return self.unsavedForUpdate()
+        }
         // Never in a smoke or check launch: those make no network request.
         if !diagnosticLaunch { UpdateController.shared.startSchedule() }
         setupPanels()

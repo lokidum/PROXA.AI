@@ -52,6 +52,267 @@ func checkUpdates() {
     checkUpdateMessages()
     checkUpdateManifest()
     checkUpdateSupport()
+    checkUpdateInstallBlock()
+    checkUpdateDisk()
+    checkUpdateStageMark()
+    checkUpdateHandoff()
+}
+
+/// Every order of one wait and up to three outcomes (Stop, success, failure, Stop twice) resumes the waiting
+/// task exactly once, with the first outcome. Each event is one call under the caller's lock, so these orders
+/// are every interleaving the delegate and the cancel handler can produce.
+private func checkUpdateHandoff() {
+    enum Event: Equatable { case wait, finish(String) }
+    func play(_ events: [Event]) -> [String] {
+        var gate = UpdateHandoff<String>()
+        var resumes: [String] = []
+        for event in events {
+            switch event {
+            case .wait:
+                if case .resume(let ready) = gate.wait() { resumes.append(ready) }
+            case .finish(let value):
+                if gate.finish(value) { resumes.append(value) }
+            }
+        }
+        return resumes
+    }
+    func orders(_ items: [Event]) -> [[Event]] {
+        guard items.count > 1 else { return [items] }
+        var all: [[Event]] = []
+        for i in items.indices {
+            var rest = items
+            let first = rest.remove(at: i)
+            for tail in orders(rest) { all.append([first] + tail) }
+        }
+        return all
+    }
+    let cases: [[Event]] = [
+        [.wait, .finish("cancel")],
+        [.wait, .finish("cancel"), .finish("cancel")],
+        [.wait, .finish("ok"), .finish("cancel")],
+        [.wait, .finish("cancel"), .finish("failed")],
+        [.wait, .finish("ok"), .finish("failed"), .finish("cancel")]
+    ]
+    var played = 0
+    for base in cases {
+        for order in orders(base) {
+            let resumes = play(order)
+            let first = order.first { $0 != .wait }
+            var expected = ""
+            if case .finish(let value)? = first { expected = value }
+            check(resumes == [expected], "handoff: one resume with the first outcome for \(order)")
+            played += 1
+        }
+    }
+    check(played > 30, "handoff: every order played")
+    // The cases named in the review, spelled out.
+    func name(_ step: UpdateHandoff<String>.Step) -> String {
+        switch step {
+        case .keep: return "keep"
+        case .resume(let value): return "resume " + value
+        case .duplicate: return "duplicate"
+        }
+    }
+    var stopFirst = UpdateHandoff<String>()
+    check(!stopFirst.finish("cancel"), "handoff: Stop before the wait keeps the outcome")
+    check(name(stopFirst.wait()) == "resume cancel", "handoff: the late wait is resumed at once with the Stop")
+    var stopAfter = UpdateHandoff<String>()
+    check(name(stopAfter.wait()) == "keep" && stopAfter.finish("cancel"), "handoff: Stop after the wait resumes it")
+    check(!stopAfter.finish("cancel"), "handoff: a second Stop does nothing")
+    var doneFirst = UpdateHandoff<String>()
+    check(!doneFirst.finish("ok") && !doneFirst.finish("cancel"), "handoff: finish before the wait, then Stop")
+    check(name(doneFirst.wait()) == "resume ok", "handoff: one resume with the first outcome only")
+    check(name(doneFirst.wait()) == "duplicate", "handoff: a second wait after the resume is refused")
+    var never = UpdateHandoff<String>()
+    check(name(never.wait()) == "keep" && !never.resumed, "handoff: no outcome, first wait kept")
+    // A second wait is never read as keep, so it cannot replace the first continuation; the first one is
+    // still the one the outcome resumes.
+    check(name(never.wait()) == "duplicate", "handoff: second wait refused, not kept")
+    check(never.finish("ok") && !never.finish("cancel"), "handoff: the first wait still gets the outcome once")
+    check(name(never.wait()) == "duplicate", "handoff: a third wait is refused too")
+    // Model of the caller: the kept continuation and every refused one each resume exactly once.
+    for waits in 1...3 {
+        for finishAt in 0...waits {
+            var gate = UpdateHandoff<String>()
+            var kept = 0
+            var resumed = 0
+            var cancelled = 0
+            for i in 0...waits {
+                if i == finishAt, gate.finish("ok") { resumed += kept; kept = 0 }
+                guard i < waits else { continue }
+                switch gate.wait() {
+                case .keep: kept += 1
+                case .resume: resumed += 1
+                case .duplicate: cancelled += 1
+                }
+            }
+            check(kept == 0 && resumed == 1 && cancelled == waits - 1, "handoff: \(waits) waits, outcome at \(finishAt)")
+        }
+    }
+}
+
+/// "Install and lose the draft" covers one draft and one update, and ends at the first wait.
+private func checkUpdateDraftConsent() {
+    let given = UpdateDraftConsent(draft: 41, update: "v1.2.0")
+    check(UpdateDraftConsent.valid(given, draft: 41, update: "v1.2.0"), "consent: same draft, same update")
+    check(!UpdateDraftConsent.valid(given, draft: 42, update: "v1.2.0"), "consent: any edit voids it")
+    check(!UpdateDraftConsent.valid(given, draft: 41, update: "v1.3.0"), "consent: another update voids it")
+    check(!UpdateDraftConsent.valid(given, draft: 41, update: nil), "consent: no update, no consent")
+    check(!UpdateDraftConsent.valid(nil, draft: 41, update: "v1.2.0"), "consent: a new launch holds none")
+    check(UpdateDraftConsent.after(.progressed, given) == given, "consent: kept while the install moves on")
+    for event in [UpdateDraftConsent.Event.waited, .notStarted, .putBack, .ended] {
+        check(UpdateDraftConsent.after(event, given) == nil, "consent: cleared by \(event)")
+    }
+    // In the install context: valid consent clears only the draft block, and only for that draft.
+    var c = UpdateSchedule.Context(automatic: true, lastCheck: nil, now: Date(timeIntervalSince1970: 2_000_000_000))
+    c.draft = true
+    c.draftLossConfirmed = UpdateDraftConsent.valid(given, draft: 41, update: "v1.2.0")
+    check(UpdateSchedule.installAllowed(c), "consent: the draft it covers may be lost")
+    c.draftLossConfirmed = UpdateDraftConsent.valid(given, draft: 43, update: "v1.2.0")
+    check(UpdateSchedule.installBlock(c) == .draft, "consent: text added since asks again")
+}
+
+/// The staging marker: the only changes the engine writes, what quitting may commit and what the sweep does.
+private func checkUpdateStageMark() {
+    let all = UpdateStageMark.allCases
+    let allowed: Set<String> = ["staged>swapping", "swapping>swapped"]
+    // Back to staged only while undoing a swap: after a cancelled quit or failed relaunch ("swapped"), or
+    // when the "swapped" marker itself could not be written ("swapping").
+    let undoing: Set<String> = ["staged>swapping", "swapping>swapped", "swapped>staged", "swapping>staged"]
+    for from in all {
+        for to in all {
+            let key = from.rawValue + ">" + to.rawValue
+            check(UpdateStageMark.allowed(from: from, to: to) == allowed.contains(key), "marker change \(key)")
+            check(UpdateStageMark.allowed(from: from, to: to, undo: true) == undoing.contains(key), "undo marker change \(key)")
+        }
+    }
+    check(UpdateStageMark.mayCommit("swapped"), "commit only once swapped")
+    for text in ["staged", "swapping", "Swapped", "swapped ", "", "download"] {
+        check(!UpdateStageMark.mayCommit(text), "no commit on marker \(text)")
+    }
+    check(!UpdateStageMark.mayCommit(nil), "no commit without a marker")
+    check(UpdateStageMark.sweep("staged") == .remove, "sweep removes a staged folder")
+    check(UpdateStageMark.sweep("discard") == .remove, "sweep only removes a folder queued for deletion")
+    check(UpdateStageMark.sweep("") == .remove, "sweep removes a folder whose marker is empty or unreadable")
+    check(!UpdateStageMark.mayCommit("discard"), "no commit on a discarded folder")
+    for from in all { check(!UpdateStageMark.allowed(from: from, to: .discard, undo: true), "discard is never a marker change \(from)") }
+    check(UpdateStageMark.sweep("swapping") == .settle && UpdateStageMark.sweep("swapped") == .settle, "sweep settles a swap")
+    for text in [nil, "download", "SWAPPED", "swapped\nstaged"] as [String?] {
+        check(UpdateStageMark.sweep(text) == .leave, "sweep leaves \(text ?? "no marker")")
+    }
+    // A quit at each point of the install: only after "swapped" may the previous version become the rollback copy.
+    var mark = UpdateStageMark.staged
+    var commitAt: [UpdateStageMark] = []
+    for next in [UpdateStageMark.swapping, .swapped] {
+        check(UpdateStageMark.allowed(from: mark, to: next), "install path: \(mark) to \(next)")
+        mark = next
+        if UpdateStageMark.mayCommit(mark.rawValue) { commitAt.append(mark) }
+    }
+    check(commitAt == [.swapped], "install path: commit only at the end")
+}
+
+/// A full or read-only disk is never reported as a network failure, and a network error never as a disk one.
+private func checkUpdateDisk() {
+    func posix(_ code: Int32) -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(code)) }
+    func url(_ code: URLError.Code, under: NSError? = nil) -> Error {
+        var info: [String: Any] = [:]
+        if let under { info[NSUnderlyingErrorKey] = under }
+        return URLError(code, userInfo: info)
+    }
+    func cocoa(_ code: CocoaError.Code, under: NSError? = nil) -> NSError {
+        var info: [String: Any] = [:]
+        if let under { info[NSUnderlyingErrorKey] = under }
+        return NSError(domain: NSCocoaErrorDomain, code: code.rawValue, userInfo: info)
+    }
+    let table: [(Error, UpdateFailure?, String)] = [
+        (posix(ENOSPC), .diskFull, "ENOSPC"),
+        (posix(EDQUOT), .diskFull, "EDQUOT"),
+        (posix(EROFS), .diskWrite, "EROFS"),
+        (posix(EACCES), .diskWrite, "EACCES"),
+        (UpdateDiskError.Write(underlying: posix(ENOSPC)), .diskFull, "move, ENOSPC"),
+        (UpdateDiskError.Write(underlying: posix(EDQUOT)), .diskFull, "move, EDQUOT"),
+        (UpdateDiskError.Write(underlying: posix(EROFS)), .diskWrite, "move, EROFS"),
+        (UpdateDiskError.Write(underlying: posix(EACCES)), .diskWrite, "move, EACCES"),
+        (UpdateDiskError.Write(underlying: cocoa(.fileWriteOutOfSpace)), .diskFull, "move, Cocoa out of space"),
+        (UpdateDiskError.Write(underlying: cocoa(.fileWriteUnknown, under: posix(ENOSPC))), .diskFull, "move, ENOSPC underneath"),
+        (UpdateDiskError.Write(underlying: cocoa(.fileNoSuchFile)), .diskWrite, "move, any other reason"),
+        (cocoa(.fileWriteVolumeReadOnly), .diskWrite, "Cocoa read-only volume"),
+        (cocoa(.fileWriteNoPermission, under: posix(EACCES)), .diskWrite, "Cocoa no permission"),
+        (url(.cannotWriteToFile, under: posix(ENOSPC)), .diskFull, "URLSession write, ENOSPC"),
+        (url(.cannotCreateFile, under: posix(EDQUOT)), .diskFull, "URLSession create, EDQUOT"),
+        (url(.cannotMoveFile, under: posix(EROFS)), .diskWrite, "URLSession move, EROFS"),
+        (url(.cannotWriteToFile), .diskWrite, "URLSession write, no reason"),
+        (url(.notConnectedToInternet), nil, "offline stays network"),
+        (url(.timedOut), nil, "timeout stays network"),
+        (url(.networkConnectionLost, under: posix(EACCES)), nil, "refused socket with EACCES stays network"),
+        (url(.cannotConnectToHost, under: posix(EPERM)), nil, "blocked connect with EPERM stays network"),
+        (url(.cannotFindHost, under: posix(ENOSPC)), nil, "a network code is never a disk"),
+        (NSError(domain: "kCFErrorDomainCFNetwork", code: 2), nil, "CFNetwork error stays network"),
+        (CancellationError(), nil, "cancel stays as it is"),
+        (posix(ECONNRESET), nil, "connection reset stays network")
+    ]
+    for (error, expected, name) in table {
+        check(UpdateDiskError.failure(error) == expected, "disk mapping: \(name)")
+    }
+    check(UpdateFailure.diskFull.message.hasPrefix("There is not enough free space to download the update."), "disk full: own line")
+    check(UpdateFailure.diskWrite.message.hasPrefix("Proxa could not write the update to disk."), "disk write: own line")
+    check(!UpdateFailure.diskFull.message.contains("GitHub") && !UpdateFailure.diskWrite.message.contains("GitHub"),
+          "disk lines never blame the network")
+}
+
+/// Unsaved work stops an install, never a check, and the panel says why in fixed words.
+private func checkUpdateInstallBlock() {
+    let now = Date(timeIntervalSince1970: 2_000_000_000)
+    // Every combination of the four running activities, the three kinds of unsaved work and the confirmed
+    // loss of the draft: 256 rows, each against a plain reference.
+    for bits in 0..<256 {
+        var c = UpdateSchedule.Context(automatic: true, lastCheck: nil, now: now)
+        c.meeting = bits & 1 != 0
+        c.capture = bits & 2 != 0
+        c.agent = bits & 4 != 0
+        c.export = bits & 8 != 0
+        c.meetingReview = bits & 16 != 0
+        c.recovered = bits & 32 != 0
+        c.draft = bits & 64 != 0
+        c.draftLossConfirmed = bits & 128 != 0
+        let busy = bits & 15 != 0
+        var expected: UpdateInstallBlock?
+        if busy {
+            expected = .activity
+        } else if c.meetingReview {
+            expected = .meetingReview
+        } else if c.recovered {
+            expected = .recovered
+        } else if c.draft && !c.draftLossConfirmed {
+            expected = .draft
+        }
+        let block = UpdateSchedule.installBlock(c)
+        check(block == expected, "install block \(bits)")
+        check(UpdateSchedule.installAllowed(c) == (expected == nil), "install allowed \(bits)")
+        let offered = !busy && !c.meetingReview && !c.recovered && c.draft
+        check(UpdateSchedule.offersInstallAnyway(c) == offered, "install anyway offered \(bits)")
+        // A confirmed loss of the draft changes nothing unless the draft was the only thing in the way.
+        var plain = c
+        plain.draftLossConfirmed = false
+        let before = UpdateSchedule.installBlock(plain)
+        if before != .draft { check(block == before, "confirmation clears only the draft \(bits)") }
+        if busy || c.meetingReview || c.recovered { check(!UpdateSchedule.installAllowed(c), "never overridden \(bits)") }
+        // Unsaved work and the confirmation never stop a check.
+        check(UpdateSchedule.manualAllowed(c) == !busy, "check unaffected \(bits)")
+    }
+    for block in UpdateInstallBlock.allCases {
+        let text = block.message
+        check(!text.isEmpty && !text.contains("?") && !text.contains("\""), "install block: fixed text \(block)")
+        check(!text.contains("\u{2013}") && !text.contains("\u{2014}"), "install block: no dashes \(block)")
+        check(block.overridable == (block == .draft), "install block: only the draft is overridable \(block)")
+    }
+    let review = UpdateInstallBlock.meetingReview.message
+    check(review.contains("Clear captions") && review.contains("Closing it with Stop also stops this update")
+          && !review.contains("will install after"), "install block: meeting review words are true")
+    checkUpdateDraftConsent()
+    let draft = UpdateInstallBlock.draft.message
+    check(draft.contains("Undo") && draft.contains("Install anyway") && !draft.contains("save") && !draft.contains("clear"),
+          "install block: draft names controls that exist")
 }
 
 private func checkUpdateVersions() {

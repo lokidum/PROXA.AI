@@ -192,6 +192,10 @@ struct UpdateOffer: Equatable {
 enum UpdateFailure: String, Equatable, CaseIterable {
     case network, response, noRelease, noAsset, twoAssets, badHost, tooLarge, badVersion
     case sizeMismatch, mount, notWritable, verification, install, disk, noManifest, system, damaged
+    /// The download could not be written because the disk or the person's quota is full.
+    case diskFull
+    /// The download could not be created, written or moved on this Mac for another reason.
+    case diskWrite
 
     /// Fixed text only. No URL, host, path, version string from the server or release note ever appears.
     var message: String {
@@ -214,7 +218,161 @@ enum UpdateFailure: String, Equatable, CaseIterable {
         case .system: "This update needs a newer version of macOS. Nothing was installed."
         // Only when putting the previous version back failed twice. Nothing about the bundle is proven then.
         case .damaged: "The update could not be put in place, and Proxa could not put the previous version back. Proxa may be damaged. Reinstall it from the download page."
+        case .diskFull: "There is not enough free space to download the update. Nothing was changed."
+        case .diskWrite: "Proxa could not write the update to disk. Nothing was changed."
         }
+    }
+}
+
+/// The one hand-off between a URLSession delegate and the task awaiting it. The first outcome wins and the
+/// awaiting task is resumed exactly once whatever the order, including an outcome that arrives before the task
+/// waits (a Stop just as a download starts runs the cancel handler first). The caller holds one lock around
+/// both calls and resumes outside it.
+struct UpdateHandoff<Outcome> {
+    private(set) var outcome: Outcome?
+    private(set) var waiting = false
+    private(set) var resumed = false
+
+    /// What the caller does with the continuation of a task that just started waiting.
+    enum Step {
+        /// Keep it: `finish` resumes it later.
+        case keep
+        /// Resume it now with an outcome that arrived first.
+        case resume(Outcome)
+        /// A second wait. The first continuation stays kept; resume this one at once with a cancellation so it
+        /// is never stored over the first and never left waiting.
+        case duplicate
+    }
+
+    /// The task is waiting. Never nil, so a caller cannot mistake a second wait for "keep".
+    mutating func wait() -> Step {
+        guard !waiting else { return .duplicate }
+        waiting = true
+        guard let outcome, !resumed else { return .keep }
+        resumed = true
+        return .resume(outcome)
+    }
+
+    /// An outcome arrived. True when the kept continuation must be resumed with it now. Only the first outcome
+    /// counts; later ones are ignored.
+    mutating func finish(_ value: Outcome) -> Bool {
+        guard outcome == nil else { return false }
+        outcome = value
+        guard waiting, !resumed else { return false }
+        resumed = true
+        return true
+    }
+}
+
+/// The marker in the staging folder beside the running bundle. "staged" holds a verified copy, "swapping" is
+/// written just before the swap and "swapped" only once the final path passed every check. Only a "swapped"
+/// folder may be committed at quit; a quit at any other point leaves the folder, its marker and both copies for
+/// the next launch's sweep, which checks both copies and never trusts the marker on its own.
+enum UpdateStageMark: String, CaseIterable {
+    case staged, swapping, swapped
+    /// Written (with the copy inside renamed away) just before a copy is queued for background deletion, so a
+    /// quit before the delete runs leaves a folder the sweep only removes and never settles into the rollback
+    /// slot. Never reached through `allowed`.
+    case discard
+
+    /// The only changes the engine writes: staged to swapping just before the swap, swapping to swapped once the
+    /// final path passed, and back to staged only when the swap is undone (`undo`): after a failed relaunch, a
+    /// cancelled quit or a "swapped" marker that could not be written, the last of which leaves "swapping".
+    static func allowed(from: UpdateStageMark, to: UpdateStageMark, undo: Bool = false) -> Bool {
+        switch (from, to) {
+        case (.staged, .swapping), (.swapping, .swapped): return true
+        case (.swapped, .staged), (.swapping, .staged): return undo
+        default: return false
+        }
+    }
+
+    /// Whether quitting may turn the previous version into the rollback copy and remove the folder. `text` is
+    /// the marker as read from the folder, already trimmed.
+    static func mayCommit(_ text: String?) -> Bool {
+        guard let text, let mark = UpdateStageMark(rawValue: text) else { return false }
+        return mark == .swapped
+    }
+
+    enum Sweep: Equatable { case remove, settle, leave }
+
+    /// What the launch sweep does with a folder carrying this app's prefix: a "staged" folder is removed, a
+    /// "swapping" or "swapped" one is settled by checking both copies, anything else is left alone.
+    /// `text` is nil when the folder or its marker file is not this user's (left alone), and empty when the
+    /// marker file is this user's but empty or unreadable, as a write cut short by a full disk leaves it: such
+    /// a folder is removed rather than ignored forever.
+    static func sweep(_ text: String?) -> Sweep {
+        guard let text else { return .leave }
+        if text.isEmpty { return .remove }
+        guard let mark = UpdateStageMark(rawValue: text) else { return .leave }
+        switch mark {
+        case .staged, .discard: return .remove
+        case .swapping, .swapped: return .settle
+        }
+    }
+}
+
+/// Tells a failure to create, write or move the download on this Mac apart from a network failure, so a full
+/// disk is never reported as "could not reach GitHub". Reads only error domains and codes, never a path or a
+/// file name.
+enum UpdateDiskError {
+    /// Wraps an error from creating, writing or moving the download. It always maps to a disk outcome, even
+    /// when the system's error names no reason.
+    struct Write: Error {
+        let underlying: Error
+    }
+
+    /// URLSession's own codes for a file it could not create, open, write, close, remove or move.
+    private static let urlFileCodes: Set<Int> = [
+        URLError.Code.cannotCreateFile.rawValue, URLError.Code.cannotOpenFile.rawValue,
+        URLError.Code.cannotCloseFile.rawValue, URLError.Code.cannotWriteToFile.rawValue,
+        URLError.Code.cannotRemoveFile.rawValue, URLError.Code.cannotMoveFile.rawValue
+    ]
+    private static let fullCodes: Set<Int> = [Int(ENOSPC), Int(EDQUOT)]
+    private static let writeCodes: Set<Int> = [Int(EROFS), Int(EACCES), Int(EPERM), Int(EIO)]
+    private static let cocoaWriteCodes: Set<Int> = [
+        CocoaError.Code.fileWriteVolumeReadOnly.rawValue, CocoaError.Code.fileWriteNoPermission.rawValue,
+        CocoaError.Code.fileWriteUnknown.rawValue, CocoaError.Code.fileWriteOutOfSpace.rawValue
+    ]
+
+    /// `.diskFull`, `.diskWrite`, or nil when the error is not about this Mac's disk. A network error stays
+    /// nil even when it carries a POSIX code underneath, because a refused socket can also say EACCES or EPERM.
+    static func failure(_ error: Error) -> UpdateFailure? {
+        if let write = error as? Write {
+            return full(write.underlying) ? .diskFull : .diskWrite
+        }
+        let top = error as NSError
+        if top.domain == NSURLErrorDomain {
+            guard urlFileCodes.contains(top.code) else { return nil }
+            return full(error) ? .diskFull : .diskWrite
+        }
+        if full(error) { return .diskFull }
+        for e in chain(error) where writeError(e) { return .diskWrite }
+        return nil
+    }
+
+    /// The error and up to three underlying errors beneath it.
+    private static func chain(_ error: Error) -> [NSError] {
+        var result: [NSError] = []
+        var current: NSError? = error as NSError
+        while let e = current, result.count < 4 {
+            result.append(e)
+            current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return result
+    }
+
+    private static func full(_ error: Error) -> Bool {
+        for e in chain(error) {
+            if e.domain == NSPOSIXErrorDomain && fullCodes.contains(e.code) { return true }
+            if e.domain == NSCocoaErrorDomain && e.code == CocoaError.Code.fileWriteOutOfSpace.rawValue { return true }
+        }
+        return false
+    }
+
+    private static func writeError(_ e: NSError) -> Bool {
+        if e.domain == NSPOSIXErrorDomain { return writeCodes.contains(e.code) }
+        if e.domain == NSCocoaErrorDomain { return cocoaWriteCodes.contains(e.code) }
+        return false
     }
 }
 
@@ -505,6 +663,17 @@ enum UpdateSchedule {
         /// nil when the native side cannot tell.
         var expensive: Bool?
         var constrained: Bool?
+        /// Unsaved work held only in memory, which a restart would lose. These never stop a check, only an
+        /// install. A dictated or written draft with text in it.
+        var draft = false
+        /// A recovered transcript waiting for review in the command box.
+        var recovered = false
+        /// Any open meeting review, saved or not (edits made after Save are not tracked), or captions from a
+        /// meeting that ended. Closing the review always clears it.
+        var meetingReview = false
+        /// The person pressed "Install and lose the draft" in the panel's confirmation. It clears the draft
+        /// block only, never running work, a recovered transcript or an open meeting review.
+        var draftLossConfirmed = false
     }
 
     static func busy(_ c: Context) -> Bool { c.meeting || c.capture || c.agent || c.export }
@@ -525,8 +694,68 @@ enum UpdateSchedule {
 
     static func manualAllowed(_ c: Context) -> Bool { !busy(c) }
 
-    /// Starting an install and the swap itself: never during a meeting, a capture, the agent loop or an export.
-    static func installAllowed(_ c: Context) -> Bool { !busy(c) }
+    /// Starting an install and the swap itself: never during a meeting, a capture, the agent loop or an export,
+    /// and never while unsaved work is held, because the restart would lose it.
+    static func installAllowed(_ c: Context) -> Bool { installBlock(c) == nil }
+
+    /// Why Install waits, or nil when nothing is in the way. Running work comes first, then unsaved work.
+    /// The draft comes last, so confirming its loss can never let anything else through.
+    static func installBlock(_ c: Context) -> UpdateInstallBlock? {
+        if busy(c) { return .activity }
+        if c.meetingReview { return .meetingReview }
+        if c.recovered { return .recovered }
+        if c.draft && !c.draftLossConfirmed { return .draft }
+        return nil
+    }
+
+    /// "Install anyway" is offered only when the draft is the one thing in the way.
+    static func offersInstallAnyway(_ c: Context) -> Bool {
+        var plain = c
+        plain.draftLossConfirmed = false
+        return installBlock(plain) == .draft
+    }
+}
+
+/// The person's "Install and lose the draft": it covers one draft, as it was when they pressed it, and one
+/// update. Any edit to the draft, another update, a swap that had to wait, an install that did not start, a
+/// swap put back and the end of the update all make it void, so the person is asked again. A new launch
+/// holds none.
+struct UpdateDraftConsent: Equatable {
+    /// A token that changes on every edit to the draft or to the text being edited. Never the text itself.
+    let draft: Int
+    /// The release tag the person was offered.
+    let update: String
+
+    enum Event { case progressed, waited, notStarted, putBack, ended }
+
+    /// Valid only for the same draft and the same update.
+    static func valid(_ consent: UpdateDraftConsent?, draft: Int, update: String?) -> Bool {
+        guard let consent, let update else { return false }
+        return consent.draft == draft && consent.update == update
+    }
+
+    /// What is left of it after an event: only moving forward (download, checks, ready) keeps it.
+    static func after(_ event: Event, _ consent: UpdateDraftConsent?) -> UpdateDraftConsent? {
+        event == .progressed ? consent : nil
+    }
+}
+
+/// What stops an install, in plain words for the update panel. Fixed text only: never a word of the draft,
+/// the transcript or the meeting.
+enum UpdateInstallBlock: String, Equatable, CaseIterable {
+    case activity, meetingReview, recovered, draft
+
+    var message: String {
+        switch self {
+        case .activity: "Proxa installs once the meeting, capture, agent task or video export has ended."
+        case .meetingReview: "Close the meeting review first, with Clear captions in Settings. Closing it with Stop also stops this update; you can check for it again afterwards."
+        case .recovered: "Proxa will install this after you run or clear the transcript waiting for review."
+        case .draft: "Your draft still has text, which restarting would lose. Copy or insert it, then remove it with Undo, or with Cancel while editing. Or choose Install anyway."
+        }
+    }
+
+    /// Only the draft may be overridden, and only through the panel's confirmation.
+    var overridable: Bool { self == .draft }
 }
 
 /// The updater's states and the only transitions between them.

@@ -233,6 +233,10 @@ enum UpdateFiles {
     /// Waits for every queued removal. For tools and tests that look at the folder straight after.
     static func drain() { removals.sync {} }
 
+    /// For tools/UpdaterCheck.swift only: holds queued deletes, as a quit before they run would.
+    static func holdRemovals() { removals.suspend() }
+    static func releaseRemovals() { removals.resume() }
+
     static func replaceable(_ bundle: URL) -> Bool {
         let parent = bundle.deletingLastPathComponent().path
         return UpdateLocation.replaceable(path: bundle.path, parentWritable: access(parent, W_OK) == 0,
@@ -269,8 +273,10 @@ enum UpdateFiles {
         let file = folder.appendingPathComponent(marker)
         var m = stat()
         guard lstat(file.path, &m) == 0, m.st_mode & S_IFMT == S_IFREG, m.st_uid == getuid(), m.st_size <= 64 else { return nil }
-        guard let data = FileManager.default.contents(atPath: file.path) else { return nil }
-        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        // This user's own small marker file that cannot be read or decoded reads as empty, as a write cut short
+        // leaves it, so the sweep removes the folder instead of ignoring it forever.
+        guard let data = FileManager.default.contents(atPath: file.path) else { return "" }
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 }
 
@@ -301,7 +307,7 @@ final class UpdateStage {
         let f = openat(p, folder.lastPathComponent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         var info = stat()
         guard f >= 0, fstat(f, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o777 == 0o700,
-              UpdateFiles.mark(f, "staged") else {
+              UpdateFiles.mark(f, UpdateStageMark.staged.rawValue) else {
             if f >= 0 { close(f) }
             close(p)
             UpdateFiles.remove(folder)
@@ -363,8 +369,21 @@ final class UpdateStage {
         renamex_np(app.path, bundlePath, UInt32(RENAME_SWAP)) == 0
     }
 
-    @discardableResult func mark(_ text: String) -> Bool {
-        !closed && UpdateFiles.mark(folderFD, text)
+    /// The marker this app last wrote. A change `UpdateStageMark.allowed` does not list is refused unwritten,
+    /// and back to "staged" only when the swap is being undone.
+    private var current = UpdateStageMark.staged
+
+    func mark(_ next: UpdateStageMark, undo: Bool = false) -> Bool {
+        guard !closed, UpdateStageMark.allowed(from: current, to: next, undo: undo) else { return false }
+        guard UpdateFiles.mark(folderFD, next.rawValue) else { return false }
+        current = next
+        return true
+    }
+
+    /// The marker as it reads in the folder now, only while the folder is still the one this app made.
+    func marked() -> String? {
+        guard folderIntact() else { return nil }
+        return UpdateFiles.markedBy(url)
     }
 
     /// Moves the copy inside (after a swap, the previous version) to the single rollback name.
@@ -383,8 +402,14 @@ final class UpdateStage {
 
     /// Removes the folder, but only while it is still the one this app made. Otherwise it is left alone.
     func discard() {
-        // The check is quick and stays here. The delete of the whole copy runs in the background.
-        if folderIntact() { UpdateFiles.removeLater(url, node: folderNode) }
+        // The check is quick and stays here. The delete of the whole copy runs in the background. Before it is
+        // queued the copy is renamed away and the marker set to "discard", so a quit before the delete runs
+        // leaves a folder the next sweep only removes: a copy being thrown away never reaches the rollback slot.
+        if folderIntact() {
+            renameat(folderFD, "Proxa.app", folderFD, "discarded")
+            _ = UpdateFiles.mark(folderFD, UpdateStageMark.discard.rawValue)
+            UpdateFiles.removeLater(url, node: folderNode)
+        }
         shut()
     }
 }
@@ -486,10 +511,10 @@ struct UpdateSweeper: Sendable {
         let parent = bundle.deletingLastPathComponent()
         for name in (try? fm.contentsOfDirectory(atPath: parent.path)) ?? [] where name.hasPrefix(".Proxa-update.") {
             let folder = parent.appendingPathComponent(name, isDirectory: true)
-            switch UpdateFiles.markedBy(folder) {
-            case "staged": UpdateFiles.remove(folder)
-            case "swapping", "swapped": if !settle(folder) { unknown = true }
-            default: continue
+            switch UpdateStageMark.sweep(UpdateFiles.markedBy(folder)) {
+            case .remove: UpdateFiles.remove(folder)
+            case .settle: if !settle(folder) { unknown = true }
+            case .leave: continue
             }
         }
         return unknown
@@ -560,9 +585,14 @@ struct UpdateSweeper: Sendable {
     /// For tools/UpdaterCheck.swift only: false ends the install at that point as a crash would, leaving every
     /// file and marker as it is for the next launch's sweep. Always true in the app.
     var checkpoint: (String) -> Bool = { _ in true }
+    /// For tools/UpdaterCheck.swift only: false makes that marker write fail, as a full or read-only disk
+    /// would, before anything is written. Always true in the app.
+    var markWrite: (UpdateStageMark) -> Bool = { _ in true }
     var replaceable: (URL) -> Bool = UpdateFiles.replaceable
-    /// False while a meeting, a capture, the agent loop or a video export runs. Checked when Install is
-    /// clicked and again just before the swap.
+    /// False while a meeting, a capture, the agent loop or a video export runs, or while an unsaved draft (unless
+    /// its loss was confirmed), a recovered transcript or any open meeting review is held
+    /// (`UpdateSchedule.installBlock`). Checked when
+    /// Install is clicked and again just before the swap.
     var mayInstall: () -> Bool = { true }
     var system: [Int] = {
         let v = ProcessInfo.processInfo.operatingSystemVersion
@@ -600,6 +630,8 @@ struct UpdateSweeper: Sendable {
     var busy: Bool { work != nil }
     /// A verified copy is waiting for the swap.
     var waiting: Bool { held != nil && state == .readyToInstall }
+    /// The release tag of the verified copy held for the swap, if any.
+    var heldTag: String? { held?.offer.tag }
 
     @discardableResult private func apply(_ event: UpdateEvent) -> Bool {
         guard let next = UpdateMachine.next(state, event, supported: running.supported) else { return false }
@@ -640,8 +672,8 @@ struct UpdateSweeper: Sendable {
     }
 
     /// Only a click on Install calls this. Download, verification and the swap follow without another click,
-    /// unless a meeting, capture, agent task or export starts meanwhile: then the verified copy waits in
-    /// readyToInstall for "Install now".
+    /// unless a meeting, capture, agent task, export or unsaved work appears meanwhile: then the verified copy
+    /// waits in readyToInstall for "Install now". Nothing installs it automatically when that ends.
     func install() async {
         guard work == nil, case .available(let offer) = state, mayInstall() else { return }
         guard apply(.install), state == .downloading(0) else { return }
@@ -683,9 +715,12 @@ struct UpdateSweeper: Sendable {
         undo()
     }
 
-    /// The app is quitting after a successful swap. The previous version becomes the single rollback copy.
+    /// The app is quitting after a successful swap. The previous version becomes the single rollback copy, but
+    /// only once the final path passed and the marker reads "swapped". A quit during the check after the swap
+    /// leaves the folder, its "swapping" marker and both copies exactly as they are, so the next launch's
+    /// sweep checks both and keeps the one that passes at the bundle path.
     func commit() {
-        guard swapped, let held else { return }
+        guard swapped, let held, UpdateStageMark.mayCommit(held.stage.marked()) else { return }
         if held.stage.promote(to: UpdateFiles.rollback(for: bundle).lastPathComponent) { held.stage.discard() }
         self.held = nil
         swapped = false
@@ -798,7 +833,8 @@ struct UpdateSweeper: Sendable {
         } catch UpdateTransportError.tooLarge {
             fail(.sizeMismatch); return
         } catch {
-            fail(.network); return
+            // A full or read-only disk is told apart from the network, by error code only.
+            fail(UpdateDiskError.failure(error) ?? .network); return
         }
         guard !Task.isCancelled else { return }
         guard let downloaded = UpdateFiles.regularSize(file), file.deletingLastPathComponent().path == folder.path else {
@@ -891,8 +927,10 @@ struct UpdateSweeper: Sendable {
         let inspector = self.inspector
         let staged = h.stage.app
         guard h.stage.intact() else { discard(); fail(.install); return }
-        // The copy once more, just before the swap: it may have waited.
-        let again = await UpdateOffMain.run { _ in inspector.facts(staged, team: team, identifier: identifier) }
+        // The copy once more, just before the swap: it may have waited. Stop ends it as it ends the earlier checks.
+        let again = await UpdateOffMain.run { flag in
+            inspector.facts(staged, team: team, identifier: identifier, cancelled: { flag.isCancelled })
+        }
         guard !Task.isCancelled, held != nil, state == .readyToInstall else { return }
         if let refusal = verdict(again, downloaded: h.downloaded, manifest: h.manifest, offer: h.offer) {
             discard(); refuse(refusal); return
@@ -900,7 +938,7 @@ struct UpdateSweeper: Sendable {
         guard mayInstall(), apply(.swap) else { return }
         // "swapping" before the swap and "swapped" only once the final path passed, so a launch after a
         // crash anywhere in between checks both copies instead of trusting either.
-        guard h.stage.mark("swapping") else { discard(); apply(.fail(.install)); return }
+        guard mark(h.stage, .swapping) else { discard(); apply(.fail(.install)); return }
         guard checkpoint("swapping") else { return }
         guard swap(h.stage) else { discard(); apply(.fail(.install)); return }
         swapped = true
@@ -923,9 +961,15 @@ struct UpdateSweeper: Sendable {
             }
             return
         }
-        h.stage.mark("swapped")
+        // Without "swapped" on disk the quit could not commit, so Proxa does not restart: the swap is undone.
+        guard mark(h.stage, .swapped) else { undo(); return }
         guard checkpoint("swapped") else { return }
         if !relaunch(bundle) { undo() }
+    }
+
+    private func mark(_ stage: UpdateStage, _ next: UpdateStageMark, undo: Bool = false) -> Bool {
+        guard markWrite(next) else { return false }
+        return stage.mark(next, undo: undo)
     }
 
     /// The previous version back in place: by descriptor, then by absolute path.
@@ -933,13 +977,19 @@ struct UpdateSweeper: Sendable {
         swapBack(stage) || swapBackByPath(stage)
     }
 
-    /// Puts the previous version back after a swap and waits in readyToInstall with the verified copy.
+    /// Puts the previous version back after a swap and waits in readyToInstall with the verified copy. When
+    /// the "staged" marker cannot be written the copy is removed instead of kept beside a marker that says a
+    /// swap is unfinished, so a later sweep never settles it over the rollback copy.
     private func undo() {
         guard swapped, let h = held else { return }
         if restore(h.stage) {
             swapped = false
-            h.stage.mark("staged")
-            apply(.back)
+            if mark(h.stage, .staged, undo: true) {
+                apply(.back)
+            } else {
+                discard()
+                apply(.fail(.install))
+            }
         } else {
             held = nil
             swapped = false
@@ -974,7 +1024,7 @@ struct URLSessionUpdateTransport: UpdateTransport {
         let progress: (@Sendable (Int64) -> Void)?
         private let lock = NSLock()
         private var continuation: CheckedContinuation<URL, Error>?
-        private var finished = false
+        private var handoff = UpdateHandoff<Result<URL, Error>>()
         private var reported: Int64 = -1
 
         init(purpose: Purpose, limit: Int64, folder: URL?, progress: (@Sendable (Int64) -> Void)?) {
@@ -988,17 +1038,26 @@ struct URLSessionUpdateTransport: UpdateTransport {
             purpose == .api ? UpdateHosts.apiAllowed(url) : UpdateHosts.downloadAllowed(url)
         }
 
+        /// A Stop can run the cancel handler, and so `finish`, before this is reached. The outcome is then
+        /// handed over at once instead of leaving the task waiting for good (`UpdateHandoff`). A second wait,
+        /// which one request never makes, ends at once with a cancellation and never replaces the first.
         func wait(_ continuation: CheckedContinuation<URL, Error>) {
             lock.lock()
-            self.continuation = continuation
+            var now: Result<URL, Error>?
+            switch handoff.wait() {
+            case .keep: self.continuation = continuation
+            case .resume(let outcome): now = outcome
+            case .duplicate: now = .failure(CancellationError())
+            }
             lock.unlock()
+            if let now { continuation.resume(with: now) }
         }
 
         func finish(_ result: Result<URL, Error>) {
             lock.lock()
-            let waiting = finished ? nil : continuation
-            finished = true
-            continuation = nil
+            let resume = handoff.finish(result)
+            let waiting = resume ? continuation : nil
+            if resume { continuation = nil }
             lock.unlock()
             waiting?.resume(with: result)
         }
@@ -1053,7 +1112,8 @@ struct URLSessionUpdateTransport: UpdateTransport {
                 try FileManager.default.moveItem(at: location, to: target)
                 finish(.success(target))
             } catch {
-                finish(.failure(UpdateTransportError.refused))
+                // A move that fails is this Mac's disk, never the network.
+                finish(.failure(UpdateDiskError.Write(underlying: error)))
             }
         }
 
@@ -1092,7 +1152,7 @@ struct URLSessionUpdateTransport: UpdateTransport {
         let limit: Int
         private let lock = NSLock()
         private var continuation: CheckedContinuation<Data, Error>?
-        private var outcome: Result<Data, Error>?
+        private var handoff = UpdateHandoff<Result<Data, Error>>()
         private var body = Data()
 
         init(purpose: Purpose, limit: Int) {
@@ -1124,23 +1184,24 @@ struct URLSessionUpdateTransport: UpdateTransport {
 
         var collected: Data { lock.lock(); defer { lock.unlock() }; return body }
 
+        /// The same hand-off as the download's: an outcome that arrived first is handed over at once.
         func wait(_ continuation: CheckedContinuation<Data, Error>) {
             lock.lock()
-            if let outcome {
-                lock.unlock()
-                continuation.resume(with: outcome)
-            } else {
-                self.continuation = continuation
-                lock.unlock()
+            var now: Result<Data, Error>?
+            switch handoff.wait() {
+            case .keep: self.continuation = continuation
+            case .resume(let outcome): now = outcome
+            case .duplicate: now = .failure(CancellationError())
             }
+            lock.unlock()
+            if let now { continuation.resume(with: now) }
         }
 
         func finish(_ result: Result<Data, Error>) {
             lock.lock()
-            guard outcome == nil else { lock.unlock(); return }
-            outcome = result
-            let waiting = continuation
-            continuation = nil
+            let resume = handoff.finish(result)
+            let waiting = resume ? continuation : nil
+            if resume { continuation = nil }
             lock.unlock()
             waiting?.resume(with: result)
         }
@@ -1222,6 +1283,7 @@ struct URLSessionUpdateTransport: UpdateTransport {
         let delegate = Guard(purpose: .download, limit: limit, folder: folder, progress: progress)
         let session = session(delegate, seconds: 20 * 60)
         defer { session.invalidateAndCancel() }
+        try Task.checkCancellation()
         let task = session.downloadTask(with: request(url))
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in

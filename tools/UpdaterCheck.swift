@@ -21,6 +21,8 @@ final class FakeTransport: UpdateTransport, @unchecked Sendable {
     var downloadError: Error?
     var fetchError: Error?
     var slow = false
+    /// A stale download.dmg is already in the folder, so moving the download into place fails.
+    var planted = false
     var manifest = Data()
     var signature = Data()
     private(set) var downloads = 0
@@ -50,6 +52,10 @@ final class FakeTransport: UpdateTransport, @unchecked Sendable {
             }
         }
         let file = folder.appendingPathComponent("download.dmg")
+        if planted {
+            try Data("stale".utf8).write(to: file)
+            throw UpdateDiskError.Write(underlying: CocoaError(.fileWriteFileExists))
+        }
         try UpdaterCheck.payload(bytes).write(to: file)
         progress(Int64(bytes))
         return file
@@ -120,9 +126,21 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         return self.image
     }
 
+    /// Call numbers whose check runs long, as a slow spctl would: up to 3 s, ended early only through the
+    /// cancel flag of the cancellable form.
+    var holds: Set<Int> = []
+
     func facts(_ bundle: URL, team: String, identifier: String) -> UpdateBundleFacts {
+        facts(bundle, team: team, identifier: identifier, cancelled: { false })
+    }
+
+    func facts(_ bundle: URL, team: String, identifier: String, cancelled: @Sendable () -> Bool) -> UpdateBundleFacts {
         if delay { usleep(50_000) }
         let n = lock.withLock { () -> Int in calls += 1; return calls }
+        if holds.contains(n) {
+            let until = Date().addingTimeInterval(3)
+            while Date() < until && !cancelled() { usleep(10_000) }
+        }
         if let judge { return judge(bundle) }
         return bad[n] ?? genuine
     }
@@ -310,6 +328,8 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             try await undoing()
             try await restoring()
             try await crashes()
+            try await markerWrites()
+            try await discarding()
             try sweeping()
             try forged()
             try unknownVerdicts()
@@ -432,6 +452,28 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         }
 
         try await failing("download", expected: .failed(.network)) { r in r.transport.downloadError = UpdateTransportError.status }
+        try await failing("offline", expected: .failed(.network), mounts: 0) { r in
+            r.transport.downloadError = URLError(.notConnectedToInternet)
+        }
+        // A full or read-only disk is its own outcome, never "could not reach GitHub".
+        try await failing("disk full", expected: .failed(.diskFull), mounts: 0) { r in
+            r.transport.downloadError = UpdateDiskError.Write(underlying: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)))
+        }
+        try await failing("quota full", expected: .failed(.diskFull), mounts: 0) { r in
+            let under = NSError(domain: NSPOSIXErrorDomain, code: Int(EDQUOT))
+            r.transport.downloadError = URLError(.cannotWriteToFile, userInfo: [NSUnderlyingErrorKey: under])
+        }
+        try await failing("read-only disk", expected: .failed(.diskWrite), mounts: 0) { r in
+            let under = NSError(domain: NSPOSIXErrorDomain, code: Int(EROFS))
+            r.transport.downloadError = UpdateDiskError.Write(underlying: CocoaError(.fileWriteVolumeReadOnly, userInfo: [NSUnderlyingErrorKey: under]))
+        }
+        try await failing("no write access", expected: .failed(.diskWrite), mounts: 0) { r in
+            r.transport.downloadError = UpdateDiskError.Write(underlying: NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES)))
+        }
+        // A stale download.dmg in the way: "could not write to disk", and the install's own cleanup removes it.
+        try await failing("download.dmg already there", expected: .failed(.diskWrite), mounts: 0) { r in
+            r.transport.planted = true
+        }
         try await failing("oversize", expected: .failed(.sizeMismatch), mounts: 0) { r in r.transport.bytes = 5000 }
         try await failing("short", expected: .failed(.sizeMismatch), mounts: 0) { r in r.transport.bytes = 4000 }
         try await failing("mount", expected: .failed(.mount)) { r in r.image.fails = true }
@@ -502,6 +544,35 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             r.engine.swap = { _ in false }
         }) { engine, state in
             if state == .installing { engine.cancel() }
+        }
+
+        // Stop during the check of the waiting copy just before the swap ends that check at once, instead of
+        // leaving the updater busy until it runs to the end.
+        do {
+            let r = try rig("stop during the last check")
+            var allow = true
+            r.engine.mayInstall = { allow }
+            r.engine.onChange = { state in if state == .readyToInstall { allow = false } }
+            let before = snapshot(r.bundle)
+            await r.engine.check(beta: false, automatic: false, skipped: nil)
+            await r.engine.install()
+            expect(r.engine.waiting, "stop during the last check: the copy waits")
+            r.engine.onChange = nil
+            allow = true
+            r.inspector.holds = [3]
+            let engine = r.engine
+            let stopper = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                engine.cancel()
+            }
+            let started = Date()
+            await r.engine.finish()
+            await stopper.value
+            expect(Date().timeIntervalSince(started) < 2, "stop during the last check: ended at once")
+            expect(r.engine.state == .idle && !r.engine.busy, "stop during the last check: idle and free")
+            expect(snapshot(r.bundle) == before && !leftovers(r), "stop during the last check: nothing swapped or left")
+            untouched += 1
+            try? FileManager.default.removeItem(at: r.root)
         }
     }
 
@@ -699,6 +770,160 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(unfinished(r).isEmpty && !leftovers(r), "\(name): nothing unfinished left")
             try? FileManager.default.removeItem(at: r.root)
         }
+
+        // Quitting after the swap but before the final path passed: commit must not turn the previous version
+        // into the rollback copy, so the next launch can still check both copies and put back the one that passes.
+        for failing in [Set<String>(), Set(["new build"])] {
+            n += 1
+            let name = "quit during the final check" + (failing.isEmpty ? "" : ", new copy fails")
+            let r = try rig("crash\(n)")
+            let before = snapshot(r.bundle)
+            let engine = r.engine
+            r.engine.checkpoint = { point in
+                guard point == "swapped, not verified" else { return true }
+                engine.commit()
+                return false
+            }
+            await r.engine.check(beta: false, automatic: false, skipped: nil)
+            await r.engine.install()
+            UpdateFiles.drain()
+            let kept = unfinished(r)
+            expect(kept.count == 1, "\(name): the folder is kept")
+            if let folder = kept.first {
+                expect(UpdateFiles.markedBy(folder) == "swapping", "\(name): marker still says swapping")
+                expect(marker(folder.appendingPathComponent("Proxa.app")) == "old build", "\(name): previous version still in the folder")
+            }
+            let rollback = UpdateFiles.rollback(for: r.bundle)
+            expect(!FileManager.default.fileExists(atPath: rollback.path), "\(name): no rollback copy before the check passed")
+            _ = relaunched(r, failing: failing)
+            if failing.isEmpty {
+                expect(marker(r.bundle) == "new build" && marker(rollback) == "old build", "\(name): new copy kept, old one as rollback")
+            } else {
+                expect(snapshot(r.bundle) == before, "\(name): previous version exactly back in place")
+                expect(!FileManager.default.fileExists(atPath: rollback.path), "\(name): the refused copy is not kept")
+            }
+            expect(unfinished(r).isEmpty && !leftovers(r), "\(name): nothing unfinished left")
+            try? FileManager.default.removeItem(at: r.root)
+        }
+    }
+
+    /// A marker write that fails (full or read-only disk) at each step: "swapping" before the swap, "swapped"
+    /// after the final check, and "staged" when a cancelled quit undoes the swap. A genuine rollback copy
+    /// from an earlier update is in place throughout; neither it nor the running bundle may ever be lost.
+    @MainActor static func markerWrites() async throws {
+        let steps: [(String, Set<UpdateStageMark>, Bool)] = [
+            ("swapping write fails", [.swapping], false),
+            ("swapped write fails", [.swapped], false),
+            ("staged write fails on undo", [.staged], true),
+            ("swapped and staged writes fail", [.swapped, .staged], false)
+        ]
+        var n = 0
+        for (name, broken, quitCancelled) in steps {
+            for crash in [false, true] {
+                n += 1
+                let label = name + (crash ? ", then a crash" : "")
+                let r = try rig("marker\(n)")
+                let rollback = UpdateFiles.rollback(for: r.bundle)
+                try makeBundle(rollback, version: "1.0.0", build: "39", marker: "older build")
+                let keep = snapshot(rollback)
+                let before = snapshot(r.bundle)
+                var relaunches = 0
+                r.engine.relaunch = { _ in relaunches += 1; return true }
+                r.engine.markWrite = { !broken.contains($0) }
+                await r.engine.check(beta: false, automatic: false, skipped: nil)
+                await r.engine.install()
+                if quitCancelled {
+                    expect(r.engine.state == .installing && relaunches == 1, "\(label): swapped and restarting")
+                    r.engine.terminationCancelled()
+                }
+                let state = r.engine.state
+                if broken.contains(.swapped) || broken.contains(.staged) || broken.contains(.swapping) {
+                    expect(state != .installing, "\(label): never left installing")
+                }
+                if broken == [.swapped] {
+                    expect(state == .readyToInstall && relaunches == 0, "\(label): swap undone, no restart, \(state)")
+                } else {
+                    expect(state == .failed(.install), "\(label): plain failure, \(state)")
+                }
+                expect(snapshot(r.bundle) == before, "\(label): running bundle exactly as before")
+                expect(snapshot(rollback) == keep, "\(label): genuine rollback copy kept")
+                r.engine.commit()
+                expect(snapshot(r.bundle) == before && snapshot(rollback) == keep, "\(label): a quit commits nothing")
+                if crash {
+                    // The next launch, whatever the marker on disk says.
+                    _ = relaunched(r, failing: [])
+                    expect(snapshot(r.bundle) == before, "\(label): after the sweep, running bundle as before")
+                    expect(snapshot(rollback) == keep, "\(label): after the sweep, rollback copy kept")
+                } else if state == .readyToInstall {
+                    // The verified copy waits beside a "staged" marker; Install now with the disk fixed works.
+                    r.engine.markWrite = { _ in true }
+                    await r.engine.finish()
+                    expect(r.engine.state == .installing && relaunches == 1, "\(label): Install now swaps again")
+                    r.engine.commit()
+                    expect(marker(r.bundle) == "new build" && marker(rollback) == "old build", "\(label): then commits")
+                }
+                expect(unfinished(r).isEmpty && !leftovers(r), "\(label): nothing unfinished left")
+                try? FileManager.default.removeItem(at: r.root)
+            }
+        }
+    }
+
+    /// A copy being thrown away after a failure is queued for deletion; a quit before the delete runs must not
+    /// let the next sweep move it into the rollback slot. And a staging folder whose marker is empty or
+    /// unreadable (a write cut short) is removed, not ignored forever.
+    @MainActor static func discarding() async throws {
+        var refused = genuine
+        refused.signatureValid = false
+        for undoFails in [false, true] {
+            let name = undoFails ? "staged write fails, quit before the delete" : "final refused, quit before the delete"
+            let r = try rig(undoFails ? "discard2" : "discard1")
+            let rollback = UpdateFiles.rollback(for: r.bundle)
+            try makeBundle(rollback, version: "1.0.0", build: "39", marker: "older build")
+            let keep = snapshot(rollback)
+            let before = snapshot(r.bundle)
+            if undoFails {
+                r.engine.markWrite = { $0 != .staged }
+            } else {
+                r.inspector.bad[4] = refused
+            }
+            await r.engine.check(beta: false, automatic: false, skipped: nil)
+            UpdateFiles.holdRemovals()
+            await r.engine.install()
+            if undoFails { r.engine.terminationCancelled() }
+            expect(r.engine.state == .failed(.install), "\(name): plain failure, \(r.engine.state)")
+            let queued = unfinished(r)
+            expect(queued.count == 1, "\(name): the folder is still there before its delete")
+            if let folder = queued.first {
+                expect(UpdateFiles.markedBy(folder) == "discard", "\(name): marked discard before the delete was queued")
+                expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("Proxa.app").path),
+                       "\(name): the copy was renamed away")
+            }
+            // The quit happens here: the next launch sweeps, with the newer copy judged genuine.
+            _ = relaunched(r, failing: [])
+            expect(snapshot(r.bundle) == before, "\(name): running bundle exactly as before")
+            expect(snapshot(rollback) == keep, "\(name): genuine rollback copy not replaced")
+            expect(unfinished(r).isEmpty, "\(name): the sweep removed the folder")
+            UpdateFiles.releaseRemovals()
+            expect(!leftovers(r), "\(name): nothing left behind")
+            try? FileManager.default.removeItem(at: r.root)
+        }
+        do {
+            let r = try rig("torn markers")
+            let fm = FileManager.default
+            let empty = UpdateFiles.privateFolder(in: r.apps, prefix: ".Proxa-update.")!
+            expect(UpdateFiles.mark(empty, ""), "torn: empty marker written")
+            try makeBundle(empty.appendingPathComponent("Proxa.app"), version: "1.2.0", build: "41", marker: "new build")
+            let garbled = UpdateFiles.privateFolder(in: r.apps, prefix: ".Proxa-update.")!
+            try Data([0xff, 0xfe, 0x00]).write(to: garbled.appendingPathComponent(UpdateFiles.marker))
+            let bare = UpdateFiles.privateFolder(in: r.apps, prefix: ".Proxa-update.")!
+            let before = snapshot(r.bundle)
+            _ = relaunched(r, failing: [])
+            expect(!fm.fileExists(atPath: empty.path), "torn: a folder with an empty marker is removed")
+            expect(!fm.fileExists(atPath: garbled.path), "torn: a folder with an unreadable marker is removed")
+            expect(fm.fileExists(atPath: bare.path), "torn: a folder without a marker file is still left alone")
+            expect(snapshot(r.bundle) == before, "torn: running bundle unchanged")
+            try? FileManager.default.removeItem(at: r.root)
+        }
     }
 
     /// A same-user process plants a folder with this app's prefix and a "swapped" or "swapping" marker.
@@ -818,6 +1043,8 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         let fm = FileManager.default
         let download = UpdateFiles.privateFolder(in: r.temp, prefix: "ProxaUpdate.")!
         expect(UpdateFiles.mark(download, "download"), "sweep: marker written")
+        // A stale download.dmg left by a run that crashed goes with its folder.
+        try Data("stale".utf8).write(to: download.appendingPathComponent("download.dmg"))
         try fm.createDirectory(at: download.appendingPathComponent("mount"), withIntermediateDirectories: false)
         let foreign = r.temp.appendingPathComponent("ProxaUpdate.foreign")
         try fm.createDirectory(at: foreign, withIntermediateDirectories: false)
@@ -1023,6 +1250,36 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         expect(video.contains("UpdateController.shared.quitAnswered(proceed)"), "a deferred quit's answer reaches the updater")
         expect(controller.contains("if !proceed { quitCancelled() }"), "a deferred quit answered with cancel undoes the swap")
         expect(controller.contains("guard !quitPending() else { return }\n        quitCancelled()"), "a quit cancelled at once undoes the swap")
+        // A Stop that runs the cancel handler before the task waits must still resume it (UpdateHandoff, tested in core).
+        expect(updater.components(separatedBy: "switch handoff.wait() {").count == 3, "both URLSession delegates use the one-shot hand-off")
+        expect(updater.components(separatedBy: "case .duplicate: now = .failure(CancellationError())").count == 3,
+               "a second wait is resumed at once with a cancellation, never kept over the first")
+        expect(updater.contains("guard mark(h.stage, .swapped) else { undo(); return }"), "no restart without the swapped marker")
+        expect(!updater.contains("h.stage.mark("), "every marker write goes through the checked path")
+        expect(!updater.contains("private var finished = false"), "the download no longer keeps its own finished flag")
+        let app = (try? String(contentsOfFile: "apps/macos/main.swift", encoding: .utf8)) ?? ""
+        expect(app.contains("UpdateController.shared.unsaved = "), "the app tells the updater about unsaved drafts")
+        expect(controller.contains("c.draft = held.draft") && controller.contains("c.meetingReview = held.meetingReview"),
+               "an install counts unsaved drafts, recovered transcripts and meeting reviews")
+        // The ready text promises no automatic install: nothing installs when the activity ends.
+        expect(!controller.contains("as soon as no meeting"), "ready text promises no automatic install")
+        expect(controller.contains("Press Install now to put it in place"), "ready text says Install now puts it in place")
+        // Install anyway: only on the draft block, a press-only confirmation whose default and Escape are Cancel.
+        expect(controller.contains("Text(\"Install anyway\")") && controller.contains("if controller.offersInstallAnyway {"), "the panel offers Install anyway")
+        expect(controller.contains("\"Your draft will be lost. This cannot be undone.\""), "the confirmation says the draft is lost")
+        expect(controller.contains("Text(\"Install and lose the draft\")"), "the confirming button names the loss")
+        expect(controller.contains("UpdateSchedule.offersInstallAnyway(plainContext)"), "Install anyway is decided in core")
+        expect(app.contains("let meetingReview = model.meetingDraft || heldRecord || endedCaptions"),
+               "any open meeting review blocks an install, saved or not")
+        // The review line names Clear captions: it closes the review through interrupt("Ready") and never tells
+        // the updater to stop, unlike Stop.
+        expect(app.contains("@objc func clear() { interrupt(\"Ready\") }"), "Clear captions does not stop the update")
+        let console = (try? String(contentsOfFile: "apps/macos/Console.swift", encoding: .utf8)) ?? ""
+        expect(console.contains("wideButton(\"Clear captions\",action:owner.clear)"), "Clear captions is the control the line names")
+        expect(controller.contains("UpdateDraftConsent.valid(consent, draft: draftToken(), update: offeredTag)"),
+               "the confirmation covers only the draft and update it was given for")
+        expect(app.contains("hasher.combine(model.revision)") && app.contains("hasher.combine(model.writing)"),
+               "every draft edit changes the token")
         let ignore = (try? String(contentsOfFile: ".gitignore", encoding: .utf8)) ?? ""
         expect(ignore.contains("*.key") && ignore.contains("*.pem"), "key files ignored by git")
     }
