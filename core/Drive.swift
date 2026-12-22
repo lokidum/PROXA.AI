@@ -32,12 +32,18 @@ enum Drive {
         }
     }
 
+    static let wakeNames = ["proxa","proxy","proxes","peroxa"]
+
     static func confirms(_ text:String,action:String) -> Bool {
-        guard ["Open","Search",DraftClear.confirm].contains(action) else { return false }
         let tokens = text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }
         // A second exact phrase avoids relying on brand-name recognition.
         // Only the scoped navigation listener can consume a confirmation.
         let words = tokens.map(String.init)
+        // The clear card takes only the wake-name form, never the bare "confirm clear now".
+        if action == DraftClear.confirm {
+            return words.count == 3 && wakeNames.contains(words[0]) && words[1] == "confirm" && words[2] == "clear"
+        }
+        guard ["Open","Search"].contains(action) else { return false }
         return words == ["proxa","confirm",action.lowercased()] ||
                words == ["confirm",action.lowercased(),"now"]
     }

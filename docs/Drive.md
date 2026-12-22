@@ -265,7 +265,7 @@ Choose Self Drive and select Start Drive. Wait for Listening between phrases. Al
 | “Proxa, change Tuesday to Thursday” | Changes one matching word or group of words in the latest phrase. |
 | “Proxa, undo draft” | Reverses the most recent Drive edit once. |
 | “Proxa, restore draft” | Restores that edit. “Proxa, redo draft” also works. |
-| “Proxa, clear the draft” | Asks first. A card says how many words will be removed, never the words. Say “Proxa, confirm clear” or press Clear. Cancel keeps the draft. One Undo, or “Proxa, undo draft”, brings all of it back. Ignored while a meeting is recorded. |
+| “Proxa, clear the draft” | Asks first. A card says how many words will be removed, never the words. Say “Proxa, confirm clear” (the bare “confirm clear” is not accepted) or press Clear. Cancel keeps the draft. Undo straight away, or “Proxa, undo draft”, brings all of it back, and the redo history from before the clear returns with it. Once you add or change any text the cleared draft is gone for good. Ignored while a meeting is recorded. |
 | “Proxa, replace last word with Friday” | Replaces the final word while keeping sentence punctuation. |
 | “Proxa, replace last two words with next week” | Replaces two words at the end. You can also say “last three words”. |
 | “Proxa, replace last phrase with bus stop” | Replaces the entire last single-line phrase. |

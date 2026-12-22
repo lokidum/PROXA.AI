@@ -9,13 +9,13 @@ struct Draft {
     private enum Redo {
         case append(Part)
         case correction(String)
-        case clear
     }
 
     /// What a clear removed, so one Undo puts all of it back. Held in memory only, like the rest of the draft.
     private struct Cleared {
         let parts: [Part]
         let corrections: [(index: Int, previous: String)]
+        let removed: [Redo]
     }
 
     private var parts = [Part]()
@@ -23,21 +23,24 @@ struct Draft {
     // Only the latest phrase can change. Retain at most 100 earlier spellings
     // in total, while every phrase remains independently removable.
     private var corrections: [(index: Int, previous: String)] = []
-    // The latest whole-draft clears, newest last. At most three, so memory stays bounded.
-    private var cleared: [Cleared] = []
+    // The last clear, restorable only by the first Undo after it. Any new text drops it from memory at once.
+    private var cleared: Cleared?
 
     var text: String { parts.map { $0.separator + $0.phrase }.joined() }
     var latest: String? {
         guard let phrase = parts.last?.phrase, phrase != "\n" else { return nil }
         return phrase
     }
-    var canUndo: Bool { !parts.isEmpty || !cleared.isEmpty }
+    var canUndo: Bool { !parts.isEmpty || cleared != nil }
+    /// There is text to copy, read or insert. Not the same as `canUndo`, which is also true just after a clear.
+    var hasText: Bool { !parts.isEmpty }
     var canRedo: Bool { !removed.isEmpty }
 
     mutating func append(_ phrase: String) -> Bool {
         let separator = parts.isEmpty || parts.last?.phrase == "\n" || phrase == "\n" ? "" : " "
         guard !phrase.isEmpty, parts.count < 500,
               text.utf16.count + separator.utf16.count + phrase.utf16.count <= 10_000 else { return false }
+        cleared = nil
         parts.append(Part(separator: separator, phrase: phrase))
         removed.removeAll()
         return true
@@ -51,6 +54,7 @@ struct Draft {
               text.utf16.count - original.utf16.count + replacement.utf16.count <= 10_000 else { return false }
         correct(replacement)
         removed.removeAll()
+        cleared = nil
         return true
     }
 
@@ -64,16 +68,11 @@ struct Draft {
     /// Empties the whole draft in one step. One Undo restores all of it. False when there is nothing to clear.
     mutating func clear() -> Bool {
         guard !parts.isEmpty else { return false }
-        remember()
+        cleared = Cleared(parts: parts, corrections: corrections, removed: removed)
         parts.removeAll()
         corrections.removeAll()
         removed.removeAll()
         return true
-    }
-
-    private mutating func remember() {
-        if cleared.count == 3 { cleared.removeFirst() }
-        cleared.append(Cleared(parts: parts, corrections: corrections))
     }
 
     mutating func undo() {
@@ -83,23 +82,21 @@ struct Draft {
             parts[revision.index].phrase = revision.previous
         } else if let part = parts.popLast() {
             removed.append(.append(part))
-        } else if let last = cleared.popLast() {
-            removed.append(.clear)
+        } else if let last = cleared {
+            // The redo history from before the clear comes back with it. The clear itself is not redoable.
+            cleared = nil
             parts = last.parts
             corrections = last.corrections
+            removed = last.removed
         }
     }
 
     mutating func redo() {
         guard let edit = removed.popLast() else { return }
+        cleared = nil
         switch edit {
         case .append(let part): parts.append(part)
         case .correction(let phrase): correct(phrase)
-        case .clear:
-            guard !parts.isEmpty else { return }
-            remember()
-            parts.removeAll()
-            corrections.removeAll()
         }
     }
 }

@@ -1248,10 +1248,10 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         expect(!updater.contains("CodeResources"), "a CodeResources file is not taken as a ticket")
         let video = (try? String(contentsOfFile: "apps/macos/VideoSession.swift", encoding: .utf8)) ?? ""
         expect(video.contains("update.quitAnswered(proceed)"), "a deferred quit's answer reaches the updater")
-        expect(video.contains("await MemoryWork.shared.idle()") && video.contains("UpdateQuit.reply(updateRelaunch: update.updateQuit, memoryWorking: MemoryWork.shared.working)"),
+        expect(video.contains("await MemoryWork.shared.idle()") && video.contains("update.quitGate.finish(memoryWorking: MemoryWork.shared.working)"),
                "the updater's quit waits for memory work and puts the update back if it is still running")
         expect(controller.contains("if !proceed { quitCancelled(savePending: true) }"), "a deferred quit answered with cancel undoes the swap")
-        expect(controller.contains("guard !quitDeferred else { return }\n        quitCancelled(savePending: false)"), "a quit cancelled at once undoes the swap")
+        expect(controller.contains("guard !quitGate.pending else { return }\n        quitCancelled(savePending: false)"), "a quit cancelled at once undoes the swap")
         // A Stop that runs the cancel handler before the task waits must still resume it (UpdateHandoff, tested in core).
         expect(updater.components(separatedBy: "switch handoff.wait() {").count == 3, "both URLSession delegates use the one-shot hand-off")
         expect(updater.components(separatedBy: "case .duplicate: now = .failure(CancellationError())").count == 3,

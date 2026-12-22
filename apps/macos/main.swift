@@ -1184,7 +1184,8 @@ final class Strip: NSPanel {
     @objc func readPhrase() { run("read draft",pid:front) }
     @objc func copyDraft() {
         guard !island.exclusive else { return }
-        guard !model.practice, !draft.text.isEmpty else { return }
+        guard !model.practice else { return }
+        guard draft.hasText else { report("Draft empty"); return }
         guard !model.guided, !model.active, !model.checking else { return }
         ticket = UUID()
         resetIsland()

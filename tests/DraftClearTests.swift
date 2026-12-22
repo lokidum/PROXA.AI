@@ -30,8 +30,8 @@ private func checkDraftClearPhrase() {
     check(Command.parse("scratch that") == .undoDraft, "scratch that still undoes one phrase")
     check(DraftClear.wordCount("") == 0 && DraftClear.wordCount("  \n ") == 0, "an empty draft has no words")
     check(DraftClear.wordCount("one") == 1 && DraftClear.wordCount("one two\nthree  four") == 4, "words are counted between spaces and lines")
-    check(DraftClear.detail(words: 1) == "1 word will be removed from the draft. You can undo this.", "card line for one word")
-    check(DraftClear.detail(words: 12) == "12 words will be removed from the draft. You can undo this.", "card line states the count")
+    check(DraftClear.detail(words: 1) == "1 word will be removed from the draft. Undo straight away brings it back.", "card line for one word")
+    check(DraftClear.detail(words: 12) == "12 words will be removed from the draft. Undo straight away brings it back.", "card line states the count")
     let lines = [DraftClear.title, DraftClear.confirm, DraftClear.emptyLine, DraftClear.clearedLine, DraftClear.changedLine,
                  DraftClear.expiredLine, DraftClear.detail(words: 3), DraftClear.phrase]
     for line in lines { check(!line.contains("\u{2013}") && !line.contains("\u{2014}"), "no dashes: \(line)") }
@@ -67,29 +67,38 @@ private func checkDraftClearGate() {
 
 private func checkDraftClearUndo() {
     var draft = Draft()
-    check(!draft.clear() && !draft.canUndo, "an empty draft has nothing to clear")
+    check(!draft.clear() && !draft.canUndo && !draft.hasText, "an empty draft has nothing to clear")
     _ = draft.append("Hello there")
     _ = draft.append("\n")
     _ = draft.append("Second line here")
+    check(draft.hasText, "a filled draft has text")
     let before = draft.text
     check(draft.clear() && draft.text.isEmpty && draft.latest == nil, "clear empties the whole draft in one step")
-    check(draft.canUndo && !draft.canRedo, "the clear can be undone and is not a redo")
+    check(draft.canUndo && !draft.hasText && !draft.canRedo, "after a clear Undo is possible but there is no text to copy, read or insert")
     draft.undo()
-    check(draft.text == before, "one Undo puts all of it back")
-    check(draft.canRedo, "Undo of a clear can be redone")
-    draft.redo()
-    check(draft.text.isEmpty && draft.canUndo, "redo clears again")
-    draft.undo()
-    check(draft.text == before, "and undo restores it again")
-    // A new phrase after a clear: Undo removes that phrase, and the next Undo restores the cleared text.
+    check(draft.text == before && draft.hasText, "one Undo puts all of it back")
+    check(!draft.canRedo, "the clear itself is not redoable")
+    // Redo history from before the clear comes back when the clear is undone.
+    var redoing = Draft()
+    _ = redoing.append("one")
+    _ = redoing.append("two")
+    redoing.undo()
+    check(redoing.canRedo && redoing.text == "one", "a phrase is waiting to be redone")
+    check(redoing.clear() && !redoing.canRedo, "a clear drops the redo from view")
+    redoing.undo()
+    check(redoing.text == "one" && redoing.canRedo, "undoing the clear restores the redo history")
+    redoing.redo()
+    check(redoing.text == "one two", "and the redo still works")
+    // New text after a clear drops the cleared draft from memory: Undo never brings it back.
     check(draft.clear(), "clear again")
     check(draft.append("New"), "a new phrase after a clear")
     check(draft.text == "New" && !draft.canRedo, "the new phrase starts a fresh history")
     draft.undo()
-    check(draft.text.isEmpty, "Undo removes the new phrase first")
+    check(draft.text.isEmpty, "Undo removes the new phrase")
+    check(!draft.canUndo, "the cleared draft is gone for good once new text was added")
     draft.undo()
-    check(draft.text == before, "then the cleared text comes back")
-    // A corrected phrase is restored as corrected, and its own correction history is restored with it.
+    check(draft.text.isEmpty, "a further Undo brings nothing back")
+    // A correction or a redo after a clear also drops it, and a second clear replaces it.
     var corrected = Draft()
     _ = corrected.append("Meet on Tuesday")
     check(corrected.replaceLatest(with: "Meet on Thursday"), "correct the last phrase")
@@ -98,33 +107,35 @@ private func checkDraftClearUndo() {
     check(corrected.text == "Meet on Thursday", "restored as it was before the clear")
     corrected.undo()
     check(corrected.text == "Meet on Tuesday", "the correction is still undoable afterwards")
-    // The memory held for Undo is bounded.
-    var many = Draft()
-    for index in 0..<6 {
-        _ = many.append("phrase \(index)")
-        _ = many.clear()
-    }
-    var restored = 0
-    while many.canUndo && restored < 20 {
-        many.undo()
-        restored += 1
-    }
-    // Three kept clears, each needing one Undo to bring its phrase back and one to remove it again.
-    check(restored == 6 && many.text.isEmpty, "at most three clears are kept for Undo")
+    corrected.undo()
+    check(corrected.text.isEmpty && !corrected.canUndo, "and nothing older was kept")
+    var twice = Draft()
+    _ = twice.append("first")
+    check(twice.clear(), "clear once")
+    check(!twice.clear(), "a second clear of an empty draft does nothing")
+    twice.undo()
+    check(twice.text == "first", "the first clear is still the one restored")
 }
 
 private func checkDraftClearConfirmation() {
     // The spoken confirmation uses the existing grammar, with the card's own word.
     check(Drive.confirms("Proxa, confirm clear", action: DraftClear.confirm), "spoken confirm: Proxa confirm clear")
-    check(Drive.confirms("Confirm clear now.", action: DraftClear.confirm), "spoken confirm: Confirm clear now")
+    check(Drive.confirms("Proxy, confirm clear.", action: DraftClear.confirm) && Drive.confirms("Peroxa confirm clear", action: DraftClear.confirm),
+          "spoken confirm: the recognised wake names")
+    for near in ["Confirm clear now.", "Confirm clear", "Proxa confirm clear now", "Proxa, please confirm clear", "Proxa confirm",
+                 "Proxa confirm clear clear", "confirm clear proxa", "Proxa, confirm clean", "Proxa confirm clear all", "Hey Proxa confirm clear", ""] {
+        check(!Drive.confirms(near, action: DraftClear.confirm), "near miss refused: \(near)")
+    }
     check(!Drive.confirms("Proxa confirm open", action: DraftClear.confirm), "an Open confirmation does not clear")
     check(!Drive.confirms("Proxa confirm clear", action: "Open"), "a clear confirmation does not open")
     check(!Drive.confirms("Proxa confirm clear", action: "Search"), "a clear confirmation does not search")
     check(!Drive.confirms("Proxa, clear the draft", action: DraftClear.confirm), "the request is not its own confirmation")
     check(!Drive.confirms("Proxa confirm clear it", action: DraftClear.confirm), "only the exact phrase confirms")
-    check(!Drive.confirms("confirm clear", action: DraftClear.confirm), "a bare confirm clear does not confirm")
-    check(Drive.confirms("Proxa confirm open", action: "Open") && Drive.confirms("Confirm search now", action: "Search"),
+    check(Drive.confirms("Proxa confirm open", action: "Open") && Drive.confirms("Confirm search now", action: "Search")
+          && Drive.confirms("Confirm open now.", action: "Open") && Drive.confirms("Proxa, confirm search", action: "Search"),
           "the Open and Search confirmations are unchanged")
+    check(!Drive.confirms("Proxy confirm open", action: "Open") && !Drive.confirms("Confirm open", action: "Open"),
+          "the Open card still takes only its two forms")
     check(!Drive.confirms("Proxa confirm forget", action: "Forget") && !Drive.confirms("Proxa confirm clear all", action: "Clear all"),
           "no other card gained a spoken confirmation")
 }
@@ -161,6 +172,15 @@ private func checkCopyConcealed() {
 }
 
 private func checkDraftClearPins() {
+    let console = (try? String(contentsOfFile: "apps/macos/Console.swift", encoding: .utf8)) ?? ""
+    check(console.contains("wideButton(\"Read aloud\",action:owner.readPhrase).disabled(!model.draft.hasText)")
+          && console.contains("wideButton(\"Copy\",action:owner.copyDraft).disabled(!model.draft.hasText)")
+          && console.contains(".disabled(!model.draft.hasText || model.practice"), "pin: Copy, Read aloud and Insert follow the text, not Undo")
+    check(console.contains("wideButton(\"Undo\",action:owner.undoPhrase).disabled(!model.draft.canUndo)"), "pin: Undo still follows canUndo")
+    let main = (try? String(contentsOfFile: "apps/macos/main.swift", encoding: .utf8)) ?? ""
+    check(main.contains("guard draft.hasText else { report(\"Draft empty\"); return }"), "pin: Copy on an empty draft says so")
+    let wave = (try? String(contentsOfFile: "apps/macos/WaveControls.swift", encoding: .utf8)) ?? ""
+    check(wave.contains("request.isClearDraft ? \"Say “Proxa, confirm clear”\""), "pin: the clear card shows exactly the phrase it accepts")
     let flow = (try? String(contentsOfFile: "apps/macos/DraftClearFlow.swift", encoding: .utf8)) ?? ""
     check(flow.contains("DraftClear.decide(facts)") && flow.contains("DraftClear.mayClear(moment)"), "pin: the flow asks the pure decisions")
     check(flow.contains("ask(.init(action: .clearDraft(plan)"), "pin: the clear goes through the standard review card")

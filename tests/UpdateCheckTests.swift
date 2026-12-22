@@ -324,6 +324,7 @@ private func checkUpdateInstallBlock() {
           "install block: memory work has its own fixed line and is never overridden")
     check(UpdateQuit.savingLine.hasPrefix("Proxa is finishing a save."), "install block: memory work line")
     checkUpdateQuit()
+    checkUpdateQuitGate()
 }
 
 private func checkUpdateVersions() {
@@ -834,18 +835,76 @@ private func checkUpdateQuit() {
 
     // Source pins: the app's quit, the updater and the install block read these decisions and nothing else.
     let session = (try? String(contentsOfFile: "apps/macos/VideoSession.swift", encoding: .utf8)) ?? ""
-    check(session.contains("UpdateQuit.deferred(draining: !jobs.isEmpty, memoryWorking: MemoryWork.shared.working)"),
+    check(session.contains("update.quitGate.enter(deferred: UpdateQuit.deferred(draining: !jobs.isEmpty, memoryWorking: MemoryWork.shared.working))"),
           "pin: the quit defers for memory work as well as exports")
     check(session.contains("await MemoryWork.shared.idle()")
-          && session.contains("UpdateQuit.reply(updateRelaunch: update.updateQuit, memoryWorking: MemoryWork.shared.working)"),
+          && session.contains("update.quitGate.finish(memoryWorking: MemoryWork.shared.working)"),
           "pin: the quit waits for memory work, then asks the pure decision")
     check(session.contains("update.quitAnswered(proceed)"), "pin: a put back reply reaches the updater")
     let controller = (try? String(contentsOfFile: "apps/macos/UpdateController.swift", encoding: .utf8)) ?? ""
     check(controller.contains("c.memoryWork = memoryWorking()"), "pin: the install context reads memory work")
-    check(controller.contains("guard !quitDeferred else { return }"), "pin: a deferred quit is not mistaken for a cancelled one")
+    check(controller.contains("guard !quitGate.pending else { return }") && controller.contains("quitGate.arm()\n        NSApp.terminate(nil)"), "pin: a deferred quit is not mistaken for a cancelled one")
     check(!controller.contains("quitPending"), "pin: the old export-only deferral test is gone")
     let main = (try? String(contentsOfFile: "apps/macos/main.swift", encoding: .utf8)) ?? ""
     check(main.contains("UpdateController.shared.memoryWorking = { MemoryWork.shared.working }"), "pin: the app wires memory work to the updater")
     let work = (try? String(contentsOfFile: "apps/macos/MemoryWork.swift", encoding: .utf8)) ?? ""
     check(work.contains("@discardableResult func idle() async -> Bool"), "pin: the wait reports whether the queue is idle")
+}
+
+/// Call orderings of the quit gate: one wait, exactly one reply, and the updater's token consumed by the first call.
+func checkUpdateQuitGate() {
+    // Updater's quit, deferred, memory work outlasts the wait: the update is put back, one reply.
+    var g = UpdateQuitGate()
+    g.arm()
+    check(g.enter(deferred: true) == .wait && g.pending, "gate: the updater's quit starts the one wait")
+    g.disarm()
+    check(g.finish(memoryWorking: true) == .putBack, "gate: the updater's quit is put back when work outlasts the wait")
+    check(g.finish(memoryWorking: true) == nil && !g.pending, "gate: a second reply is never sent")
+    // The same quit with the queue idle goes.
+    g = UpdateQuitGate()
+    g.arm()
+    _ = g.enter(deferred: true)
+    check(g.finish(memoryWorking: false) == .quit, "gate: idle quits")
+    // A call while the reply is pending starts no second wait, and the person's quit then stands.
+    g = UpdateQuitGate()
+    g.arm()
+    check(g.enter(deferred: true) == .wait, "gate: first call waits")
+    check(g.enter(deferred: true) == .alreadyPending, "gate: second call starts nothing")
+    check(g.enter(deferred: false) == .alreadyPending, "gate: a call after the work ended is still the pending one")
+    check(g.finish(memoryWorking: true) == .quit, "gate: a person's quit joined the updater's, so it is never refused")
+    check(g.finish(memoryWorking: true) == nil, "gate: exactly one reply")
+    // The token is consumed by the first call, so a later call from the person is ordinary.
+    g = UpdateQuitGate()
+    g.arm()
+    check(g.enter(deferred: false) == .terminateNow, "gate: nothing pending terminates now")
+    check(g.enter(deferred: true) == .wait, "gate: a later call waits")
+    check(g.finish(memoryWorking: true) == .quit, "gate: a later person's quit is never refused")
+    // A person's quit with no token is ordinary.
+    g = UpdateQuitGate()
+    check(g.enter(deferred: true) == .wait && g.finish(memoryWorking: true) == .quit, "gate: no token, never refused")
+    // An unconsumed token is dropped after the ask returns.
+    g = UpdateQuitGate()
+    g.arm()
+    g.disarm()
+    check(g.enter(deferred: true) == .wait && g.finish(memoryWorking: true) == .quit, "gate: a dropped token marks nothing")
+    // Every ordering of up to five calls: never two replies, never a refusal without the token.
+    for armed in [false, true] {
+        for bits in 0..<32 {
+            var gate = UpdateQuitGate()
+            if armed { gate.arm() }
+            var replies = 0
+            var waits = 0
+            var refused = false
+            for step in 0..<5 {
+                if bits >> step & 1 == 0 {
+                    if gate.enter(deferred: true) == .wait { waits += 1 }
+                } else if let reply = gate.finish(memoryWorking: true) {
+                    replies += 1
+                    if reply == .putBack { refused = true }
+                }
+            }
+            check(replies <= waits && waits <= 5, "gate ordering \(armed) \(bits): one reply per wait")
+            if !armed { check(!refused, "gate ordering \(armed) \(bits): never refused without the token") }
+        }
+    }
 }

@@ -899,3 +899,54 @@ enum UpdateQuit {
         updateRelaunch && memoryWorking ? .putBack : .quit
     }
 }
+
+/// The order of quit calls. AppKit may call `applicationShouldTerminate` more than once while a `terminateLater` is
+/// pending, and a person's Command Q can land between the updater starting its relaunch and its quit being answered.
+/// This keeps one wait and exactly one reply, and marks the updater's own quit by a token taken just before it asks
+/// to quit and consumed by the first call, so a later call from the person is an ordinary quit that is never refused.
+struct UpdateQuitGate: Equatable {
+    enum Entry: Equatable {
+        /// Nothing is pending: terminate now.
+        case terminateNow
+        /// Start the one wait.
+        case wait
+        /// A reply is already pending: answer terminateLater and start nothing.
+        case alreadyPending
+    }
+
+    private(set) var pending = false
+    private var token = false
+    private var updateQuit = false
+    private var personJoined = false
+
+    /// Taken in the updater's `quit()`, just before it asks the app to quit.
+    mutating func arm() { token = true }
+
+    /// Dropped when that ask returns without the first call having consumed it.
+    mutating func disarm() { token = false }
+
+    /// A call to `applicationShouldTerminate`. `deferred` is `UpdateQuit.deferred`.
+    mutating func enter(deferred: Bool) -> Entry {
+        if pending {
+            // Someone asked again while the wait runs. If the first was the updater's, the person's quit now stands.
+            personJoined = true
+            return .alreadyPending
+        }
+        updateQuit = token
+        token = false
+        guard deferred else { return .terminateNow }
+        pending = true
+        personJoined = false
+        return .wait
+    }
+
+    /// The reply once the wait ends: nil when none is pending (so a reply is never sent twice).
+    mutating func finish(memoryWorking: Bool) -> UpdateQuit.Reply? {
+        guard pending else { return nil }
+        pending = false
+        let update = updateQuit && !personJoined
+        updateQuit = false
+        personJoined = false
+        return UpdateQuit.reply(updateRelaunch: update, memoryWorking: memoryWorking)
+    }
+}

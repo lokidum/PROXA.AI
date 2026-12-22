@@ -417,7 +417,7 @@ private struct StopCross:Shape {
             if request.spokenApproval && model.continuous {
                 VStack(spacing: 4) {
                     if model.approvalListening {
-                        Label("Say “Confirm " + request.confirm.lowercased() + " now”", systemImage: "mic.fill")
+                        Label(request.isClearDraft ? "Say “Proxa, confirm clear”" : "Say “Confirm " + request.confirm.lowercased() + " now”", systemImage: "mic.fill")
                             .font(.headline).foregroundStyle(palette.accent)
                         Text("Or say “Proxa cancel” to keep driving.").font(.callout)
                     } else {

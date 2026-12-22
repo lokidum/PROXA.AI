@@ -2,7 +2,7 @@ import Foundation
 
 /// "Proxa, clear the draft": the one spoken way to empty the whole draft in a single step. It is a reviewed
 /// action. It shows the standard review card, which states how many words will be removed (a count, never any of
-/// the text), and it waits for the spoken confirmation ("Proxa, confirm clear") or a press on the card. The clear
+/// the text), and it waits for the spoken confirmation ("Proxa, confirm clear", the wake-name form only) or a press on the card. The clear
 /// is undone with the draft's own Undo, in one step. It is ignored in a meeting and when nothing was said to Proxa
 /// by name. Pure Foundation, no logging.
 enum DraftClear {
@@ -39,7 +39,7 @@ enum DraftClear {
     /// What the card says: a count only.
     static func detail(words: Int) -> String {
         let count = words == 1 ? "1 word" : "\(words) words"
-        return "\(count) will be removed from the draft. You can undo this."
+        return "\(count) will be removed from the draft. Undo straight away brings it back."
     }
 
     struct Facts: Equatable {

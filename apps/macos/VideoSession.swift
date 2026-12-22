@@ -431,12 +431,17 @@ import UniformTypeIdentifiers
         // The updater's own quit waits the same way (`UpdateQuit`), and if memory work is still running when the wait
         // ends it does not restart: the update is put back and Proxa stays open to finish the work.
         let update = UpdateController.shared
-        guard UpdateQuit.deferred(draining: !jobs.isEmpty, memoryWorking: MemoryWork.shared.working) else { return .terminateNow }
-        update.quitDeferred = true
+        // One wait and one reply however often AppKit asks (`UpdateQuitGate`). The updater's own quit is the call that
+        // consumes its token; a later call from the person is an ordinary quit.
+        switch update.quitGate.enter(deferred: UpdateQuit.deferred(draining: !jobs.isEmpty, memoryWorking: MemoryWork.shared.working)) {
+        case .terminateNow: return .terminateNow
+        case .alreadyPending: return .terminateLater
+        case .wait: break
+        }
         Task { @MainActor in
             for job in jobs { await job.value }
             await MemoryWork.shared.idle()
-            let reply = UpdateQuit.reply(updateRelaunch: update.updateQuit, memoryWorking: MemoryWork.shared.working)
+            guard let reply = update.quitGate.finish(memoryWorking: MemoryWork.shared.working) else { return }
             let proceed = reply == .quit
             sender.reply(toApplicationShouldTerminate:proceed)
             // A deferred quit answered with cancel must undo a pending update swap.

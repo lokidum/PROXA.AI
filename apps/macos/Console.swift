@@ -352,7 +352,7 @@ struct Console: View {
             Button { owner.run("insert draft",pid:owner.front) } label: {
                 Text("Insert in TextEdit").frame(minHeight:44).contentShape(.rect)
             }.buttonStyle(PanelActionStyle(.quiet))
-                .disabled(!model.draft.canUndo || model.practice || model.active || model.recovered || model.checking || owner.island.imageImport != nil)
+                .disabled(!model.draft.hasText || model.practice || model.active || model.recovered || model.checking || owner.island.imageImport != nil)
             Spacer()
             Button(action:owner.chooseImage) {
                 Label("Read image",systemImage:"text.viewfinder").frame(minHeight:44).contentShape(.rect)
@@ -371,8 +371,8 @@ struct Console: View {
         HStack {
             wideButton("Undo",action:owner.undoPhrase).disabled(!model.draft.canUndo)
             wideButton("Redo",action:owner.redoPhrase).disabled(!model.draft.canRedo)
-            wideButton("Read aloud",action:owner.readPhrase).disabled(!model.draft.canUndo)
-            wideButton("Copy",action:owner.copyDraft).disabled(!model.draft.canUndo)
+            wideButton("Read aloud",action:owner.readPhrase).disabled(!model.draft.hasText)
+            wideButton("Copy",action:owner.copyDraft).disabled(!model.draft.hasText)
         }.disabled(model.practice || model.active)
     }
 

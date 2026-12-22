@@ -79,6 +79,10 @@ What can only be seen with a real signed release: that GitHub's download redirec
 
 Crash and hang reports. `apps/macos/Diagnostics.swift` uses MetricKit (macOS 12 and later, so no availability guard is needed at the macOS 14 floor), only while the setting `proxa.diagnostics.enabled` is on. With it off nothing is registered and no folder is created. The SDK marks the MetricKit classes it uses as to be replaced by newer Swift types. Those need a newer macOS than the floor, so this build uses the classes that exist at macOS 14. Whether macOS delivers a payload to a Developer ID app, and when, has not been observed.
 
+## Draft follow-ups | branch draft-followups | not released, not installed
+
+22 December 2026. Four follow-ups on `1fe22db`. `Draft.hasText` now drives Copy, Read aloud and Insert in TextEdit (enabled state and so the VoiceOver state), and Copy on an empty draft says "Draft empty". The spoken confirmation of the clear card is the wake-name form only ("Proxa, confirm clear", recognised wake names, `Drive.confirms`), the card shows exactly that, and the Open and Search cards are unchanged. A clear is restorable only by the first Undo after it, with one snapshot that any new text, correction or redo drops from memory; undoing it restores the redo history from before it, and the clear itself is not redoable (the simpler choice). The card says "Undo straight away brings it back." `UpdateQuitGate` (pure, in `core/UpdateCheck.swift`) makes `applicationShouldTerminate` safe to call again: one wait, one reply, the updater's own quit marked by a token taken in `quit()` and consumed by the first call, and a person's Command Q during the updater's pending quit joins it and is never refused. Not seen on a real Mac.
+
 ## Seam fixes | branch seam-fixes | not released, not installed
 
 22 December 2026. Three small fixes on branch `seam-fixes`, cut from `origin/main` at `ff7028c`, one commit, not pushed. Detail and reasoning in `docs/Security.md`, section 7.6a and section 4.7.

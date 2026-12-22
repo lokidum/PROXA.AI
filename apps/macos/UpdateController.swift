@@ -32,12 +32,8 @@ import SwiftUI
     var activity: () -> (meeting: Bool, capture: Bool, agent: Bool) = { (false, false, false) }
     /// A video export is writing or draining. Set by the app.
     var exporting: () -> Bool = { false }
-    /// True while `applicationShouldTerminate` has answered terminateLater and not yet replied: the quit was
-    /// deferred, not cancelled. Set by the app, and read straight after `NSApp.terminate`.
-    var quitDeferred = false
-    /// True from the moment the relaunch helper starts until the quit it asked for is answered. Only then is a
-    /// quit the updater's own, which never cuts off memory work that is still running (`UpdateQuit`).
-    private(set) var updateQuit = false
+    /// The order of quit calls (`UpdateQuitGate`): one wait, one reply, and the updater's own quit marked by a token.
+    var quitGate = UpdateQuitGate()
     /// Memory work is queued or running (`MemoryWork.working`). Set by the app. Stops an install, never a check.
     var memoryWorking: () -> Bool = { false }
     /// Unsaved work held only in memory, which the restart after an install would lose. Yes or no only, never
@@ -378,7 +374,6 @@ import SwiftUI
             return false
         }
         self.helper = helper
-        updateQuit = true
         DispatchQueue.main.async { [weak self] in self?.quit() }
         return true
     }
@@ -387,22 +382,21 @@ import SwiftUI
     /// version goes back in place and the panel returns to readyToInstall with its buttons. A deferred quit
     /// (terminateLater) is settled by `quitAnswered` when the app replies.
     private func quit() {
-        quitDeferred = false
+        quitGate.arm()
         NSApp.terminate(nil)
-        guard !quitDeferred else { return }
+        quitGate.disarm()
+        guard !quitGate.pending else { return }
         quitCancelled(savePending: false)
     }
 
     /// The app's reply to a deferred quit. Cancel takes the same path as a quit cancelled at once. It is cancelled
     /// by the app only when memory work was still running after the bounded wait (`UpdateQuit.reply`).
     func quitAnswered(_ proceed: Bool) {
-        quitDeferred = false
         if !proceed { quitCancelled(savePending: true) }
     }
 
     /// Runs once per relaunch helper, however the cancel arrives.
     private func quitCancelled(savePending: Bool) {
-        updateQuit = false
         guard let helper else { return }
         helper.terminate()
         self.helper = nil
