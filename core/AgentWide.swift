@@ -128,17 +128,20 @@ enum AgentWide {
     /// (always reviewed, since nothing says what it does) and twins (the badge, not the name, picked it). Web
     /// content qualifies only with `web`, which the native code sets from its own switch. A numbered press
     /// in web content is always reviewed.
-    static func press(_ c: Control, numbered: Bool = false, web: Bool = false) -> Decision {
+    /// `packWeb` is a press from a bundled pack's recipe on that pack's own web page (core/PackWeb.swift). It allows a
+    /// web control (and only a web control, in the plain press roles, with a name) and is always reviewed.
+    static func press(_ c: Control, numbered: Bool = false, web: Bool = false, packWeb: Bool = false) -> Decision {
         // Today's eligibility first, so the key never changes a press that runs today.
-        if !(numbered && c.web), DirectControl.canPress(role: c.role, labels: c.labels) { return .today }
+        if !((numbered || packWeb) && c.web), DirectControl.canPress(role: c.role, labels: c.labels) { return .today }
         let roles = numbered ? numberedRoles : pressRoles
         let named = !c.label.isEmpty
-        guard roles.contains(c.role), c.enabled, !c.web || (numbered && web), !c.secure, !c.sheet, !c.ownApp,
+        let webAllowed = packWeb ? (c.web && named) : (!c.web || (numbered && web))
+        guard roles.contains(c.role), c.enabled, webAllowed, !c.secure, !c.sheet, !c.ownApp,
               !c.protectedApp, !c.subrole.contains("Secure"), c.context != .blocked, named || numbered,
               !named || AgentPlan.clean(c.label, limit: 96) == c.label, !named || c.labels.contains(c.label),
               !c.labels.contains(where: sensitive) else { return .refuse }
-        let wording = c.labels.contains(where: consequentialWording)
-        var careful = wording || c.context >= .consequential
+        let wording = c.labels.contains(where: consequentialWording) || (packWeb && c.labels.contains(where: PackWeb.consequentialLabel))
+        var careful = wording || c.context >= .consequential || packWeb
         if numbered {
             // An allow-list, not a blocklist: only what NumberOverlay.plainAllowed names skips the card.
             careful = careful || c.web || !NumberOverlay.plainAllowed(axRole: c.role, label: c.label)
@@ -166,8 +169,11 @@ enum AgentWide {
     /// The exact target read back on the card, with any other name the control
     /// carries (description, help) and the selection line when there is one.
     /// Nil when anything cannot be shown safely.
+    /// `host` is the live page host of a web press from a pack. It is read by Swift, never from the pack, and it is
+    /// shown on the card. `savesFile` adds that the press saves a file.
     static func pressDetail(app: String, role: String, label: String, labels: [String] = [],
-                            selection: String? = nil, consequential: Bool, number: Int? = nil) -> String? {
+                            selection: String? = nil, consequential: Bool, number: Int? = nil,
+                            host: String? = nil, savesFile: Bool = false) -> String? {
         guard let owner = AgentPlan.clean(app, limit: 40) else { return nil }
         var text: String
         if label.isEmpty, let number {
@@ -175,7 +181,12 @@ enum AgentWide {
             text = "Press the unnamed \(roleName(role)) numbered \(number) in \(owner)."
         } else {
             guard let name = AgentPlan.clean(label, limit: 60), name == label else { return nil }
-            text = "Press the \(roleName(role)) “\(name)” in \(owner)."
+            text = "Press the \(roleName(role)) “\(name)” in \(owner)"
+            if let host {
+                guard PackWeb.asciiHost(host), host.utf8.count <= 80 else { return nil }
+                text += " on \(host)"
+            }
+            text += "."
             if let number { text += " You chose number \(number)." }
         }
         var others = [String]()
@@ -185,6 +196,7 @@ enum AgentWide {
         }
         if !others.isEmpty { text += " It is also described as " + others.map { "“\($0)”" }.joined(separator: " and ") + "." }
         if let selection { text += " " + selection }
+        if savesFile { text += " This saves a file to your Mac." }
         text += consequential ? warning : " I will check that something changed."
         return text.count <= 600 && !AgentPlan.impersonates(text) ? text : nil
     }
@@ -215,8 +227,8 @@ enum AgentWide {
     static func selectionUnchanged(_ card: Selection, _ now: Selection) -> Bool { card == now }
 
     /// The card's decision again on a fresh read, just before the press.
-    static func pressUnchanged(card: Control, now: Control, numbered: Bool = false, web: Bool = false) -> Bool {
-        card == now && press(now, numbered: numbered, web: web) == press(card, numbered: numbered, web: web)
+    static func pressUnchanged(card: Control, now: Control, numbered: Bool = false, web: Bool = false, packWeb: Bool = false) -> Bool {
+        card == now && press(now, numbered: numbered, web: web, packWeb: packWeb) == press(card, numbered: numbered, web: web, packWeb: packWeb)
     }
 
     // MARK: Observed effects
@@ -396,13 +408,24 @@ enum AgentWide {
         return .review(consequential: path.contains(where: consequentialWording))
     }
 
+    /// Menu items that cut a clip in a project. They are undone with Command Z, and the card says so. The list is
+    /// Swift's own; a pack cannot add to it.
+    static let projectEdits: Set<String> = ["split clip", "blade"]
+
+    static func projectEdit(_ titles: [String]) -> Bool {
+        guard let last = titles.last else { return false }
+        return projectEdits.contains(PackText.normalised(last))
+    }
+
     static func menuDetail(app: String, path: [String], selection: String = unreadSelection,
                            consequential: Bool) -> String? {
         guard let owner = AgentPlan.clean(app, limit: 40) else { return nil }
         let titles = path.compactMap { AgentPlan.clean($0, limit: 96) }
         guard titles == path else { return nil }
-        let text = "Choose " + ([owner] + titles).joined(separator: " › ") + " from the menu bar. " + selection +
-            (consequential ? warning : " I will check that something changed.")
+        let edits = projectEdit(titles)
+        let closing = edits ? " This changes your project. Press Command Z to undo it."
+                            : (consequential ? warning : " I will check that something changed.")
+        let text = "Choose " + ([owner] + titles).joined(separator: " › ") + " from the menu bar. " + selection + closing
         return text.count <= 600 && !AgentPlan.impersonates(text) ? text : nil
     }
 

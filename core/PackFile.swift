@@ -34,6 +34,7 @@ enum PackFile {
         "menus": .map(.list(.leaf)), "shortcuts": .map(.leaf), "hints": .list(.leaf),
         "recipes": .list(.object(["goal": .leaf, "aliases": .list(.leaf), "steps": .list(.leaf), "source": .leaf])),
         "arrowNudge": .leaf,
+        "scan": .object(["groups": .list(.object(["name": .leaf, "controls": .list(.leaf)])), "skip": .list(.leaf)]),
         "canvas": .object(["arrowNudge": .leaf, "nudgeStep": .leaf, "moveStep": .leaf,
                            "inspector": .object(["x": .leaf, "y": .leaf, "width": .leaf, "height": .leaf])]),
         "traps": .list(.leaf),
@@ -111,12 +112,25 @@ enum PackFile {
               var pack = try? JSONDecoder().decode(AppPack.self, from: clean) else {
             return fail("a field has the wrong kind of value, or one is missing")
         }
+        // A person's file never names a control that reads as risky, whatever site it lists: the short list of labels
+        // that a bundled pack for a trusted site may name (core/PackWeb.swift) is for bundled packs alone.
+        if origin == .user, namesRiskyControl(pack) { return fail("a recipe has a control name that is not plain or is not allowed") }
         if let why = problem(in: pack) { return fail(why) }
         // A person's file is data that adds hints, traps, recipes (run by name) and lessons. Anything Swift trusts to
         // act, such as menu paths, shortcuts, zoom routes and canvas settings, comes from bundled packs only.
-        if origin == .user { pack.canvas = nil; pack.arrowNudge = nil; pack.menus = [:]; pack.shortcuts = [:] }
+        if origin == .user { pack.canvas = nil; pack.scan = nil; pack.arrowNudge = nil; pack.menus = [:]; pack.shortcuts = [:] }
         guard pack.isValid else { return fail("the notes do not pass the checks") }
         return .success(pack)
+    }
+
+    private static func namesRiskyControl(_ pack: AppPack) -> Bool {
+        for recipe in pack.typedRecipes ?? [] {
+            for step in recipe.steps {
+                let names = [step.label].compactMap { $0 } + (step.alternates ?? [])
+                if names.contains(where: { PackRisk.risky($0) || PackWeb.namesConsequentialWord($0) }) { return true }
+            }
+        }
+        return false
     }
 
     /// The first thing wrong in a pack that decoded, in plain words, or nil. Mirrors `AppPack.isValid`.
@@ -158,6 +172,7 @@ enum PackFile {
                   !recipe.aliases.contains(where: PackPolicy.forging) else { return "a plain recipe could pass for an instruction" }
         }
         if let canvas = pack.canvas, !canvas.isValid { return "the canvas section is not allowed" }
+        if let scan = pack.scan, !scan.isValid { return "the scan section is not allowed" }
         if let traps = pack.traps, traps.count > 20 || !traps.allSatisfy({ !$0.isEmpty && PackText.plain($0) }) {
             return "a trap note is empty, not plain text, or there are too many"
         }

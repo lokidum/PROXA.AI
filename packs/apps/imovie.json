@@ -1,0 +1,92 @@
+{
+  "bundles": [
+    "com.apple.iMovieApp"
+  ],
+  "hints": [
+    "Transport buttons are found by their exact names, one control at a time"
+  ],
+  "hosts": [],
+  "id": "imovie",
+  "menus": {},
+  "name": "iMovie",
+  "recipes": [],
+  "scan": {
+    "groups": [
+      {
+        "controls": [
+          "Play",
+          "Pause",
+          "Previous Frame",
+          "Next Frame"
+        ],
+        "name": "Transport"
+      }
+    ]
+  },
+  "shortcuts": {},
+  "typedRecipes": [
+    {
+      "aliases": [],
+      "goal": "play in imovie",
+      "id": "play",
+      "steps": [
+        {
+          "label": "Play",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "pause in imovie",
+      "id": "pause",
+      "steps": [
+        {
+          "label": "Pause",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "next frame in imovie",
+      "id": "next-frame",
+      "steps": [
+        {
+          "label": "Next Frame",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "previous frame in imovie",
+      "id": "previous-frame",
+      "steps": [
+        {
+          "label": "Previous Frame",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "split clip in imovie",
+      "id": "split-clip",
+      "steps": [
+        {
+          "op": "menu",
+          "path": [
+            "Modify",
+            "Split Clip"
+          ]
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

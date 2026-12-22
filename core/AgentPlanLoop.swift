@@ -24,7 +24,9 @@ enum AgentStepSource: Equatable, Sendable {
     case routine(RoutineReplay.Ticket)
     /// A step of a typed recipe from an app's notes (core/PackRecipe.swift). Never grounded, always reviewed, and
     /// ended at `until` like a planned step.
-    case recipe(until: ContinuousClock.Instant)
+    /// `web` is the bundled pack that owns the Chrome page this step may press on (core/PackWeb.swift), set only by
+    /// the recipe flow from `PackWeb.trustedPack`. Nil for a native window, where a web control is never pressed.
+    case recipe(until: ContinuousClock.Instant, web: AppPack? = nil)
 }
 
 /// Everything the loop touches is injected. The perform closure is the only

@@ -236,12 +236,14 @@ import Carbon
         /// A press the person named by number (core/NumberOverlay.swift), and whether web content may be pressed.
         let numbered:Bool
         let web:Bool
+        /// A press from a bundled pack's recipe on that pack's own web page (core/PackWeb.swift).
+        let packWeb:Bool
         /// The decision said a card is needed, whatever else is true.
         let consequential:Bool
         fileprivate var consumed = false
         fileprivate init(node:AXUIElement,item:ScreenSnapshot.Element,control:AgentWide.Control,
                          selection:AgentWide.Selection?,detail:String,numbered:Bool = false,web:Bool = false,
-                         consequential:Bool = true) {
+                         packWeb:Bool = false,consequential:Bool = true) {
             self.node = node
             self.item = item
             self.control = control
@@ -249,6 +251,7 @@ import Carbon
             self.detail = detail
             self.numbered = numbered
             self.web = web
+            self.packWeb = packWeb
             self.consequential = consequential
         }
     }
@@ -267,18 +270,20 @@ import Carbon
     /// and hit test in the bound window. Only a reviewed decision qualifies.
     static func pressProof(_ node:AXUIElement,item:ScreenSnapshot.Element,screen:ScreenSnapshot,
                            origin:AppIdentity,window:AXUIElement,number:Int? = nil,web:Bool = false,
-                           review:Bool = false) -> PressProof? {
+                           review:Bool = false,packWeb:Bool = false) -> PressProof? {
         let numbered = number != nil
-        guard let control = control(node,item:item,screen:screen,origin:origin,window:window,numbered:numbered),
-              case .review(let decided) = AgentWide.press(control,numbered:numbered,web:web) else { return nil }
+        guard let control = control(node,item:item,screen:screen,origin:origin,window:window,numbered:numbered || packWeb),
+              case .review(let decided) = AgentWide.press(control,numbered:numbered,web:web,packWeb:packWeb) else { return nil }
         // A language Proxa cannot read for risky words is always reviewed.
         let consequential = decided || review
         let selection = selectionPress(node,bundle:origin.bundle) ? selection(origin,window:window) : nil
         guard let detail = AgentWide.pressDetail(app:origin.name ?? screen.app,role:control.role,label:item.label,
                                                  labels:control.labels,selection:selection?.line,
-                                                 consequential:consequential,number:number) else { return nil }
+                                                 consequential:consequential,number:number,
+                                                 host:packWeb ? screen.host : nil,
+                                                 savesFile:packWeb && PackWeb.savesFile(item.label)) else { return nil }
         return PressProof(node:node,item:item,control:control,selection:selection,detail:detail,
-                          numbered:numbered,web:web,consequential:consequential)
+                          numbered:numbered,web:web,packWeb:packWeb,consequential:consequential)
     }
 
     /// One AXPress after the card's decision holds again on a fresh read, then
@@ -289,8 +294,8 @@ import Carbon
         guard !proof.consumed else { return nil }
         proof.consumed = true
         guard current(), let now = control(proof.node,item:proof.item,screen:screen,origin:origin,window:window,
-                                           numbered:proof.numbered),
-              AgentWide.pressUnchanged(card:proof.control,now:now,numbered:proof.numbered,web:proof.web),
+                                           numbered:proof.numbered || proof.packWeb),
+              AgentWide.pressUnchanged(card:proof.control,now:now,numbered:proof.numbered,web:proof.web,packWeb:proof.packWeb),
               proof.selection.map({ AgentWide.selectionUnchanged($0,selection(origin,window:window)) }) ?? true,
               let before = observe(origin,window:window,control:proof.node), before.front, before.present == true,
               current() else { return nil }

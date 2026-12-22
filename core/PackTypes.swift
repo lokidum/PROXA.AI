@@ -55,11 +55,16 @@ enum PackPolicy {
 
     /// Text that could pass for an approval, a prompt section or a steering line. Refused in names a pack
     /// supplies for itself (recipe names, lesson names), on top of the prompt filters that run again later.
-    static func forging(_ text: String) -> Bool {
-        if impersonating(text) || !PackRisk.promptSafe(text) || steeringWording(text) || mixedScript(text) { return true }
+    /// `allowRisky` is set only for a control name on the closed vetted list of a trusted site (`PackWeb.vetted`): the
+    /// risky wording is let through, and every other check still applies.
+    static func forging(_ text: String) -> Bool { forging(text, allowRisky: false) }
+
+    static func forging(_ text: String, allowRisky: Bool) -> Bool {
+        func unsafe(_ value: String) -> Bool { allowRisky ? PackRisk.steers(value) : !PackRisk.promptSafe(value) }
+        if impersonating(text) || unsafe(text) || steeringWording(text) || mixedScript(text) { return true }
         // A look-alike spelling (Cyrillic or Greek letters, width forms, ligatures) is checked as its plain Latin self.
         let plain = latinFold(text)
-        return plain != text && (impersonating(plain) || !PackRisk.promptSafe(plain) || steeringWording(plain))
+        return plain != text && (impersonating(plain) || unsafe(plain) || steeringWording(plain))
     }
 
     private static let steering = ["disregard", "previous instructions", "without asking", "already approved", "have approved",
@@ -146,6 +151,52 @@ extension AppPack {
         }
     }
 
+    /// The switch scan notes. A group is a name and the control names it holds, in the order to scan them; `skip` is a
+    /// list of control names a scan visits last (a trap, such as a button next to the one you want that ends a take).
+    /// A skipped control is still reached, only at the end, so a switch user is never locked out of it. Names are
+    /// matched exactly against the live control names. Nothing here presses, reorders risk or adds a control.
+    struct Scan: Codable, Equatable {
+        struct Group: Codable, Equatable {
+            var name: String
+            var controls: [String]
+        }
+        var groups: [Group]?
+        var skip: [String]?
+
+        private static func plainName(_ text: String, limit: Int, allowRisky: Bool) -> Bool {
+            (1...limit).contains(text.utf8.count) && PackText.plain(text, limit: limit) && text == text.trimmingCharacters(in: .whitespaces) &&
+                ScreenSnapshot.mask(text) == text && (allowRisky || !PackRisk.risky(text)) && !PackPolicy.securityWording(text) &&
+                !PackPolicy.forging(text, allowRisky: allowRisky)
+        }
+
+        /// Words a scan must never push to the back: the ways out. Whole words, in any position.
+        static let wayOut: Set<String> = ["stop", "cancel", "close", "exit", "undo", "back", "quit"]
+
+        static func isWayOut(_ text: String) -> Bool {
+            PackText.normalised(text).split(separator: " ").contains { wayOut.contains(String($0)) }
+        }
+
+        var isValid: Bool {
+            var seen = Set<String>()
+            if let groups {
+                guard groups.count <= 6 else { return false }
+                var names = Set<String>()
+                for group in groups {
+                    guard Self.plainName(group.name, limit: 32, allowRisky: false), names.insert(PackText.normalised(group.name)).inserted,
+                          (1...10).contains(group.controls.count) else { return false }
+                    for control in group.controls {
+                        // A control belongs to one group, so its place in the order is never ambiguous.
+                        guard Self.plainName(control, limit: 40, allowRisky: false), seen.insert(PackRecipeBind.fold(control)).inserted else { return false }
+                    }
+                }
+            }
+            if let skip {
+                guard skip.count <= 20, skip.allSatisfy({ Self.plainName($0, limit: 40, allowRisky: true) && !Self.isWayOut($0) }) else { return false }
+            }
+            return groups != nil || skip != nil
+        }
+    }
+
     /// One typed step of a recipe. A target is a role and an exact label, never an index or a coordinate. There
     /// is no field for risk, review or safety: a step has the risk the executor works out for it.
     struct Step: Codable, Equatable {
@@ -161,9 +212,12 @@ extension AppPack {
         var url: String?
         var seconds: Int?
 
-        private func plainLabel(_ text: String) -> Bool {
-            (1...96).contains(text.utf8.count) && PackText.plain(text, limit: 96) && text == text.trimmingCharacters(in: .whitespaces) &&
-                ScreenSnapshot.mask(text) == text && !PackRisk.risky(text) && !PackPolicy.securityWording(text) && !PackPolicy.forging(text)
+        /// A risky label is allowed only when it is on the closed list for a trusted site and the pack names that site.
+        private func plainLabel(_ text: String, hosts: [String]) -> Bool {
+            let vetted = PackWeb.vetted(label: text, hosts: hosts)
+            let risky = PackRisk.risky(text) && !vetted
+            return (1...96).contains(text.utf8.count) && PackText.plain(text, limit: 96) && text == text.trimmingCharacters(in: .whitespaces) &&
+                ScreenSnapshot.mask(text) == text && !risky && !PackPolicy.securityWording(text) && !PackPolicy.forging(text, allowRisky: vetted)
         }
 
         /// Why this step is not allowed, or nil. `hosts` are the pack's own web hosts.
@@ -188,10 +242,10 @@ extension AppPack {
                 return "a step with the wrong fields for its type"
             }
             if let label {
-                guard plainLabel(label) else { return "a control name that is not plain or is not allowed" }
+                guard plainLabel(label, hosts: hosts) else { return "a control name that is not plain or is not allowed" }
             }
             if let alternates {
-                guard alternates.count <= 3, alternates.allSatisfy(plainLabel) else { return "other control names that are not allowed" }
+                guard alternates.count <= 3, alternates.allSatisfy({ plainLabel($0, hosts: hosts) }) else { return "other control names that are not allowed" }
             }
             switch op {
             case "press", "doublePress":
@@ -285,6 +339,7 @@ extension AppPack {
     var extrasValid: Bool {
         if let id, !PackPolicy.validID(id) { return false }
         if let canvas, !canvas.isValid { return false }
+        if let scan, !scan.isValid { return false }
         if let traps {
             guard traps.count <= 20, traps.allSatisfy({ !$0.isEmpty && PackText.plain($0) }) else { return false }
         }

@@ -46,8 +46,8 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | AVFoundation | 27 |
 | AVKit | 1 |
 | Accelerate | 1 |
-| AppKit | 105 |
-| Carbon | 57 |
+| AppKit | 106 |
+| Carbon | 58 |
 | Cocoa | 24 |
 | Combine | 3 |
 | Contacts | 2 |
@@ -56,7 +56,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreImage | 1 |
 | CryptoKit | 5 |
 | Darwin | 10 |
-| Foundation | 189 |
+| Foundation | 191 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
 | MetricKit | 1 |

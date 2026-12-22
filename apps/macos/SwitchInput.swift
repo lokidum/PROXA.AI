@@ -70,7 +70,7 @@ import Carbon
             label = "Review switch to " + name
         case .window(let choice): label = "Review \(choice.title) in TextEdit"
         case .panel(let panel): label = panel.title
-        case .control(let number): label = "Number \(number)"
+        case .control(let number): label = scan.announcement(forNumber:number)
         case .speed: label = "Change speed, \(scan.speed) seconds"
         case .pause: label = scan.paused ? "Resume scanning" : "Pause scanning"
         case .exit: label = "Exit switch scan"

@@ -18,17 +18,31 @@ enum PackRecipeBind {
         "I couldn’t find one control called “" + (AgentPlan.clean(label, limit: 60) ?? "that") + "”."
     }
 
-    /// `slots` hold the words the person said, by slot name. A pack never holds text to type.
-    static func step(_ stored: AppPack.Step, in snapshot: ScreenSnapshot, slots: [String: String]) -> Outcome {
+    /// A native control with a plain, risk free name, or a web control of the page a bundled pack owns. On such a
+    /// page a label that names a consequential action (Share, Download) may bind only when the pack's file could
+    /// name it (`PackWeb.vetted`), and is reviewed with that label on the card.
+    private static func plain(_ item: ScreenSnapshot.Element, snapshot: ScreenSnapshot, web: AppPack?) -> Bool {
+        if item.source == .web {
+            // Only a plain press reaches a web control. A field, a double press and the rest stay refused.
+            guard let web, item.role != .field, PackWeb.owns(web, bundle: snapshot.bundle, host: snapshot.host), item.labelRisk != .blocked else { return false }
+            return !PackRisk.risky(item.label) || PackWeb.vetted(label: item.label, hosts: web.hosts)
+        }
+        return item.source == .ax && item.labelRisk == .read && !PackRisk.risky(item.label)
+    }
+
+    /// `slots` hold the words the person said, by slot name. A pack never holds text to type. `web` is the bundled
+    /// pack that owns the web page in this snapshot, from `PackWeb.trustedPack`, and is nil for a native window. A
+    /// web control binds only when it is given and is that same pack's own page, so no other page can be pressed.
+    static func step(_ stored: AppPack.Step, in snapshot: ScreenSnapshot, slots: [String: String], web: AppPack? = nil) -> Outcome {
         guard !snapshot.partial, !snapshot.windowOnly else { return .failure("I can’t see this window well enough to follow the recipe.") }
-        func index(role: ScreenSnapshot.Role, names: [String]) -> Int? {
+        func index(role: ScreenSnapshot.Role, names: [String], web: AppPack? = nil) -> Int? {
             let wanted = Set(names.map(fold))
             let matches = snapshot.elements.indices.filter {
                 snapshot.elements[$0].role == role && wanted.contains(fold(snapshot.elements[$0].label))
             }
             guard matches.count == 1, let found = matches.first else { return nil }
             let item = snapshot.elements[found]
-            guard item.enabled, item.source == .ax, item.labelRisk == .read, !PackRisk.risky(item.label) else { return nil }
+            guard item.enabled, plain(item, snapshot: snapshot, web: web) else { return nil }
             return found
         }
         let first = stored.label ?? ""
@@ -36,7 +50,7 @@ enum PackRecipeBind {
             switch stored.op {
             case "press", "doublePress":
                 guard let role = stored.role.flatMap(ScreenSnapshot.Role.init(rawValue:)), PackPolicy.pressRoles.contains(role.rawValue),
-                      let found = index(role: role, names: [first] + (stored.alternates ?? [])) else { return .failure(notFound(first)) }
+                      let found = index(role: role, names: [first] + (stored.alternates ?? []), web: stored.op == "press" ? web : nil) else { return .failure(notFound(first)) }
                 return .step(try AgentStep.local(stored.op == "press" ? .press : .doublePress, [found], in: snapshot))
             case "menu":
                 guard let path = stored.path else { return .failure("A menu step has no path.") }
@@ -170,7 +184,9 @@ enum PackRoutes {
         switch editor {
         case .premiere: "premiere-pro"
         case .capcut: "capcut"
-        default: nil
+        case .finalCut: "final-cut-pro"
+        case .iMovie: "imovie"
+        case .resolve: nil
         }
     }
 
@@ -206,6 +222,52 @@ enum PackRoutes {
         }
         return found.count == 1 ? found[0] : nil
     }
+}
+
+/// Which Canva flows run from the app's notes and which stay on the built in Swift code, and why. This is the honest
+/// list: a flow is on the recipe path only when one or more plain presses do all of it. Anything that has to read a
+/// value from the page, choose from a list by what it says, or type the person's own words stays on Swift, whatever
+/// the legacy key says. A phrase never names a recipe from a file; this table is Swift's.
+enum CanvaRoute {
+    enum Route: Equatable, Sendable {
+        /// One of the Canva pack's typed recipes, run through the agent when the legacy key is off.
+        case recipe(String)
+        /// Built in Swift, always.
+        case swift
+    }
+
+    struct Entry: Equatable, Sendable {
+        let flow: String
+        let route: Route
+        let why: String
+    }
+
+    static let table: [Entry] = [
+        Entry(flow: "customise this template", route: .recipe(PackRoutes.canvaRecipeID(.customise)),
+              why: "One press of a named button."),
+        Entry(flow: "show canva text", route: .recipe(PackRoutes.canvaRecipeID(.text)),
+              why: "One press of a named button."),
+        Entry(flow: "add a heading", route: .recipe(PackRoutes.canvaRecipeID(.heading)),
+              why: "One press of a named button."),
+        Entry(flow: "add a text box", route: .recipe(PackRoutes.canvaRecipeID(.textBox)),
+              why: "One press of a named button."),
+        Entry(flow: "add a heading or text box saying some words", route: .swift,
+              why: "The words are typed into the new box. A recipe never holds or types words, and a web field is never typed into from notes."),
+        Entry(flow: "change canva text from one thing to another", route: .swift,
+              why: "It has to read the text on the page to find the one place to change, and a recipe step cannot read a value."),
+        Entry(flow: "download canva as a PNG or a PDF", route: .swift,
+              why: "It has to choose a file type in a list and read the options that appear, which a recipe step cannot do."),
+        Entry(flow: "download this canva design (run recipe)", route: .recipe("download-design"),
+              why: "Share, Download, Download as plain presses, only by name, with a card on each press and a warning on the card. It takes whatever file type Canva has chosen and does not choose one."),
+        Entry(flow: "move or resize an object in canva", route: .swift,
+              why: "Inactive. The web snapshot holds no selectable canvas objects, so there is nothing to select or nudge.")
+    ]
+
+    /// The route for a Canva control phrase.
+    static func route(_ control: CanvaControl) -> Route { .recipe(PackRoutes.canvaRecipeID(control)) }
+
+    /// Every flow that stays on Swift, for the docs and the tests.
+    static var swiftFlows: [Entry] { table.filter { $0.route == .swift } }
 }
 
 /// "Proxa, reload packs" and "Proxa, run recipe <name>". Whole, addressed phrases only.

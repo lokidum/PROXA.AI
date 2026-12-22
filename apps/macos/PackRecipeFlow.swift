@@ -15,6 +15,17 @@ import Carbon
     /// The gates every recipe run needs, on top of the legacy key being off for the phrase's flow.
     static var gates:Bool { AgentLoop.enabled && AgentWideMac.enabled }
 
+    /// The bundled pack that owns the Chrome page in front, when the built in code for its flow is off and Move and
+    /// resize objects is on. Nil otherwise, so a phrase falls back to what it did before. The page host is the one the
+    /// bound page named when the phrase was heard.
+    static func webPack(origin:AppIdentity?,pageHost:String?) -> AppPack? {
+        guard let origin, origin.bundle == PackWeb.browser, let pageHost,
+              let pack = PackWeb.trustedPack(bundle:origin.bundle,host:pageHost,in:AppPacks.trusted),
+              let key = PackWeb.legacyKey(for:pack), !ExperimentalFlags.legacyOn(key),
+              ExperimentalFlags.effective(PackWeb.objectsKey) else { return nil }
+        return pack
+    }
+
     private static func outcome(_ result:AgentExecutor.Result) -> AgentOutcome {
         switch result {
         case .verified(let detail): return .verified(detail)
@@ -36,7 +47,9 @@ import Carbon
         // The pack must still be the one that owns this app, on the table in use now.
         // An editor's recipes are matched by its pinned identity, because Premiere's bundle id carries a version.
         let editorPack = EditorTransport.editor(bundle:origin.bundle).flatMap(PackRoutes.editorPackID)
-        guard pack.bundles.contains(origin.bundle) || (editorPack != nil && editorPack == pack.id) else { return }
+        // A bundled pack for a web site (Canva) has no bundle ids: it owns a Chrome page, which each step checks again.
+        let webSite = bundledOnly && origin.bundle == PackWeb.browser && pack.hosts.contains(where:PackWeb.hostTrusted)
+        guard pack.bundles.contains(origin.bundle) || (editorPack != nil && editorPack == pack.id) || webSite else { return }
         // Same id is not enough: the pack must be exactly the one in the table now, and for a phrase it must be the
         // bundled one, never a person's file that shares the id.
         let table = bundledOnly ? AppPacks.trusted : AppPacks.current
@@ -54,9 +67,12 @@ import Carbon
                     if live() { run.unbound() } else { run.cancel() }
                     continue
                 }
-                guard case .step(let step) = PackRecipeBind.step(stored,in:screen,slots:slots) else { run.unbound(); continue }
+                // A web control is reachable only on the page the bundled pack that runs now owns (core/PackWeb.swift).
+                var owner:AppPack?
+                if webSite, let found = PackWeb.trustedPack(bundle:origin.bundle,host:screen.host,in:AppPacks.trusted), found == pack { owner = found }
+                guard case .step(let step) = PackRecipeBind.step(stored,in:screen,slots:slots,web:owner) else { run.unbound(); continue }
                 let result = await app.agentExecutor.perform(step,screen:screen,origin:origin,binding:binding,onset:onset,
-                                                             app:app,authorised:live,source:.recipe(until:until))
+                                                             app:app,authorised:live,source:.recipe(until:until,web:owner))
                 run.performed(outcome(result))
             }
         }
@@ -90,9 +106,12 @@ import Carbon
     }
 
     /// "Proxa, run recipe <name>": a recipe of the front app's pack that needs no words from the person.
-    func startNamedRecipe(_ name:String) -> Bool {
+    func startNamedRecipe(_ name:String,pageHost:String? = nil) -> Bool {
+        // A bundled pack for the web page in Chrome, only with the built in code for that flow off. With it on the
+        // front app's own notes are used exactly as before.
+        let web = PackRecipeFlow.webPack(origin:speechOrigin,pageHost:pageHost)
         guard PackRecipeFlow.gates, let origin = speechOrigin,
-              let pack = AppPacks.current.pack(bundle:origin.bundle,host:nil),
+              let pack = web ?? AppPacks.current.pack(bundle:origin.bundle,host:nil),
               let recipe = PackRoutes.named(name,in:pack) else {
             waitForDrive()
             bubble.showRetryCue("I only run recipes from the notes of the app in front, with the Agent and Wider actions on")
@@ -103,7 +122,7 @@ import Carbon
             bubble.showRetryCue(why)
             return true
         }
-        guard startRecipe(recipe,pack:pack,slots:[:],requiresEditorInstall:false) else {
+        guard startRecipe(recipe,pack:pack,slots:[:],requiresEditorInstall:false,bundledOnly:web != nil) else {
             waitForDrive()
             bubble.showRetryCue(PackRecipeFlow.cannotStart)
             return true
@@ -118,7 +137,19 @@ import Carbon
         return nil
     }
 
-    private func startRecipe(_ recipe:AppPack.TypedRecipe,pack:AppPack,slots:[String:String],requiresEditorInstall:Bool) -> Bool {
+    /// A Canva control phrase run from the app's notes, when the built in Canva code is off, Move and resize objects
+    /// is on and a Canva page is bound. Returns false when it does not apply, so the built in code handles the phrase
+    /// exactly as before (which it always does with the legacy key on, the default).
+    func startCanvaRecipe(_ action:CanvaControl) -> Bool {
+        let host = editorSession.origin?.bundle == PackWeb.browser ? editorSession.binding.flatMap { BrowserManual.host($0.address) } : nil
+        guard PackRecipeFlow.gates, model.mode == .selfDrive, recipeMayStart,
+              let pack = PackRecipeFlow.webPack(origin:editorSession.origin,pageHost:host), pack.id == "canva",
+              let found = PackRoutes.recipe(action,in:AppPacks.trusted), found.pack == pack else { return false }
+        return startRecipe(found.recipe,pack:pack,slots:[:],requiresEditorInstall:false,bundledOnly:true)
+    }
+
+    private func startRecipe(_ recipe:AppPack.TypedRecipe,pack:AppPack,slots:[String:String],requiresEditorInstall:Bool,
+                             bundledOnly:Bool? = nil) -> Bool {
         let editorOrigin = editorSession.origin
         guard agentWork == nil, recipeMayStart, agentLoopAllowed, let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
               speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed, origin.pid == voiceTarget,
@@ -143,7 +174,8 @@ import Carbon
                 do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
             }
             guard valid() else { return }
-            await PackRecipeFlow.run(recipe,pack:pack,slots:slots,origin:origin,binding:binding,onset:onset,app:self,bundledOnly:requiresEditorInstall,valid:valid)
+            await PackRecipeFlow.run(recipe,pack:pack,slots:slots,origin:origin,binding:binding,onset:onset,app:self,
+                                     bundledOnly:bundledOnly ?? requiresEditorInstall,valid:valid)
         }
         return true
     }

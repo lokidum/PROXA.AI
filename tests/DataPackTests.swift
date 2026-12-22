@@ -69,12 +69,12 @@ private func checkPackFilesEqualBuiltIn() {
     for old in AppPacks.builtIn.packs {
         guard let file = loaded.packs.packs.first(where: { $0.name == old.name }) else { check(false, "a file for " + old.name); continue }
         var stripped = file
-        stripped.id = nil; stripped.canvas = nil; stripped.traps = nil; stripped.typedRecipes = nil; stripped.lessons = nil
+        stripped.id = nil; stripped.canvas = nil; stripped.scan = nil; stripped.traps = nil; stripped.typedRecipes = nil; stripped.lessons = nil
         check(stripped == old, "the JSON for " + old.name + " equals the old Swift pack")
         check(stripped.prompt() == old.prompt(), "the prompt for " + old.name + " is unchanged")
     }
     let extras = Set(loaded.packs.packs.map(\.name)).subtracting(AppPacks.builtIn.packs.map(\.name))
-    check(extras == ["Keynote", "Adobe Premiere Pro", "CapCut", "Guided lessons"], "the new files are exactly the four expected")
+    check(extras == ["Keynote", "Adobe Premiere Pro", "CapCut", "Guided lessons", "Final Cut Pro", "iMovie"], "the new files are exactly the six expected")
     // With no bundled folder at all the compiled-in table is used, and every status says so.
     let none = PackRegistry.build(bundled: nil, user: [])
     check(none.packs.packs.map(\.name) == AppPacks.builtIn.packs.map(\.name), "no bundled folder falls back to the built in table")
@@ -279,7 +279,7 @@ private func checkEditorRecipeParity() {
     let packs = library().packs
     // Each recipe's label is one the old code accepts for exactly that action, in that editor.
     var covered = [EditorApp: Set<EditorTransport>]()
-    for editor in [EditorApp.premiere, .capcut] {
+    for editor in [EditorApp.premiere, .capcut, .finalCut, .iMovie] {
         covered[editor] = []
         for action in EditorTransport.allCases {
             guard let found = PackRoutes.recipe(action, editor: editor, in: packs) else { continue }
@@ -296,7 +296,8 @@ private func checkEditorRecipeParity() {
     check(covered[.premiere] == Set(EditorTransport.allCases), "Premiere has a recipe for all nine playback phrases")
     check(covered[.capcut] == [.play, .pause, .nextFrame, .previousFrame], "CapCut has recipes for four phrases, not toggle")
     check(PackRoutes.recipe(.toggle, editor: .capcut, in: packs) == nil, "CapCut toggle stays on the old code, because Play/Pause cannot be named in a pack")
-    check(PackRoutes.recipe(.play, editor: .finalCut, in: packs) == nil && PackRoutes.recipe(.play, editor: .iMovie, in: packs) == nil, "editors without a pack stay on the old code")
+    check(covered[.finalCut] == [.play, .pause, .nextFrame, .previousFrame] && covered[.iMovie] == covered[.finalCut], "Final Cut Pro and iMovie have recipes for four phrases")
+    check(PackRoutes.recipe(.play, editor: .resolve, in: packs) == nil, "DaVinci Resolve, which has no pack, stays on the old code")
     check(PackRoutes.recipe(.nextEdit, editor: .capcut, in: packs) == nil, "CapCut has no timeline navigation recipe, as before")
     // The step built from a fresh snapshot is the same press the old code made: one enabled button, found by its exact label.
     if let found = PackRoutes.recipe(.nextFrame, editor: .premiere, in: packs), let screen = editorStep("Next Frame", in: ["Play", "Next Frame", "Pause"]) {
@@ -336,9 +337,10 @@ private func checkCanvaRecipeParity() {
         check(([step.label ?? ""] + (step.alternates ?? [])).map { $0.lowercased() } == names.map { $0.lowercased() }, "the Canva recipe names the same control the old code pressed")
     }
     check(found(packs, "canva")?.canvas?.arrowNudge == true, "the Canva pack says arrow keys move objects")
-    // Downloads and text changes are not recipes: they would lose checks. The pack holds no such recipe.
+    // Text changes and downloads that choose a file type are not recipes: they need reads a recipe cannot make. The one
+    // download recipe is plain presses of Share and Download, reached only by name (see CanvaRoute in core/PackRecipe.swift).
     let ids = Set(found(packs, "canva")?.typedRecipes?.map(\.id) ?? [])
-    check(ids == ["customise-template", "show-text", "add-heading", "add-text-box"], "Canva holds only the four single presses")
+    check(ids == ["customise-template", "show-text", "add-heading", "add-text-box", "download-design"], "Canva holds the four single presses and the named download")
 }
 
 private func found(_ packs: AppPacks, _ id: String) -> AppPack? { packs.pack(id: id) }
@@ -497,7 +499,7 @@ private func checkLegacyKeys() {
     check(!ExperimentalFlags.legacyOn("proxa.legacy.editor", defaults), "turning all experiments off leaves an off legacy key off")
     check(ExperimentalFlags.legacyOn("proxa.legacy.canva", defaults) && ExperimentalFlags.legacyOn("proxa.legacy.lessons", defaults),
           "turning all experiments off leaves a legacy key that is on, on")
-    check(ExperimentalFlags.legacy.filter { $0.shown }.map(\.key) == ["proxa.legacy.editor", "proxa.legacy.lessons"], "the Canva switch is not offered because it changes nothing")
+    check(ExperimentalFlags.legacy.filter { $0.shown }.map(\.key) == ["proxa.legacy.canva", "proxa.legacy.editor", "proxa.legacy.lessons"], "the Canva switch is offered now that it routes four phrases and a named recipe")
     for flow in ExperimentalFlags.legacy {
         let text = flow.title + flow.summary + flow.whenOff
         check(!flow.title.isEmpty && !flow.summary.isEmpty && !flow.whenOff.isEmpty, "text for " + flow.key)

@@ -39,7 +39,13 @@ enum PackRisk {
 
     /// Text that may reach a planner prompt: not risky and not phrased as an instruction.
     static func promptSafe(_ text: String) -> Bool {
+        !risky(text) && !steers(text)
+    }
+
+    /// Instruction-like wording only, ignoring risky action words. Used for a label that a bundled pack for a trusted
+    /// site may name although it reads as risky (core/PackWeb.swift), which must still not be able to steer.
+    static func steers(_ text: String) -> Bool {
         let lower = text.lowercased()
-        return !risky(text) && !steering.contains { lower.contains($0) }
+        return steering.contains { lower.contains($0) }
     }
 }

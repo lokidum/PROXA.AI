@@ -23,6 +23,7 @@ struct SwitchScan: Equatable {
     let numbersID: UUID?
     let windowChoices: [WindowChoice]
     private let order: [SwitchTarget]
+    private var stops: [Int: String] = [:]
     private var index = 0
     private var speedIndex: Int
     private(set) var paused = false
@@ -60,15 +61,22 @@ struct SwitchScan: Equatable {
 
     /// The numbered controls of the front window as an ordered scan list: number 1 first, in reading order,
     /// then Exit. Choosing one only asks for that control. The press still takes the usual checks and card.
-    init?(numbers session: NumberOverlay.Session, speed: Int = 2) {
+    /// `pack` is the bundled pack for the window's app, from `PackScan.pack`, and is nil when there is none: the
+    /// order is then exactly the numbers as drawn.
+    init?(numbers session: NumberOverlay.Session, pack: AppPack? = nil, speed: Int = 2) {
         guard session.live, session.shown > 0 else { return nil }
         appID = nil
         windowID = nil
         numbersID = session.id
         windowChoices = []
-        order = NumberOverlay.scanList(session).map(SwitchTarget.control) + [.exit]
+        let rows = PackScan.rows(session.current, pack: pack)
+        order = rows.map { SwitchTarget.control($0.number) } + [.exit]
+        stops = pack == nil ? [:] : Dictionary(rows.map { ($0.number, PackScan.announcement($0)) }, uniquingKeysWith: { first, _ in first })
         speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
     }
+
+    /// What to say at a numbered stop: "Number 3", or with a pack's notes "Number 3, Play, Transport".
+    func announcement(forNumber number: Int) -> String { stops[number] ?? "Number \(number)" }
 
     /// A scan over the controls of one first run page, in the order the page lists them, then Stop.
     init(rows: Int, speed: Int = 2) {

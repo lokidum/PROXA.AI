@@ -58,6 +58,9 @@ struct AppPack: Codable, Equatable {
     var id: String? = nil
     /// What the app's canvas allows: arrow key moves and the inspector fields that give an object's size.
     var canvas: Canvas? = nil
+    /// How a switch scan walks this app's numbered controls: named groups in a preferred order, and control names to
+    /// leave out. Bundled packs only (core/PackScan.swift). It changes the order of a scan and never what is pressed.
+    var scan: Scan? = nil
     /// Plain notes about what goes wrong in the app. Data for a planner, never instructions.
     var traps: [String]? = nil
     /// Recipes as typed steps. Only names, labels and paths: risk is always decided in Swift at run time.
@@ -70,7 +73,7 @@ struct AppPack: Codable, Equatable {
     var userLines: Set<String> = []
 
     private enum CodingKeys: String, CodingKey {
-        case version, bundles, hosts, name, menus, shortcuts, hints, recipes, arrowNudge, id, canvas, traps, typedRecipes, lessons
+        case version, bundles, hosts, name, menus, shortcuts, hints, recipes, arrowNudge, id, canvas, scan, traps, typedRecipes, lessons
     }
 
     static func userKey(_ kind: String, _ text: String) -> String { kind + ":" + PackText.normalised(text) }
@@ -231,6 +234,7 @@ struct AppPacks: Equatable {
         var clean = user
         // A person's own pack never turns on object moves or names inspector fields: those are bundled-only.
         clean.canvas = nil
+        clean.scan = nil
         clean.arrowNudge = nil
         // Menu paths and shortcuts are what Swift trusts to act, so they come from bundled packs only.
         clean.menus = [:]

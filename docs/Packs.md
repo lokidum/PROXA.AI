@@ -55,6 +55,7 @@ Unknown fields are refused, at every level. A file is at most 64 KB.
 | `shortcuts` | Intent name to a shortcut such as `cmd+z`. | At most 100. Only shortcuts Swift's allow-list accepts (never quit, close, delete, force quit and so on). |
 | `hints`, `traps` | Plain lines the planner is shown as labelled data. | 40 hints, 20 traps. A line that looks like an instruction, an approval or a prompt section refuses the whole file. |
 | `canvas` | `arrowNudge` lets the arrow keys move a selected object. `inspector` names the app's own position and size fields. | Bundled packs only. Steps 1 to 10 (nudge) and 1 to 200 (move). Swift still checks the object is selected and the focus is on the canvas, never a text box. |
+| `scan` | How a switch scan walks the app's numbered controls: `groups` (a name and 1 to 10 control names each, in the order to scan them) and `skip` (control names a scan visits last, never removes). | Bundled packs only. At most 6 groups and 20 skipped names. A control is in one group. Names are plain, with no digits or slashes, and a group's controls are not risky wording. A skipped name may be risky, because skipping presses nothing. |
 | `typedRecipes` | A named list of typed steps, 1 to 12 of them. | At most 40 per pack, unique ids. |
 | `lessons` | Fixed practice lessons: `guide`, `section`, up to six `steps`, and `targets` (step number to the control names that step may point at). | Which lesson fits a question is still decided in Swift. |
 | `recipes` | The older plain-text recipes (a goal, a few step lines). | Kept as they were. |
@@ -72,7 +73,7 @@ A step is one of these and nothing else. There is no field for risk, review, saf
 | `wait` | `label`, `seconds` 1 to 10 | |
 | `openURL` | `url` | https only, on a host that the pack names and that is on Swift's list (canva.com, docs.google.com, support.apple.com). |
 
-Labels are plain, at most 96 bytes, with no digits, slashes or addresses (the same masking the screen reader applies, so a label that could never be seen is refused rather than silently never matching).
+Labels are plain, at most 96 bytes, with no digits, slashes or addresses (the same masking the screen reader applies, so a label that could never be seen is refused rather than silently never matching). A label that reads as risky is refused, with one closed exception: a bundled pack that names a trusted site (canva.com) may name the exact labels `Share` and `Download` (`PackWeb.vettedLabels`). The match is the whole label and nothing else: no extra word, punctuation or look-alike letter. A person's own file gains nothing from this, whatever site it names.
 
 ## How a recipe runs
 
@@ -81,7 +82,44 @@ Labels are plain, at most 96 bytes, with no digits, slashes or addresses (the sa
 3. The step goes through the same executor as every planned step, as a never-grounded step: it always gets a review card, marked "From the app's notes", and it is verified like any other. Stop works at every point and ends the run.
 4. The first step that is not found, not allowed or not verified ends the run.
 
-For Premiere Pro and CapCut the editor install and signature checks the old code made also run first (`EditorControls.installIsGenuine`).
+For the editors (Premiere Pro, CapCut, Final Cut Pro and iMovie) the editor install and signature checks the old code made also run first (`EditorControls.installIsGenuine`). Premiere Pro and CapCut cover nine playback phrases. Final Cut Pro and iMovie have recipes for play, pause, next frame and previous frame (the toggle and the timeline moves stay on the old code), and a "split clip" recipe that is a menu step (Trim, Blade in Final Cut Pro, Modify, Split Clip in iMovie) reached only by "Proxa, run recipe split clip in final cut pro". Those two menu paths are written from memory and have not been checked against the live apps (Final Cut Pro's cut is thought to be Trim, Blade, and an earlier draft said Clip, Split Clip). A menu step takes one path, with no alternatives, so it is a single guess. A path that does not exist on the live menu is never used, so a wrong entry makes the recipe refuse and nothing else. The card for a cut says it changes the project and that Command Z undoes it (the executor keeps no undo of its own for a menu step).
+
+## Web pages: Canva in Chrome
+
+A recipe step may press a control inside a web page only for a bundled pack that names a trusted site. Today that is Canva. `core/PackWeb.swift` decides, as a value, and every rule must pass:
+
+1. Chrome, a web page element, and a page host that a bundled pack names and that is on Swift's own list (`PackWeb.trustedHosts`, exactly `canva.com` and `www.canva.com`). It is an exact match, not a suffix match, because a subdomain such as `user.canva.com` can serve a person's own content. The host must also be plain ASCII with real parts, so `canva.com.evil.example`, `evilcanva.com`, `.canva.com`, `..canva.com`, `-.canva.com`, `xn--` forms and look-alike letters never match. A person's file is never consulted and cannot add a site.
+2. Move and resize objects (`proxa.canvas.objects`) is on, which needs the Agent and Wider actions, and the built in Canva code (`proxa.legacy.canva`) is off. With the legacy key on (the default) nothing here runs and the old code handles every phrase exactly as before.
+3. The window is an ordinary one. Chrome publishes no flag for a private window, so Proxa refuses when any private signal shows (the two Accessibility flags, the window title, the toolbar buttons) and when the window could not be fully read. This is "unknown means refuse": it is not proof that a window is ordinary.
+4. The control is enabled, is a button, checkbox, radio, tab or pop-up, has a plain name, and is not sensitive (a payment or password word).
+5. Every step has a review card, marked "From the app's notes", with the control's live name and the page's host ("on www.canva.com"), both read by Swift and never taken from the pack. Every web step carries the warning line, and a download or export also says it saves a file to your Mac. A person's file may not name any consequential word for a control (download, share, publish, delete, buy, pay, send, upload, export, invite, subscribe, upgrade, trial, pro, public, leave, copy link and the rest of `PackWeb.consequentialWords`), so only the notes that ship with Proxa can.
+
+The same rules are read again on a fresh page after the card and just before the press, and the page, the control, the privacy of the window and both switches must all still hold. Stop ends the run at any point. A web step binds only a plain press: never a field, a double press or typing. The recipe stops if a page is only partly read, if two controls share the name, or if a step is not found.
+
+The press itself is `AgentWide.press(... packWeb: true)`, which allows a web control, in the plain press roles only (no links, no menu buttons), with a name, and always reviewed. Its risk is `RiskTier.assess`, as a press by number uses it, never `AgentWide.assess`, which blocks web content. A recipe step in a native app takes none of these paths.
+
+### What runs from notes and what stays in Swift
+
+`CanvaRoute.table` in `core/PackRecipe.swift` lists every Canva flow, the route and the reason:
+
+| Flow | Route | Why |
+| --- | --- | --- |
+| customise this template, show Canva text, add a heading, add a text box | Recipe (`customise-template`, `show-text`, `add-heading`, `add-text-box`), with the legacy key off | One press of a named button |
+| download this Canva design (`run recipe download this canva design`) | Recipe `download-design`, by name only | Share, Download, Download as plain presses, a card on each, with the warning. It does not choose a file type |
+| add a heading or text box saying some words | Swift | The words are typed into the new box, and a recipe never holds or types words |
+| change Canva text from one thing to another | Swift | It reads the text on the page to find the one place to change |
+| download Canva as a PNG or a PDF | Swift | It chooses a file type from a list and reads the options that appear |
+| move or resize an object in Canva | Inactive | The web snapshot has no selectable canvas objects |
+
+"Run recipe" reaches the Canva pack only when the legacy key is off, the objects key is on, Chrome is in front and a Canva page was bound when the phrase was heard. Otherwise it behaves as it did.
+
+### Proposal, not built: an "expect a value" step
+
+Download with a file type and text change stay in Swift because a recipe step cannot read a value. A small read-only step might change that: `{ "op": "expect", "role": "...", "label": "...", "value": "..." }`, which reads one named control's value or text, compares it to a fixed word the pack holds (never to words from the person) and ends the run, with nothing pressed, if it differs. It would be pure core, matched on the same exact role and label, with the value masked and compared as data, capped at 40 bytes, with no digits or slashes for the same masking reason. It could let a download recipe confirm the file type that Canva shows before pressing Download. It would still not choose a type, type words or undo anything, so text change would stay in Swift. It is not built in this branch, and nothing in this document depends on it.
+
+## Switch scanning
+
+A bundled pack's `scan` notes order a numbered switch scan (`core/PackScan.swift`, `SwitchScan(numbers:pack:)`). The controls in the pack's groups come first, in the group order and the order the group lists them, then every other control as drawn, and any name in `skip` is moved to the end of the scan, never removed, so a switch user can always reach it. A file may not put a way out in `skip` (a name with stop, cancel, close, exit, undo, back or quit in it). A scan with nothing in front of the skipped names keeps today's order. A stop is announced as "Number 4, Play, Transport": only the number and the pack's own words, never text from the screen. The pack changes the order and the words. It never adds a control, and choosing a stop still asks for that one numbered control, with every check and card the press always had. With no pack, or a pack with no `scan` notes, the scan is exactly the numbers as drawn. A person's own file cannot carry `scan` notes. Final Cut Pro, iMovie, Premiere Pro and CapCut group Play, Pause, Previous Frame and Next Frame as Transport. Canva groups Text, Add a heading and Add a text box, and moves Share and Download to the end. `SwitchScan(numbers:pack:)` is not yet called by the app: nothing starts a numbered scan today, so I did not wire it, and this is tested as data and order only. The Switch Input announcement is ready to use the pack's words when a scan is started.
 
 ## What a pack can never do
 
@@ -115,7 +153,11 @@ With a pack that says `canvas.arrowNudge`, the planner's `nudge` and `moveObject
 
 ## Known limits
 
-- Canva: the pack lists `canvas.arrowNudge`, but Canva runs as web page content, which the pointer rules refuse, so object moves are inactive there. The pack names no size fields.
+- Canva object moves: the pack lists `canvas.arrowNudge`, but the web snapshot holds no selectable canvas objects and the pointer rules refuse web content, so object moves are inactive there. The pack names no size fields.
+- Canva recipes (with the legacy key off): never run live. The Chrome tree for Canva has not been read on a real page by this code path, the labels are those the old code pressed, and a page that is only partly read refuses. Canva text change and downloads with a file type stay on Swift (see the table above).
+- Labels with digits or slashes are masked on the screen, so a recipe can never match them. "Step Forward 1 Frame" in Premiere Pro and the Play/Pause toggle are therefore not in any pack, and the toggle stays on the old code.
+- The private window check on the web page is a set of refusals, not proof (Chrome publishes no flag).
+- Switch scanning of numbered controls is data and order only: nothing starts such a scan today.
 - Keynote zoom: `keynote.json` lists View > Zoom In, Zoom Out and Actual Size as the zoom paths. These are unverified: Keynote may keep its zoom items under View > Zoom. A path that does not exist on the live menu is never used, so a wrong entry only makes the phrase refuse. The old "zoom to fit" entry was removed because the zoom rules never use a path that does not end in the standard Zoom to Fit title.
 - Zoom shortcuts: Command and equals matches a live menu key shown as Command and plus, because they are one key. The live menu title must still be exactly Zoom In, Zoom Out or Actual Size.
 - Reading the menu bar for the owner of a key has a budget (1,200 items, depth 6, about 100 ms, bounded 0.05 second reads). If the budget runs out or a read fails, the shortcut is refused.

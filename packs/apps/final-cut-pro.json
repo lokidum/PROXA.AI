@@ -1,0 +1,92 @@
+{
+  "bundles": [
+    "com.apple.FinalCut"
+  ],
+  "hints": [
+    "Transport buttons are found by their exact names, one control at a time"
+  ],
+  "hosts": [],
+  "id": "final-cut-pro",
+  "menus": {},
+  "name": "Final Cut Pro",
+  "recipes": [],
+  "scan": {
+    "groups": [
+      {
+        "controls": [
+          "Play",
+          "Pause",
+          "Previous Frame",
+          "Next Frame"
+        ],
+        "name": "Transport"
+      }
+    ]
+  },
+  "shortcuts": {},
+  "typedRecipes": [
+    {
+      "aliases": [],
+      "goal": "play in final cut pro",
+      "id": "play",
+      "steps": [
+        {
+          "label": "Play",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "pause in final cut pro",
+      "id": "pause",
+      "steps": [
+        {
+          "label": "Pause",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "next frame in final cut pro",
+      "id": "next-frame",
+      "steps": [
+        {
+          "label": "Next Frame",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "previous frame in final cut pro",
+      "id": "previous-frame",
+      "steps": [
+        {
+          "label": "Previous Frame",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [],
+      "goal": "split clip in final cut pro",
+      "id": "split-clip",
+      "steps": [
+        {
+          "op": "menu",
+          "path": [
+            "Trim",
+            "Blade"
+          ]
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

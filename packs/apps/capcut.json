@@ -10,6 +10,19 @@
   "menus": {},
   "name": "CapCut",
   "recipes": [],
+  "scan": {
+    "groups": [
+      {
+        "controls": [
+          "Play",
+          "Pause",
+          "Previous Frame",
+          "Next Frame"
+        ],
+        "name": "Transport"
+      }
+    ]
+  },
   "shortcuts": {},
   "typedRecipes": [
     {

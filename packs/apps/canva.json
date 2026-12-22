@@ -16,6 +16,22 @@
   "menus": {},
   "name": "Canva",
   "recipes": [],
+  "scan": {
+    "groups": [
+      {
+        "controls": [
+          "Text",
+          "Add a heading",
+          "Add a text box"
+        ],
+        "name": "Add to the design"
+      }
+    ],
+    "skip": [
+      "Share",
+      "Download"
+    ]
+  },
   "shortcuts": {
     "group": "cmd+g",
     "redo": "cmd+shift+z",
@@ -80,6 +96,30 @@
       "steps": [
         {
           "label": "Add a text box",
+          "op": "press",
+          "role": "button"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "download this canva design"
+      ],
+      "goal": "download canva design",
+      "id": "download-design",
+      "steps": [
+        {
+          "label": "Share",
+          "op": "press",
+          "role": "button"
+        },
+        {
+          "label": "Download",
+          "op": "press",
+          "role": "button"
+        },
+        {
+          "label": "Download",
           "op": "press",
           "role": "button"
         }

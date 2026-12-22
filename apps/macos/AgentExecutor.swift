@@ -250,7 +250,7 @@ import Carbon
         var deadline = screen.takenAt.advanced(by:.seconds(8))
         if case .planner(_,let until) = source { deadline = min(deadline,until) }
         if case .routine(let ticket) = source { deadline = min(deadline,ticket.until) }
-        if case .recipe(let until) = source { deadline = min(deadline,until) }
+        if case .recipe(let until,_) = source { deadline = min(deadline,until) }
         let live:@MainActor () -> Bool = { [gate] in
             gate.accepts(token) && !Task.isCancelled && authorised() && ContinuousClock.now < deadline &&
             AXIsProcessTrusted() && !IsSecureEventInputEnabled() && NSEvent.pressedMouseButtons == 0 &&
@@ -269,7 +269,13 @@ import Carbon
         defer { AgentMenu.viewOnly = false }
         let item = step.target.flatMap { screen.element(screen.id($0)) }
         let numberedPress = named != nil
-        let pinned = item.flatMap { target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedPress) }
+        // A press from a bundled pack's recipe on that pack's own Chrome page (core/PackWeb.swift). It reaches a web
+        // control the way a press by number does, and every rule below still applies on top.
+        var webPack:AppPack?
+        if case .recipe(_,let owner) = source { webPack = owner }
+        let webRecipe = webPack != nil && step.op == .press && item?.source == .web
+        let numberedTarget = numberedPress || webRecipe
+        let pinned = item.flatMap { target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedTarget) }
         let fileProof = files.reviewResult(step)
         let resultProof = AgentSearch.reviewResult(step,app:app,origin:origin,binding:binding)
         var appProof:AgentApps.Proof?
@@ -321,12 +327,20 @@ import Carbon
             detail = item.label
             if step.op == .press {
                 if item.source == .web, !(named?.web ?? true) { return .refused }
+                if item.source == .web, named == nil {
+                    // Only a recipe of a bundled pack, on that pack's own page, reaches a web control without a number.
+                    guard webRecipe, let webPack else { return .refused }
+                    let facts = await PackWebMac.facts(item,screen:screen,origin:origin,pack:webPack)
+                    let decision = PackWeb.press(facts,in:AppPacks.trusted)
+                    guard decision.allowed, current() else { refusal = decision.reason; return .refused }
+                }
                 if item.source == .ax, named?.review != true, let match = ControlLookup.describe(pinned),
                    DirectControl.canPress(role:match.role,labels:match.labels) {
                     evidence.verifiedNavigation = true
                 } else if act, let proof = AgentWideMac.pressProof(pinned,item:item,screen:screen,origin:origin,
                                                                    window:onset.focus.window,number:named?.number,
-                                                                   web:named?.web ?? false,review:named?.review ?? false) {
+                                                                   web:named?.web ?? false,review:named?.review ?? false,
+                                                                   packWeb:webRecipe) {
                     widePress = proof
                     detail = proof.detail
                     // The one way a press by number skips the card: a named, native, plain control, with nothing in
@@ -429,7 +443,7 @@ import Carbon
             detail = line
         default: return .refused
         }
-        var risk = numberedPress ? RiskTier.assess(step,in:screen,evidence:evidence) :
+        var risk = numberedTarget ? RiskTier.assess(step,in:screen,evidence:evidence) :
             AgentWide.assess(step,in:screen,evidence:evidence,wide:wide || spokenPointer)
         guard risk != .blocked else { return .refused }
         if let proof = pointerProof {
@@ -451,6 +465,8 @@ import Carbon
         if case .routine = source { risk = AgentPlan.reviewTier(risk,grounded:false,step:step) }
         // A recipe step from an app's notes is the same: never grounded, so always reviewed.
         if case .recipe = source { risk = AgentPlan.reviewTier(risk,grounded:false,step:step) }
+        // A web press from a pack is always reviewed, whatever the tiers above said.
+        if webRecipe { risk = max(risk,.consequential) }
         var reviewed = false
         if fixedZoom, wideReview, risk == .consequential {
             // A zoom the person just asked for by its fixed phrase changes only how the view looks and is
@@ -487,9 +503,16 @@ import Carbon
         guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep),
               current(), !watch.dirty, binding.isCurrent(for:origin.pid), onset.current(origin),
               pointerProof.map({ AgentPointerMac.same($0,screen:screen,origin:origin,onset:onset,binding:binding) }) ??
-                  (item.map({ target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedPress) == pinned && pinned != nil }) ?? true),
+                  (item.map({ target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedTarget) == pinned && pinned != nil }) ?? true),
               current(), permit.consume(fresh,active:MacWorkspace().active,evidence:evidence,reviewed:reviewed)
         else { return gate.accepts(token) ? .refused : .cancelled }
+        // The same rules again, on the fresh page, after the card and just before the press: the page, the control,
+        // the window's privacy and both switches must all still hold.
+        if webRecipe, let webPack, let item {
+            guard let again = PackWebMac.same(item,in:fresh,host:screen.host), current() else { return gate.accepts(token) ? .refused : .cancelled }
+            let facts = await PackWebMac.facts(again,screen:fresh,origin:origin,pack:webPack)
+            guard PackWeb.press(facts,in:AppPacks.trusted).allowed, current() else { return gate.accepts(token) ? .refused : .cancelled }
+        }
         checking = false
         if ![.findFile,.openFile,.revealInFinder].contains(step.op) { watch.stop() }
         let result:Bool?
@@ -640,7 +663,7 @@ import Carbon
             app.model.pointerVisible = true
             guard app.pointer.settledTip == tip, current(), onset.current(origin),
                   binding.isCurrent(for:origin.pid),
-                  target(item,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedPress) == pinned,
+                  target(item,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedTarget) == pinned,
                   current() else { return .refused }
             if step.op == .point { return .verified("Pointed to " + item.label) }
             if let widePress {

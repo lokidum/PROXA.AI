@@ -1306,8 +1306,10 @@ final class Strip: NSPanel {
                 reloadPacks()
             case .run(let name):
                 // Does nothing but say why unless the Agent and Wider actions are on. Each step then gets a card.
+                // The bound Canva page is read first, because cancelling the editor session clears it.
+                let pageHost = editorSession.origin?.bundle == PackWeb.browser ? editorSession.binding.flatMap { BrowserManual.host($0.address) } : nil
                 if PackRecipeFlow.gates { editorSession.cancel() }
-                if startNamedRecipe(name) == false { bubble.showRetryCue(PackRecipeFlow.cannotStart); waitForDrive() }
+                if startNamedRecipe(name,pageHost:pageHost) == false { bubble.showRetryCue(PackRecipeFlow.cannotStart); waitForDrive() }
             }
             return
         }
@@ -1348,6 +1350,9 @@ final class Strip: NSPanel {
             return
         }
         if model.continuous, model.mode == .selfDrive, let action = CanvaControl.parse(text) {
+            // With the built in Canva code off, Move and resize objects on and a Canva page bound, the agent runs the
+            // recipe from the app's notes. Otherwise, and always with the key on (the default), as before.
+            if startCanvaRecipe(action) { return }
             runCanvaControl(action)
             return
         }
