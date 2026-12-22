@@ -251,7 +251,7 @@ struct DriveResults {
             }
         }
         send(url)
-        bubble.showRetryCue("Sent to Chrome")
+        bubble.showRetryCue("Sent to Chrome",told:.progress)
     }
 }
 

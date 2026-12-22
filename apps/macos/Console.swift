@@ -407,9 +407,10 @@ struct Console: View {
         case .guide:
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
-                    section("Voice", "Click Talk once, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel.")
+                    section("Voice", "Click Talk once, speak and pause. Or hold ⌥ Space and release to run. While listening, say “stop”, “wait” or “cancel”. Say “Proxa stop” even midway through a phrase. Escape stops work in this panel. When nothing is running, Escape instead closes a sheet or window that has its own Cancel. Option Escape always stops.")
                     section("Default commands", "These work with every experimental switch off. Start each with “Proxa,”. Say “Proxa, help” for a short version.")
                     ForEach(DefaultCommand.lines(pageReading:ExperimentalFlags.effective(PageText.key)), id: \.title) { line in section(line.title, line.text) }
+                    section(DefaultCommand.needsSwitchTitle, DefaultCommand.switchLines().joined(separator:" · "))
                     section("Writing", "Write an email … · Write a message … · Canva prompt … · Meeting notes …")
                     section("Drive", "Choose Drive to keep listening. The wake word is optional in Settings. Say “Stop” to end the session.")
                     section("Video playback", "Proxa, toggle playback · Proxa, play preview · Proxa, pause preview · Proxa, next frame · Proxa, previous frame")

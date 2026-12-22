@@ -164,7 +164,8 @@ enum LocalModelCheck: Equatable {
         VStack(alignment: .leading, spacing: 12) {
             Text(ExperimentalFlags.confirmationTitle(key)).font(.headline).accessibilityAddTraits(.isHeader)
             Text(ExperimentalFlags.confirmationBody(key)).fixedSize(horizontal: false, vertical: true)
-            Text("Cancel is the default. Press Return to cancel, or Escape.").font(.callout).foregroundStyle(.secondary)
+            Text("Cancel is the default: Return cancels. Escape cancels too when Proxa is not busy. While Proxa is working, Escape is Stop: it stops that work and closes Settings.").font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 Button("Turn on") { model.confirm() }
@@ -175,6 +176,8 @@ enum LocalModelCheck: Equatable {
             }
         }
         .padding(20).frame(width: 360)
+        // Plain Escape reaches the sheet only while nothing is running (core/EscapeRoute.swift). It then cancels.
+        .onExitCommand { model.pending = nil }
     }
 
     // MARK: Local model

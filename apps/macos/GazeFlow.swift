@@ -55,6 +55,10 @@ import Carbon
     private var reading = false
     private var lastRead = -10.0
     private var pressTask: Task<Void, Never>?
+    /// True while a dwell press is on its way. Read by plain Escape (apps/macos/EscapeState.swift); Stop cancels it.
+    var pressing: Bool { pressTask != nil }
+    /// True while a dwell is locked on a target, before it becomes a press, or a press is on its way.
+    var dwelling: Bool { pressTask != nil || engine.lock != nil }
     private var handler: EventHandlerRef?
     private var confirmKey: (ref: EventHotKeyRef, text: String)?
     private var pauseKey: (ref: EventHotKeyRef, text: String)?

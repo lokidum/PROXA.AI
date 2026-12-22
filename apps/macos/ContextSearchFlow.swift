@@ -151,7 +151,7 @@ import Carbon
         guard case .local(let query,_) = pairRun?.consume(id:run.id,active:appWorkspace.active,
                                                          now:ProcessInfo.processInfo.systemUptime),
               identity.name == run.name, ContextSearch.followUp(run.name) == run.name else { return }
-        bubble.showRetryCue("Looking for Search in " + run.name)
+        bubble.showRetryCue("Looking for Search in " + run.name,told:.progress)
         let outcome = await NativeSearch.enter(query,in:identity,window:window,expectedWindow:pinned) { [weak self] in
             guard let self else { return false }
             return transfer?.permitsTransfer() != false && pairRun?.id == run.id && pairAllowed && voice.recording && voice.inputRunning &&

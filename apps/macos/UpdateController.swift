@@ -341,6 +341,8 @@ import SwiftUI
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 420),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         panel.title = "Proxa update"
+        // Later and Close are this window's cancel action: plain Escape reaches them while nothing is running.
+        panel.identifier = EscapeTarget.identifier
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.delegate = self

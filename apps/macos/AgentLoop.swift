@@ -99,6 +99,11 @@ import Carbon
                     return .refused
                 case .uncertain: return .uncertain
                 case .cancelled: return .cancelled
+                case .timedOut, .declined:
+                    // Nobody answered the card, or Cancel was pressed. Said once, plainly, never as "Stopped", and the
+                    // run ends as a cancel does.
+                    app.bubble.showRetryCue(result.message, duration: .seconds(4))
+                    return .cancelled
                 case .unverified(let note): return .unverified(note)
                 }
             },

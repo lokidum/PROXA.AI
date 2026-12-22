@@ -246,8 +246,8 @@ Hands-on, with every experimental switch off (check Settings, Experimental). Dri
 | Preview | “scroll down a lot”, “scroll to top” | The PDF scrolls, or Proxa says it could not find one scroll area. Record which |
 | Any app in a password field | Any phrase above | Nothing acts |
 | Terminal or another protected app | Any phrase above | Refused. Nothing acts |
-| Any | “help”, “what can I say” | A short list appears and is announced by VoiceOver, one example for each of open and switch, windows, click, scroll, zoom, search, read a page, dictation, guide, meeting and stop. The panel’s Guide drawer has the same phrases under “Default commands”. Nothing is spoken aloud |
-| Any | “Proxa, guide me through Chrome” with the Guide loop switch off | Once per Drive session it says “Guided walkthroughs need the Guide loop switch in Settings, Experimental. I can teach the built-in lessons now.” and the Chrome lesson starts. Saying it again does not repeat the line |
+| Any | “help”, “what can I say” | A short list appears and is announced by VoiceOver, one example for each of open and switch, windows, click, scroll, zoom, search, read a page, dictation, meeting and stop. Guide is not in the short list, because its phrase needs a switch. The panel’s Guide drawer has the same phrases under “Default commands”, a Guide line that says guided walkthroughs need a switch, and a “Needs a switch in Settings” group with “guide me through Chrome: turn on “Guide me through” in Settings, Experimental”. Check the switch is called exactly that in Settings, Experimental. Nothing is spoken aloud |
+| Any | “Proxa, guide me through Chrome” with the Guide me through switch off | Once per Drive session it says “Guided walkthroughs need the “Guide me through” switch in Settings, Experimental. I can teach the built-in lessons now.” and the Chrome lesson starts. Saying it again does not repeat the line |
 | Settings, Always on | Click Forget everything | The same “forget everything” card as the spoken one shows, with the two ticked boxes (saved spellings, activity history) and Cancel as the default. Confirm with the two boxes unticked and check the dictionary and history survive |
 | System Settings or Terminal in front | “switch to Finder”, “scroll down”, “zoom in” | Each says “Proxa does not act in this app for that, to keep what is in it private.” Nothing else happens |
 | Finder in front | “switch to System Settings”, “switch to Terminal” | “Proxa does not act in this app for that, to keep what is in it private. Use Command Tab to go there yourself.” |
@@ -259,6 +259,58 @@ Hands-on, with every experimental switch off (check Settings, Experimental). Dri
 | Any | “help” | The Guide drawer lists next desktop, previous desktop, find file, open found file and reveal found file under Windows and Search |
 
 Result: Pass, Fail or Not run, with build, Mac, macOS version and date. Failures:
+
+## Review cards, failure reasons, Escape and number badges (branch `surface-fixes`)
+
+Hands-on, nothing here has been run on a real Mac, with VoiceOver, Full Keyboard Access, Switch Control or a physical switch. Record the build, Mac, macOS version, the assistive technology in use and the date beside each row.
+
+| Setup | Do | Pass |
+| --- | --- | --- |
+| VoiceOver on, Drive on, a Finder window in front | “Proxa, close window” | The “Close this window?” card appears and takes the keyboard without Finder losing its place as the front app. VoiceOver says “Review card. Close this window?”, what will happen, and “Cancel is selected. Press Tab to move to Continue…”. Cancel shows a ring |
+| The same card | Press Return straight away, inside its first second | Nothing at all happens: the card stays, Cancel still selected. Finder’s window is still open |
+| The same card | Wait two seconds, then press Return on Cancel | The card closes. VoiceOver says “Cancelled. Nothing was done.”, never “Stopped”. Finder’s window is still open |
+| The same card again | Press Tab, then Return within half a second | VoiceOver says “Continue”, then “Continue is not ready yet. Press it again in a moment.” Nothing happens. Wait a second, press Return: the window closes |
+| The same card again | Press the right arrow, then the left arrow (no other key held) | VoiceOver says “Continue”, then “Cancel”. The ring moves with each |
+| The same card again | Type a sentence quickly that includes Tab, Space and Return (for example “ok<Tab> yes<Return>”) | Nothing reaches Finder and the card never approves. VoiceOver says once “Your typing was paused. A review card has the keyboard.” Cancel is selected again after any letter |
+| The same card again | Press Tab, wait a full second, press Space | The window closes |
+| The same card again | Type eight letters quickly, press Tab, wait about a second, press Return | Nothing is closed: the Tab after typing put the selection back on Cancel, so Return cancels the card or VoiceOver says “Not yet…” |
+| The same card again | Press Tab, then Return quickly, then keep pressing Return about once a second | VoiceOver says “Not yet. Wait a moment, then press Return once.” (not on every press). Stop pressing, wait two seconds, press Return once: the window closes |
+| The same card again, an extended keyboard | Press Tab, wait, press Enter on the keypad | The window closes |
+| The same card | Wait 30 seconds without answering | The card closes. VoiceOver says “The card timed out. Nothing was done.” and the bubble shows the same line. It never says “Stopped”. Time from when the card appears, not from when you spoke |
+| The same card, each time from a new request | Tab, then Return at 5 seconds; again at 15 seconds; again at 28 seconds, counted from when you spoke | At 5 seconds the window closes. Closing a window matters on its own, so at 15 and 28 seconds nothing is closed: a fresh card appears and VoiceOver says “The screen was read again. Please check and answer again.” Answer it within 6 seconds: the window closes. Answer it late again: “The card was answered too late again. Nothing was done. Ask again.” |
+| A window with a plain Save button, “Proxa, press Save” through Wider actions | Approve at 5 seconds; at 15 seconds; at 28 seconds, touching nothing | Each time Save is pressed once. At 15 and 28 seconds Proxa reads the window again first; note any pause before it acts |
+| The same, but in a list or table (a Finder list view row’s control, a Mail message row) | Approve at 15 seconds | “The screen changed while the card was open. Nothing was done. Ask again.” Nothing is pressed |
+| An icon only button (no name), “click” it by number with a card | Approve at 15 seconds without changing anything | “Proxa cannot check this control again safely. Nothing was done. Ask again and answer within 8 seconds.” Nothing is pressed |
+| Mail, a reply open, “Proxa, press Send” through Wider actions | Approve at 15 seconds after changing nothing | Nothing is sent from the late answer. A fresh card appears with “The screen was read again…”; Cancel it: “Cancelled. Nothing was done.” |
+| The same, but switch to another draft in the same window while the card is open | Approve at 15 seconds | Nothing is sent. Either the card closed when the window changed, or Proxa says “The screen changed while the card was open. Nothing was done. Ask again.” |
+| TextEdit with text, “Proxa, insert hello” through Wider actions | Approve at 15 seconds without touching the document | Nothing is inserted from the late answer: a fresh card appears with “The screen was read again…”. Approve it within 6 seconds: the text goes in once, where the card said. Repeat, but type a letter in the document while the card is open, then approve: the card closes when the document changes, or Proxa says the screen changed. Nothing is inserted |
+| Any window where something else changes while the card is open (another control renamed, a badge count, a progress bar) | Approve a plain press at 15 seconds | “The screen changed while the card was open. Nothing was done. Ask again.” Nothing is pressed |
+| A window with a Save button and a review card for it | While the card is open, open a second window with the same title in front, then approve after 10 seconds | “The screen changed while the card was open. Nothing was done. Ask again.” Nothing is pressed in either window |
+| The same | While the card is open, switch to another app, or move the window, then come back and approve after 10 seconds | The same line. Nothing is pressed |
+| Chrome, “click” a web control by number with web numbers on, card shown | Approve at 15 seconds | “This kind of step has to be answered within 8 seconds, because Proxa cannot safely check it again. Nothing was done. Ask again.” Nothing is pressed |
+| Any card answered late | Press Stop or Option Escape the moment after approving at 15 seconds | Stop wins: nothing is done and Drive ends |
+| The same card | Press Escape | Stop runs: the card closes, nothing is done and Drive ends, because a step was waiting |
+| Proxa’s command bar was key before the card | Answer the card | The command bar has the keyboard again afterwards. Type a step through Wider actions and approve it: the text lands in the target app, never in the card |
+| Switch scanning: numbers showing, “scan numbers”, choose a number | The card | VoiceOver says the card’s title and what will happen, then “Cancel”. The switch still scans Cancel then Continue as before |
+| Routines on | Replay a routine and leave “Run this routine?” for 30 seconds | “The card timed out. Nothing was done.”, said once |
+| Routines on, a routine whose replay has used 40 of its 60 seconds when a step card shows | Look at the card | The card says “You have 18 seconds to answer.” (or close), and closes at that time with “The card timed out. Nothing was done.”; an approval inside that time is never followed by “ran out of time” |
+| VoiceOver on, “read this page” running, then a command that is refused | Listen | The refusal is not lost: VoiceOver says it as soon as the reading ends. The lines being read are never announced a second time |
+| VoiceOver on, “Proxa, undo” where the last step has no undo, then “Proxa, save routine as” a name from another app | Listen | Each line is said once, both of them, in order |
+| VoiceOver on, a draft command that fails, and an email request with the switch off | Listen | Each line is said once, not twice |
+| VoiceOver on, Drive on, no window focused | “Proxa, scroll down” twice in a row | The reason is said both times, then a short “Ready” |
+| VoiceOver on, Drive on, no window focused | “Proxa, scroll down” | VoiceOver says the reason (“Focus a supported window and repeat”) first and only then a short “Ready”. It does not say “Drive ready” over the reason. The reason stays in the bubble at least 4 seconds or until you speak again. Note whether “Listening” cuts the reason off |
+| VoiceOver on, Drive on | A command that works | “Drive ready” is said as before |
+| Settings, Experimental, nothing running (Drive off, no task, no reading aloud, no update downloading) | Turn on a switch that acts, then press Escape on the confirmation sheet | The sheet closes with the switch off. Settings stays open |
+| The same sheet, with Drive on | Press Escape | Stop runs first, as the sheet’s own text says |
+| The same sheet, while a Canva lookup, a lesson pointing, saved memory work, meeting listening or a dwell press is going on | Press Escape | Stop runs first, each time |
+| The same sheet, with window numbers showing, a native search running, a Canva follow-up offered or dwell to click locked on a control | Press Escape | Stop runs first, each time |
+| The same sheet | Press Option Escape | Stop, always |
+| Update window showing “Later” or “Close”, nothing running | Press Escape | The window closes as Later or Close would. While a download runs, Escape is Stop and cancels the download |
+| Settings, Appearance, “Larger number badges” 1x, 1.5x and 2x | “Proxa, show numbers” on a busy window for each | The badges grow with each choice and stay inside their windows. The setting is kept after quitting Proxa |
+| VoiceOver on, numbers showing | Wait 30 seconds; show them again and scroll; show them again and resize the window | Each time VoiceOver says “Numbers hidden”. After “click 14”, “hide numbers” or Stop it does not |
+| Pointer, the rail | Click each rail button at its very edge, just outside the drawn circle | The button responds anywhere in a 44 point square |
+
+Result: Pass, Fail or Not run, with build, Mac, macOS version, assistive technology and date. Failures:
 
 ## Scroll to an edge, read this page and manual lookup
 

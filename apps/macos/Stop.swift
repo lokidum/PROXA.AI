@@ -25,6 +25,9 @@ func stopHeldShortcut() {
     MainActor.assumeIsolated { Shortcuts.state.interrupt() }
 }
 
+/// True while the talk key is held. Read by plain Escape (apps/macos/EscapeState.swift).
+@MainActor func shortcutHeld() -> Bool { Shortcuts.state.holding }
+
 @MainActor func resetShortcutState() {
     Shortcuts.state.reset()
 }
@@ -34,17 +37,26 @@ func stopHeldShortcut() {
     // A local Escape works in the field editor even if a different app owns
     // the global shortcut. No system-wide keyboard monitoring is required.
     Shortcuts.monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
+        guard event.keyCode == kVK_Escape else { return event }
         let flags = event.modifierFlags.intersection([.command,.control,.option,.shift])
-        guard event.keyCode == kVK_Escape, flags.isEmpty || flags == .option else { return event }
         // Proxa's own Escape, sent to cancel a drag (core/AgentDrag.swift), is never the person's Stop.
-        guard AgentDrag.personsEscape(mark:event.cgEvent?.getIntegerValueField(.eventSourceUserData)) else { return event }
-        if !event.isARepeat {
+        let own = !AgentDrag.personsEscape(mark:event.cgEvent?.getIntegerValueField(.eventSourceUserData))
+        // Plain Escape goes to a sheet's or window's own cancel only while nothing is running (core/EscapeRoute.swift).
+        let route = MainActor.assumeIsolated {
+            EscapeRoute.route(option:flags.contains(.option),otherModifiers:!flags.subtracting(.option).isEmpty,
+                              repeating:event.isARepeat,own:own,cancels:EscapeTarget.cancels(NSApp.keyWindow),
+                              running:EscapeTarget.running())
+        }
+        switch route {
+        case .pass, .window: return event
+        case .swallow: return nil
+        case .stop:
             MainActor.assumeIsolated {
                 stopHeldShortcut()
                 Shortcuts.action?(2,true)
             }
+            return nil
         }
-        return nil
     }
     guard global else { return [] }
     var events = [kEventHotKeyPressed,kEventHotKeyReleased].map {
@@ -84,4 +96,22 @@ func stopHeldShortcut() {
         }
     }
     return failed
+}
+
+/// What `EscapeRoute` needs to know about the app. Read on the main thread when Escape is pressed.
+@MainActor enum EscapeTarget {
+    /// Windows that have their own cancel action, such as the update window. Sheets count by themselves.
+    static let identifier = NSUserInterfaceItemIdentifier("proxa.escape.cancels")
+
+    static func cancels(_ window:NSWindow?) -> Bool {
+        guard let window, window.isVisible else { return false }
+        if window.isSheet || window.attachedSheet != nil { return true }
+        return window.identifier == identifier
+    }
+
+    /// True when Stop would stop anything. Unknown counts as running, so Stop wins.
+    static func running() -> Bool {
+        guard let app = NSApp.delegate as? App else { return true }
+        return app.stopHasWork
+    }
 }

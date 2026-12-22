@@ -310,7 +310,8 @@ private final class EmailPanel: NSPanel {
             return false
         case .off(let words), .reply(let words):
             report(words)
-            bubble.showRetryCue(words, duration: .seconds(8))
+            // Already announced by report: shown only, so it is said once.
+            bubble.showRetryCue(words, duration: .seconds(8), told: nil)
             waitForDrive()
             return true
         case .start(let request):

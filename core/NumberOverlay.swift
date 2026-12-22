@@ -22,7 +22,41 @@ enum NumberOverlay {
     static let hidden = "Numbers hidden"
     static let firstPage = "Those are the first numbers."
     static let lastPage = "Those are the final numbers."
-    static let webSwitchOff = "Pressing web page controls by number needs Web numbers in Settings, Experimental."
+    static let webKey = "proxa.numbers.web"
+    /// Names the switch by its real title in Settings.
+    static var webSwitchOff: String {
+        "Pressing web page controls by number needs “" + DefaultCommand.switchTitle(webKey) + "” in Settings, Experimental."
+    }
+    /// Said when the badges go away by themselves (quiet for 30 seconds, a scroll, a layout or window change). Never
+    /// when the person chose a number, said hide numbers or pressed Stop, which each say their own thing.
+    static let endedLine = "Numbers hidden"
+
+    /// Whether to announce `endedLine` when the numbers end. `showing` is true when badges were on screen. `told` is
+    /// true when the caller says its own line about it.
+    static func announcesEnd(_ reason: Change, showing: Bool, told: Bool) -> Bool {
+        guard showing, !told else { return false }
+        switch reason {
+        case .pressed, .stop: return false
+        case .window, .app, .focus, .scroll: return true
+        }
+    }
+
+    /// "Larger number badges" in Settings: how much bigger than the smallest size the badges are drawn. macOS has no
+    /// system text size the app can read for this (the body font stays 13 points), so the person chooses here.
+    /// Stored on this Mac only.
+    enum BadgeSize: String, CaseIterable, Sendable {
+        case standard = "1x", larger = "1.5x", largest = "2x"
+        static let key = "proxa.numbers.badgeSize"
+        var scale: CGFloat {
+            switch self {
+            case .standard: return 1
+            case .larger: return 1.5
+            case .largest: return 2
+            }
+        }
+        /// The stored value, or the standard size for anything unknown.
+        static func stored(_ raw: String?) -> BadgeSize { raw.flatMap(BadgeSize.init(rawValue:)) ?? .standard }
+    }
     static let couldNotRead = "I couldn’t verify this window"
 
     static func noSuchNumber(_ number: Int, count: Int) -> String {

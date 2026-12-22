@@ -30,7 +30,8 @@ struct FixedSnippets: SnippetSource {
             model.heard = ""
             model.plan = ""
             reportCaptureStatus(message)
-            bubble.showRetryCue(message)
+            // Already set and announced as the status line: shown only, so it is said once.
+            bubble.showRetryCue(message,told:nil)
             finish(message,outcome:success ? .verified : .failed)
         }
         guard let capture, capture.ticket == ticket, capture.revision == model.revision else {
@@ -73,7 +74,7 @@ struct FixedSnippets: SnippetSource {
         case .insertSnippet(let name):
             guard case .loaded(let found)? = snippets else {
                 // The Keychain and the file lock can take seconds, so the read runs on the memory queue.
-                bubble.showRetryCue("Working")
+                bubble.showRetryCue("Working",told:.progress)
                 MemoryWork.shared.run({ MemorySnippetSource.shared.snippets() }) { [weak self] result in
                     self?.applyDriveDraft(edit,capture:capture,snippets:.loaded(result ?? nil))
                 }
@@ -87,7 +88,7 @@ struct FixedSnippets: SnippetSource {
         case .saveSnippet(let name):
             guard case .saved(let saved, let words)? = snippets else {
                 let held = updated
-                bubble.showRetryCue("Working")
+                bubble.showRetryCue("Working",told:.progress)
                 MemoryWork.shared.run(always: true, { DraftSnippets.save(name, draft:held, to:MemorySnippetSource.shared) }) { [weak self] result in
                     // Stop does not drop the write. A Forget queued after it removes what it wrote.
                     let outcome = result ?? (false,"Nothing was saved")

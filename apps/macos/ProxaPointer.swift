@@ -15,6 +15,9 @@ import SwiftUI
     private var pinned = false
     private var card: CoachHint?
     var coaching: Bool { hint.isVisible }
+    /// True while a coach card, a target, the grid or a pointer flight is showing. Read by plain Escape
+    /// (apps/macos/EscapeState.swift); Stop hides all of it.
+    var busy: Bool { coaching || target.isVisible || grid.isVisible || motion != nil }
     private let glyph = PointerGlyph(frame: NSRect(x: 0, y: 0, width: 56, height: 56))
     private var motion: Task<Void, Never>?
     private var motionOwner:UUID?

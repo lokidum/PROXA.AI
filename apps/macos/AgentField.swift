@@ -92,6 +92,12 @@ import CryptoKit
         let wide:Bool
         private let wideDetail:String?
         var detail:String { wideDetail ?? edit.detail }
+        /// The field's contents and selection as they were read for the card, as a digest that is compared in memory
+        /// and never shown or logged. A re-read after a late approval must find exactly this (core/ReRead.swift).
+        var stamp:String {
+            let d = edit.before.document
+            return "\(d.count):\(d.selection.location):\(d.selection.length):" + edit.before.digest.description
+        }
         var risk:RiskTier { .consequential }
         /// The inverse of a verified wide insertion, recorded by the executor.
         var undo:AgentWide.Undo {

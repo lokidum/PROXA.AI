@@ -8,6 +8,11 @@ import Carbon
         /// A wide step (`proxa.agent.act.wide`) was dispatched but no effect was
         /// observed, or a wide undo has no inverse. Fixed local wording only.
         case unverified(String)
+        /// Its review card timed out with nobody answering. Nothing was done, and it is never told as "Stopped",
+        /// which would suggest the person stopped it.
+        case timedOut
+        /// The person pressed Cancel on its review card. Told as "Cancelled. Nothing was done.", never "Stopped".
+        case declined
         var message:String {
             switch self {
             case .verified(let value): return value
@@ -15,6 +20,18 @@ import Carbon
             case .refused: return "I couldn’t verify that action"
             case .uncertain: return "Check the result before trying again"
             case .cancelled: return "Stopped"
+            case .timedOut: return ReviewCardKeys.timedOut
+            case .declined: return ReviewCardKeys.cancelledLine
+            }
+        }
+        /// For the plan, routine and recipe loops: a timed-out card ends the run as a cancel does, after its own line.
+        var outcome:AgentOutcome? {
+            switch self {
+            case .verified(let detail): return .verified(detail)
+            case .refused: return .refused
+            case .uncertain: return .uncertain
+            case .cancelled, .timedOut, .declined: return .cancelled
+            case .unverified(let note): return .unverified(note)
             }
         }
     }
@@ -27,9 +44,27 @@ import Carbon
     private(set) var refusal:String?
     private let gate = CancellationGate()
     private var running:UUID?
+    /// A step the person approved after its screen reading got too old to act on, waiting for one fresh reading
+    /// (core/ReRead.swift). Holds the run's own token, so Stop (which renews the gate) ends it.
+    private struct Approval {
+        let token:UUID
+        let step:AgentStep
+        let screen:ScreenSnapshot
+        let detail:String
+        let field:String?
+        let pinned:AXUIElement?
+        /// True for a step that matters on its own (core/ReRead.swift `ownConsequential`): it is never acted on after
+        /// a late approval, only shown again on one fresh card.
+        let renew:Bool
+    }
+    private var approval:Approval?
     private let review = AgentReview()
     /// True while a review card is in front, so dwell can rest. This only reads the card's presence.
     var reviewing:Bool { review.showing }
+    /// True while a step runs or is being checked, or a late approval waits for its fresh reading.
+    var busy:Bool { running != nil || checking || approval != nil || rereading }
+    /// True for the whole of a late answer's fresh reading and what follows it, so Escape and Stop see it as work.
+    private var rereading = false
 
     /// For a number chosen in a switch scan: its card is scanned by the switch, Cancel first, and hands the keyboard
     /// back to `returnTo` when it closes (core/CardSwitch.swift). Nil speed puts every card back as it was.
@@ -66,6 +101,7 @@ import Carbon
     /// so no permit or evidence can pass again), the pointer stops, and the review card, window choices and file
     /// choices are cleared. Safe to call at any time and more than once.
     func halt() {
+        approval = nil
         pointerMac.cancel()
         checking = false
         gate.renew()
@@ -217,7 +253,7 @@ import Carbon
         let english = wide && [.press,.menu,.key,.type,.zoom,.choose].contains(step.op) && running == nil ? AgentWideMac.english(origin) : true
         // Risky words are only known in English. In another language a numbered press is always reviewed.
         if named != nil, !english { named?.review = true }
-        if running == nil { wideDispatched = false; refusal = nil }
+        if running == nil { wideDispatched = false; refusal = nil; approval = nil }
         if step.op == .zoom, running == nil {
             // Zoom is only ever the app's own View menu item or a pack shortcut, through the menu and
             // shortcut paths with all of their checks. With the key off it is refused, as it always was.
@@ -228,9 +264,18 @@ import Carbon
             return await zoom(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
                               beforeRecheck:beforeRecheck,source:source)
         }
-        let result = await run(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
+        var result = await run(step,screen:screen,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
                                beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && (english || named != nil),
                                fixedZoom:fixedZoom,viewOnlyStep:viewOnlyStep,named:named,noCard:noCard)
+        if let approved = approval {
+            // Approved after the reading got too old: read once more and go on only with the same target.
+            approval = nil
+            rereading = true
+            result = await reread(approved,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
+                                  beforeRecheck:beforeRecheck,source:source,wide:wide,act:wide && (english || named != nil),
+                                  fixedZoom:fixedZoom,viewOnlyStep:viewOnlyStep,named:named,noCard:noCard)
+            rereading = false
+        }
         if case .refused = result, wide, !english, named == nil { return .unverified(AgentWide.englishOnly) }
         var verified = false
         if case .verified = result { verified = true }
@@ -245,7 +290,8 @@ import Carbon
                      onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                      beforeRecheck:(@MainActor () async -> Void)?,source:AgentStepSource,
                      wide:Bool,act:Bool,fixedZoom:Bool = false,viewOnlyStep:Bool = false,
-                     named:(number:Int,web:Bool,review:Bool)? = nil,noCard:Bool = false) async -> Result {
+                     named:(number:Int,web:Bool,review:Bool)? = nil,noCard:Bool = false,
+                     approved:Approval? = nil,renewed:Bool = false,stopToken:UUID? = nil) async -> Result {
         if running == nil { arrived = nil }
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
@@ -256,15 +302,27 @@ import Carbon
         defer { if step.op == .choose, pointerMac.holding != nil { pointerMac.closeHold(.otherStep) } }
         var spokenPointer = false
         if case .spoken = source { spokenPointer = AgentPointerMac.handles(step.op) || step.op == .choose }
-        let token = gate.renew()
+        // A re-read keeps the approved run's token: renewing here could undo a Stop pressed since the card.
+        let token:UUID
+        if let approved {
+            guard gate.accepts(approved.token) else { return .cancelled }
+            token = approved.token
+        } else {
+            // A renewed card follows a run that a Stop may have ended during the await above: check that run's
+            // token before renewing, so the renewal can never undo a Stop.
+            if let stopToken { guard gate.accepts(stopToken) else { return .cancelled } }
+            token = gate.renew()
+        }
         running = token
         checking = true
         let watch = SnapshotWatch()
         defer { watch.stop(); if running == token { running = nil; checking = false } }
         var deadline = screen.takenAt.advanced(by:.seconds(8))
-        if case .planner(_,let until) = source { deadline = min(deadline,until) }
-        if case .routine(let ticket) = source { deadline = min(deadline,ticket.until) }
-        if case .recipe(let until,_,_) = source { deadline = min(deadline,until) }
+        var sourceUntil:ContinuousClock.Instant?
+        if case .planner(_,let until) = source { sourceUntil = until }
+        if case .routine(let ticket) = source { sourceUntil = ticket.until }
+        if case .recipe(let until,_,_) = source { sourceUntil = until }
+        if let sourceUntil { deadline = min(deadline,sourceUntil) }
         let live:@MainActor () -> Bool = { [gate] in
             gate.accepts(token) && !Task.isCancelled && authorised() && ContinuousClock.now < deadline &&
             AXIsProcessTrusted() && !IsSecureEventInputEnabled() && NSEvent.pressedMouseButtons == 0 &&
@@ -480,6 +538,8 @@ import Carbon
         }
         // A wide undo presses a control again, so it is reviewed like the press was.
         if wideUndo != nil { risk = max(risk,.consequential) }
+        // The step's own tier, before a plan, routine or recipe raised it only because of where it came from.
+        let ownTier = risk
         let wideReview = widePress != nil || keyProof != nil || wideUndo != nil || menu?.wide == true || field?.wide == true ||
             choiceProof != nil || browser != nil || pointerProof != nil
         // A press that a dwell began may only be one that needs no card. Anything else is refused here, before
@@ -520,12 +580,61 @@ import Carbon
                 prompt = marked
                 replay = true
             }
-            // Never show a card while a context menu is open: close it first, and reopen it after approval.
-            if pointerProof?.op == .choose {
-                guard await pointerMac.suspend(origin:origin) else { refusal = AgentPointer.menuStuck; return .refused }
+            if let approved {
+                // The fresh reading of an approval that came late. No second card: the person already answered this
+                // one, and what it says now must be word for word what they approved, the field's contents included.
+                guard approved.step.op == step.op,
+                      ReRead.samePayload(before:approved.detail,after:prompt,fieldBefore:approved.field,fieldAfter:field?.stamp)
+                else { refusal = ReRead.changedLine; return gate.accepts(token) ? .refused : .cancelled }
+                reviewed = true
+            } else {
+                // Never show a card while a context menu is open: close it first, and reopen it after approval.
+                if pointerProof?.op == .choose {
+                    guard await pointerMac.suspend(origin:origin) else { refusal = AgentPointer.menuStuck; return .refused }
+                }
+                // A task that ends too soon for a card says so instead of showing one it cannot keep.
+                if let left = AgentReview.timeLeft(sourceUntil), left < ReviewCardKeys.shortest {
+                    refusal = ReRead.outOfTimeLine
+                    return .refused
+                }
+                // The card waits 30 seconds from when it shows (core/ReviewCardKeys.swift), not from the snapshot, and
+                // never past the task's own end. A renewed card says first that the screen was read again.
+                let answer = await review.ask(step.op,detail:prompt,notBefore:deadline,replay:replay,wide:wideReview,
+                                              until:sourceUntil,lead:renewed ? ReRead.renewLead : nil)
+                if answer == .timedOut { return gate.accepts(token) ? .timedOut : .cancelled }
+                if answer == .declined { return gate.accepts(token) ? .declined : .cancelled }
+                // The card closed because the app's window changed under it: say so, never "Stopped".
+                if answer == .closed, watch.dirty, gate.accepts(token) { refusal = ReRead.changedLine; return .refused }
+                reviewed = answer == .approved
+                guard reviewed else { return .cancelled }
+                // Approved after the screen reading got too old to act on. Never act on it: read again, once, through
+                // the same reader and gates as a new step, if this kind of step can be found again safely.
+                switch ReRead.late(now:.now,takenAt:screen.takenAt,until:sourceUntil) {
+                case .none: break
+                case .outOfTime:
+                    guard gate.accepts(token) else { return .cancelled }
+                    refusal = ReRead.outOfTimeLine
+                    return .refused
+                case .stale:
+                    guard gate.accepts(token) else { return .cancelled }
+                    // The app reported a change while the card was open: never act on it.
+                    guard !watch.dirty else { refusal = ReRead.changedLine; return .refused }
+                    // At most one renewed card.
+                    guard !renewed else { refusal = ReRead.againLine; return .refused }
+                    guard ReRead.kind(step.op,target:item?.source,pointer:pointerProof != nil || held != nil,
+                                      webRecipe:webRecipe) == .reread else {
+                        refusal = ReRead.tooLateLine
+                        return .refused
+                    }
+                    var labels = [item?.label, step.text].compactMap { $0 } + step.path
+                    // Typing into a form: its buttons say whether it sends, pays or deletes.
+                    if field != nil { labels += screen.elements.filter { [.button,.menuButton].contains($0.role) }.map(\.label) }
+                    let own = ReRead.ownConsequential(step.op,ownTier:ownTier,flagged:widePress?.consequential == true || field != nil,
+                                                      labels:labels)
+                    approval = Approval(token:token,step:step,screen:screen,detail:prompt,field:field?.stamp,pinned:pinned,renew:own)
+                    return .refused
+                }
             }
-            reviewed = await review.ask(step.op,detail:prompt,deadline:deadline,replay:replay,wide:wideReview)
-            guard reviewed else { return .cancelled }
         }
         await beforeRecheck?()
         guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep,
@@ -899,6 +1008,85 @@ import Carbon
         if step.op == .zoom { return true }
         guard step.op == .menu || step.op == .key else { return false }
         return DefaultCommand.isZoomRoute(step,pack:AppPacks.trusted.pack(bundle:origin.bundle,host:nil))
+    }
+
+    /// One fresh reading after a late approval (core/ReRead.swift). Stop wins at every await: the run's token is
+    /// checked before and after the read, and the run itself checks it again. The reading's time comes from
+    /// `AXBudget.rereadSeconds`. Same target and same card words: the step goes on with the fresh reading through every
+    /// check of a new step and the unchanged pre-dispatch recheck. Anything else: nothing is done, and the person hears
+    /// `ReRead.changedLine`.
+    private func reread(_ approved:Approval,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,app:App,
+                        authorised:@escaping @MainActor () -> Bool,beforeRecheck:(@MainActor () async -> Void)?,
+                        source:AgentStepSource,wide:Bool,act:Bool,fixedZoom:Bool,viewOnlyStep:Bool,
+                        named:(number:Int,web:Bool,review:Bool)?,noCard:Bool) async -> Result {
+        let open:@MainActor () -> Bool = { [gate] in gate.accepts(approved.token) && authorised() && !Task.isCancelled }
+        guard open(), running == nil else { return .cancelled }
+        let start = ContinuousClock.now
+        let reading = await SnapshotReader.forAction(approved.step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep)
+        guard open() else { return .cancelled }
+        let active = MacWorkspace().active
+        let front = active.map { ReRead.Front(bundle:$0.bundle,pid:$0.pid) }
+        let mode:ReRead.Mode = approved.renew ? .renew : .act
+        var identity:Bool?
+        var inCollection:Bool? = false
+        if let index = approved.step.target {
+            // A row cell can be recycled for another row with the same identity: never acted on without a card.
+            inCollection = ReRead.inRow(approved.screen,target:index) ? true : approved.pinned.flatMap { Self.inCollection($0,since:start) }
+        }
+        // Where the reader gives an element, it must be the very same one the card was about.
+        if let reading, let old = approved.pinned, case .same(let index?) = ReRead.decide(before:approved.screen,target:approved.step.target,
+            fresh:ReRead.Fresh(snapshot:reading,front:front,privateWindow:false,secureInput:false,identity:nil,inBudget:true),mode:.renew) {
+            let now = target(reading.elements[index],origin:origin,onset:onset,binding:binding,wide:wide,numbered:named != nil)
+            identity = now.map { CFEqual($0,old) } ?? false
+        }
+        let inBudget = ContinuousClock.now - start <= .seconds(AXBudget.rereadSeconds)
+        // A private window gives no reading at all: the reader refuses it, as for a new step.
+        let fresh = ReRead.Fresh(snapshot:reading,front:front,privateWindow:false,secureInput:IsSecureEventInputEnabled(),
+                                 identity:identity,inBudget:inBudget,inCollection:inCollection,watchDirty:false)
+        let verdict = ReRead.decide(before:approved.screen,target:approved.step.target,fresh:fresh,mode:mode)
+        guard case .same(let index) = verdict, let reading,
+              let step = ReRead.retarget(approved.step,to:reading,target:index), open() else {
+            if !open() { return .cancelled }
+            refusal = verdict == .uncheckable ? ReRead.uncheckableLine : ReRead.changedLine
+            return .refused
+        }
+        if approved.renew {
+            // A step that matters on its own is never acted on from a late answer: one fresh card, from the fresh
+            // reading, answered under the same rules. No await between the check above and the new run's token.
+            let result = await run(step,screen:reading,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
+                                   beforeRecheck:beforeRecheck,source:source,wide:wide,act:act,fixedZoom:fixedZoom,
+                                   viewOnlyStep:viewOnlyStep,named:named,noCard:noCard,renewed:true,stopToken:approved.token)
+            if approval != nil { approval = nil; refusal = ReRead.againLine; return .refused }
+            if case .refused = result, refusal == nil { refusal = ReRead.changedLine }
+            return result
+        }
+        let result = await run(step,screen:reading,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
+                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:act,fixedZoom:fixedZoom,
+                               viewOnlyStep:viewOnlyStep,named:named,noCard:noCard,approved:approved)
+        // Any check of the fresh run that failed without its own words means the screen is not what was approved.
+        if case .refused = result, refusal == nil { refusal = ReRead.changedLine }
+        return result
+    }
+
+    /// True when `node` sits in a table, outline, list, grid or collection, read up its parents with the
+    /// Accessibility budget for one call each and the re-read's budget overall. Nil when that could not be read.
+    private static func inCollection(_ node:AXUIElement,since start:ContinuousClock.Instant) -> Bool? {
+        let collections:Set<String> = ["AXRow","AXCell","AXTable","AXOutline","AXList","AXGrid","AXCollection","AXBrowser"]
+        var current = node
+        for _ in 0..<32 {
+            guard ContinuousClock.now - start <= .seconds(AXBudget.rereadSeconds) else { return nil }
+            AXUIElementSetMessagingTimeout(current,Float(AXBudget.focusCheckSeconds))
+            var role:CFTypeRef?
+            guard AXUIElementCopyAttributeValue(current,kAXRoleAttribute as CFString,&role) == .success,
+                  let name = role as? String else { return nil }
+            if collections.contains(name) { return true }
+            if name == "AXWindow" || name == "AXApplication" { return false }
+            var parent:CFTypeRef?
+            guard AXUIElementCopyAttributeValue(current,kAXParentAttribute as CFString,&parent) == .success,
+                  let next = parent, CFGetTypeID(next) == AXUIElementGetTypeID() else { return nil }
+            current = next as! AXUIElement
+        }
+        return nil
     }
 
     /// A wide action is about to be dispatched: from here “undo” can never

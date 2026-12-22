@@ -7,6 +7,8 @@ import AVFoundation
     /// so Proxa's own voice is never taken for its name.
     static var onSpeech: ((Bool) -> Void)?
     private static var playing = 0
+    /// True while any ReadAloud is speaking. A bubble cue shown then is a caption and is not announced as well.
+    static var speaking: Bool { playing > 0 }
     private static func began() { playing += 1; if playing == 1 { onSpeech?(true) } }
     private static func ended() { playing = max(0, playing - 1); if playing == 0 { onSpeech?(false) } }
 

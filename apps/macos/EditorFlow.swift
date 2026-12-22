@@ -53,6 +53,9 @@ import Carbon
         origin = nil
     }
 
+    /// True while a Canva lookup, capture or press is under way. Read by plain Escape (apps/macos/EscapeState.swift).
+    var busy:Bool { lookup != nil || press != nil || token != nil || captureID != nil }
+
     func cancel(keepingEdit:Bool = false) {
         if !keepingEdit { forgetEdit() }
         clearCapture()

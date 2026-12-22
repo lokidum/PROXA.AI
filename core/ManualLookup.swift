@@ -14,7 +14,7 @@ enum ManualLookup {
     // MARK: Fixed wording
 
     static let unavailable = "I can look in the manual of an app that is open and allowed. That app is not."
-    static let publisherOff = "The publisher’s manual needs Automatic guides in Settings, Experimental. I looked in the app’s own help only."
+    static let publisherOff = "The publisher’s manual needs “Check publisher guides automatically” in Settings. I looked in the app’s own help only."
     static func nothing(_ app: String) -> String {
         let name = AgentPlan.clean(app, limit: 40) ?? "that app"
         return "I found nothing about that in the manual for \(name). I won’t guess the steps."

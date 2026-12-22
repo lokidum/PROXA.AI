@@ -29,7 +29,15 @@ enum DefaultCommand: Equatable, Sendable {
     static let noScrollArea = "I can’t find one scroll area to move. In a web page, say scroll up or scroll down."
     static let privateApp = "Proxa does not act in this app for that, to keep what is in it private."
     static let noSuchApp = "I can’t find that app."
-    static let guideSwitchOff = "Guided walkthroughs need the Guide loop switch in Settings, Experimental. I can teach the built-in lessons now."
+    /// The key of the switch guided walkthroughs need. Its title comes from `ExperimentalFlags`, so the words said and
+    /// shown are always the switch's real name in Settings.
+    static let guideKey = "proxa.guide.loop"
+    static var guideSwitchOff: String {
+        "Guided walkthroughs need the “" + switchTitle(guideKey) + "” switch in Settings, Experimental. I can teach the built-in lessons now."
+    }
+
+    /// The title Settings shows for a switch, or the key itself if no such switch exists (a test catches that).
+    static func switchTitle(_ key: String) -> String { ExperimentalFlags.flag(key)?.title ?? key }
 
     static let safariRefusal = "I cannot act in Safari yet. Chrome works."
     static let noTopBottom = "I can’t jump to the top or bottom here. Say scroll up or scroll down."
@@ -231,6 +239,9 @@ enum DefaultCommand: Equatable, Sendable {
         let text: String
         let owner: Owner
         let topic: Topic
+        /// The switch the phrase needs, or nil when it works with every switch off. A phrase that needs a switch is
+        /// never in the default list; it is shown under "Needs a switch in Settings" with the switch's real title.
+        var needs: String? = nil
     }
 
     /// Listed phrases that other grammars own. Each one works in Self drive with every switch off.
@@ -270,7 +281,7 @@ enum DefaultCommand: Equatable, Sendable {
         Phrase(text: "search for coastal walks", owner: .navigation, topic: .search),
         Phrase(text: "write an email the meeting starts at nine", owner: .writing, topic: .dictation),
         Phrase(text: "make a note meeting on Tuesday", owner: .draft, topic: .dictation),
-        Phrase(text: "guide me through Chrome", owner: .guide, topic: .guide),
+        Phrase(text: "guide me through Chrome", owner: .guide, topic: .guide, needs: guideKey),
         Phrase(text: "stop", owner: .stop, topic: .stop)
     ]
 
@@ -287,14 +298,32 @@ enum DefaultCommand: Equatable, Sendable {
         var found = [Phrase]()
         for topic in Topic.allCases {
             found += fixed.filter { $0.topic == topic && $0.listed && (pageReading || !$0.isReading) }.map { Phrase(text: $0.text, owner: .fixed, topic: topic) }
-            found += others.filter { $0.topic == topic && ($0.owner != .gaze || dwellOn) }
+            found += others.filter { $0.topic == topic && $0.needs == nil && ($0.owner != .gaze || dwellOn) }
         }
         return found
     }
 
+    /// Listed phrases that work only with a switch on, in topic order. Shown apart from the default list.
+    static var needingSwitch: [Phrase] {
+        Topic.allCases.flatMap { topic in others.filter { $0.topic == topic && $0.needs != nil } }
+    }
+
+    static let needsSwitchTitle = "Needs a switch in Settings"
+
+    /// One line per phrase that needs a switch: the phrase, then the switch's real title.
+    static func switchLines() -> [String] {
+        needingSwitch.filter(parses).compactMap { phrase in
+            phrase.needs.map { phrase.text + ": turn on “" + switchTitle($0) + "” in Settings, Experimental" }
+        }
+    }
+
     /// The topic's note for a topic with no spoken phrase in this build.
     static func note(_ topic: Topic) -> String? {
-        topic == .meeting ? "Choose Meeting in the panel to start captions. Speech from a call never runs a command." : nil
+        switch topic {
+        case .meeting: return "Choose Meeting in the panel to start captions. Speech from a call never runs a command."
+        case .guide: return "Choose Guide in the panel for the built-in lessons. Guided walkthroughs need a switch, listed under " + needsSwitchTitle + "."
+        default: return nil
+        }
     }
 
     /// Whether the phrase's own grammar accepts it. The help list is only ever made of phrases that do.

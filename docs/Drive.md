@@ -350,7 +350,7 @@ Scrolling in Chrome and in the listed apps uses the same wheel step as plain “
 
 With Use Proxa in Safari (`proxa.browser.safari`) off, the default, Safari windows are never read, so every command here is refused in Safari with “I cannot act in Safari yet. Chrome works.” With it on, Safari takes Chrome's routes (see Safari below). Firefox, Edge, Brave and Arc are refused with the generic “I couldn’t verify this window”.
 
-“Proxa, guide me through …” with `proxa.guide.loop` off says once per Drive session: “Guided walkthroughs need the Guide loop switch in Settings, Experimental. I can teach the built-in lessons now.” The request then goes on to the built-in lessons as before.
+“Proxa, guide me through …” with `proxa.guide.loop` (titled “Guide me through” in Settings) off says once per Drive session: “Guided walkthroughs need the “Guide me through” switch in Settings, Experimental. I can teach the built-in lessons now.” The phrase is listed under “Needs a switch in Settings” in help, not in the default list. The request then goes on to the built-in lessons as before.
 
 The Settings “Forget everything” button (Settings, Always on) shows the same card as “Proxa, forget everything”, with the same two ticked boxes for saved spellings and the activity history. Cancel is the default. The spoken phrase still needs “Learn my corrections” on, as before; the button needs no switch.
 

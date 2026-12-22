@@ -289,7 +289,7 @@ private func checkManualLookup() {
     check(found.contains("(support.apple.com chapter 1)") && found.contains("3. ") && !found.contains("4. "), "at most three cited excerpts")
     check(ManualLookup.result(app: "Pages", excerpts: excerpts, issue: "Those two sources disagree.") == "Those two sources disagree.",
           "an issue replaces the excerpts")
-    check(ManualLookup.result(app: "Pages", excerpts: [], issue: nil, publisherSkipped: true).contains("Automatic guides"),
+    check(ManualLookup.result(app: "Pages", excerpts: [], issue: nil, publisherSkipped: true).contains("“Check publisher guides automatically” in Settings."),
           "a skipped publisher route is named")
     check(ManualLookup.reviewDetail(app: "Pages", topic: "draw shapes") == "Look up draw shapes in the manual for Pages. It reads help text only.",
           "review card wording")

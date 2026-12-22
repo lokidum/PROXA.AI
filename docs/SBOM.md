@@ -10,7 +10,7 @@ The scan is textual. It records what the repository states. It does not inspect 
 
 | Component | Revision | Licence stated in ThirdPartyNotices.txt | Where it is used |
 | --- | --- | --- | --- |
-| clicky | `e71105ce091d` | MIT License; Copyright (c) 2026 Farza | apps/macos/ProxaPointer.swift:242, core/CoachPlacement.swift:4 |
+| clicky | `e71105ce091d` | MIT License; Copyright (c) 2026 Farza | apps/macos/ProxaPointer.swift:245, core/CoachPlacement.swift:4 |
 | glide | `b2914f19b758` | MIT License; Copyright (c) 2026 Shujan Shaikh | core/SpeechSafety.swift:3 |
 | openwhispr | `34ff0ff1f924` | MIT License; Copyright (c) 2024 OpenWhispr Team | core/SpeechSafety.swift:33 |
 | meetily | `82e72c283622` | MIT License; Copyright (c) 2024 Zackriya Solutions | core/MeetingBrief.swift:3 |
@@ -23,7 +23,7 @@ Cross-check: 4 notice entries, 5 attribution comments in source, 5 of them match
 
 | File | Comment |
 | --- | --- |
-| `apps/macos/ProxaPointer.swift:242` | Adapted from Clicky OverlayWindow.animateBezierFlightArc (MIT). |
+| `apps/macos/ProxaPointer.swift:245` | Adapted from Clicky OverlayWindow.animateBezierFlightArc (MIT). |
 | `core/CoachPlacement.swift:4` | Adapted from Clicky, CompanionResponseOverlay.repositionPanelNearCursor |
 | `core/MeetingBrief.swift:3` | Adapted from Meetily's standard_meeting.json (Zackriya Solutions, MIT). |
 | `core/SpeechSafety.swift:3` | Adapted from Glide apps/macos/Glide/AppleSpeechTranscriptionProvider.swift |
@@ -46,17 +46,17 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | AVFoundation | 27 |
 | AVKit | 1 |
 | Accelerate | 1 |
-| AppKit | 109 |
-| Carbon | 59 |
+| AppKit | 110 |
+| Carbon | 60 |
 | Cocoa | 24 |
 | Combine | 3 |
 | Contacts | 2 |
 | CoreAudio | 1 |
-| CoreGraphics | 5 |
+| CoreGraphics | 6 |
 | CoreImage | 1 |
 | CryptoKit | 5 |
 | Darwin | 10 |
-| Foundation | 212 |
+| Foundation | 216 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
 | MetricKit | 1 |

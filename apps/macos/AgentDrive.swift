@@ -224,10 +224,10 @@ import AppKit
         return true
     }
 
-    /// A short result for a fixed default command: shown, and announced for VoiceOver. Never logged.
+    /// A short result for a fixed default command: shown, made the status line and announced for VoiceOver at the
+    /// end of the turn, before "Ready" (core/CueTurn.swift). Never logged.
     func spokenCue(_ text:String) {
-        bubble.showRetryCue(text,duration:.seconds(4))
-        report(text)
+        bubble.showRetryCue(text,duration:.seconds(4),told:.status)
     }
 
     /// "Help" and "what can I say": the short list, generated from the same tables as the parser. It is shown
@@ -235,8 +235,7 @@ import AppKit
     private func showDefaultHelp() {
         waitForDrive()
         let help = DefaultCommand.shortHelp(pageReading:ExperimentalFlags.effective(PageText.key))
-        bubble.showRetryCue(help,duration:.seconds(10))
-        report(help)
+        bubble.showRetryCue(help,duration:.seconds(10),told:.status)
     }
 
     #if DEBUG

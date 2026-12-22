@@ -50,7 +50,7 @@ import Carbon
         pairRun = run
         // Rearm before either workspace request. The listener has its own ticket.
         waitForDrive()
-        bubble.showRetryCue("1 of 2 · Checking " + name)
+        bubble.showRetryCue("1 of 2 · Checking " + name,told:.progress)
         pairTask = Task { [weak self] in
             guard !Task.isCancelled, let self, self.pairRun?.id == run.id else { return }
             await self.performPair(run,transfer:transfer,onsetScreen:onsetScreen)
@@ -147,7 +147,7 @@ import Carbon
             guard pairRun?.validate(id:run.id,callback:identity,active:appWorkspace.active,
                                     now:ProcessInfo.processInfo.systemUptime) == true else { return }
             if case .local = run.destination {
-                bubble.showRetryCue("2 of 2 · Waiting for " + run.name)
+                bubble.showRetryCue("2 of 2 · Waiting for " + run.name,told:.progress)
                 guard let window = await searchWindow(run,identity:identity) else {
                     if pairRun?.id == run.id { cancelPair("Check the window and repeat your search") }
                     return
@@ -159,7 +159,7 @@ import Carbon
                 return
             }
             guard let chrome = targets.1 else { return }
-            bubble.showRetryCue("2 of 2 · Checking Chrome")
+            bubble.showRetryCue("2 of 2 · Checking Chrome",told:.progress)
             let valid = await Task.detached(priority:.userInitiated) { chrome.valid() && app.valid() }.value
             guard valid, pairReady(run), voice.recording, voice.inputRunning,
                   case .browser(let browser) = pairRun?.consume(id:run.id,active:appWorkspace.active,
@@ -174,7 +174,7 @@ import Carbon
                     self?.finishPairReceipt(receipt,accepted:error == nil && result.map(chrome.matches) == true)
                 }
             }
-            bubble.showRetryCue("Request sent to Chrome")
+            bubble.showRetryCue("Request sent to Chrome",told:.progress)
             DispatchQueue.main.asyncAfter(deadline:.now()+8) { [weak self] in
                 self?.finishPairReceipt(receipt,accepted:false)
             }

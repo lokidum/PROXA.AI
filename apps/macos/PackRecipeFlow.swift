@@ -26,14 +26,12 @@ import Carbon
         return pack
     }
 
-    private static func outcome(_ result:AgentExecutor.Result) -> AgentOutcome {
-        switch result {
-        case .verified(let detail): return .verified(detail)
-        case .refused: return .refused
-        case .uncertain: return .uncertain
-        case .cancelled: return .cancelled
-        case .unverified(let note): return .unverified(note)
-        }
+    /// A timed-out card ends the run like a cancel, after saying so (never "Stopped").
+    private static func outcome(_ result:AgentExecutor.Result,app:App) -> AgentOutcome {
+        if result == .timedOut || result == .declined { app.bubble.showRetryCue(result.message,duration:.seconds(4)) }
+        // A late approval that found the screen changed, or a step that had to be answered sooner, says why.
+        if result == .refused, let why = ReRead.told(app.agentExecutor.refusal) { app.bubble.showRetryCue(why,duration:.seconds(4)) }
+        return result.outcome ?? .cancelled
     }
 
     /// The focus moves into a dialog when the page opens one, so a dialog step reads the focus again. The new one must
@@ -149,7 +147,7 @@ import Carbon
                 let result = await app.agentExecutor.perform(step,screen:screen,origin:origin,binding:binding,onset:onset,
                                                              app:app,authorised:live,
                                                              source:.recipe(until:until,web:owner,dialog:expectsDialog))
-                run.performed(outcome(result))
+                run.performed(outcome(result,app:app))
             }
         }
     }

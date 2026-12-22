@@ -122,7 +122,9 @@ import Cocoa
         guard model.continuous else { return }
         desktop.cancel()
         model.heard = ""
-        reportCaptureStatus("Drive ready")
+        // "Drive ready" is said at the end of this turn: on its own as before, or after a reason shown in the same
+        // turn, at low priority, so the reason is heard first (core/CueTurn.swift).
+        bubble.readyAtTurnEnd()
         if model.mode == .learn {
             island.phase = .idle
             listenAgain()
@@ -156,8 +158,8 @@ import Cocoa
         model.plan = ""
         let cue = incomplete && (addressed || !model.requireWake) ? "Unclear. Please repeat" : "Start with “Proxa”"
         reportCaptureStatus(cue)
-        // Keep the prompt visible while the next command is already being heard.
-        bubble.showRetryCue(cue)
+        // Keep the prompt visible while the next command is already being heard. Announced above already.
+        bubble.showRetryCue(cue,told:nil)
         present(.idle)
         rearmDrive()
     }

@@ -159,7 +159,9 @@ extension BrowserManual {
 
     init(speech: ReadAloud, show: @escaping (String, Bool) -> Void) {
         self.speech = speech
-        self.show = show
+        // Every line the reader shows is a caption of what is spoken, or a line the caller announces itself: shown
+        // only, never added to the turn's announcements (apps/macos/BubbleState.swift).
+        self.show = { line, announce in BubbleFeedback.asCaption { show(line, announce) } }
     }
 
     var active: Bool { session.state == .speaking || session.state == .paused }

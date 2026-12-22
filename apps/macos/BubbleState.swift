@@ -53,20 +53,127 @@ import Observation
         retryExpiry?.cancel()
         retryExpiry = nil
         retryCue = nil
+        // A cue already given to this turn is still announced: clearing the bubble never drops a failure.
     }
 
     /// Counts every cue shown, so a late line can tell whether a newer cue came first.
     private(set) var cuesShown = 0
 
-    func showRetryCue(_ text: String,duration:Duration = .seconds(2)) {
+    /// True while a caption is being shown: see `asCaption`.
+    @ObservationIgnored private static var captioning = false
+
+    /// Runs `body` with every cue it shows treated as a caption: shown, never announced by the turn. The page reader
+    /// uses it for the words it is reading aloud, and announces the few lines that need it itself.
+    static func asCaption(_ body:() -> Void) {
+        let outer = captioning
+        captioning = true
+        defer { captioning = outer }
+        body()
+    }
+
+    /// A caption of words being read aloud: shown in the bubble, never announced.
+    func showCaption(_ text: String,duration:Duration = .seconds(2)) {
+        showRetryCue(text,duration:duration,told:nil)
+    }
+
+    /// Shows a cue in the bubble for at least four seconds, or until the next command clears it, and announces it for
+    /// VoiceOver at the end of this turn (core/CueTurn.swift). `told` says what the cue is, from the call site: a
+    /// retry cue is a failure or refusal by default, `.status` also becomes the status line (the old `spokenCue`),
+    /// `.progress` is a passing line, and nil is a cue whose caller has already announced it.
+    func showRetryCue(_ text: String,duration:Duration = .seconds(2),told:CueTurn.Kind? = .failure) {
         cuesShown += 1
-        clearRetryCue()
+        // Replace what is shown, but append to the turn: a later cue never erases an earlier failure.
+        observedCue = false
+        retryExpiry?.cancel()
+        retryExpiry = nil
         retryCue = text
+        let visible = CueTurn.visible(duration)
         retryExpiry = Task { [weak self] in
-            do { try await Task.sleep(for: duration) } catch { return }
+            do { try await Task.sleep(for: visible) } catch { return }
             guard !Task.isCancelled else { return }
             self?.clearRetryCue()
         }
+        if let told, !Self.captioning {
+            turnCues.append(CueTurn.Cue(text:text,kind:told))
+            scheduleTurn()
+        }
+    }
+
+    // MARK: One turn's announcements
+
+    @ObservationIgnored private var turnCues: [CueTurn.Cue] = []
+    @ObservationIgnored private var turnReady = false
+    @ObservationIgnored private var turnStatus: String?
+    @ObservationIgnored private var turnScheduled = false
+
+    private var owner: App? { NSApp.delegate as? App }
+
+    /// "Drive ready" for this turn. Said at the end of the turn, after any reason shown in the same turn.
+    func readyAtTurnEnd() {
+        turnReady = true
+        scheduleTurn()
+    }
+
+    private func scheduleTurn() {
+        guard !turnScheduled else { return }
+        turnScheduled = true
+        // The status at the start of the turn: only a line set after this was announced in this turn.
+        turnStatus = owner?.model.status
+        // The main queue runs this after the code that asked, so every cue of the same turn is in.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.finishTurn() }
+        }
+    }
+
+    private func finishTurn() {
+        // Ready only while Drive is still on: a Stop in the same turn has said "Stopped" and that stands.
+        let cues = turnCues, before = turnStatus
+        let ready = turnReady && owner?.model.continuous == true
+        turnCues = []
+        turnReady = false
+        turnStatus = nil
+        turnScheduled = false
+        let status = owner?.model.status
+        let reported:String? = status != before ? status : nil
+        let plan = CueTurn.plan(ready:ready,cues:cues,reported:reported,speaking:ReadAloud.speaking)
+        for step in plan {
+            switch step {
+            case .status(let text):
+                // The status line and its high priority announcement, the same path as before.
+                if let owner { owner.reportCaptureStatus(text) } else { Self.announce(text,.high) }
+            case .announce(let text): Self.announce(text,.high)
+            case .quiet(let text): Self.announce(text,.low)
+            case .later(let text,let status): afterReading(text,status:status)
+            }
+        }
+    }
+
+    @ObservationIgnored private var waiting: [(text:String,status:Bool)] = []
+    @ObservationIgnored private var waiter: Task<Void,Never>?
+
+    /// A failure given while Proxa reads aloud: said as soon as the reading ends, so it is never lost and never
+    /// spoken over the reading.
+    private func afterReading(_ text: String,status:Bool) {
+        waiting.append((text,status))
+        guard waiter == nil else { return }
+        waiter = Task { @MainActor [weak self] in
+            while ReadAloud.speaking {
+                do { try await Task.sleep(for:.milliseconds(250)) } catch { return }
+            }
+            guard let self else { return }
+            let lines = self.waiting
+            self.waiting = []
+            self.waiter = nil
+            for line in lines {
+                if line.status, let owner = self.owner { owner.reportCaptureStatus(line.text) } else { Self.announce(line.text,.high) }
+            }
+        }
+    }
+
+    /// The accessibility announcement path. Never spoken through ReadAloud, so Drive never hears itself.
+    static func announce(_ text: String,_ priority: NSAccessibilityPriorityLevel) {
+        NSAccessibility.post(element:NSApp as Any,notification:.announcementRequested,
+                             userInfo:[.announcement:text,.priority:priority.rawValue])
     }
 
     func clearConfirmation() {

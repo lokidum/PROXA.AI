@@ -28,6 +28,10 @@ struct AXBudget: Equatable {
     /// One call inside that read. Long enough for a busy browser to answer, short enough that a hung one stops the
     /// read early instead of holding its whole budget on one node.
     static let windowPrivacyCallSeconds = 0.050
+    /// The one fresh screen reading after a review card was approved too late to act on the first reading
+    /// (core/ReRead.swift). The native reader is bounded at 650 ms and a window-only reading at 250 ms; a re-read that
+    /// takes longer than this is treated as changed, and nothing is done. To be timed on a real Mac.
+    static let rereadSeconds = 0.800
 
     /// The order to visit sibling containers near the top of a window: the one furthest right first, since an
     /// inspector sits at the right-hand side of the window in Keynote and Pages. Containers whose position could

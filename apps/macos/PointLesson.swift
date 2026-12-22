@@ -97,6 +97,10 @@ import SwiftUI
         }
     }
 
+    /// True while a lesson is finding, pointing at or offering a control. Read by plain Escape
+    /// (apps/macos/EscapeState.swift); Stop ends all of it through `cancel`.
+    var busy:Bool { active != nil || orienting || resolvingControl || cue != nil || dispatchID != nil }
+
     func cancel() {
         changes.stop()
         resolvingControl = false

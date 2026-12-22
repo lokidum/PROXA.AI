@@ -6,6 +6,9 @@ struct ShortcutState {
     private var talk: Talk = .idle
     private var stopping = false
 
+    /// True while the talk key is held down. Stop releases it.
+    var holding: Bool { talk == .held }
+
     mutating func interrupt() {
         if talk == .held { talk = .blockedUntilRelease }
     }

@@ -41,6 +41,9 @@ import Carbon
     static func goal(from addressed: String) -> String? { GuideGoal.goal(from: addressed) }
 
     /// End the lesson now and forget any parked one. Stop, sleep and leaving Drive come here.
+    /// True while a guided lesson runs, waits or is parked. Read by plain Escape (apps/macos/EscapeState.swift).
+    var busy: Bool { work != nil || lessonID != nil || parked != nil }
+
     func cancel() {
         work?.cancel()
         work = nil
@@ -331,6 +334,9 @@ import Carbon
         let outcome = await app.agentExecutor.perform(bound, screen: fresh, origin: ctx.origin, binding: ctx.binding,
                                                       onset: ctx.onset, app: app, authorised: live, source: source)
         if case .verified = outcome { return true }
+        // A card that timed out, was cancelled or was answered after the screen changed says so, once.
+        if outcome == .timedOut || outcome == .declined { app.bubble.showRetryCue(outcome.message, duration: .seconds(4)) }
+        if outcome == .refused, let why = ReRead.told(app.agentExecutor.refusal) { app.bubble.showRetryCue(why, duration: .seconds(4)) }
         return false
     }
 }

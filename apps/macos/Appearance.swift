@@ -63,6 +63,8 @@ struct AppearanceSettings: View {
     @AppStorage(ProxaFinish.key) private var finish = ProxaFinish.liquid
     @AppStorage(ProxaFinish.transparencyKey) private var transparency = ProxaFinish.defaultTransparency
     @AppStorage(ProxaFinish.fadeKey) private var fade = ProxaFinish.defaultFade
+    /// "Larger number badges" (core/NumberOverlay.swift). Stored on this Mac only. Reset appearance leaves it alone.
+    @AppStorage(NumberOverlay.BadgeSize.key) private var badgeSize = NumberOverlay.BadgeSize.standard
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -92,6 +94,11 @@ struct AppearanceSettings: View {
                 AppearanceSlider(title: "Transparency", value: $transparency, scale: .init(maximum: 100))
                 AppearanceSlider(title: "Idle fade", value: $fade, scale: .init(maximum: 65))
             }
+            Picker("Larger number badges", selection: $badgeSize) {
+                ForEach(NumberOverlay.BadgeSize.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).controlSize(.large).padding(.top, 8)
+            .accessibilityHint("Makes the numbers from “show numbers” bigger. Takes effect the next time numbers show.")
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .background(palette.surfaceRaised, in: .rect(cornerRadius: 16, style: .continuous))

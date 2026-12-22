@@ -23,14 +23,12 @@ import Carbon
         }
     }
 
-    private static func outcome(_ result:AgentExecutor.Result) -> AgentOutcome {
-        switch result {
-        case .verified(let detail): return .verified(detail)
-        case .refused: return .refused
-        case .uncertain: return .uncertain
-        case .cancelled: return .cancelled
-        case .unverified(let note): return .unverified(note)
-        }
+    /// A timed-out card ends the run like a cancel, after saying so (never "Stopped").
+    private static func outcome(_ result:AgentExecutor.Result,app:App) -> AgentOutcome {
+        if result == .timedOut || result == .declined { app.bubble.showRetryCue(result.message,duration:.seconds(4)) }
+        // A late approval that found the screen changed, or a step that had to be answered sooner, says why.
+        if result == .refused, let why = ReRead.told(app.agentExecutor.refusal) { app.bubble.showRetryCue(why,duration:.seconds(4)) }
+        return result.outcome ?? .cancelled
     }
 
     /// `valid` is the same check the plan loop is started with.
@@ -57,7 +55,15 @@ import Carbon
                 if let message, valid() { app.bubble.showRetryCue(message,duration:.seconds(4)) }
                 return
             case .review(let text):
-                replay.reviewed(await review.askRoutine(detail:text,deadline:min(until,.now + .seconds(30))))
+                // The card waits 30 seconds from when it shows (core/ReviewCardKeys.swift).
+                // Never longer than the routine has left, so an approval can still run (core/ReviewCardKeys.swift).
+                let answer = await review.askRoutine(detail:text,until:until)
+                if answer == .timedOut, valid() { app.bubble.showRetryCue(ReviewCardKeys.timedOut,duration:.seconds(4)) }
+                if answer == .declined, valid() { app.bubble.showRetryCue(ReviewCardKeys.cancelledLine,duration:.seconds(4)) }
+                if answer == .closed, valid(), let left = AgentReview.timeLeft(until), left < ReviewCardKeys.shortest {
+                    app.bubble.showRetryCue(ReRead.outOfTimeLine,duration:.seconds(4))
+                }
+                replay.reviewed(answer == .approved)
             case .perform(let index):
                 let stored = routine.steps[index]
                 guard let op = AgentStep.Op(rawValue:stored.op),
@@ -67,10 +73,10 @@ import Carbon
                 }
                 guard let step = RoutineMatch.step(stored,of:routine,in:screen),
                       let source = replay.source(until:until) else { replay.unbound(); continue }
-                app.bubble.showRetryCue("Routine step \(index + 1): " + RoutineReplay.line(stored),duration:.seconds(4))
+                app.bubble.showRetryCue("Routine step \(index + 1): " + RoutineReplay.line(stored),duration:.seconds(4),told:.progress)
                 let result = await app.agentExecutor.perform(step,screen:screen,origin:origin,binding:binding,onset:onset,
                                                              app:app,authorised:live,source:source)
-                replay.performed(outcome(result))
+                replay.performed(outcome(result,app:app))
             case .markReplayed:
                 // Counted only after a complete, verified replay of exactly this routine.
                 // Bookkeeping only, so it runs on the memory queue and never holds up the replay or a Stop.
@@ -118,7 +124,7 @@ private enum RoutineSave: Sendable { case taken, saved, failed }
         }
         // The Keychain and the file lock can take seconds, so the checks and the write run on the memory queue,
         // inside the task that Stop cancels. A Stop ends the task and shows nothing, but it does not drop the write the person asked for, and a Forget queued after it removes what it wrote.
-        bubble.showRetryCue("Working")
+        bubble.showRetryCue("Working",told:.progress)
         agentWork = Task { @MainActor [weak self] in
             defer { if !Task.isCancelled { self?.agentWork = nil } }
             // The name check and the write are one job, so nothing can be saved between them. Never replace a
@@ -130,7 +136,7 @@ private enum RoutineSave: Sendable { case taken, saved, failed }
             guard !Task.isCancelled, let self, let outcome else { return }
             switch outcome {
             case .taken: self.bubble.showRetryCue("You already have a routine with that name. Choose another")
-            case .saved: self.bubble.showRetryCue("Saved the routine " + routine.name)
+            case .saved: self.bubble.showRetryCue("Saved the routine " + routine.name,told:.progress)
             case .failed: self.bubble.showRetryCue("I couldn’t save that routine")
             }
         }
@@ -148,7 +154,7 @@ private enum RoutineSave: Sendable { case taken, saved, failed }
         }
         // Looking the routine up reads the Keychain and the file, so it waits on the memory queue inside the task
         // that Stop cancels. A Stop while it waits ends the task before anything is cleared or started.
-        bubble.showRetryCue("Working")
+        bubble.showRetryCue("Working",told:.progress)
         agentWork = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { if !Task.isCancelled { self.agentWork = nil } }

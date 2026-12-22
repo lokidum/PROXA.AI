@@ -155,7 +155,7 @@ private func checkDefaultHelp() {
     check(!everything.contains("\u{2013}") && !everything.contains("\u{2014}"), "no long dashes in the list")
     check(GuideGoal.goal(from: "guide me through Chrome") == "Chrome" && GuideGoal.goal(from: "guide me") == nil, "guide goal")
     check(DefaultCommand.notOpen("Mail") == "Mail is not open. Say “Proxa, open Mail”.", "not open wording")
-    check(DefaultCommand.guideSwitchOff.hasPrefix("Guided walkthroughs need the Guide loop switch in Settings, Experimental."), "guide switch wording")
+    check(DefaultCommand.guideSwitchOff.hasPrefix("Guided walkthroughs need the “Guide me through” switch in Settings, Experimental."), "guide switch wording uses the real switch title")
 }
 
 private func checkDefaultWindowOnly() {

@@ -21,13 +21,14 @@ import Carbon.HIToolbox
     /// A clock that keeps counting while the Mac sleeps. A step backwards is caught by the session itself.
     static func now() -> TimeInterval { Date().timeIntervalSinceReferenceDate }
 
-    /// The text size scale the badges are laid out for, from the system text size.
-    static var scale:CGFloat { max(1,NSFont.preferredFont(forTextStyle:.body).pointSize / 13) }
+    /// The size the badges are laid out for: the "Larger number badges" choice in Settings. macOS gives the app no
+    /// larger text size to read (the body font stays 13 points), so the person chooses 1x, 1.5x or 2x there.
+    static var scale:CGFloat { NumberOverlay.BadgeSize.stored(UserDefaults.standard.string(forKey:NumberOverlay.BadgeSize.key)).scale }
 
     /// Draws the first page of a fresh snapshot. Returns the session, or nil when there is nothing to number.
     @discardableResult
     func show(_ snapshot:ScreenSnapshot,origin:AppIdentity,announce:@escaping (String) -> Void) -> NumberOverlay.Session? {
-        end(.focus)
+        end(.focus,told:true)
         self.announce = announce
         let items = NumberOverlay.select(snapshot,occluders:Self.occluders(over:snapshot))
         let made = NumberOverlay.Session(snapshot:snapshot,items:items,scale:Self.scale,now:Self.now())
@@ -54,8 +55,18 @@ import Carbon.HIToolbox
         session?.touch(now:Self.now())
     }
 
-    /// Hides the badges and makes every number unusable at once.
-    func end(_ reason:NumberOverlay.Change) {
+    /// Hides the badges and makes every number unusable at once. `told` is true when the caller says its own line
+    /// about it. Otherwise, when badges were showing and the person did not choose a number, say hide or press Stop,
+    /// "Numbers hidden" is announced for VoiceOver (core/NumberOverlay.swift, `announcesEnd`).
+    func end(_ reason:NumberOverlay.Change,told:Bool = false) {
+        let showing = !panels.isEmpty
+        defer {
+            if NumberOverlay.announcesEnd(reason,showing:showing,told:told) {
+                NSAccessibility.post(element:NSApp as Any,notification:.announcementRequested,
+                                     userInfo:[.announcement:NumberOverlay.endedLine,
+                                               .priority:NSAccessibilityPriorityLevel.medium.rawValue])
+            }
+        }
         if var current = session { current.note(reason); session = nil }
         timer?.invalidate()
         timer = nil
@@ -109,7 +120,7 @@ import Carbon.HIToolbox
         var created:AXObserver?
         guard AXObserverCreate(pid,{ observer,element,name,_ in
             MainActor.assumeIsolated { NumberOverlayController.listeners[ObjectIdentifier(observer)]?(name,element) }
-        },&created) == .success, let created else { return end(.focus) }
+        },&created) == .success, let created else { return end(.focus,told:true) }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app,0.05)
         var added = 0
@@ -119,7 +130,7 @@ import Carbon.HIToolbox
             if AXObserverAddNotification(created,app,name as CFString,nil) == .success { added += 1 }
         }
         // An app that reports nothing cannot be trusted to say when it scrolled, so the numbers do not show.
-        guard added >= 3 else { return end(.focus) }
+        guard added >= 3 else { return end(.focus,told:true) }
         Self.listeners[ObjectIdentifier(created)] = { [weak self] name,element in
             guard let self else { return }
             if (name as String) == kAXValueChangedNotification {
@@ -199,7 +210,7 @@ import Carbon.HIToolbox
             }
             guard !local.isEmpty else { continue }
             let panel = NumberPanel(frame:screen.frame)
-            panel.contentView = NumberBadgeView(frame:CGRect(origin:.zero,size:screen.frame.size),marks:local)
+            panel.contentView = NumberBadgeView(frame:CGRect(origin:.zero,size:screen.frame.size),marks:local,scale:current.scale)
             panel.orderFrontRegardless()
             panels.append(panel)
         }
@@ -232,9 +243,12 @@ private final class NumberPanel: NSPanel {
 private final class NumberBadgeView: NSView {
     struct Mark { let number:Int; let rect:CGRect }
     private let marks:[Mark]
+    /// The session's badge size, so the number fits the badge it was laid out for.
+    private let scale:CGFloat
 
-    init(frame:CGRect,marks:[Mark]) {
+    init(frame:CGRect,marks:[Mark],scale:CGFloat) {
         self.marks = marks
+        self.scale = scale.isFinite ? min(2.5,max(1,scale)) : 1
         super.init(frame:frame)
         setAccessibilityElement(false)
     }
@@ -247,8 +261,7 @@ private final class NumberBadgeView: NSView {
         // Black on white is 21 to 1, far above the 7 to 1 aimed for, with or without Increase Contrast.
         // The badge is opaque, so Reduce Transparency changes nothing. Increase Contrast thickens the outline.
         let thick = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let scale = max(1,NSFont.preferredFont(forTextStyle:.body).pointSize / 13)
-        let font = NSFont.systemFont(ofSize:14 * scale,weight:.bold)
+        let font = NSFont.systemFont(ofSize:NumberOverlay.minimumFont * scale,weight:.bold)
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         let text:[NSAttributedString.Key:Any] = [.font:font,.foregroundColor:NSColor.white,.paragraphStyle:style]
@@ -280,7 +293,7 @@ private final class NumberBadgeView: NSView {
         }
         if case .hide = spoken {
             guard numberOverlay.live else { say(NumberOverlay.notShowing); return true }
-            numberOverlay.end(.focus)
+            numberOverlay.end(.focus,told:true)
             say(NumberOverlay.hidden)
             return true
         }
@@ -303,7 +316,7 @@ private final class NumberBadgeView: NSView {
         guard let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
               speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed else {
             if holdForAccessibility() { return true }
-            numberOverlay.end(.focus)
+            numberOverlay.end(.focus,told:true)
             say(spoken == .show ? "Focus a supported window and repeat" : NumberOverlay.notShowing)
             return true
         }
@@ -315,7 +328,7 @@ private final class NumberBadgeView: NSView {
         }
         if let why = NumberOverlay.refusal(bundle:origin.bundle,safari:SafariWeb.on) {
             // Said before any snapshot is read, so a protected app is never looked into to explain the refusal.
-            numberOverlay.end(.focus)
+            numberOverlay.end(.focus,told:true)
             say(NumberOverlay.sentence(why))
             return true
         }
@@ -334,7 +347,7 @@ private final class NumberBadgeView: NSView {
                 do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
             }
             guard valid(), let snapshot = await SnapshotReader.read(origin,binding:binding,onset:onset), valid() else {
-                self.numberOverlay.end(.focus)
+                self.numberOverlay.end(.focus,told:true)
                 if !Task.isCancelled { say(NumberOverlay.couldNotRead) }
                 return
             }
@@ -371,7 +384,7 @@ private final class NumberBadgeView: NSView {
             return
         }
         if let why = NumberOverlay.refusal(bundle:origin.bundle,safari:SafariWeb.on) {
-            numberOverlay.end(.focus)
+            numberOverlay.end(.focus,told:true)
             say(NumberOverlay.sentence(why))
             releaseScanChoice(hold)
             return
@@ -380,7 +393,7 @@ private final class NumberBadgeView: NSView {
               let binding = ScreenBinding(window:window,displays:ScreenBinding.currentDisplays(),
                                           pointer:pointerPoint,visible:model.pointerVisible),
               let onset = GuideOnset.capture(origin,deadline:.now.advanced(by:.milliseconds(16))) else {
-            numberOverlay.end(.focus)
+            numberOverlay.end(.focus,told:true)
             say(NumberOverlay.outOfDate)
             releaseScanChoice(hold)
             return
@@ -403,7 +416,7 @@ private final class NumberBadgeView: NSView {
                 self.releaseScanChoice(hold)
             }
             guard valid(), let snapshot = await SnapshotReader.read(origin,binding:binding,onset:onset), valid() else {
-                self.numberOverlay.end(.focus)
+                self.numberOverlay.end(.focus,told:true)
                 if !Task.isCancelled { say(NumberOverlay.couldNotRead) }
                 return
             }
@@ -442,7 +455,7 @@ private final class NumberBadgeView: NSView {
             numberOverlay.touch()
             say(NumberOverlay.noSuchNumber(asked,count:count))
         case .stale:
-            numberOverlay.end(.focus)
+            numberOverlay.end(.focus,told:true)
             say(NumberOverlay.outOfDate)
         case .press(let item):
             let web = item.source == .web
@@ -454,7 +467,7 @@ private final class NumberBadgeView: NSView {
             guard NumberOverlay.tier(item,bundle:origin.bundle) != .blocked,
                   fresh.elements.indices.contains(item.index),
                   let step = try? AgentStep.local(.press,[item.index],in:fresh) else {
-                numberOverlay.end(.focus)
+                numberOverlay.end(.focus,told:true)
                 say(NumberOverlay.outOfDate)
                 return
             }
@@ -463,7 +476,8 @@ private final class NumberBadgeView: NSView {
             let outcome = await agentExecutor.perform(step,screen:fresh,origin:origin,binding:binding,onset:onset,app:self,
                                                       authorised:valid,source:.numbered(number,clean:clean))
             guard valid(), outcome != .cancelled else { return }
-            say(outcome.message)
+            // A late approval that found the screen changed says so (core/ReRead.swift).
+            say(outcome == .refused ? (ReRead.told(agentExecutor.refusal) ?? outcome.message) : outcome.message)
         }
     }
 }
