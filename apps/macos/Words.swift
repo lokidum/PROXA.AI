@@ -16,6 +16,7 @@ struct ActivityItem: Identifiable {
         case taught = "Spelling updated", removed = "Spelling removed", cleared = "Vocabulary cleared"
         case copied = "Draft copied", inserted = "Text inserted in TextEdit", reverted = "TextEdit insertion undone"
         case stopped = "Stopped", opened = "App opened", read = "Draft read aloud"
+        case draftCleared = "Draft cleared"
     }
     let id = UUID()
     var date = Date()

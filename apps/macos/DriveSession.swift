@@ -109,7 +109,7 @@ import Cocoa
     func dismissDriveRequest() {
         guard model.continuous, island.phase == .approval, let request = island.request else { stop(); return }
         switch request.action {
-        case .launchPlan, .pointer:
+        case .launchPlan, .pointer, .clearDraft:
             ticket = UUID()
             resetIsland()
             report("Cancelled")
@@ -245,6 +245,8 @@ import Cocoa
         // Presence voice (off by default): only the wake phrase and Stop act while asleep.
         if presence.consumes(raw) { bubble.showRetryCue(presence.cue); waitForDrive(); return }
         if askForgetEverything(raw) { return }
+        // "Proxa, clear the draft": a reviewed action, never in a meeting. Needs the wake name, so room talk never asks.
+        if addressed != nil, askClearDraft(raw) { return }
         // A choice or address said while the email card is up, then a new email request. Off by default: with the
         // key off an email phrase gets a hint naming the switch, and everything else behaves as it always did.
         if model.mode == .selfDrive, emailFlow.active, emailFlow.handleSpeech(command) { waitForDrive(); return }

@@ -79,12 +79,14 @@ final class MemoryWork: @unchecked Sendable {
 
     /// Waits, for a short bounded time, until no job is queued or running. Used when quitting, so a deletion the
     /// person asked for is not cut off. The deletion also leaves a note on disk (`PendingRemoval`) in case the
-    /// wait runs out or Proxa is force quit.
-    func idle() async {
+    /// wait runs out or Proxa is force quit. Returns whether the queue is idle now: false means the wait ran out
+    /// with work still going, which an ordinary quit ignores and the updater's quit does not (`UpdateQuit`).
+    @discardableResult func idle() async -> Bool {
         var waited = 0
         while true {
             switch TerminationHold.decide(working: working, waitedMilliseconds: waited) {
-            case .quitNow, .giveUp: return
+            case .quitNow: return true
+            case .giveUp: return !working
             case .wait:
                 try? await Task.sleep(for: .milliseconds(50))
                 waited += 50

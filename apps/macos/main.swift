@@ -736,8 +736,8 @@ final class Strip: NSPanel {
             guard let self else { return false }
             return self.video.exporting || !self.video.draining.isEmpty
         }
-        // An export still draining means applicationShouldTerminate answered terminateLater, not cancel.
-        UpdateController.shared.quitPending = { [weak self] in !(self?.video.draining.isEmpty ?? true) }
+        // Memory work (a confirmed save, a removal, a Forget) holds an install until it ends. Yes or no only.
+        UpdateController.shared.memoryWorking = { MemoryWork.shared.working }
         // Drafts live in memory only, so an install's restart would lose them. Yes or no only, never the text.
         UpdateController.shared.draftToken = { [weak self] in self?.draftTokenForUpdate() ?? 0 }
         UpdateController.shared.unsaved = { [weak self] in

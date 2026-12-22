@@ -9,6 +9,13 @@ struct Draft {
     private enum Redo {
         case append(Part)
         case correction(String)
+        case clear
+    }
+
+    /// What a clear removed, so one Undo puts all of it back. Held in memory only, like the rest of the draft.
+    private struct Cleared {
+        let parts: [Part]
+        let corrections: [(index: Int, previous: String)]
     }
 
     private var parts = [Part]()
@@ -16,13 +23,15 @@ struct Draft {
     // Only the latest phrase can change. Retain at most 100 earlier spellings
     // in total, while every phrase remains independently removable.
     private var corrections: [(index: Int, previous: String)] = []
+    // The latest whole-draft clears, newest last. At most three, so memory stays bounded.
+    private var cleared: [Cleared] = []
 
     var text: String { parts.map { $0.separator + $0.phrase }.joined() }
     var latest: String? {
         guard let phrase = parts.last?.phrase, phrase != "\n" else { return nil }
         return phrase
     }
-    var canUndo: Bool { !parts.isEmpty }
+    var canUndo: Bool { !parts.isEmpty || !cleared.isEmpty }
     var canRedo: Bool { !removed.isEmpty }
 
     mutating func append(_ phrase: String) -> Bool {
@@ -52,6 +61,21 @@ struct Draft {
         parts[index].phrase = replacement
     }
 
+    /// Empties the whole draft in one step. One Undo restores all of it. False when there is nothing to clear.
+    mutating func clear() -> Bool {
+        guard !parts.isEmpty else { return false }
+        remember()
+        parts.removeAll()
+        corrections.removeAll()
+        removed.removeAll()
+        return true
+    }
+
+    private mutating func remember() {
+        if cleared.count == 3 { cleared.removeFirst() }
+        cleared.append(Cleared(parts: parts, corrections: corrections))
+    }
+
     mutating func undo() {
         if let revision = corrections.last, revision.index == parts.count - 1 {
             corrections.removeLast()
@@ -59,6 +83,10 @@ struct Draft {
             parts[revision.index].phrase = revision.previous
         } else if let part = parts.popLast() {
             removed.append(.append(part))
+        } else if let last = cleared.popLast() {
+            removed.append(.clear)
+            parts = last.parts
+            corrections = last.corrections
         }
     }
 
@@ -67,6 +95,11 @@ struct Draft {
         switch edit {
         case .append(let part): parts.append(part)
         case .correction(let phrase): correct(phrase)
+        case .clear:
+            guard !parts.isEmpty else { return }
+            remember()
+            parts.removeAll()
+            corrections.removeAll()
         }
     }
 }

@@ -668,6 +668,10 @@ enum UpdateSchedule {
         var draft = false
         /// A recovered transcript waiting for review in the command box.
         var recovered = false
+        /// Memory work is queued or running (`MemoryWork.working`): a confirmed meeting save, a late removal, a
+        /// Forget, the launch-time pending-removal job. It ends by itself within moments, and a restart must not
+        /// cut it off. Never overridden, and it never stops a check.
+        var memoryWork = false
         /// Any open meeting review, saved or not (edits made after Save are not tracked), or captions from a
         /// meeting that ended. Closing the review always clears it.
         var meetingReview = false
@@ -698,10 +702,12 @@ enum UpdateSchedule {
     /// and never while unsaved work is held, because the restart would lose it.
     static func installAllowed(_ c: Context) -> Bool { installBlock(c) == nil }
 
-    /// Why Install waits, or nil when nothing is in the way. Running work comes first, then unsaved work.
-    /// The draft comes last, so confirming its loss can never let anything else through.
+    /// Why Install waits, or nil when nothing is in the way. Running work comes first (the meeting, capture, agent
+    /// and export, then memory work), then unsaved work. The draft comes last, so confirming its loss can never
+    /// let anything else through.
     static func installBlock(_ c: Context) -> UpdateInstallBlock? {
         if busy(c) { return .activity }
+        if c.memoryWork { return .memoryWork }
         if c.meetingReview { return .meetingReview }
         if c.recovered { return .recovered }
         if c.draft && !c.draftLossConfirmed { return .draft }
@@ -743,14 +749,15 @@ struct UpdateDraftConsent: Equatable {
 /// What stops an install, in plain words for the update panel. Fixed text only: never a word of the draft,
 /// the transcript or the meeting.
 enum UpdateInstallBlock: String, Equatable, CaseIterable {
-    case activity, meetingReview, recovered, draft
+    case activity, memoryWork, meetingReview, recovered, draft
 
     var message: String {
         switch self {
         case .activity: "Proxa installs once the meeting, capture, agent task or video export has ended."
+        case .memoryWork: UpdateQuit.savingLine
         case .meetingReview: "Close the meeting review first, with Clear captions in Settings. Closing it with Stop also stops this update; you can check for it again afterwards."
         case .recovered: "Proxa will install this after you run or clear the transcript waiting for review."
-        case .draft: "Your draft still has text, which restarting would lose. Copy or insert it, then remove it with Undo, or with Cancel while editing. Or choose Install anyway."
+        case .draft: "Your draft still has text, which restarting would lose. Copy or insert it, then remove it with Undo, or with Cancel while editing. By voice, say \(DraftClear.phrase). Or choose Install anyway."
         }
     }
 
@@ -867,4 +874,28 @@ enum UpdateUnknownLaunches {
     static func next(_ count: Int, unknown: Bool) -> Int { unknown ? min(count + 1, 1000) : 0 }
 
     static func shouldShow(_ count: Int) -> Bool { count >= limit }
+}
+
+/// How the updater's own quit treats memory work (`MemoryWork`): a confirmed meeting save, a late removal, a Forget.
+/// An ordinary quit waits for it a short, bounded time (`TerminationHold`) and then goes, because a deletion also
+/// leaves a note on disk (`PendingRemoval`) that the next launch finishes. The updater's quit waits the same way,
+/// but a restart for an update must never be the thing that cuts off work that is still running: if the wait runs
+/// out with memory work still going, the update is put back and Proxa stays open to finish it.
+enum UpdateQuit {
+    enum Reply: Equatable { case quit, putBack }
+
+    /// The line while memory work is queued or running and Install waits. Fixed words, never a title or text.
+    static let savingLine = "Proxa is finishing a save. Press Install again once it is done."
+    /// The line after the wait ran out and the update was put back.
+    static let putBackLine = "A save was still running, so the update was put back and Proxa stayed open. Install now tries again once it has finished."
+
+    /// Whether `applicationShouldTerminate` must answer terminateLater: an export is still draining or memory work
+    /// is queued or running. The updater reads the same answer to know its quit was deferred, not cancelled.
+    static func deferred(draining: Bool, memoryWorking: Bool) -> Bool { draining || memoryWorking }
+
+    /// The reply once the bounded wait has ended. An ordinary quit always goes. The updater's own quit goes only
+    /// when memory work is idle; otherwise the update is put back instead of restarting.
+    static func reply(updateRelaunch: Bool, memoryWorking: Bool) -> Reply {
+        updateRelaunch && memoryWorking ? .putBack : .quit
+    }
 }

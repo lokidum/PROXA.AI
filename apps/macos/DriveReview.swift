@@ -62,7 +62,7 @@ struct DrivePreference:View {
     }
 
     func listenForApproval(_ request:Island.Request) {
-        guard case .launchPlan = request.action, model.continuous else { return }
+        guard request.spokenApproval, model.continuous else { return }
         closeApprovalVoice()
         guard let origin = appWorkspace.active, !NSWorkspace.shared.isVoiceOverEnabled else {
             model.approvalStatus = "Mic off. Choose a button."
@@ -82,8 +82,10 @@ struct DrivePreference:View {
     private func currentApproval(_ scope:ApprovalScope) -> Island.Request? {
         guard ticket == scope.ticket, model.continuous, !voice.active, !model.guided, !model.practice,
               island.phase == .approval, let request = island.request, request.id == scope.requestID,
-              case .launchPlan(let plan) = request.action, island.launchPlan == plan,
-              island.deadline == scope.deadline, plan.deadline == scope.deadline else { return nil }
+              request.spokenApproval, island.deadline == scope.deadline else { return nil }
+        if case .launchPlan(let plan) = request.action {
+            guard island.launchPlan == plan, plan.deadline == scope.deadline else { return nil }
+        }
         guard ProcessInfo.processInfo.systemUptime < scope.deadline else { expireRequest(); return nil }
         guard appWorkspace.active == scope.origin else { stop(); return nil }
         guard !NSWorkspace.shared.isVoiceOverEnabled else { closeApprovalVoice(); return nil }

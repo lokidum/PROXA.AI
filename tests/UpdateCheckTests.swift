@@ -263,9 +263,9 @@ private func checkUpdateDisk() {
 /// Unsaved work stops an install, never a check, and the panel says why in fixed words.
 private func checkUpdateInstallBlock() {
     let now = Date(timeIntervalSince1970: 2_000_000_000)
-    // Every combination of the four running activities, the three kinds of unsaved work and the confirmed
-    // loss of the draft: 256 rows, each against a plain reference.
-    for bits in 0..<256 {
+    // Every combination of the four running activities, memory work, the three kinds of unsaved work and the
+    // confirmed loss of the draft: 512 rows, each against a plain reference.
+    for bits in 0..<512 {
         var c = UpdateSchedule.Context(automatic: true, lastCheck: nil, now: now)
         c.meeting = bits & 1 != 0
         c.capture = bits & 2 != 0
@@ -275,10 +275,13 @@ private func checkUpdateInstallBlock() {
         c.recovered = bits & 32 != 0
         c.draft = bits & 64 != 0
         c.draftLossConfirmed = bits & 128 != 0
+        c.memoryWork = bits & 256 != 0
         let busy = bits & 15 != 0
         var expected: UpdateInstallBlock?
         if busy {
             expected = .activity
+        } else if c.memoryWork {
+            expected = .memoryWork
         } else if c.meetingReview {
             expected = .meetingReview
         } else if c.recovered {
@@ -289,14 +292,16 @@ private func checkUpdateInstallBlock() {
         let block = UpdateSchedule.installBlock(c)
         check(block == expected, "install block \(bits)")
         check(UpdateSchedule.installAllowed(c) == (expected == nil), "install allowed \(bits)")
-        let offered = !busy && !c.meetingReview && !c.recovered && c.draft
+        let offered = !busy && !c.memoryWork && !c.meetingReview && !c.recovered && c.draft
         check(UpdateSchedule.offersInstallAnyway(c) == offered, "install anyway offered \(bits)")
         // A confirmed loss of the draft changes nothing unless the draft was the only thing in the way.
         var plain = c
         plain.draftLossConfirmed = false
         let before = UpdateSchedule.installBlock(plain)
         if before != .draft { check(block == before, "confirmation clears only the draft \(bits)") }
-        if busy || c.meetingReview || c.recovered { check(!UpdateSchedule.installAllowed(c), "never overridden \(bits)") }
+        if busy || c.memoryWork || c.meetingReview || c.recovered { check(!UpdateSchedule.installAllowed(c), "never overridden \(bits)") }
+        // Memory work holds the install whatever else is confirmed, and never stops a check (below).
+        if c.memoryWork && !busy { check(block == .memoryWork, "memory work holds the install whatever is confirmed \(bits)") }
         // Unsaved work and the confirmation never stop a check.
         check(UpdateSchedule.manualAllowed(c) == !busy, "check unaffected \(bits)")
     }
@@ -311,8 +316,14 @@ private func checkUpdateInstallBlock() {
           && !review.contains("will install after"), "install block: meeting review words are true")
     checkUpdateDraftConsent()
     let draft = UpdateInstallBlock.draft.message
-    check(draft.contains("Undo") && draft.contains("Install anyway") && !draft.contains("save") && !draft.contains("clear"),
+    check(draft.contains("Undo") && draft.contains("Install anyway") && !draft.contains("save"),
           "install block: draft names controls that exist")
+    check(draft.contains("By voice, say Proxa, clear the draft.") && draft.contains(DraftClear.phrase),
+          "install block: the draft line names the spoken clear")
+    check(UpdateInstallBlock.memoryWork.message == UpdateQuit.savingLine && !UpdateInstallBlock.memoryWork.overridable,
+          "install block: memory work has its own fixed line and is never overridden")
+    check(UpdateQuit.savingLine.hasPrefix("Proxa is finishing a save."), "install block: memory work line")
+    checkUpdateQuit()
 }
 
 private func checkUpdateVersions() {
@@ -795,4 +806,46 @@ private func checkUpdateSupport() {
     r = signed
     r.expectedTeam = nil
     check(!r.supported, "no compiled team")
+}
+
+/// The updater's own quit and memory work: what a deferred quit is, and what the reply is once the bounded wait ends.
+private func checkUpdateQuit() {
+    for bits in 0..<4 {
+        let draining = bits & 1 != 0
+        let working = bits & 2 != 0
+        check(UpdateQuit.deferred(draining: draining, memoryWorking: working) == (draining || working),
+              "deferred quit \(bits)")
+    }
+    for bits in 0..<4 {
+        let update = bits & 1 != 0
+        let working = bits & 2 != 0
+        let reply = UpdateQuit.reply(updateRelaunch: update, memoryWorking: working)
+        let expected: UpdateQuit.Reply = update && working ? .putBack : .quit
+        check(reply == expected, "quit reply \(bits)")
+        // An ordinary quit is never held past its bounded wait, and an idle queue never stops an update.
+        if !update { check(reply == .quit, "an ordinary quit always goes \(bits)") }
+        if !working { check(reply == .quit, "idle memory work never stops a restart \(bits)") }
+    }
+    let lines = [UpdateQuit.putBackLine, UpdateQuit.savingLine]
+    for line in lines { check(!line.contains("\u{2013}") && !line.contains("\u{2014}"), "update quit line: no dashes") }
+    // The bounded wait is the ordinary quit's wait: the same decision, the same limit.
+    check(TerminationHold.decide(working: true, waitedMilliseconds: TerminationHold.limitMilliseconds) == .giveUp,
+          "the update quit uses the ordinary bounded wait")
+
+    // Source pins: the app's quit, the updater and the install block read these decisions and nothing else.
+    let session = (try? String(contentsOfFile: "apps/macos/VideoSession.swift", encoding: .utf8)) ?? ""
+    check(session.contains("UpdateQuit.deferred(draining: !jobs.isEmpty, memoryWorking: MemoryWork.shared.working)"),
+          "pin: the quit defers for memory work as well as exports")
+    check(session.contains("await MemoryWork.shared.idle()")
+          && session.contains("UpdateQuit.reply(updateRelaunch: update.updateQuit, memoryWorking: MemoryWork.shared.working)"),
+          "pin: the quit waits for memory work, then asks the pure decision")
+    check(session.contains("update.quitAnswered(proceed)"), "pin: a put back reply reaches the updater")
+    let controller = (try? String(contentsOfFile: "apps/macos/UpdateController.swift", encoding: .utf8)) ?? ""
+    check(controller.contains("c.memoryWork = memoryWorking()"), "pin: the install context reads memory work")
+    check(controller.contains("guard !quitDeferred else { return }"), "pin: a deferred quit is not mistaken for a cancelled one")
+    check(!controller.contains("quitPending"), "pin: the old export-only deferral test is gone")
+    let main = (try? String(contentsOfFile: "apps/macos/main.swift", encoding: .utf8)) ?? ""
+    check(main.contains("UpdateController.shared.memoryWorking = { MemoryWork.shared.working }"), "pin: the app wires memory work to the updater")
+    let work = (try? String(contentsOfFile: "apps/macos/MemoryWork.swift", encoding: .utf8)) ?? ""
+    check(work.contains("@discardableResult func idle() async -> Bool"), "pin: the wait reports whether the queue is idle")
 }

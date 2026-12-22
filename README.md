@@ -241,7 +241,7 @@ The microphone turns off after capture. Spoken Stop cannot interrupt playback or
 
 ## Try a draft
 
-Say **“Draft Hello Nunik”**, **“new line”** then **“Draft my next idea”**. Use **undo draft**, **redo draft**, **read draft** or **show draft**. Choose Copy and confirm to replace the local clipboard. Quit discards the draft and its history. The limit is 500 phrases or 10,000 UTF-16 units.
+Say **“Draft Hello Nunik”**, **“new line”** then **“Draft my next idea”**. Use **undo draft**, **redo draft**, **read draft** or **show draft**. In Drive, say **“Proxa, clear the draft”** to empty it in one step: a card says how many words will be removed, you say **“Proxa, confirm clear”** or press Clear, and Undo brings it all back. Choose Copy and confirm to replace the local clipboard; the copied text is marked concealed so clipboard history apps that honour that convention skip it. Quit discards the draft and its history. The limit is 500 phrases or 10,000 UTF-16 units.
 
 ## TextEdit
 

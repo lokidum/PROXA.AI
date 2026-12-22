@@ -33,7 +33,7 @@ enum Drive {
     }
 
     static func confirms(_ text:String,action:String) -> Bool {
-        guard ["Open","Search"].contains(action) else { return false }
+        guard ["Open","Search",DraftClear.confirm].contains(action) else { return false }
         let tokens = text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }
         // A second exact phrase avoids relying on brand-name recognition.
         // Only the scoped navigation listener can consume a confirmation.

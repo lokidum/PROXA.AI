@@ -56,7 +56,7 @@ Supplied by macOS. Not redistributed and not versioned by Proxa.
 | CoreImage | 1 |
 | CryptoKit | 5 |
 | Darwin | 10 |
-| Foundation | 208 |
+| Foundation | 211 |
 | FoundationModels | 7 |
 | ImageIO | 1 |
 | MetricKit | 1 |

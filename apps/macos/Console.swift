@@ -430,7 +430,7 @@ struct Console: View {
                     section("Chrome results", "Show results · Proxa, open result about coastal walks · Open result two · Hide results")
                     section("Wording choices", "Proxa, show wordings · Proxa, use wording one · Proxa, keep wording")
                     section("Self Drive notes", "Proxa, make a note meeting on Tuesday · Proxa, change Tuesday to Thursday · Proxa, undo draft · Proxa, restore draft · Proxa, replace last word with Friday · Proxa, replace last two words with bus stop · Proxa, replace last phrase with bus stop")
-                    section("Draft", "Read image · Draft Hello Nunik · new line · undo draft · redo draft · read draft · show draft · hide draft")
+                    section("Draft", "Read image · Draft Hello Nunik · new line · undo draft · redo draft · Proxa, clear the draft · read draft · show draft · hide draft")
                     section("Switch in order", "Switch to Preview then Finder. Use two to four running apps. Review each switch separately.")
                     section("Running apps", "Show running apps · choose Finder · review the switch. Say “scan running apps” and press Space to review the highlighted app.")
                     section("Navigation", "Scan panels · Space selects the highlighted row. Show numbers · choose two · hide numbers. For TextEdit, say “show window controls”, then start Talk again and say “choose the zoom button” or “choose minimise”. Say “scan window controls” to highlight each available control. Space opens review.")

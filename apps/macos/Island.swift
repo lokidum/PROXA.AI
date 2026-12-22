@@ -4,7 +4,7 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case welcome, permission, video, preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
-    enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t) }
+    enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t), clearDraft(DraftClear.Plan) }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -23,10 +23,13 @@ import AppKit
         var adaptiveReview: Bool {
             switch action {
             case .plan, .search, .image, .transfer: false
-            case .pointer, .launchPlan, .switchApp, .window, .word, .copy, .desktop: true
+            case .pointer, .launchPlan, .switchApp, .window, .word, .copy, .desktop, .clearDraft: true
             }
         }
         var isLaunch:Bool { if case .launchPlan = action { return true }; return false }
+        var isClearDraft:Bool { if case .clearDraft = action { return true }; return false }
+        /// Cards that listen for the spoken "Proxa, confirm ..." while Drive is on.
+        var spokenApproval:Bool { isLaunch || isClearDraft }
         var isWord:Bool { if case .word = action { return true }; return false }
     }
     var results: DriveResults?
@@ -336,6 +339,7 @@ import AppKit
         case .image(let review): island.deadline = review.deadline
         case .word: island.deadline = now + 60
         case .copy: island.deadline = now + 24
+        case .clearDraft: island.deadline = now + 30
         }
         guard island.deadline > now else { expireRequest(); return }
         let id = request.id
@@ -348,7 +352,7 @@ import AppKit
         report(request.title + " Waiting for you")
         present(.approval)
         panel.makeKeyAndOrderFront(nil)
-        if case .launchPlan = request.action, model.continuous { listenForApproval(request) }
+        if request.spokenApproval, model.continuous { listenForApproval(request) }
         // A single timer covers selection, preview and Back. Capture only IDs.
         guard !sameImage else { return }
         DispatchQueue.main.asyncAfter(deadline:.now() + (island.deadline - now)) { [weak self] in
@@ -358,11 +362,12 @@ import AppKit
         }
     }
     func expireRequest() {
-        if model.continuous, island.phase == .approval, island.request?.isLaunch == true {
+        if model.continuous, island.phase == .approval, island.request?.spokenApproval == true {
+            let clearing = island.request?.isClearDraft == true
             ticket = UUID()
             canvaFollowUp = nil
             resetIsland()
-            report("Approval expired. Nothing opened.")
+            report(clearing ? DraftClear.expiredLine : "Approval expired. Nothing opened.")
             finish("Expired · Drive on")
             return
         }
@@ -395,13 +400,18 @@ import AppKit
                 return
             }
             board.prepareForNewContents(with:.currentHostOnly)
-            if board.setString(text,forType:.string) { note(.copied); report("Copied to system clipboard"); finish("Draft copied",outcome:.verified) }
+            // The person asked for this text to be pasted, so it is not marked transient. It is marked concealed, so
+            // clipboard history apps that honour the convention do not keep dictated text.
+            let copied = board.setString(text,forType:.string)
+            if copied { _ = board.setString(ClipboardMarker.concealedValue,forType:NSPasteboard.PasteboardType(ClipboardMarker.concealed)) }
+            if copied { note(.copied); report("Copied to system clipboard"); finish("Draft copied",outcome:.verified) }
             else { report("Copy failed"); present(.idle,page:.inspector) }
         case let .window(snapshot,choice): queueWindow(snapshot,choice)
         case let .transfer(transfer,pid):
             guard validateTransfer(transfer) else { return }
             queue(.write(transfer.text),pid:pid,transfer:transfer)
         case let .desktop(command,pid): queue(command,pid:pid)
+        case let .clearDraft(plan): clearDraftConfirmed(plan)
         }
     }
     func queue(_ command:Command,pid:pid_t,transfer:DraftTransfer? = nil) {

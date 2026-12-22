@@ -414,7 +414,7 @@ private struct StopCross:Shape {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if request.isLaunch && model.continuous {
+            if request.spokenApproval && model.continuous {
                 VStack(spacing: 4) {
                     if model.approvalListening {
                         Label("Say “Confirm " + request.confirm.lowercased() + " now”", systemImage: "mic.fill")

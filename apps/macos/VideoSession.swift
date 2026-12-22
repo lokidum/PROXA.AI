@@ -428,14 +428,19 @@ import UniformTypeIdentifiers
         let jobs = video.draining
         // A deletion the person asked for is not cut off: the quit waits, for a short bounded time, until memory work
         // is idle. If it runs out, the note on disk (`PendingRemoval`) finishes the deletion at the next launch.
-        guard !jobs.isEmpty || MemoryWork.shared.working else { return .terminateNow }
+        // The updater's own quit waits the same way (`UpdateQuit`), and if memory work is still running when the wait
+        // ends it does not restart: the update is put back and Proxa stays open to finish the work.
+        let update = UpdateController.shared
+        guard UpdateQuit.deferred(draining: !jobs.isEmpty, memoryWorking: MemoryWork.shared.working) else { return .terminateNow }
+        update.quitDeferred = true
         Task { @MainActor in
             for job in jobs { await job.value }
             await MemoryWork.shared.idle()
-            let proceed = true
+            let reply = UpdateQuit.reply(updateRelaunch: update.updateQuit, memoryWorking: MemoryWork.shared.working)
+            let proceed = reply == .quit
             sender.reply(toApplicationShouldTerminate:proceed)
             // A deferred quit answered with cancel must undo a pending update swap.
-            UpdateController.shared.quitAnswered(proceed)
+            update.quitAnswered(proceed)
         }
         return .terminateLater
     }
