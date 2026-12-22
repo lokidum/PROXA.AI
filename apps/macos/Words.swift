@@ -122,27 +122,36 @@ struct ActivityItem: Identifiable {
         }
     }
 
-    /// Rebuilds the open dictionary from the store after an import: saved entries first, then the temporary ones.
-    private func reloadSavedSpellings() {
+    /// Rebuilds the open dictionary after an import: the saved entries read from the store, then the temporary ones.
+    private func reloadSavedSpellings(_ saved: [Vocabulary.Entry]?) {
         var rebuilt = Vocabulary()
-        for entry in spellings?.savedEntries() ?? [] { rebuilt.put(entry) }
+        for entry in saved ?? [] { rebuilt.put(entry) }
         for entry in model.vocabulary.entries where !entry.saved { rebuilt.put(entry) }
         model.vocabulary = rebuilt
     }
 
     /// "Export my spellings". The person picks the place. The file is plain text and is not encrypted.
+    /// Reading the store waits on the memory queue, so a Keychain prompt never freezes the panel.
     func exportSpellings() {
         guard !model.practice else { return }
-        guard let data = spellings?.exportData() else { model.wordNotice = "Saved spellings cannot be read right now. Nothing was exported."; return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Proxa spellings.json"
-        panel.allowedContentTypes = [UTType.json]
-        panel.message = "This file is plain text and is not encrypted. Save it somewhere private."
-        NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url else { model.wordNotice = "Export cancelled. Nothing was written."; return }
-        model.wordNotice = (try? MemoryStore.writeExport(data, to:url)) == nil
-            ? "The file could not be saved."
-            : "Exported. The file is plain text and is not encrypted."
+        guard let service = spellings else { model.wordNotice = "Saved spellings cannot be read right now. Nothing was exported."; return }
+        model.wordNotice = "Working. Reading your spellings."
+        MemoryWork.shared.run({ service.exportData() }) { [weak self] result in
+            guard let self else { return }
+            guard let data = result ?? nil else {
+                self.model.wordNotice = "Saved spellings cannot be read right now. Nothing was exported."
+                return
+            }
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "Proxa spellings.json"
+            panel.allowedContentTypes = [UTType.json]
+            panel.message = "This file is plain text and is not encrypted. Save it somewhere private."
+            NSApp.activate()
+            guard panel.runModal() == .OK, let url = panel.url else { self.model.wordNotice = "Export cancelled. Nothing was written."; return }
+            self.model.wordNotice = (try? MemoryStore.writeExport(data, to:url)) == nil
+                ? "The file could not be saved."
+                : "Exported. The file is plain text and is not encrypted."
+        }
     }
 
     /// "Import". The person picks a spellings file, such as one exported earlier. Clashing words take the
@@ -159,12 +168,22 @@ struct ActivityItem: Identifiable {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard let size = (try? url.resourceValues(forKeys:[.fileSizeKey]))?.fileSize, size <= SpellingFile.byteLimit,
               let data = try? Data(contentsOf:url) else { model.wordNotice = "The file could not be read. Nothing was imported."; return }
-        switch spellings.importData(data) {
-        case .refused(let words): model.wordNotice = words
-        case .imported(let report):
-            reloadSavedSpellings()
-            model.wordNotice = SpellingService.importWords(report)
-            note(.taught)
+        // The merge and the read back wait on the memory queue. Stop does not drop them. A Forget queued after them removes what they wrote.
+        model.wordNotice = "Working. Adding your spellings."
+        MemoryWork.shared.run(always: true, { () -> (SpellingService.ImportResult, [Vocabulary.Entry]?) in
+            let result = spellings.importData(data)
+            if case .imported = result { return (result, spellings.savedEntries()) }
+            return (result, nil)
+        }) { [weak self] outcome in
+            guard let self else { return }
+            guard let outcome else { self.model.wordNotice = "Nothing was imported."; return }
+            switch outcome.0 {
+            case .refused(let words): self.model.wordNotice = words
+            case .imported(let report):
+                self.reloadSavedSpellings(outcome.1)
+                self.model.wordNotice = SpellingService.importWords(report)
+                self.note(.taught)
+            }
         }
     }
 

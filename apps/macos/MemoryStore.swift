@@ -1,3 +1,4 @@
+import AppKit
 import CryptoKit
 import Darwin
 import Foundation
@@ -427,12 +428,17 @@ final class MemoryStore: @unchecked Sendable {
 
     /// Read, change, write. The change may throw to stop without writing. Refuses rather than overwrite a
     /// file it cannot read or one from a newer Proxa, and writes nothing at all when there is no key.
+    /// With `onlyIfPresent` nothing is created: if there is no meetings file when the lock is held, no file, folder
+    /// or key is made and the change is not run. That check is made under the lock, so a Forget everything that
+    /// ran just before cannot be undone by a removal, a rename or an expiry pass.
     @discardableResult
-    func updateMeetings(_ change: (inout MeetingArchive) throws -> Void) throws -> MeetingArchive {
+    func updateMeetings(onlyIfPresent: Bool = false, _ change: (inout MeetingArchive) throws -> Void) throws -> MeetingArchive {
         lock.lock(); defer { lock.unlock() }
+        if onlyIfPresent, !FileManager.default.fileExists(atPath: meetingsFile.path) { return .empty }
         guard folderProblem() == nil else { throw Failure.unavailable }
         // The same cross-process lock as the memory file, so two copies cannot interleave on either.
         return try withFileLock {
+            if onlyIfPresent, !FileManager.default.fileExists(atPath: meetingsFile.path) { return .empty }
             var archive: MeetingArchive
             switch readMeetings() {
             case .none: archive = .empty
@@ -502,6 +508,210 @@ final class MemoryStore: @unchecked Sendable {
             try withFileLock { try forgetLocked(keeping: kept) }
         } else {
             try forgetLocked(keeping: kept)
+        }
+    }
+
+    /// After a copy that was being written during a Forget everything has been removed, leaves nothing behind.
+    /// `LateForget` decides. With no other memory stored this is exactly `forgetAll`: the files and the key go
+    /// by the same path. With other memory stored (learned after the Forget) only the empty meetings file goes,
+    /// and the key stays because that memory needs it. Saved meetings that remain, or cannot be read, are left alone.
+    /// Throws when it could not finish; the caller then keeps a note to try again at the next launch.
+    func settleAfterLateForget() throws {
+        lock.lock(); defer { lock.unlock() }
+        let files = FileManager.default
+        guard folderProblem() == nil else { throw Failure.unavailable }
+        let settle = { () throws -> Void in
+            let present = files.fileExists(atPath: self.meetingsFile.path)
+            var empty: Bool?
+            if present {
+                switch self.readMeetings() {
+                case .archive(let found): empty = found.isEmpty
+                default: empty = nil
+                }
+            }
+            switch LateForget.decide(meetingsFileExists: present, meetingsEmpty: empty, memoryFileExists: files.fileExists(atPath: self.file.path)) {
+            case .nothing: return
+            case .removeMeetingsFile:
+                do { try files.removeItem(at: self.meetingsFile) } catch { throw Failure.io }
+            case .forgetAll:
+                try self.forgetLocked(keeping: [])
+            }
+        }
+        if files.fileExists(atPath: directory.path) { try withFileLock(settle) } else { try settle() }
+    }
+
+    // MARK: Pending removals
+
+    private var pendingFile: URL { directory.appendingPathComponent("pending-removal.json") }
+
+    /// A note that could not be read at launch. Nothing was deleted because of it and the file is kept.
+    private(set) var pendingUnreadable = false
+    /// What finished but could not be taken out of the note. Retried before the next pending step, so later saves in
+    /// this session are never treated as covered by a note that is still on disk.
+    private var uncleared: PendingRemoval?
+
+    /// True when a note of an unfinished deletion is on disk. Looks at the folder only: no Keychain.
+    var hasPendingRemoval: Bool {
+        var info = stat()
+        return lstat(pendingFile.path, &info) == 0
+    }
+
+    private enum PendingRead { case none, note(PendingRemoval), unreadable }
+
+    /// Reads the note with no links followed and a small size cap. Anything else is unreadable, never "delete all".
+    private func readPendingLocked() -> PendingRead {
+        let fd = open(pendingFile.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        if fd < 0 { return errno == ENOENT ? .none : .unreadable }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0,
+              info.st_size <= off_t(PendingRemoval.byteLimit) else { return .unreadable }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = Darwin.read(fd, &buffer, buffer.count)
+            if count < 0 { return .unreadable }
+            if count == 0 { break }
+            data.append(buffer, count: count)
+            if data.count > PendingRemoval.byteLimit { return .unreadable }
+        }
+        guard let note = PendingRemoval.decode(data) else { return .unreadable }
+        return .note(note)
+    }
+
+    private func writePendingLocked(_ note: PendingRemoval) throws {
+        if note.isEmpty { unlink(pendingFile.path); return }
+        guard let bytes = note.encoded else { throw Failure.invalid }
+        try write(bytes, to: pendingFile)
+    }
+
+    /// Takes what an earlier clear could not remove out of the note. Under the lock.
+    private func retryUnclearedLocked() {
+        guard let done = uncleared else { return }
+        switch readPendingLocked() {
+        case .none: uncleared = nil
+        case .unreadable: break
+        case .note(let note):
+            if (try? writePendingLocked(note.removing(completed: done))) != nil { uncleared = nil }
+        }
+    }
+
+    /// Writes the note of a deletion that is about to start, before it starts and before anyone is told it is done.
+    /// Ids and flags only, mode 0600. `add.requestedAt` is the time of the click. A note on disk that cannot be read
+    /// is left alone and the new deletion is refused.
+    func recordPending(_ add: PendingRemoval) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard folderProblem() == nil else { throw Failure.unavailable }
+        try withFileLock {
+            retryUnclearedLocked()
+            var stamped = add
+            if stamped.requestedAt == .distantPast { stamped.requestedAt = Date() }
+            switch readPendingLocked() {
+            case .none: try writePendingLocked(stamped)
+            case .note(let held): try writePendingLocked(held.merged(with: stamped))
+            case .unreadable: throw Failure.unreadable
+            }
+        }
+    }
+
+    /// The deletion in `done` finished (or was given up on). Takes it out of the note and removes the note when
+    /// nothing is left. A failure is retried, then remembered for this session and tried again before the next step.
+    func clearPending(_ done: PendingRemoval) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard hasPendingRemoval || uncleared != nil, folderProblem() == nil else { return }
+        var lastError: Error = Failure.io
+        for _ in 0..<3 {
+            do {
+                try withFileLock {
+                    switch readPendingLocked() {
+                    case .none: break
+                    case .unreadable: throw Failure.unreadable
+                    case .note(let note): try writePendingLocked(note.removing(completed: done))
+                    }
+                }
+                return
+            } catch { lastError = error; usleep(50_000) }
+        }
+        uncleared = uncleared.map { $0.merged(with: done) } ?? done
+        throw lastError
+    }
+
+    /// True when a finished step could not be taken out of the note in this session.
+    var pendingClearFailed: Bool { lock.lock(); defer { lock.unlock() }; return uncleared != nil }
+
+    func pendingRemoval() -> PendingRemoval {
+        lock.lock(); defer { lock.unlock() }
+        guard hasPendingRemoval, case .note(let note) = readPendingLocked() else { return PendingRemoval() }
+        return note
+    }
+
+    /// Forget everything with a note on disk first, so a quit or crash before it ends is finished at the next launch.
+    /// Returns true when the store was emptied. Nothing is created when there is no store folder. The note is kept
+    /// when the Forget fails: that retry is what the person wants.
+    func forgetAllRecorded(keepingSpellings keep: Bool, requestedAt: Date = Date()) -> Bool {
+        let note = PendingRemoval(forgetAll: true, keepSpellings: keep, requestedAt: requestedAt)
+        let noted = FileManager.default.fileExists(atPath: directory.path) && (try? recordPending(note)) != nil
+        guard (try? forgetAll(keepingSpellings: keep)) != nil else { return false }
+        if noted { try? clearPending(note) }
+        return true
+    }
+
+    enum Applied: Equatable { case nothing, done, retryLater, unreadable }
+
+    /// At launch, run as the first job on the memory queue: carries out what an earlier run did not finish, and
+    /// clears it. Does nothing, and never asks the Keychain, when there is no note. A note that cannot be read
+    /// changes nothing and is kept. A step that fails leaves its note for the next launch. Only meetings saved at or
+    /// before the request time are removed.
+    @discardableResult
+    func applyPending() -> Applied {
+        lock.lock()
+        retryUnclearedLocked()
+        lock.unlock()
+        guard hasPendingRemoval else { return .nothing }
+        let note: PendingRemoval
+        lock.lock()
+        let read = readPendingLocked()
+        lock.unlock()
+        switch read {
+        case .none: return .nothing
+        case .unreadable: pendingUnreadable = true; return .unreadable
+        case .note(let found): note = found
+        }
+        var finished = PendingRemoval(requestedAt: note.requestedAt)
+        var failed = false
+        for step in note.steps {
+            do {
+                switch step {
+                case .forgetAll(let keep, let before):
+                    try forgetBefore(before, keepingSpellings: keep)
+                    finished.forgetAll = true; finished.keepSpellings = keep
+                case .removeAllMeetings(let before):
+                    try updateMeetings(onlyIfPresent: true) { archive in archive.removeSaved(upTo: before) }
+                    finished.allMeetings = true
+                case .removeMeetings(let ids, let before):
+                    try updateMeetings(onlyIfPresent: true) { archive in archive.removeSaved(upTo: before, only: ids) }
+                    finished.ids = ids
+                case .tidy:
+                    try settleAfterLateForget()
+                    finished.tidy = true
+                }
+            } catch { failed = true; break }
+        }
+        try? clearPending(finished)
+        return failed || hasPendingRemoval ? .retryLater : .done
+    }
+
+    /// A Forget at launch. When every saved meeting is from before the request this is the full Forget. When one was
+    /// saved after the request, only what was saved before it goes, and the rest of the memory is cleared in place.
+    private func forgetBefore(_ cutoff: Date, keepingSpellings keep: Bool) throws {
+        let newer = hasSavedMeetings && loadMeetings().hasSaved(after: cutoff)
+        guard newer else { try forgetAll(keepingSpellings: keep); return }
+        try updateMeetings(onlyIfPresent: true) { archive in archive.removeSaved(upTo: cutoff) }
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        try update { snapshot in
+            let spellings = snapshot.vocabulary
+            snapshot = .empty
+            if keep { snapshot.vocabulary = spellings }
         }
     }
 
@@ -638,8 +848,16 @@ enum Memory {
     static let shared: MemoryStore? = {
         guard !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }),
               let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        return MemoryStore(directory: support.appendingPathComponent("co.nunik.proxa.local", isDirectory: true)
+        let store = MemoryStore(directory: support.appendingPathComponent("co.nunik.proxa.local", isDirectory: true)
             .appendingPathComponent("memory", isDirectory: true), keys: KeychainMemoryKey())
+        // A deletion the person asked for that an earlier run did not finish is finished first, as the first job on the
+        // memory queue (nothing here waits on the Keychain or the lock). Every other job is queued behind it.
+        if store.hasPendingRemoval {
+            MemoryWork.shared.run(always: true, { store.applyPending() }) { result in
+                if result == .unreadable { (NSApp.delegate as? MeetingAlertTarget)?.alertMeeting(MeetingSaveWording.pendingUnreadable) }
+            }
+        }
+        return store
     }()
 }
 

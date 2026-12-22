@@ -65,20 +65,41 @@ struct MeetingVault: Sendable {
 
     func rename(_ id: UUID, to title: String) -> Bool {
         var done = false
-        do { try memory.updateMeetings { done = $0.rename(id, to: title) } } catch { return false }
+        do { try memory.updateMeetings(onlyIfPresent: true) { done = $0.rename(id, to: title) } } catch { return false }
         return done
     }
 
     @discardableResult
     func remove(_ ids: [UUID]) -> Bool {
-        guard memory.hasSavedMeetings else { return true }
-        do { try memory.updateMeetings { archive in for id in ids { archive.remove(id) } }; return true } catch { return false }
+        // The check for a meetings file is made under the store's lock, so a Forget that just ran is never undone.
+        do { try memory.updateMeetings(onlyIfPresent: true) { archive in for id in ids { archive.remove(id) } }; return true } catch { return false }
+    }
+
+    /// Delete now and delete from the list: a note of the deletion is written first, so a quit or a crash before it
+    /// finishes is carried out at the next launch, and cleared when it is done. Ids only, no title or text. The note
+    /// carries the time of the click, so a meeting saved after it is never taken by it. When the removal fails and
+    /// `retry` is false the person is told nothing changed, so the note is cleared and the message stays true. With
+    /// `retry` (Delete now) the note stays, and the message says it will be tried again at the next launch.
+    func removeRecorded(_ ids: [UUID], requestedAt: Date = Date(), retry: Bool = false) -> Bool {
+        let note = PendingRemoval(ids: ids, requestedAt: requestedAt)
+        let noted = memory.hasSavedMeetings && (try? memory.recordPending(note)) != nil
+        let done = remove(ids)
+        if noted, done || !retry { try? memory.clearPending(note) }
+        return done
+    }
+
+    /// Delete all, with the same note first.
+    func removeAllRecorded(requestedAt: Date = Date()) -> Bool {
+        let note = PendingRemoval(allMeetings: true, requestedAt: requestedAt)
+        let noted = memory.hasSavedMeetings && (try? memory.recordPending(note)) != nil
+        let done = removeAll()
+        if noted { try? memory.clearPending(note) }
+        return done
     }
 
     /// Delete every saved meeting. The file stays, empty and encrypted, until Forget everything removes it.
     func removeAll() -> Bool {
-        guard memory.hasSavedMeetings else { return true }
-        do { try memory.updateMeetings { $0.removeAll() }; return true } catch { return false }
+        do { try memory.updateMeetings(onlyIfPresent: true) { $0.removeAll() }; return true } catch { return false }
     }
 
     /// The retention pass, with the clock guard. It does nothing, and never asks the Keychain, when no meeting
@@ -86,7 +107,7 @@ struct MeetingVault: Sendable {
     func purge(clock: ExpiryClock, keep: MeetingKeep) -> MeetingArchive.ExpiryReport? {
         guard memory.hasSavedMeetings else { return nil }
         var report = MeetingArchive.ExpiryReport()
-        do { try memory.updateMeetings { report = $0.applyExpiry(clock, keep: keep) } } catch { return nil }
+        do { try memory.updateMeetings(onlyIfPresent: true) { report = $0.applyExpiry(clock, keep: keep) } } catch { return nil }
         return report
     }
 
@@ -103,7 +124,7 @@ struct MeetingVault: Sendable {
         guard memory.hasSavedMeetings else { return 0 }
         var removed = 0
         do {
-            try memory.updateMeetings { archive in
+            try memory.updateMeetings(onlyIfPresent: true) { archive in
                 let ids = archive.expiredIDs(now: now, keep: keep)
                 for id in ids { archive.remove(id) }
                 removed = ids.count

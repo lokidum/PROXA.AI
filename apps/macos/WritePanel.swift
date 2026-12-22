@@ -182,7 +182,7 @@ import SwiftUI
                     Text(session.confirmingSave ? MeetingSaveWording.declineButton : "Save").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                 }
                 .buttonStyle(PanelActionStyle(.secondary))
-                .disabled(session.record == nil || session.saving)
+                .disabled(session.record == nil || session.busy)
                 .accessibilityHint(session.confirmingSave ? "Does not save. Nothing is written." : "Asks you to confirm before an encrypted copy is kept on this Mac.")
                 if session.confirmingSave {
                     Button { session.confirmSave(edits: owner.meetingEdits.edits(current: owner.model.writing)) } label: {
@@ -208,14 +208,17 @@ import SwiftUI
                         Text("Delete now").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(PanelActionStyle(.destructive))
-                    .accessibilityHint("Deletes the transcript, summary and any saved copy. This cannot be undone.")
+                    .disabled(session.busy)
+                    .accessibilityHint(session.busy ? "Not available while Proxa is saving or deleting. Wait a moment."
+                                       : "Deletes the transcript, summary and any saved copy. This cannot be undone.")
                 } else {
                     Button { session.confirmingDelete = true } label: {
                         Text("Delete").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(PanelActionStyle(.destructive))
-                    .disabled(session.record == nil)
-                    .accessibilityHint("Asks you to confirm before deleting the transcript, summary and any saved copy.")
+                    .disabled(session.record == nil || session.busy)
+                    .accessibilityHint(session.busy ? "Not available while Proxa is saving or deleting. Wait a moment."
+                                       : "Asks you to confirm before deleting the transcript, summary and any saved copy.")
                 }
             }.font(.system(size: 15, weight: .semibold))
         }

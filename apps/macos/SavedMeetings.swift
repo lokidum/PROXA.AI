@@ -20,6 +20,8 @@ extension Notification.Name {
     var renameText = ""
     var pendingDelete: MeetingDeletePlan?
     @ObservationIgnored private var archive = MeetingArchive()
+    /// Only the newest read is applied, so a slow first read cannot show a meeting that was deleted since.
+    @ObservationIgnored private var reads = LatestOnly()
     @ObservationIgnored var store: () -> MemoryStore? = { Memory.shared }
     @ObservationIgnored private var keep: MeetingKeep { MeetingKeep.stored(UserDefaults.standard.string(forKey: MeetingKeep.storageKey)) }
 
@@ -30,8 +32,11 @@ extension Notification.Name {
     func refresh() {
         guard let memory = store() else { status = "Saved meetings are off in this launch."; rows = []; return }
         loading = true
+        let token = reads.next()
         Task { [weak self] in
-            let result = await Task.detached(priority: .utility) { () -> (MeetingArchive, String) in
+            // On the memory queue, behind the launch step that finishes an unfinished deletion and any save or removal
+            // asked for earlier, so the list never shows a store from before them.
+            let found = await MemoryWork.shared.value(always: true) { () -> (MeetingArchive, String) in
                 guard memory.hasSavedMeetings else { return (MeetingArchive(), "") }
                 switch memory.meetingStatus {
                 case .available: return (memory.loadMeetings(), "")
@@ -39,10 +44,10 @@ extension Notification.Name {
                 case .unreadable: return (MeetingArchive(), "Saved meetings could not be read. Nothing was changed.")
                 case .unavailable: return (MeetingArchive(), "Saved meetings are locked because the encryption key is unavailable.")
                 }
-            }.value
-            guard let self else { return }
+            }
+            guard let self, self.reads.isLatest(token), let result = found else { return }
             self.archive = result.0
-            self.status = result.1
+            self.status = memory.pendingUnreadable ? MeetingSaveWording.pendingUnreadable : result.1
             self.loading = false
             self.applyQuery()
         }
@@ -64,6 +69,8 @@ extension Notification.Name {
     /// The list closed. Drop every decrypted transcript held for it, and any half-finished rename or delete.
     /// The next open reads the store again.
     func clear() {
+        reads.invalidate()
+        loading = false
         archive = MeetingArchive()
         rows = []
         renaming = nil
@@ -81,8 +88,8 @@ extension Notification.Name {
         let title = renameText
         renaming = nil
         Task { [weak self] in
-            let done = await Task.detached(priority: .utility) { MeetingVault(memory: memory).rename(id, to: title) }.value
-            self?.status = done ? "Renamed." : "Not renamed. Use 1 to 120 characters."
+            let done = await MemoryWork.shared.value(always: true) { MeetingVault(memory: memory).rename(id, to: title) }
+            self?.status = done == nil ? "" : (done == true ? "Renamed." : "Not renamed. Use 1 to 120 characters.")
             self?.refresh()
         }
     }
@@ -91,13 +98,26 @@ extension Notification.Name {
     func askDeleteAll() { pendingDelete = MeetingDeletion.plan(.all, in: archive) }
     func keepAll() { pendingDelete = nil }
 
-    func confirmDelete(then done: @escaping @MainActor ([UUID]) -> Void) {
+    /// `click` runs at once, at the click and before the removal is queued: a save still running writes a copy the
+    /// person has just asked to delete, and it is removed when it lands. `done` runs when the removal succeeded.
+    /// Delete all removes everything in the store under its lock, not only the ids the dialog listed.
+    func confirmDelete(click: @MainActor (_ all: Bool) -> Void, then done: @escaping @MainActor ([UUID], _ all: Bool) -> Void) {
         guard let plan = pendingDelete, let memory = store() else { return }
         pendingDelete = nil
-        Task { [weak self] in
-            let ok = await Task.detached(priority: .utility) { MeetingVault(memory: memory).remove(plan.ids) }.value
+        let ids = plan.ids
+        let all = plan.isAll
+        let requested = Date()
+        // The plan is read before it is cleared above, so the hook is told whether this is Delete all.
+        click(all)
+        status = "Working. Deleting from this Mac."
+        // On the memory queue, behind any save asked for earlier, and never dropped by a Forget or a Stop.
+        MemoryWork.shared.run(always: true, { () -> Bool in
+            let vault = MeetingVault(memory: memory)
+            return all ? vault.removeAllRecorded(requestedAt: requested) : vault.removeRecorded(ids, requestedAt: requested)
+        }) { [weak self] result in
+            let ok = result ?? false
             self?.status = ok ? "Deleted from this Mac." : "Could not delete. Nothing else was changed."
-            if ok { done(plan.ids) }
+            if ok { done(ids, all) }
             NotificationCenter.default.post(name: .proxaSavedMeetingsChanged, object: nil)
             self?.refresh()
         }
@@ -121,16 +141,6 @@ extension Notification.Name {
 }
 
 @MainActor extension App {
-    /// Remove saved copies after the person confirmed a delete. Runs off the main thread.
-    func removeSavedMeetings(_ ids: [UUID]) {
-        guard let memory = Memory.shared, memory.hasSavedMeetings else { return }
-        Task { [weak self] in
-            _ = await Task.detached(priority: .utility) { MeetingVault(memory: memory).remove(ids) }.value
-            NotificationCenter.default.post(name: .proxaSavedMeetingsChanged, object: nil)
-            self?.savedMeetings.refresh()
-        }
-    }
-
     /// The retention pass: at launch, and again when a day has passed. Does nothing, and never asks the Keychain,
     /// when no meeting was ever saved. Not run in a diagnostic launch. The archive applies the clock guard (see
     /// `MeetingArchive.applyExpiry`). A deferred removal leaves the check due, so the hourly timer runs the second
@@ -143,7 +153,7 @@ extension Notification.Name {
         guard force || MeetingKeep.checkDue(last: last, now: clock.wall) else { return }
         let keep = MeetingKeep.stored(defaults.string(forKey: MeetingKeep.storageKey))
         Task { [weak self] in
-            let report = await Task.detached(priority: .utility) { MeetingVault(memory: memory).purge(clock: clock, keep: keep) }.value
+            let report = await MemoryWork.shared.value(always: true) { MeetingVault(memory: memory).purge(clock: clock, keep: keep) } ?? nil
             if let report, !report.deferred { defaults.set(clock.wall, forKey: "proxa.meeting.lastExpiryCheck") }
             if let report, !report.removed.isEmpty || report.restamped > 0 { self?.savedMeetings.refresh() }
         }
@@ -176,6 +186,7 @@ extension Notification.Name {
 
     /// Open one saved meeting as the review: record, notes and email with the edits that were saved.
     func openSavedMeeting(_ id: UUID) {
+        armMeetingAlerts()
         guard let saved = savedMeetings.meeting(id), meetingRecords.load(saved) else {
             savedMeetings.say("That meeting could not be opened. Nothing was changed.")
             return
@@ -227,9 +238,13 @@ extension Notification.Name {
                     Button { list.keepAll() } label: { Text("Keep").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }
                         .buttonStyle(PanelActionStyle(.secondary)).keyboardShortcut(.defaultAction)
                     Button {
-                        list.confirmDelete { ids in
-                            if let open = owner.meetingRecords.savedID, ids.contains(open) { owner.meetingRecords.discard() }
-                        }
+                        owner.armMeetingAlerts()
+                        list.confirmDelete(click: { all in
+                            // Delete all also covers a save still running, which is removed when it lands.
+                            if all { owner.meetingRecords.deleteAllClicked() }
+                        }, then: { ids, all in
+                            if let open = owner.meetingRecords.savedID, ids.contains(open) { owner.meetingRecords.discard(deleted: true) }
+                        })
                     } label: { Text(plan.confirm).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }
                         .buttonStyle(PanelActionStyle(.destructive))
                 }.font(.system(size: 15, weight: .semibold))

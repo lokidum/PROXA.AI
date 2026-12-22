@@ -13,10 +13,14 @@ import Carbon
 
     /// After a plan loop finished as done. Shows the offer; saves nothing.
     static func offer(_ capture:RoutineCapture,binding:AgentFollowUp.Binding,loop:AgentLoop,app:App) {
-        guard enabled, let store, capture.shouldOffer(done:true,asked:false,book:store.book()),
-              let draft = capture.draft else { return }
-        loop.saveOffer.offer(draft,binding:binding)
-        app.bubble.showRetryCue(RoutineSaveHold.prompt,duration:.seconds(6))
+        guard enabled, let store, capture.draft != nil else { return }
+        // The routine book is read on the memory queue. The offer only shows a cue, so nothing is said about waiting.
+        Task { @MainActor in
+            guard let book = await MemoryWork.shared.value({ store.book() }), enabled,
+                  capture.shouldOffer(done:true,asked:false,book:book), let draft = capture.draft else { return }
+            loop.saveOffer.offer(draft,binding:binding)
+            app.bubble.showRetryCue(RoutineSaveHold.prompt,duration:.seconds(6))
+        }
     }
 
     private static func outcome(_ result:AgentExecutor.Result) -> AgentOutcome {
@@ -69,11 +73,15 @@ import Carbon
                 replay.performed(outcome(result))
             case .markReplayed:
                 // Counted only after a complete, verified replay of exactly this routine.
-                _ = try? store.markReplayed(routine)
+                // Bookkeeping only, so it runs on the memory queue and never holds up the replay or a Stop.
+                MemoryWork.shared.run { _ = try? store.markReplayed(routine) }
             }
         }
     }
 }
+
+/// What the one routine save job did.
+private enum RoutineSave: Sendable { case taken, saved, failed }
 
 @MainActor extension App {
     /// The final wake-addressed Drive fallback. With routines on, only the
@@ -104,13 +112,28 @@ import Carbon
             bubble.showRetryCue("Routines can’t be saved right now")
             return true
         }
-        // Never replace a routine the person already has.
-        guard store.book().find(routine.name) == nil else {
-            bubble.showRetryCue("You already have a routine with that name. Choose another")
+        guard agentWork == nil else {
+            bubble.showRetryCue("Wait for the task to finish, then save the routine")
             return true
         }
-        let saved = (try? store.save(routine)) ?? false
-        bubble.showRetryCue(saved ? "Saved the routine " + routine.name : "I couldn’t save that routine")
+        // The Keychain and the file lock can take seconds, so the checks and the write run on the memory queue,
+        // inside the task that Stop cancels. A Stop ends the task and shows nothing, but it does not drop the write the person asked for, and a Forget queued after it removes what it wrote.
+        bubble.showRetryCue("Working")
+        agentWork = Task { @MainActor [weak self] in
+            defer { if !Task.isCancelled { self?.agentWork = nil } }
+            // The name check and the write are one job, so nothing can be saved between them. Never replace a
+            // routine the person already has.
+            let outcome = await MemoryWork.shared.value(always: true) { () -> RoutineSave in
+                if store.book().find(routine.name) != nil { return .taken }
+                return ((try? store.save(routine)) ?? false) ? .saved : .failed
+            }
+            guard !Task.isCancelled, let self, let outcome else { return }
+            switch outcome {
+            case .taken: self.bubble.showRetryCue("You already have a routine with that name. Choose another")
+            case .saved: self.bubble.showRetryCue("Saved the routine " + routine.name)
+            case .failed: self.bubble.showRetryCue("I couldn’t save that routine")
+            }
+        }
         return true
     }
 
@@ -118,21 +141,34 @@ import Carbon
         guard AgentLoop.enabled, agentLoopAllowed, let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
               speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed,
               !DirectControl.isProtected(origin.bundle), !IsSecureEventInputEnabled() else { return false }
-        guard let store = RoutineFlow.store, let routine = store.book().find(name) else {
+        guard let store = RoutineFlow.store else {
             waitForDrive()
             bubble.showRetryCue("I don’t have a routine with that name")
             return true
         }
-        let needsReview = store.needsReview(routine.name)
-        pointLesson.cancel()
-        clearSearchOffer()
-        pendingDriveLaunch = nil
-        canvaFollowUp = nil
-        clearResults()
-        waitForDrive()
+        // Looking the routine up reads the Keychain and the file, so it waits on the memory queue inside the task
+        // that Stop cancels. A Stop while it waits ends the task before anything is cleared or started.
+        bubble.showRetryCue("Working")
         agentWork = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { if !Task.isCancelled { self.agentWork = nil } }
+            let looked = await MemoryWork.shared.value { () -> (Routine,Bool)? in
+                guard let routine = store.book().find(name) else { return nil }
+                return (routine,store.needsReview(routine.name))
+            }
+            let found:(Routine,Bool)? = looked ?? nil
+            guard !Task.isCancelled, self.agentLoopAllowed else { return }
+            guard let (routine,needsReview) = found else {
+                self.waitForDrive()
+                self.bubble.showRetryCue("I don’t have a routine with that name")
+                return
+            }
+            self.pointLesson.cancel()
+            self.clearSearchOffer()
+            self.pendingDriveLaunch = nil
+            self.canvaFollowUp = nil
+            self.clearResults()
+            self.waitForDrive()
             let valid:@MainActor () -> Bool = { [weak self] in
                 guard let self else { return false }
                 return !Task.isCancelled && self.agentLoopAllowed && self.voice.recording && self.voice.inputRunning

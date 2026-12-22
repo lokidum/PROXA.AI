@@ -268,6 +268,18 @@ struct MeetingArchive: Equatable, Codable, Sendable {
         return true
     }
 
+    /// Removes meetings saved at or before `cutoff`, only the listed ones when `only` is given. A meeting saved
+    /// after the cutoff is never touched. Returns how many went.
+    @discardableResult
+    mutating func removeSaved(upTo cutoff: Date, only ids: [UUID]? = nil) -> Int {
+        let before = meetings.count
+        meetings.removeAll { $0.saved <= cutoff && (ids?.contains($0.id) ?? true) }
+        return before - meetings.count
+    }
+
+    /// True when a meeting was saved after `cutoff`.
+    func hasSaved(after cutoff: Date) -> Bool { meetings.contains { $0.saved > cutoff } }
+
     /// Returns how many were removed.
     @discardableResult
     mutating func removeAll() -> Int {
@@ -422,6 +434,8 @@ struct MeetingDeletePlan: Equatable, Sendable {
     let ids: [UUID]
     let message: String
     let confirm: String
+    /// Delete all, rather than one meeting.
+    var isAll = false
 }
 
 enum MeetingDeletion {
@@ -437,7 +451,7 @@ enum MeetingDeletion {
             let count = archive.meetings.count
             let what = count == 1 ? "your only saved meeting" : "all \(count) saved meetings"
             return MeetingDeletePlan(ids: archive.meetings.map(\.id), message: "Delete " + what + " from this Mac? This cannot be undone.",
-                                     confirm: "Delete all saved meetings")
+                                     confirm: "Delete all saved meetings", isAll: true)
         }
     }
 
@@ -531,6 +545,14 @@ enum MeetingSaveWording {
     }
 
     static let confirmButton = "Save meeting"
+    /// Delete now could not remove the saved copy. The review stays open and nothing is said to be deleted.
+    static let deleteFailed = "Could not delete the saved copy yet. Proxa will try again the next time it starts."
+    static let pendingUnreadable = "A pending deletion could not be read, so nothing was deleted. Open Saved meetings to check what is kept."
+    static let forgetRetry = " Proxa will try again the next time it starts."
+    /// A save finished after the person chose Delete now or Forget everything, and its copy could not be removed.
+    static let lateCopyNotTidied = "The copy was removed. Proxa could not finish tidying its store; it will try again next launch."
+    static let notSavedStopped = "Not saved. Nothing was written."
+    static let lateCopyNotRemoved = "A saved copy of that meeting could not be removed. Open Saved meetings to delete it."
     static let declineButton = "Don't save"
 
     static func saved(keep: MeetingKeep) -> String {

@@ -15,7 +15,17 @@ import UniformTypeIdentifiers
     var confirmingDelete = false
     /// The short confirmation before a save. Click only: no spoken word reaches it.
     var confirmingSave = false
+    /// A save is writing for the review on screen, or Delete now is removing its saved copy. Delete and Save wait.
+    var busy: Bool { saving || removing }
     private(set) var saving = false
+    private(set) var removing = false
+    /// Changes whenever the review on screen is replaced or cleared.
+    var reviewID: Int { events.review }
+    /// What each click and each end of queued store work means for this review (`core/MeetingAppEvents.swift`).
+    @ObservationIgnored private var events = MeetingAppEvents()
+    private func sync() { saving = events.saving; removing = events.removing }
+    /// Tells the person something the review can no longer show, because it has closed. Set by the app.
+    @ObservationIgnored var onAlert: (String) -> Void = { _ in }
     /// The side whose name is being typed, and the text typed so far.
     var renamingChannel: MeetingChannel?
     var typedName = ""
@@ -117,15 +127,19 @@ import UniformTypeIdentifiers
     /// `edits` are the notes and email texts the person has edited. The write runs off the main thread.
     func confirmSave(edits: [SavedEdit]) {
         confirmingSave = false
-        guard !saving else { return }
+        guard !busy else { return }
         switch prepareSave(edits: edits) {
         case .refused(let refusal): notice = refusal.message
         case .ready(let meeting, let memory, let again):
-            saving = true
+            guard let token = events.saveClick() else { return }
+            sync()
             notice = "Saving…"
-            Task { [weak self] in
-                let refusal = await Task.detached(priority: .utility) { MeetingVault(memory: memory).save(meeting, again: again) }.value
-                self?.finishSave(meeting, refusal)
+            // On the memory queue, behind anything the person asked for earlier and ahead of anything asked for later.
+            // A Forget everything drops it if it has not started.
+            // Always: a save the person confirmed is never dropped by Stop. A Forget or Delete all still removes it, because
+            // the removal is queued behind it, and a late result is removed by the click-time mark.
+            MemoryWork.shared.run(always: true, { MeetingVault(memory: memory).save(meeting, again: again) }) { [weak self] result in
+                self?.finishSave(meeting, result, token: token)
             }
         }
     }
@@ -137,8 +151,10 @@ import UniformTypeIdentifiers
         switch prepareSave(edits: edits) {
         case .refused(let refusal): notice = refusal.message; return refusal
         case .ready(let meeting, let memory, let again):
+            guard let token = events.saveClick() else { return nil }
+            sync()
             let refusal = MeetingVault(memory: memory).save(meeting, again: again)
-            finishSave(meeting, refusal)
+            finishSave(meeting, .some(refusal), token: token)
             return refusal
         }
     }
@@ -153,8 +169,27 @@ import UniformTypeIdentifiers
         return .ready(meeting, memory, again: savedID != nil)
     }
 
-    private func finishSave(_ meeting: SavedMeeting, _ refusal: MeetingSaveRefusal?) {
-        saving = false
+    /// A queued save ended. `result` is nil when the save was dropped (a Stop or a Forget everything) or a Forget came
+    /// after it was queued, and then nothing is shown as saved.
+    private func finishSave(_ meeting: SavedMeeting, _ result: MeetingSaveRefusal??, token: MeetingSaveFlow.Token) {
+        let dropped = result == nil
+        let refusal: MeetingSaveRefusal? = result ?? nil
+        let end = events.saveEnded(token, wrote: !dropped && refusal == nil)
+        sync()
+        switch end {
+        case .removeCopy(let forget):
+            removeLateCopy(meeting.id, forget: forget)
+            return
+        case .keepUnlinked:
+            // The person moved on to something else after choosing Save. The copy is kept and the screen is not touched.
+            NotificationCenter.default.post(name: .proxaSavedMeetingsChanged, object: nil)
+            return
+        case .nothing:
+            return
+        case .review:
+            break
+        }
+        if dropped { notice = MeetingSaveWording.notSavedStopped; return }
         if let refusal {
             notice = refusal.message
             // The copy this review was tied to has gone. The next Save asks again and then saves a new copy.
@@ -166,6 +201,48 @@ import UniformTypeIdentifiers
         if origin?.id != meeting.id { origin = SavedMeetingOrigin(meeting) }
         notice = MeetingSaveWording.saved(keep: currentKeep)
         NotificationCenter.default.post(name: .proxaSavedMeetingsChanged, object: nil)
+    }
+
+    /// A save ended after the person had asked for the meeting to be deleted. Deletion wins: the copy it wrote is
+    /// removed on the memory queue. Never dropped by a Forget or a Stop, because the person asked for this copy to go.
+    /// After a Forget it also leaves no file or key behind when nothing else is stored. The person is told only what
+    /// is true: the copy could not be removed, or it was removed but the store could not be tidied yet.
+    private func removeLateCopy(_ id: UUID, forget: Bool) {
+        guard let memory = store() else { return }
+        MemoryWork.shared.run(always: true, { () -> LateRemoval in
+            guard MeetingVault(memory: memory).remove([id]) else { return .failed }
+            guard forget else { return .done }
+            do { try memory.settleAfterLateForget(); return .done }
+            catch {
+                // Tried again at the next launch.
+                try? memory.recordPending(PendingRemoval(tidy: true))
+                return .notTidied
+            }
+        }) { [weak self] result in
+            NotificationCenter.default.post(name: .proxaSavedMeetingsChanged, object: nil)
+            if let message = (result ?? .failed).message { self?.onAlert(message) }
+        }
+    }
+
+    /// Delete now, click. Nothing is removed yet.
+    func deleteNowClick(hasSavedCopy: Bool) -> MeetingAppEvents.DeleteNow {
+        let step = events.deleteNowClick(hasSavedCopy: hasSavedCopy)
+        sync()
+        if step == .removeCopy { notice = "Deleting the saved copy…" }
+        return step
+    }
+
+    /// Delete now, step two: remove the saved copy on the memory queue and keep the review open until it is gone.
+    /// A failure never claims deletion. The removal is never dropped by a Stop or a Forget.
+    func removeSavedCopy(_ id: UUID, memory: MemoryStore, done: @escaping @MainActor (MeetingAppEvents.DeleteNowEnd) -> Void) {
+        let review = events.review
+        let requested = Date()
+        MemoryWork.shared.run(always: true, { MeetingVault(memory: memory).removeRecorded([id], requestedAt: requested, retry: true) }) { [weak self] removed in
+            guard let self else { return }
+            let end = self.events.deleteNowEnded(removed: removed ?? false, review: review)
+            self.sync()
+            done(end)
+        }
     }
 
     /// Show one saved meeting as the review. Nothing is read from audio or the screen. The record is the one
@@ -229,7 +306,9 @@ import UniformTypeIdentifiers
 
     /// Clears the record, the in-memory fixed copy, the help text and the capture tags. A copy the person saved to the
     /// store stays there until they delete it (see `App.deleteMeetingRecord`). The caller closes the review.
-    func discard() {
+    func discard(deleted: Bool = false) {
+        events.discard(deleted: deleted)
+        sync()
         endListening()
         retention.delete()
         extraction = MeetingExtraction()
@@ -248,8 +327,32 @@ import UniformTypeIdentifiers
         origin = nil
     }
 
-    /// The saved copy is gone (Forget everything or a delete), so this review is no longer tied to it.
-    func discardSavedLink() { savedID = nil }
+    /// Forget everything was confirmed. A save still running writes a copy the person asked to forget, and it is
+    /// removed. The review is no longer tied to any saved copy and no longer says it is saving or saved.
+    func forgetClicked() {
+        events.forgetClick()
+        sync()
+        clearSavedLink()
+    }
+
+    /// Forget everything ended. Only the link is cleared: a save started after the click is an ordinary save.
+    func forgetEnded() {
+        events.forgetEnded()
+        savedID = nil
+    }
+
+    /// Delete all on the saved list was confirmed, before the removal is queued. A save still running writes a copy the
+    /// person asked to delete, and it is removed when it lands.
+    func deleteAllClicked() {
+        events.deleteAllClick()
+        sync()
+        clearSavedLink()
+    }
+
+    private func clearSavedLink() {
+        savedID = nil
+        notice = ""
+    }
 
     /// The spoken delete phrase. It only shows the same click-only confirmation the Delete button shows
     /// (Keep or Delete now). Nothing is deleted by speech. False when there is no record to delete.
@@ -303,14 +406,50 @@ import UniformTypeIdentifiers
     }
 }
 
+extension App: MeetingAlertTarget {}
+
 @MainActor extension App {
     /// What Delete now runs, from the button and from nowhere else: clear the record, its saved copy in the
-    /// encrypted store and the review. The spoken phrase never calls this.
+    /// encrypted store and the review. The spoken phrase never calls this. With a saved copy, the review stays open
+    /// until the copy is gone. If it cannot be removed the review stays, says so, and never claims deletion.
     func deleteMeetingRecord() {
+        armMeetingAlerts()
         let saved = meetingRecords.savedID
-        meetingRecords.discard()
-        stop()
-        if let saved { removeSavedMeetings([saved]) }
+        let memory = Memory.shared
+        let hasCopy = saved != nil && memory?.hasSavedMeetings == true
+        switch meetingRecords.deleteNowClick(hasSavedCopy: hasCopy) {
+        case .refused:
+            return
+        case .closeAtOnce:
+            meetingRecords.discard(deleted: true)
+            stop()
+        case .removeCopy:
+            guard let saved, let memory else { return }
+            meetingRecords.removeSavedCopy(saved, memory: memory) { [weak self] end in
+                guard let self else { return }
+                NotificationCenter.default.post(name: .proxaSavedMeetingsChanged, object: nil)
+                self.savedMeetings.refresh()
+                switch end {
+                case .close:
+                    self.meetingRecords.discard(deleted: true)
+                    self.stop()
+                case .nothing: break
+                case .failedOnReview: self.meetingRecords.notice = MeetingSaveWording.deleteFailed
+                case .failedAlert: self.alertMeeting(MeetingSaveWording.deleteFailed)
+                }
+            }
+        }
+    }
+
+    /// Lets a save that ends after the review has closed tell the person something it could not show on the review.
+    func armMeetingAlerts() {
+        meetingRecords.onAlert = { [weak self] text in self?.alertMeeting(text) }
+    }
+
+    /// A line for the person when the review that would have shown it has closed.
+    func alertMeeting(_ text: String) {
+        bubble.showRetryCue(text, duration: .seconds(6))
+        savedMeetings.say(text)
     }
 
     /// The record the person can see, or nil. Both the review page and its Record view must be showing.
@@ -360,6 +499,7 @@ import UniformTypeIdentifiers
     /// Build the record for the text under review and show it in the review panel.
     func showMeetingRecord() {
         guard island.page == .writing, model.meetingDraft, !model.practice, !model.guided else { return }
+        armMeetingAlerts()
         meetingRecords.prepare(source:model.writingSource)
         model.viewingMeetingSource = false
         model.viewingMeetingRecord = true

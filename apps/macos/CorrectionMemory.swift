@@ -27,7 +27,11 @@ struct MemoryCorrectionSink: CorrectionSink {
         let enabled = ExperimentalFlags.effective(CorrectionLearning.key)
         guard enabled, let record = CorrectionLearning.record(enabled: enabled, app: appWorkspace.active?.bundle,
                                                               heard: heard, spelling: spelling) else { return }
-        _ = CorrectionLearning.learn(record, into: sink ?? MemoryCorrectionSink.shared)
+        // A sink given by a check runs at once and touches no store. The real one runs on the memory queue, so a
+        // Keychain prompt or a second copy holding the file lock never freezes the panel or delays Stop.
+        if let sink { _ = CorrectionLearning.learn(record, into: sink); return }
+        // Always: Stop does not drop a correction. A Forget runs behind it in the queue and removes it.
+        MemoryWork.shared.run(always: true) { CorrectionLearning.learn(record, into: MemoryCorrectionSink.shared) }
     }
 
     /// A whole-phrase correction: only the one changed run of words is learned.
@@ -67,14 +71,44 @@ struct MemoryCorrectionSink: CorrectionSink {
     /// their boxes were ticked on the card. Nothing here is logged or noted, so the history is left empty.
     func forgetMemoryConfirmed() {
         let options = ForgetChoice.shared.options
+        let targets = ForgetEverything.targets(options)
+        // Everything queued before this click is dropped, so a correction learned a moment ago cannot land after it.
+        MemoryWork.shared.forgotten()
+        armMeetingAlerts()
+        meetingRecords.forgetClicked()
+        guard let store = Memory.shared else {
+            wordError("Memory is off in this launch.")
+            let service = targets.contains(.spellings) ? spellings : nil
+            MemoryWork.shared.run(always: true, { service?.forgetSaved() }) { [weak self] removed in
+                self?.finishForget(targets, memoryRemoved: false, spellingsRemoved: removed ?? nil)
+            }
+            return
+        }
+        // The Keychain and the file lock can take seconds. Show a plain line and do the work off the main thread.
+        model.wordNotice = ForgetEverything.workingNotice
+        reportCaptureStatus(model.wordNotice)
+        openWords()
+        let keep = !options.spellings
+        let service = targets.contains(.spellings) ? spellings : nil
+        // The memory file goes first, then the saved spellings, in that order, on the one queue. This job is never
+        // dropped: it is the Forget itself.
+        MemoryWork.shared.run(always: true, { () -> (memory: Bool, spellings: Bool?) in
+            let removed = store.forgetAllRecorded(keepingSpellings: keep)
+            return (removed, service?.forgetSaved())
+        }) { [weak self] outcome in
+            self?.finishForget(targets, memoryRemoved: outcome?.memory ?? false, spellingsRemoved: outcome?.spellings)
+        }
+    }
+
+    /// The rest of Forget everything, on the main actor once the memory file step has ended.
+    private func finishForget(_ targets: [ForgetEverything.Target], memoryRemoved: Bool, spellingsRemoved: Bool?) {
         var results: [(target: ForgetEverything.Target, removed: Bool)] = []
-        for target in ForgetEverything.targets(options) {
+        for target in targets {
             switch target {
             case .memoryFile:
-                guard let store = Memory.shared else { wordError("Memory is off in this launch."); results.append((target, false)); continue }
-                results.append((target, (try? store.forgetAll(keepingSpellings: !options.spellings)) != nil))
+                results.append((target, memoryRemoved))
             case .spellings:
-                results.append((target, forgetSavedSpellings()))
+                results.append((target, applyForgottenSpellings(spellingsRemoved)))
             case .history:
                 model.activity = []
                 historyStore?.clear()
@@ -87,16 +121,18 @@ struct MemoryCorrectionSink: CorrectionSink {
         island.phase = .idle
         NotificationCenter.default.post(name: .proxaMemoryForgotten, object: nil)
         savedMeetings.refresh()
-        meetingRecords.discardSavedLink()
+        // Only the link: a save started after the click is an ordinary save and stays.
+        meetingRecords.forgetEnded()
         openWords()
     }
 
-    /// Removes the saved spellings from this Mac (the encrypted store and any old plain file) and from the open
-    /// session, keeping any temporary ones. The memory file itself was already deleted just before this.
-    private func forgetSavedSpellings() -> Bool {
+    /// The saved spellings were removed from this Mac (the encrypted store and any old plain file) by the memory
+    /// queue. This clears them from the open session too, keeping any temporary ones. `removed` is nil when there
+    /// was no spelling service, which counts as not removed.
+    private func applyForgottenSpellings(_ removed: Bool?) -> Bool {
+        guard removed == true else { return false }
         var kept = Vocabulary()
         for entry in model.vocabulary.entries where !entry.saved { _ = kept.put(entry) }
-        guard let spellings, spellings.forgetSaved() else { return false }
         model.vocabulary = kept
         model.spellingNotice = ""
         return true

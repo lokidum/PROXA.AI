@@ -426,9 +426,12 @@ import UniformTypeIdentifiers
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         video.cancel()
         let jobs = video.draining
-        guard !jobs.isEmpty else { return .terminateNow }
+        // A deletion the person asked for is not cut off: the quit waits, for a short bounded time, until memory work
+        // is idle. If it runs out, the note on disk (`PendingRemoval`) finishes the deletion at the next launch.
+        guard !jobs.isEmpty || MemoryWork.shared.working else { return .terminateNow }
         Task { @MainActor in
             for job in jobs { await job.value }
+            await MemoryWork.shared.idle()
             let proceed = true
             sender.reply(toApplicationShouldTerminate:proceed)
             // A deferred quit answered with cancel must undo a pending update swap.

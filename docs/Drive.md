@@ -628,7 +628,7 @@ Confirm everyone agrees before starting captions. The Compact button alternates 
 
 The number next to each cue identifies its source sentence in the latest revision. The same number appears next to the quoted wording. References may change during transcription. Owners require an explicit phrase such as “Owner is Mia”. Unknown owners and dates need confirmation. The notes can miss nuance. Suggested replies are prompts for clarification and cannot verify facts.
 
-**Summary** and **Draft email** end capture and open a temporary editable preview. Switch formats before editing because switching rebuilds from the original words. **Add to draft** is a separate local action. Nothing is sent. During capture, use the Stop button or Option Escape to withdraw consent immediately and discard the session. Saying “Proxa stop” anywhere in a caption also discards it, including if someone quotes those words.
+**Summary** and **Draft email** end capture and open a temporary editable preview. Switch formats before editing because switching rebuilds from the original words. **Add to draft** is a separate local action. Nothing is sent. During capture, use the Stop button or Option Escape to withdraw consent immediately and discard the session. Saying “Proxa stop” into your own microphone also discards it, including if you quote those words. Captions of a call app never stop anything, whatever the other people say, because only the microphone can stop a meeting.
 
 ### Spoken lesson sections in 0.34.2
 

@@ -36,7 +36,7 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" apps
 build.nosync/point-tutor-check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/ScreenBinding.swift apps/macos/ScreenBindingMac.swift tools/PointerOcclusionCheck.swift -o build.nosync/occlusion-check
 build.nosync/occlusion-check
-swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/MemoryStore.swift apps/macos/MeetingVault.swift apps/macos/LoginItem.swift tools/MemoryStoreCheck.swift -o build.nosync/memory-check
+swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift apps/macos/MemoryStore.swift apps/macos/MemoryWork.swift apps/macos/MeetingVault.swift apps/macos/LoginItem.swift tools/MemoryStoreCheck.swift -o build.nosync/memory-check
 build.nosync/memory-check --check
 swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/proxa-modules" core/*.swift tools/InjectionCheck.swift -o build.nosync/injection-check
 build.nosync/injection-check

@@ -95,6 +95,8 @@ enum ForgetEverything {
     }
 
     static let title = "Forget everything Proxa remembers?"
+    /// Shown while the memory file is being removed off the main thread. Plain words, nothing is claimed yet.
+    static let workingNotice = "Working. Forgetting what Proxa remembers."
     static let confirm = "Forget"
     static let spellingsLabel = "Also delete my saved spellings"
     static let historyLabel = "Also delete the seven-day activity history"
@@ -151,6 +153,7 @@ enum ForgetEverything {
             if results.count == 1 { return "Everything in the memory file except your saved spellings, and every saved meeting, was forgotten. Your saved spellings were kept." }
             return "Forgot " + list(results.map(\.target)) + "." + kept
         }
-        return "Some could not be removed: " + list(failed) + "."
+        let retry = failed.contains(.memoryFile) ? MeetingSaveWording.forgetRetry : ""
+        return "Some could not be removed: " + list(failed) + "." + retry
     }
 }

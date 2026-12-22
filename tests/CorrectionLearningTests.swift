@@ -149,7 +149,7 @@ private func checkForgetOptions() {
     let partial: [(target: ForgetEverything.Target, removed: Bool)] = [(.memoryFile, true), (.spellings, false), (.history, true)]
     check(ForgetEverything.notice(partial) == "Some could not be removed: saved spellings.", "a failure is named")
     let none: [(target: ForgetEverything.Target, removed: Bool)] = [(.memoryFile, false), (.history, false)]
-    check(ForgetEverything.notice(none) == "Some could not be removed: the memory file (with saved meetings) and the activity history.", "two failures are named")
+    check(ForgetEverything.notice(none) == "Some could not be removed: the memory file (with saved meetings) and the activity history." + MeetingSaveWording.forgetRetry, "two failures are named")
     // Forgetting is still only proposed by the exact spoken phrase, and meeting audio still cannot ask.
     check(!ForgetEverything.shouldAsk("Proxa, forget everything", enabled: true, source: .meeting, meetingLive: false), "meeting audio still cannot ask")
 }

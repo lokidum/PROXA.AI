@@ -1231,6 +1231,7 @@ final class Strip: NSPanel {
         if message == "Stopped" { dismissMissionForStop() }
         // Invalidate queued work and release a held drag before any UI or history work.
         revokeWork()
+        MemoryWork.shared.cancelPending()
         meetingRecords.endListening()
         wakeListener.stopPressed()
         // Kept private-window verdicts for page stamps go with Stop.

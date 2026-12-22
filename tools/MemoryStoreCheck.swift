@@ -72,6 +72,7 @@ struct FakeLogin: LoginItemService {
         cleanWrites(root)
         vault(root)
         twoCopies(root)
+        lateForget(root)
         login()
         print("\(checks) memory and login item checks passed")
     }
@@ -636,6 +637,148 @@ struct FakeLogin: LoginItemService {
     }
 
     /// Two copies of the app over one data folder, with the real file lock.
+    /// A save that lands during Forget everything is removed, and then nothing is left behind. Fake keys only.
+    static func lateForget(_ root: URL) {
+        func make(_ name: String) -> (MemoryStore, FakeKeys, URL) {
+            let folder = root.appendingPathComponent(name, isDirectory: true)
+            let keys = FakeKeys()
+            return (MemoryStore(directory: folder, keys: keys), keys, folder)
+        }
+        guard let one = sampleMeeting("Late") else { check(false, "sample"); return }
+        // Nothing else stored: the file and the key both go, by the Forget path.
+        var (store, keys, folder) = make("late-alone")
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "late save") }
+        check(MeetingVault(memory: store).remove([one.id]) && store.hasSavedMeetings, "the removal leaves an empty file, as Delete now does")
+        check(settles(store), "settling after a late Forget succeeds")
+        check(!store.hasSavedMeetings && keys.stored == nil && keys.next == nil, "no meetings file and no key remain")
+        check(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(MemoryStore.filename).path), "no memory file either")
+        // Other memory stored: only the empty meetings file goes, and the key stays for that memory.
+        (store, keys, folder) = make("late-with-memory")
+        do { try store.update { $0.vocabulary = [] ; _ = $0.saveSnippet(name: "sig", text: "Regards") } } catch { check(false, "memory write") }
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "late save two") }
+        _ = MeetingVault(memory: store).remove([one.id])
+        check(settles(store) && !store.hasSavedMeetings, "the empty meetings file is removed")
+        check(keys.stored != nil && store.load().snippets.count == 1, "the key and the other memory stay")
+        // Meetings still saved: nothing is touched.
+        (store, keys, folder) = make("late-still-saved")
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "late save three") }
+        check(settles(store) && store.hasSavedMeetings && keys.stored != nil, "saved meetings that remain are left alone, and that is not a failure")
+        // Nothing at all on disk: a leftover key is still removed, and it is safe to call twice.
+        (store, keys, folder) = make("late-nothing")
+        check(settles(store) && settles(store), "settling an empty store is safe")
+        // A removal that races a Forget creates nothing: no file, no folder, no key.
+        (store, keys, folder) = make("late-race")
+        let vault = MeetingVault(memory: store)
+        check(vault.remove([one.id]) && vault.removeAll() && vault.rename(one.id, to: "x") == false && vault.purge(clock: ExpiryClock.current(), keep: .days30) == nil,
+              "removing, renaming and expiring with no saved meetings succeed or refuse quietly")
+        check(!FileManager.default.fileExists(atPath: folder.path) && keys.stored == nil, "and they create no file, folder or key")
+        pending(root)
+    }
+
+    static func settles(_ store: MemoryStore) -> Bool { (try? store.settleAfterLateForget()) != nil }
+
+    /// A deletion the person asked for that did not finish before a quit or a crash is finished at the next launch.
+    /// Ids and flags only, mode 0600. Fake keys and a temporary folder only.
+    static func pending(_ root: URL) {
+        func make(_ name: String) -> (MemoryStore, FakeKeys, URL) {
+            let folder = root.appendingPathComponent(name, isDirectory: true)
+            let keys = FakeKeys()
+            return (MemoryStore(directory: folder, keys: keys), keys, folder)
+        }
+        let one = sampleMeeting("Pending one")!
+        let two = sampleMeeting("Pending two")!
+        var (store, keys, folder) = make("pending-ids")
+        do { try store.updateMeetings { _ = $0.add(one); _ = $0.add(two) } } catch { check(false, "pending setup") }
+        check(!store.hasPendingRemoval && store.applyPending() == .nothing, "no note: nothing to apply and no key asked")
+        do { try store.recordPending(PendingRemoval(ids: [one.id], requestedAt: Date(timeIntervalSince1970: 1_900_000_000))) } catch { check(false, "record pending") }
+        let notePath = folder.appendingPathComponent("pending-removal.json").path
+        var info = stat()
+        check(store.hasPendingRemoval && stat(notePath, &info) == 0 && info.st_mode & 0o777 == 0o600, "the note is private (0600)")
+        let text = (try? String(contentsOfFile: notePath, encoding: .utf8)) ?? ""
+        check(text.contains(one.id.uuidString) && !text.contains("Pending") && !text.contains("title"), "the note holds the id and no title or text")
+        // A new launch: the store object is new, the folder is the same.
+        store = MemoryStore(directory: folder, keys: keys)
+        check(store.applyPending() == .done && !store.hasPendingRemoval, "the next launch finishes the removal and clears the note")
+        check(store.loadMeetings().meeting(one.id) == nil && store.loadMeetings().meeting(two.id) != nil, "only the asked copy went")
+
+        // Delete all noted, then done: the note is cleared without a launch.
+        let vault = MeetingVault(memory: store)
+        check(vault.removeAllRecorded() && !store.hasPendingRemoval && store.loadMeetings().isEmpty, "a finished Delete all leaves no note")
+
+        // Forget noted and not finished: the next launch removes everything, key included.
+        (store, keys, folder) = make("pending-forget")
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "pending forget setup") }
+        do { try store.recordPending(PendingRemoval(forgetAll: true, keepSpellings: false, requestedAt: Date(timeIntervalSince1970: 1_900_000_000))) } catch { check(false, "record forget") }
+        store = MemoryStore(directory: folder, keys: keys)
+        check(store.applyPending() == .done && !store.hasSavedMeetings && keys.stored == nil, "a noted Forget is finished at launch: no meetings file and no key")
+        check(!store.hasPendingRemoval, "and the note is gone")
+
+        // A finished Forget leaves no note, and no store folder means nothing is created.
+        (store, keys, folder) = make("pending-none")
+        check(store.forgetAllRecorded(keepingSpellings: false) && !FileManager.default.fileExists(atPath: folder.path), "Forget with no store creates nothing")
+
+        // A late removal that could not tidy is tried again at launch.
+        (store, keys, folder) = make("pending-tidy")
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "tidy setup") }
+        check(MeetingVault(memory: store).remove([one.id]), "tidy: the copy is removed")
+        do { try store.recordPending(PendingRemoval(tidy: true)) } catch { check(false, "record tidy") }
+        store = MemoryStore(directory: folder, keys: keys)
+        check(store.applyPending() == .done && !store.hasSavedMeetings && !store.hasPendingRemoval, "the tidy step runs at launch")
+
+        // A note nobody can read changes nothing, is kept, and is reported once. It never means Delete all.
+        (store, keys, folder) = make("pending-bad")
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "bad setup") }
+        let notePath2 = folder.appendingPathComponent("pending-removal.json")
+        try? Data("garbage".utf8).write(to: notePath2)
+        check(store.applyPending() == .unreadable && store.pendingUnreadable, "a damaged note is reported unreadable")
+        check(store.loadMeetings().meeting(one.id) != nil && store.hasPendingRemoval, "nothing was deleted and the file is kept")
+        do { try store.recordPending(PendingRemoval(allMeetings: true)); check(false, "recorded over a damaged note") }
+        catch { check(error as? MemoryStore.Failure == .unreadable, "a new deletion is refused while the note is damaged") }
+        // A link in place of the note is refused, and never followed.
+        (store, keys, folder) = make("pending-link")
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "link setup") }
+        let target = root.appendingPathComponent("pending-target.json")
+        try? (PendingRemoval(allMeetings: true, requestedAt: Date(timeIntervalSince1970: 1_900_000_000)).encoded ?? Data()).write(to: target)
+        symlink(target.path, folder.appendingPathComponent("pending-removal.json").path)
+        check(store.applyPending() == .unreadable && store.loadMeetings().meeting(one.id) != nil, "a linked note is refused and not followed")
+        // Too large.
+        (store, keys, folder) = make("pending-big")
+        do { try store.updateMeetings { _ = $0.add(one) } } catch { check(false, "big setup") }
+        try? Data(count: PendingRemoval.byteLimit + 10).write(to: folder.appendingPathComponent("pending-removal.json"))
+        check(store.applyPending() == .unreadable && store.loadMeetings().meeting(one.id) != nil, "an oversized note is refused")
+
+        // The cut-off: a meeting saved after the request is never taken by an older note.
+        (store, keys, folder) = make("pending-cutoff")
+        var older = sampleMeeting("Older")!
+        var newer = sampleMeeting("Newer")!
+        let request = Date()
+        older.saved = request.addingTimeInterval(-60)
+        newer.saved = request.addingTimeInterval(60)
+        do { try store.updateMeetings { _ = $0.add(older); _ = $0.add(newer) } } catch { check(false, "cutoff setup") }
+        do { try store.recordPending(PendingRemoval(allMeetings: true, requestedAt: request)) } catch { check(false, "record cutoff") }
+        store = MemoryStore(directory: folder, keys: keys)
+        check(store.applyPending() == .done, "the cut-off note is applied")
+        check(store.loadMeetings().meeting(older.id) == nil && store.loadMeetings().meeting(newer.id) != nil, "only meetings saved before the request were removed")
+        // Delete now: the same id saved after the request is kept.
+        do { try store.updateMeetings { _ = $0.add(older) } } catch { check(false, "cutoff ids") }
+        do { try store.recordPending(PendingRemoval(ids: [older.id, newer.id], requestedAt: request)) } catch { check(false, "record ids") }
+        check(store.applyPending() == .done && store.loadMeetings().meeting(older.id) == nil && store.loadMeetings().meeting(newer.id) != nil, "ids saved after the request survive an older note")
+        // Forget with a newer meeting: the older ones and the other memory go, the newer meeting and its key stay.
+        (store, keys, folder) = make("pending-forget-newer")
+        do { try store.updateMeetings { _ = $0.add(older); _ = $0.add(newer) }; _ = try store.update { _ = $0.saveSnippet(name: "sig", text: "Regards") } } catch { check(false, "forget newer setup") }
+        do { try store.recordPending(PendingRemoval(forgetAll: true, requestedAt: request)) } catch { check(false, "record forget newer") }
+        check(store.applyPending() == .done && store.loadMeetings().meeting(newer.id) != nil && store.loadMeetings().meeting(older.id) == nil && store.load().snippets.isEmpty && keys.stored != nil,
+              "a Forget from before a newer save keeps the newer meeting and its key and clears the rest")
+
+        // A failed list removal clears its note, so the message "nothing was changed" stays true. A Delete now keeps it.
+        (store, keys, folder) = make("pending-failed")
+        do { try store.updateMeetings { _ = $0.add(older) } } catch { check(false, "failed setup") }
+        let note = PendingRemoval(ids: [older.id], requestedAt: Date())
+        do { try store.recordPending(note); try store.clearPending(note) } catch { check(false, "clear") }
+        check(!store.hasPendingRemoval && !store.pendingClearFailed, "a cleared note is gone and nothing is left to retry")
+        check(!(MeetingVault(memory: store).removeRecorded([older.id], retry: true) == false) && !store.hasPendingRemoval, "a Delete now that succeeds leaves no note")
+    }
+
     static func twoCopies(_ root: URL) {
         let folder = root.appendingPathComponent("two", isDirectory: true)
         let keys = FakeKeys()

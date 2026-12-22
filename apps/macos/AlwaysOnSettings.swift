@@ -52,6 +52,8 @@ extension MemorySummary {
     @Published var keepPrompt: KeepPrompt?
     @Published var keepNote = ""
     @Published var keepBusy = false
+    /// The export is being read off the main thread. Shown as a plain "Working" line.
+    @Published var exporting = false
     private var refreshing = false
 
     struct KeepPrompt: Equatable {
@@ -76,11 +78,11 @@ extension MemorySummary {
         guard MeetingKeepChange.needsCount(from: old, to: new), let memory = Memory.shared else { storeKeep(new); return }
         keepBusy = true
         let now = Date()
-        Task.detached(priority: .utility) {
-            let affected = MeetingVault(memory: memory).affected(now: now, keep: new)
-            await MainActor.run {
+        // On the memory queue, behind the launch step that finishes an unfinished deletion.
+        MemoryWork.shared.run(always: true, { MeetingVault(memory: memory).affected(now: now, keep: new) }) { found in
+            do {
                 self.keepBusy = false
-                guard let affected else {
+                guard let affected = found ?? nil else {
                     self.keepNote = "Saved meetings could not be read, so the keep time was not changed."
                     return
                 }
@@ -105,11 +107,10 @@ extension MemorySummary {
         keepPrompt = nil
         keepBusy = true
         let now = Date()
-        Task.detached(priority: .utility) {
-            let removed = MeetingVault(memory: memory).removeExpired(now: now, keep: prompt.to)
-            await MainActor.run {
+        MemoryWork.shared.run(always: true, { MeetingVault(memory: memory).removeExpired(now: now, keep: prompt.to) }) { found in
+            do {
                 self.keepBusy = false
-                guard let removed else {
+                guard let removed = found ?? nil else {
                     self.keepNote = "Nothing was deleted and the keep time was not changed. Try again."
                     return
                 }
@@ -190,7 +191,7 @@ extension MemorySummary {
             Text("An export is plain text and not encrypted, and it includes your saved spellings. Save it somewhere private.")
                 .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Export…", action: export)
+                Button("Export…", action: export).disabled(model.exporting)
                 if model.memory.canForget { Button("Forget everything") { forgetFromCard() } }
             }
             if !model.memoryNote.isEmpty { Text(model.memoryNote).font(.callout).foregroundStyle(palette.textSecondary) }
@@ -222,12 +223,22 @@ extension MemorySummary {
     }
 
     private func export() {
-        guard let store = Memory.shared, let data = try? store.exportJSON() else { model.memoryNote = "Nothing could be exported."; return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Proxa memory.json"
-        panel.message = "This export is not encrypted. Save it somewhere private."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        model.memoryNote = (try? MemoryStore.writeExport(data, to: url)) == nil ? "The file could not be saved." : "Exported."
+        guard !model.exporting else { return }
+        guard let store = Memory.shared else { model.memoryNote = "Nothing could be exported."; return }
+        // The Keychain and the file lock can take seconds, so the read runs on the memory queue. If Forget everything
+        // is chosen while it runs, the read is dropped and nothing is offered for saving.
+        model.exporting = true
+        model.memoryNote = "Working. Reading what Proxa remembers."
+        MemoryWork.shared.run({ try? store.exportJSON() }) { [model] result in
+            model.exporting = false
+            guard let data = result ?? nil else { model.memoryNote = "Nothing could be exported."; return }
+            model.memoryNote = ""
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "Proxa memory.json"
+            panel.message = "This export is not encrypted. Save it somewhere private."
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            model.memoryNote = (try? MemoryStore.writeExport(data, to: url)) == nil ? "The file could not be saved." : "Exported."
+        }
     }
 
     private func forgetFromCard() {

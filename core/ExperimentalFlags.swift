@@ -148,7 +148,7 @@ enum ExperimentalFlags {
             parent: nil, acts: true,
             allows: "open a new email in your default mail app with the recipient, subject and body you dictated, only after you click Open on a review card, look up a name in Contacts only if you have allowed that, and never press Send"),
         ExperimentalFlag(key: "proxa.meeting.routing", title: "Meeting commands",
-            summary: "During a meeting, sentences from your microphone are checked for help requests and Stop.",
+            summary: "During a meeting, a sentence from your microphone is checked for help requests and Stop once that sentence is complete. Saying Stop always works, with or without this switch.",
             risk: "Your spoken sentences are read for a wake word while the meeting is captured, though nothing is run.",
             parent: nil, acts: false, allows: ""),
         ExperimentalFlag(key: "proxa.meeting.followup", title: "Act on a finished meeting",

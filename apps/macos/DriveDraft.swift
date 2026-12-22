@@ -1,9 +1,26 @@
 import Foundation
 
+/// What a snippet command learned from the memory queue. `loaded` is nil when the store could not be used.
+enum DriveSnippetResult {
+    case loaded([MemorySnapshot.Snippet]?)
+    case saved(Bool,String)
+}
+
+/// Snippets already read off the main thread, shown to the same lookup the store would answer. It never saves.
+struct FixedSnippets: SnippetSource {
+    let items:[MemorySnapshot.Snippet]?
+
+    func snippets() -> [MemorySnapshot.Snippet]? { items }
+    func save(name:String, text:String) -> Bool { false }
+}
+
 @MainActor extension App {
     /// Only the current final can edit the volatile local draft. No payload
     /// passes through the desktop, vocabulary or navigation router.
-    func applyDriveDraft(_ edit:DriveDraftEdit, capture:(ticket:UUID,revision:UUID)?) {
+    func applyDriveDraft(_ edit:DriveDraftEdit, capture:(ticket:UUID,revision:UUID)?, snippets:DriveSnippetResult? = nil) {
+        // A snippet command comes back here once its store work has ended. A Stop in between changed the ticket,
+        // and then nothing is shown or applied: Stop wins.
+        if snippets != nil, capture?.ticket != ticket { return }
         guard model.continuous, model.mode == .selfDrive, !model.practice, !model.guided,
               !model.meetingLive, !model.meetingDraft, !model.checking, !model.recovered,
               model.input.isEmpty, !voice.active, island.request == nil, !island.exclusive,
@@ -54,14 +71,31 @@ import Foundation
             message = "Draft corrected"
             learnCorrection(heard:entry.heard,spelling:entry.spelling)
         case .insertSnippet(let name):
-            let added = DraftSnippets.insert(name, into:updated, from:MemorySnippetSource.shared)
+            guard case .loaded(let found)? = snippets else {
+                // The Keychain and the file lock can take seconds, so the read runs on the memory queue.
+                bubble.showRetryCue("Working")
+                MemoryWork.shared.run({ MemorySnippetSource.shared.snippets() }) { [weak self] result in
+                    self?.applyDriveDraft(edit,capture:capture,snippets:.loaded(result ?? nil))
+                }
+                return
+            }
+            let added = DraftSnippets.insert(name, into:updated, from:FixedSnippets(items:found))
             guard let next = added.draft else { feedback(added.message); return }
             updated = next
             event = .added
             message = added.message
         case .saveSnippet(let name):
-            let saved = DraftSnippets.save(name, draft:updated, to:MemorySnippetSource.shared)
-            feedback(saved.message, success:saved.saved)
+            guard case .saved(let saved, let words)? = snippets else {
+                let held = updated
+                bubble.showRetryCue("Working")
+                MemoryWork.shared.run(always: true, { DraftSnippets.save(name, draft:held, to:MemorySnippetSource.shared) }) { [weak self] result in
+                    // Stop does not drop the write. A Forget queued after it removes what it wrote.
+                    let outcome = result ?? (false,"Nothing was saved")
+                    self?.applyDriveDraft(edit,capture:capture,snippets:.saved(outcome.saved,outcome.message))
+                }
+                return
+            }
+            feedback(words, success:saved)
             return
         case .undo, .redo:
             let redo = edit == .redo
