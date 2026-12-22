@@ -39,10 +39,26 @@ enum AgentDrag {
     static let noChange = "I let go over the target but saw nothing change."
     static let unconfirmed = "I let go over the target but could not confirm the result. Check the screen."
     static let notStarted = "Something changed before I pressed, so I did not drag."
+    static let needTarget = "That drag has no target or distance I can use, so I left it."
 
     static let all: [String] = [sourceKind, dropKind, nativeOnly, needNames, needUnder, sameEnd, distance, privateWindow,
                                 protectedApp, secureInput, notFront, unsafeEnd, changed, cancelledQuiet, cancelledMoved,
-                                cancelledUnknown, stoppedQuiet, stoppedMoved, stoppedUnknown, noChange, unconfirmed, notStarted]
+                                cancelledUnknown, stoppedQuiet, stoppedMoved, stoppedUnknown, noChange, unconfirmed, notStarted,
+                                needTarget]
+
+    /// The line for a drag step whose target and offset are missing or malformed. With the drag switch off the old
+    /// slider-only line is still true; with it on, saying Proxa never drags anything else would be false.
+    static func malformed(dragOn: Bool) -> String {
+        dragOn ? needTarget : AgentPointer.dragKinds
+    }
+
+    /// The step carries a whole offset: a number across and a number down after the word.
+    static func hasOffset(_ step: AgentStep) -> Bool {
+        guard case .number? = step.arguments.dropFirst(2).first, case .number? = step.arguments.dropFirst(3).first else {
+            return false
+        }
+        return true
+    }
 
     // MARK: Ends
 
@@ -120,19 +136,101 @@ enum AgentDrag {
         var scene: Scene
     }
 
-    private static let browsers = ["com.apple.safari", "com.google.chrome", "org.mozilla.firefox", "com.microsoft.edgemac",
-                                   "com.brave.browser", "company.thebrowser.browser", "com.operasoftware.opera",
-                                   "com.vivaldi.vivaldi"]
-
+    /// A browser, by the one definition in core/PrivateWindow.swift (its table, by bundle or prefix), so the two lists
+    /// can never drift apart.
     static func browser(_ bundle: String) -> Bool {
-        let key = bundle.lowercased()
-        return browsers.contains { key.hasPrefix($0) }
+        PrivateWindow.isBrowser(bundle)
     }
 
     /// A browser window counts only when it says outright it is not private. Any other window only needs not to say it is.
     static func privacyOK(_ privacy: BrowserPrivacy, bundle: String) -> Bool {
         if browser(bundle) { return privacy == .normal }
         return privacy != .privateWindow
+    }
+
+    // MARK: The drop end's own window
+
+    /// The window a drop end found at a point sits in, judged with that end's own app, before any name is read from
+    /// it. Native code fills this at planning from the live tree and reuses it at press and at release, so the release
+    /// check stays within `releaseBudget`.
+    struct DropWindow: Equatable, Sendable {
+        var pid: Int32
+        var window: UInt32
+        /// The bundle of the process that owns the end, never merely the front app's.
+        var bundle: String
+        /// `PrivateWindow.windowVerdict` on the end's own window with its own bundle, marked incomplete when a read
+        /// failed. Nil when the end sits in no window at all (a Dock item), or when it is in the source's own window.
+        var verdict: PrivateWindow.Verdict?
+        var install = PrivateWindow.Install(version: nil, locales: nil)
+        /// What the owner's Info.plist says about web links, for an end in no window.
+        var handler: PrivateWindow.URLHandler?
+        /// For a Dock item: what it opens, read from its AXURL. The Dock process itself offers no web links, so
+        /// judging the Dock alone would let a drop onto a browser's icon through.
+        var dock: DockTarget?
+        /// The end's own window (its AXWindow, by position and size) is the top window listed at the drop point.
+        /// False refuses: what is drawn there is not the window that was judged.
+        var windowMatches = true
+    }
+
+    /// What a Dock item opens.
+    enum DockTarget: Equatable, Sendable {
+        /// The AXURL could not be read.
+        case unreadable
+        /// A link that is not a file: a web address kept in the Dock.
+        case web
+        /// An app, with its bundle identifier ("" when unreadable) and what its Info.plist says about web links.
+        case app(bundle: String, handler: PrivateWindow.URLHandler)
+        /// A file, a folder or the Bin.
+        case item
+    }
+
+    /// Whether a drop onto a Dock item may go ahead: never onto an app in the browser table or one that declares
+    /// itself a web handler or whose Info.plist could not be read, never onto a web link, never when the item could
+    /// not be read. A file, a folder or the Bin may.
+    static func dockOK(_ target: DockTarget) -> Bool {
+        switch target {
+        case .unreadable, .web: return false
+        case .item: return true
+        case .app(let bundle, let handler):
+            if bundle.isEmpty || browser(bundle) { return false }
+            return handler == .notWeb
+        }
+    }
+
+    /// The end's own window and the window listed on top at the drop point are the same: equal frames, within two
+    /// points. Nil on either side (the frame could not be read) is a mismatch.
+    static func sameWindowFrame(_ own: CGRect?, listed: CGRect?) -> Bool {
+        guard let own, let listed else { return false }
+        let close: (CGFloat, CGFloat) -> Bool = { abs($0 - $1) <= 2 }
+        return close(own.minX, listed.minX) && close(own.minY, listed.minY) && close(own.width, listed.width)
+            && close(own.height, listed.height)
+    }
+
+    /// Whether names may be read from a drop end in this window and the drop made there. The source's own window is
+    /// judged by the scene as before. Any other window (another app, or another window of the same app) is judged by
+    /// its own verdict: a private signal, a failed or unfinished read, or an unknown browser refuses; a browser window
+    /// only where a drag is allowed today, a window confirmed ordinary (Safari alone); any other app by the shared gate
+    /// (`PrivateWindow.mayRead`). An end in no window is allowed only in an app that is not a browser and whose
+    /// Info.plist was read and offers no web links.
+    static func dropWindowOK(_ drop: DropWindow, sourcePID: Int32, sourceWindow: UInt32) -> Bool {
+        if drop.pid == sourcePID && drop.window == sourceWindow { return true }
+        guard drop.windowMatches else { return false }
+        guard let verdict = drop.verdict else {
+            if browser(drop.bundle) { return false }
+            if let dock = drop.dock, !dockOK(dock) { return false }
+            return drop.handler == .notWeb
+        }
+        if verdict.signal == .privateWindow || verdict.unknownBrowser || !verdict.complete { return false }
+        if browser(drop.bundle) { return verdict.confirmed }
+        return PrivateWindow.mayRead(verdict, bundle: drop.bundle, install: drop.install)
+    }
+
+    /// At press and at release: the end found now is in the same process and window as the one judged at planning,
+    /// and that judgement is reused, never taken again. No judgement at all refuses.
+    static func dropWindowStill(_ judged: DropWindow?, pid: Int32, window: UInt32, sourcePID: Int32,
+                                sourceWindow: UInt32) -> Bool {
+        guard let judged, judged.pid == pid, judged.window == window else { return false }
+        return dropWindowOK(judged, sourcePID: sourcePID, sourceWindow: sourceWindow)
     }
 
     private static func protected(_ bundle: String, pid: Int32, scene: Scene) -> Bool {

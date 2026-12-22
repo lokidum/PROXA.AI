@@ -40,6 +40,8 @@ import Carbon
     /// be on the same page: the same window, the same web area and the same address stamp as the run's own. Nil
     /// otherwise, and the step then stops the run as not found.
     static func dialogOnset(_ origin:AppIdentity,from first:GuideOnset) -> GuideOnset? {
+        // Gate, not confirmed: a Canva recipe reads the page through `SnapshotWeb.read`, which proceeds on the shared
+        // gate, so the stamp only has to prove the same page.
         guard let area = first.focus.area, let stamp = first.pageStamp,
               let now = GuideOnset.capture(origin,deadline:.now.advanced(by:.milliseconds(16))),
               now.pid == first.pid, now.focus.window == first.focus.window, now.focus.area == area,

@@ -371,6 +371,64 @@ import Foundation
             ("at 12:30:45 call 0412 345 678", "at 12:30:45 call [phone removed]"),
             ("1,250.00", "1,250.00"),
             ("12:30", "12:30"),
+            // An apostrophe in the local part: the whole address goes, straight or curly. An apostrophe in the
+            // words around an address is left alone, and a quote around one stays.
+            ("Email jane.o'neil@example.com and JANE@EXAMPLE.COM.AU", "Email [email removed] and [email removed]"),
+            ("Email jane.o\u{2019}neil@example.com", "Email [email removed]"),
+            ("o'neil@example.com", "[email removed]"),
+            ("''bob@x.com", "''[email removed]"),
+            ("rock'n'roll@example.com", "[email removed]"),
+            ("\u{2018}bob@example.com\u{2019}", "\u{2018}[email removed]\u{2019}"),
+            ("a@b.co'c@d.co'e@f.co'g@h.co", "[email removed]"),
+            ("x@y.com'z@w.com", "[email removed]"),
+            ("it's bob@example.com", "it's [email removed]"),
+            ("it\u{2019}s bob@example.com", "it\u{2019}s [email removed]"),
+            ("Sam's address is sam@example.com", "Sam's address is [email removed]"),
+            ("Email 'bob@example.com' now", "Email '[email removed]' now"),
+            ("don't email bob", "don't email bob"),
+            // PIN, passcode and one-time codes said in words: the keyword stays, four to eight digits go.
+            ("my pin is 4821", "my pin is [key removed]"),
+            ("PIN 4821", "PIN [key removed]"),
+            ("Pin: 4821", "Pin: [key removed]"),
+            ("pin=4821", "pin=[key removed]"),
+            ("passcode 482193", "passcode [key removed]"),
+            ("my pass code is 4821", "my pass code is [key removed]"),
+            ("the security code is 123", "the security code is 123"),
+            ("security code 4821", "security code [key removed]"),
+            ("verification code: 123-456", "verification code: [number removed]"),
+            ("Your verification code is 12 34 56", "Your verification code is [number removed]"),
+            ("one-time code 48219375", "one-time code [number removed]"),
+            ("one time code is 482193", "one time code is [key removed]"),
+            ("OTP 482193", "OTP [key removed]"),
+            ("otp = 4821", "otp = [key removed]"),
+            // Near misses: too few digits, no keyword, a word in between, a longer word, double spaces, nine digits.
+            ("pin 4 photos", "pin 4 photos"),
+            ("code review 2024 plans", "code review 2024 plans"),
+            ("pin the 2024 report", "pin the 2024 report"),
+            ("pinned 1234 items", "pinned 1234 items"),
+            ("spin 1234", "spin 1234"),
+            ("PIN pad 1234", "PIN pad 1234"),
+            ("OTP 12", "OTP 12"),
+            ("pin 482", "pin 482"),
+            ("pin 1  2 3 4", "pin 1  2 3 4"),
+            ("security 4821", "security 4821"),
+            ("my code is 4821", "my code is 4821"),
+            ("pin 123456789", "pin [number removed]"),
+            ("pin 0412 345 678", "pin [phone removed]"),
+            ("security code 123 456 789", "security code [number removed]"),
+            ("passcode 12 34 56 78 90", "passcode [number removed]"),
+            ("PIN code 4821", "PIN code [key removed]"),
+            ("pin number 4821", "pin number [key removed]"),
+            ("pin no. 4821", "pin no. [key removed]"),
+            ("passcode is: 4821", "passcode is: [key removed]"),
+            ("one-time password 482193", "one-time password [key removed]"),
+            ("2FA code 482193", "2FA code [key removed]"),
+            ("auth code 482193", "auth code [key removed]"),
+            ("access code 482193", "access code [key removed]"),
+            ("PIN#4821", "PIN#[key removed]"),
+            ("pin 48 21", "pin [key removed]"),
+            // Over-matching, on purpose: a keyword followed by four digits goes, whatever comes after.
+            ("pin 2024 report", "pin [key removed] report"),
             // Two addresses joined by a digit are both removed in one pass.
             ("a@x.com1b@y.com", "[email removed][email removed]"),
             ("Save", "Save"),
@@ -387,6 +445,38 @@ import Foundation
             expect(out == expected, "redact \(input.debugDescription) -> \(out.debugDescription), wanted \(expected.debugDescription)")
             expect(CloudRedaction.redact(out) == out, "redaction is idempotent for \(input.debugDescription)")
         }
+        // Pathological input stays linear: 200 kB of letters and apostrophes with no address, straight and curly,
+        // through the whole filter. Each took 44 s before the local part was bounded; the bound here is generous so a
+        // slow CI machine never flakes.
+        for unit in ["a''", "a\u{2019}\u{2019}", "a'''", "' a"] {
+            let hostile = String(repeating: unit, count: 200_000 / unit.utf8.count)
+            let start = Date()
+            _ = CloudRedaction.redact(hostile)
+            let seconds = Date().timeIntervalSince(start)
+            expect(seconds < 2, "redaction of 200 kB of \(unit.debugDescription) took \(seconds) s")
+            print(String(format: "Redaction timing: 200 kB of %@ in %.3f s", unit.debugDescription, seconds))
+        }
+        // The same for the code rule's separators and the long address tail: no two unbounded runs side by side.
+        let half = String(repeating: " ", count: 100_000)
+        let hostiles: [(String, String)] = [
+            ("pin, spaces, is, spaces", "pin" + half + "is" + half + "x"),
+            ("pin, spaces, colon, spaces", "pin" + half + ":" + half + "x"),
+            ("pass, spaces, code", "pass" + half + half + "code 1234"),
+            ("one time, spaces, code", "one time" + half + half + "x"),
+            ("pin is repeated", String(repeating: "pin is ", count: 200_000 / 7)),
+            ("a long run before an at sign", String(repeating: "a'", count: 100_000) + "@example.com"),
+        ]
+        for (name, hostile) in hostiles {
+            let start = Date()
+            _ = CloudRedaction.redact(hostile)
+            let seconds = Date().timeIntervalSince(start)
+            expect(seconds < 2, "redaction of 200 kB of \(name) took \(seconds) s")
+            print(String(format: "Redaction timing: 200 kB of %@ in %.3f s", name, seconds))
+        }
+        // A run longer than any real local part still loses its address-shaped tail.
+        let longRun = CloudRedaction.redact(String(repeating: "x", count: 100) + "@example.com")
+        expect(longRun == String(repeating: "x", count: 36) + "[email removed]", "a long run keeps no address: \(longRun)")
+        expect(CloudRedaction.redact("'@example.com") == "[email removed]", "quotes before an at sign keep no address")
         // The snapshot's own generation is the only UUID that stays, and only as a whole, exact string.
         let other = "12345678-1234-1234-1234-123456789012"
         let keepRows: [(String, String)] = [

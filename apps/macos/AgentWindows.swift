@@ -46,6 +46,8 @@ import Carbon
                   try tree.sheetFree(handle), try !tree.flag(handle,"AXHidden"), try !tree.flag(handle,"AXBusy"),
                   try tree.flag(handle,"AXFullScreen") == full, try tree.containerEnabled(handle),
                   let frame = try tree.frame(handle), try onset.matches(tree),
+                  // Gate, not confirmed: moving or sizing a browser window reads no page text, and agent window
+                  // choice is on the shared gate. The stamp proves the same page is still in front.
                   try GuideOnset.stamp(tree,focus:onset.focus) == onset.pageStamp,
                   onset.focus.area == nil || onset.pageStamp != nil,
                   LearningScreen.frontWindowSnapshot(origin.pid) == .init(id:binding.window.id,bounds:frame),

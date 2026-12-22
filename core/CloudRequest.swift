@@ -146,12 +146,32 @@ enum CloudRedaction {
     // The scan starts only at the start of a run of local part characters and never backs off inside one, so it is
     // linear in the text. A percent encoded at sign is turned into an at sign first (`normalised`).
     private static let emailDomain = #"(?:[\p{L}\p{N}\-]+\.)+\p{L}{2,}"#
-    private static let email = re(#"(?<![\p{L}\p{N}._%+\-])[\p{L}\p{N}._%+\-]++@"# + emailDomain)
+    // An apostrophe, straight or curly, may sit inside a local part (o'neil), so the whole address goes. A run never
+    // starts at an apostrophe or right after one that follows a local part character, so a quote before an address
+    // ('bob@example.com') stays and "it's bob@example.com" loses only the address.
+    // The local part is bounded at 64 characters (the RFC limit) and taken possessively, so a run of letters and
+    // apostrophes with no at sign costs at most 64 steps from each start, never the rest of the text: linear. An
+    // address joined to the next by an apostrophe ("a@b.co'c@d.co") is taken with it, so no fragment is left.
+    private static let localPart = #"[\p{L}\p{N}._%+\-][\p{L}\p{N}._%+\-'’]{0,63}+@"#
+    private static let email = re(#"(?<![\p{L}\p{N}._%+\-])(?<![\p{L}\p{N}._%+\-]['’])"# + localPart + emailDomain
+                                  + #"(?:['’]"# + localPart + emailDomain + ")*+")
+    // An at sign and a domain right after a local part character that `email` did not take: the tail of a run
+    // longer than any real local part. `longTails` walks back at most 64 characters from each and removes them with
+    // the domain, so the whole step is linear.
+    private static let atDomain = re(#"(?<=[\p{L}\p{N}._%+\-'’])@"# + emailDomain)
     private static let quotedEmail = re(#""[^"\n@\[\]]{1,64}"@"# + emailDomain)
     private static let mapped = re(#"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,6}(?:\d{1,3}\.){3}\d{1,3}(?![\w])"#)
     private static let identifier = re(#"\b((?:customer|member|reference|ref|invoice|id)(?:\s+(?:id|number|no\.?|num|#))?\s*[:#]?\s*)\d{6,7}\b"#, .caseInsensitive)
     private static let assignment = re(#"\b((?:token|key|secret|apikey|api[_\-]key|access[_\-]token|auth)\s*=\s*)(?!\[key removed\])("[^"]*"|'[^']*'|\S+)"#, .caseInsensitive)
     private static let passwordAssignment = re(#"\b((?:password|passwd|pwd|passcode|pin)\s*[:=]\s*)(?!\[key removed\])("[^"]*"|'[^']*'|\S+)"#, .caseInsensitive)
+    // A PIN, passcode or one time code said in words: the keyword, then optionally "is" (and a colon or equals sign),
+    // a colon, an equals sign or a hash, then four or more digits with at most single spaces or hyphens between them.
+    // The keyword stays; every digit of the run goes, taken possessively, so a longer number is never cut and its
+    // tail left behind. It runs after the phone and number rules, so a phone number after "pin" keeps its own label.
+    // "pin 4 photos", "code review 2024" and "pinned 1234" are not matched: a keyword must be whole and the digits
+    // must follow it. "pin 2024 report" is matched: removal is the safe error.
+    private static let codeKeyword = #"pin(?:\s++(?:code|number|no\.?))?|passcode|pass\s++code|(?:security|verification|access|auth|authentication|2fa|sms)\s++code|one[\s\-]time\s++(?:code|password|passcode|pin)|otp"#
+    private static let codeSpoken = re(#"\b((?:"# + codeKeyword + #")(?:\s++is\s*+[:=]?\s*+|\s*+[:=#]\s*+|\s++))\d(?:[ \-]?\d){3,}+(?![\w]|[ \-]\d)"#, .caseInsensitive)
     private static let passwordSpoken = re(#"\b((?:pw|pwd|pass|password|passcode)\s+)(?=\S*\d)(?=\S*[A-Za-z])(?!\[key removed\])\S+"#, .caseInsensitive)
     private static let tokens: [NSRegularExpression] = [
         re(#"\bsk-ant-[A-Za-z0-9_\-]{6,}"#),
@@ -202,6 +222,30 @@ enum CloudRedaction {
         }
         out += text[cursor...]
         return out
+    }
+
+    /// Removes each `atDomain` match with up to 64 local part characters before it.
+    private static func longTails(_ text: String, _ tally: inout Tally) -> String {
+        let source = text as NSString
+        let matches = atDomain.matches(in: text, range: NSRange(location: 0, length: source.length))
+        guard !matches.isEmpty else { return text }
+        let local = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._%+-'\u{2019}"))
+        let out = NSMutableString(string: text)
+        for match in matches.reversed() {
+            var start = match.range.location
+            var taken = 0
+            while start > 0, taken < 64 {
+                let unit = source.character(at: start - 1)
+                let surrogate: Bool = UTF16.isLeadSurrogate(unit) || UTF16.isTrailSurrogate(unit)
+                guard surrogate || (Unicode.Scalar(unit).map { local.contains($0) } ?? false) else { break }
+                start -= 1
+                taken += 1
+            }
+            let end = match.range.location + match.range.length
+            out.replaceCharacters(in: NSRange(location: start, length: end - start), with: "[email removed]")
+            tally.add(.email, 1)
+        }
+        return out as String
     }
 
     private static func template(_ expression: NSRegularExpression, in text: String, _ output: String, _ kind: Kind,
@@ -324,6 +368,7 @@ enum CloudRedaction {
             let before = text
             text = template(quotedEmail, in: text, "[email removed]", .email, &tally)
             text = template(email, in: text, "[email removed]", .email, &tally)
+            text = longTails(text, &tally)
             if text == before { break }
         }
         text = template(uuid, in: text, "[key removed]", .key, &tally)
@@ -344,6 +389,7 @@ enum CloudRedaction {
         text = template(iban, in: text, "[account removed]", .account, &tally)
         text = template(identifier, in: text, "$1[number removed]", .number, &tally)
         text = replace(number, in: text, &tally, numberLabel)
+        text = template(codeSpoken, in: text, "$1[key removed]", .password, &tally)
         for (index, original) in kept.enumerated() {
             text = text.replacingOccurrences(of: "\u{E000}\(index)\u{E001}", with: original)
         }

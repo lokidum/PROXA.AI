@@ -145,6 +145,7 @@ import Carbon
         let asked = AgentFollowUp.Binding(bundle: origin.bundle, pid: origin.pid, window: binding.window.id,
                                           mode: model.mode.rawValue)
         let joined = held?.answer(goal, binding: asked, at: .now)
+        WindowPrivacyMemo.prime(origin)
         pointLesson.cancel()
         clearSearchOffer()
         pendingDriveLaunch = nil

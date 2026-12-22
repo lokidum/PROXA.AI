@@ -9,6 +9,7 @@ func checkPrivateWindowSignals() {
     checkCombineRule()
     checkGatherTree()
     checkMayRead()
+    checkPageStamp()
     checkChromiumStrings()
     checkChromiumLanguages()
     checkUnknownBrowsers()
@@ -192,8 +193,11 @@ private func checkSignalTable() {
             expected: .unknown),
         Row(name: "near miss: the picker as static text", bundle: safari, language: "en",
             evidence: evidence(flag: false, [chrome("AXStaticText", description: "Tab Group picker")]), expected: .unknown),
-        Row(name: "near miss: Private as static text is not a control", bundle: safari, language: "en",
-            evidence: evidence(flag: false, [address, chrome("AXStaticText", title: "Private")]), expected: .notPrivate),
+        // Static text in the window's own chrome is read for private words since the audit fixes review: refuses more.
+        Row(name: "Private as static text in the window chrome", bundle: safari, language: "en",
+            evidence: evidence(flag: false, [address, chrome("AXStaticText", title: "Private")]), expected: .privateWindow),
+        Row(name: "near miss: ordinary static text in the window chrome", bundle: safari, language: "en",
+            evidence: evidence(flag: false, [address, chrome("AXStaticText", title: "Favourites")]), expected: .notPrivate),
 
         // Hostile pages: page-authored text never confirms, and can only ever add a private signal.
         Row(name: "hostile: a page faking the address field", bundle: safari, language: "en",
@@ -530,7 +534,9 @@ private func checkMayRead() {
     let table = PrivateWindow.chromiumLocales("chrome")
     let installs: [(String, Set<String>?, String?, Bool)] = [
         ("the recorded version", table, recordedVersion, true),
-        ("an older version", table, "120.0.1.2", true),
+        ("the margin behind", table, String(recorded - margin) + ".0.0.0", true),
+        ("one past the margin behind", table, String(recorded - margin - 1) + ".0.0.0", false),
+        ("a much older version", table, "120.0.1.2", false),
         ("the margin ahead", table, String(recorded + margin) + ".0.0.0", true),
         ("one past the margin", table, String(recorded + margin + 1) + ".0.0.0", false),
         ("no version", table, nil, false),
@@ -596,6 +602,138 @@ private func checkMayRead() {
                                                list: { folders[$0] ?? [] })
         check(found.app.path == expectedApp && found.info.path == expectedInfo, "outermost app: " + name)
     }
+}
+
+// MARK: The page stamp
+
+/// `PrivateWindow.stamp`: the web readers' page stamp is issued on the shared gate for Chrome and Brave, on a
+/// confirmed window for Safari, and never otherwise.
+private func checkPageStamp() {
+    let ordinary = evidence(flag: false, [chrome("AXTextField", description: "Address and search bar", toolbar: true)])
+    func judged(_ e: PrivateWindow.Evidence, _ bundle: String) -> PrivateWindow.Verdict {
+        PrivateWindow.judge(e, bundle: bundle, language: "en")
+    }
+    let chromeCovered = covered("chrome")
+    let rows: [(String, PrivateWindow.Verdict, String, PrivateWindow.Install, Bool, PrivateWindow.Stamp)] = [
+        ("Chrome covered, no private signal", judged(ordinary, chromeApp), chromeApp, chromeCovered, true, .gate),
+        ("Chrome for Testing covered", judged(ordinary, "com.google.chrome.for.testing"), "com.google.chrome.for.testing",
+         chromeCovered, true, .gate),
+        ("Chrome with an English private label", judged(evidence([chrome("AXButton", description: "Incognito (2)")]), chromeApp),
+         chromeApp, chromeCovered, true, .none),
+        ("Chrome with a Czech private label", judged(evidence([chrome("AXButton", description: "Anonymní režim")]), chromeApp),
+         chromeApp, chromeCovered, true, .none),
+        ("Chrome with a Polish Guest label", judged(evidence([chrome("AXButton", description: "Gość")]), chromeApp),
+         chromeApp, chromeCovered, true, .none),
+        ("Chrome with a German private title", judged(evidence(title: "Beispiel (anonym)", []), chromeApp),
+         chromeApp, chromeCovered, true, .none),
+        ("Chrome with a true incognito flag", judged(evidence(incognito: true, []), chromeApp), chromeApp, chromeCovered, true, .none),
+        ("Chrome, a version past the margin", judged(ordinary, chromeApp), chromeApp,
+         PrivateWindow.Install(version: "999.0.0.0", locales: PrivateWindow.chromiumLocales("chrome")), true, .none),
+        ("Chrome, no version", judged(ordinary, chromeApp), chromeApp,
+         PrivateWindow.Install(version: nil, locales: PrivateWindow.chromiumLocales("chrome")), true, .none),
+        ("Chrome, a locale the table lacks", judged(ordinary, chromeApp), chromeApp,
+         PrivateWindow.Install(version: PrivateWindow.chromium["chrome"]?.version, locales: ["en", "ga"]), true, .none),
+        ("Chrome, no install facts", judged(ordinary, chromeApp), chromeApp, PrivateWindow.Install(version: nil, locales: nil),
+         true, .none),
+        ("Chrome, an incomplete read", judged(evidence(flag: false, [], complete: false), chromeApp), chromeApp,
+         chromeCovered, true, .none),
+        ("Chrome, a failed read", judged(ordinary, chromeApp), chromeApp, chromeCovered, false, .none),
+        ("Brave covered", judged(ordinary, braveApp), braveApp, covered("brave"), true, .gate),
+        ("Brave with its private title", judged(evidence(title: "Example (Private)", []), braveApp), braveApp,
+         covered("brave"), true, .none),
+        ("Edge", judged(ordinary, "com.microsoft.edgemac"), "com.microsoft.edgemac",
+         PrivateWindow.Install(version: "159.0.1.2", locales: ["en"]), true, .none),
+        ("Safari unknown", judged(evidence(flag: false, []), safari), safari, chromeCovered, true, .none),
+        ("Safari confirmed", judged(evidence(flag: false, [address]), safari), safari, chromeCovered, true, .confirmed),
+        ("Safari confirmed but a read failed", judged(evidence(flag: false, [address]), safari), safari, chromeCovered, false, .none),
+        ("Firefox", judged(ordinary, "org.mozilla.firefox"), "org.mozilla.firefox", chromeCovered, true, .none),
+        ("Arc", judged(ordinary, "company.thebrowser.Browser"), "company.thebrowser.Browser", chromeCovered, true, .none),
+        ("a native app", judged(evidence(flag: false, []), "com.apple.TextEdit"), "com.apple.TextEdit", chromeCovered, true, .none),
+        ("no bundle", judged(ordinary, ""), "", chromeCovered, true, .none),
+    ]
+    for (name, verdict, bundle, install, read, expected) in rows {
+        let found = PrivateWindow.stamp(verdict, bundle: bundle, install: install, read: read)
+        check(found == expected, "page stamp: " + name)
+        check(found.issued == (expected != .none), "page stamp issued: " + name)
+    }
+    check(judged(evidence(flag: false, [address]), safari).confirmed, "page stamp fixture: the Safari window is confirmed")
+    // An unknown browser is never stamped, even under a listed bundle and with every other fact in its favour.
+    var unknown = judged(ordinary, "com.example.newbrowser")
+    unknown.unknownBrowser = true
+    check(PrivateWindow.stamp(unknown, bundle: "com.example.newbrowser", install: chromeCovered, read: true) == .none,
+          "page stamp: an unknown browser")
+    var odd = judged(ordinary, chromeApp)
+    odd.unknownBrowser = true
+    check(PrivateWindow.stamp(odd, bundle: chromeApp, install: chromeCovered, read: true) == .none,
+          "page stamp: anything marked an unknown browser")
+
+    // Review of the audit fixes: short Guest and private labels with an Accessibility suffix on a button outside the
+    // page (where the avatar button sits) are private. Polish, Czech, Ukrainian, Russian, Arabic, Indonesian, and
+    // Brave's Arabic "Private".
+    let suffixed: [(String, String)] = [
+        ("Gość, przycisk", chromeApp), ("Host, tlačítko", chromeApp), ("Гість, кнопка", chromeApp),
+        ("Гость, кнопка", chromeApp), ("Гость", chromeApp), ("ضيف, زر", chromeApp), ("Tamu, tombol", chromeApp),
+        ("Tamu", chromeApp), ("خاص, زر", braveApp), ("Gość: 2 okna", chromeApp), ("Host | tlačítko", braveApp),
+    ]
+    for (label, bundle) in suffixed {
+        for role in ["AXButton", "AXPopUpButton", "AXMenuButton"] {
+            let inBar = judged(evidence([chrome(role, description: label, toolbar: true)]), bundle)
+            check(inBar.signal == .privateWindow, "short label with a suffix on a toolbar " + role + ": " + label)
+            // Toolbar position is unverified on a live Chrome: a button outside the page counts wherever it sits.
+            let loose = judged(evidence([chrome(role, title: label)]), bundle)
+            check(loose.signal == .privateWindow, "short label with a suffix on a button outside the toolbar: " + label)
+        }
+        check(PrivateWindow.stamp(judged(evidence([chrome("AXButton", description: label, toolbar: true)]), bundle),
+                                  bundle: bundle, install: covered(bundle == braveApp ? "brave" : "chrome"), read: true) == .none,
+              "no page stamp with a suffixed short label: " + label)
+    }
+    // Private strings drawn as static text, a group or an image in the window's own chrome are read too.
+    let tree2 = Tree()
+    for (role, key) in [("AXStaticText", "AXTitle"), ("AXStaticText", "AXDescription"), ("AXGroup", "AXDescription"),
+                        ("AXGroup", "AXTitle"), ("AXImage", "AXDescription"), ("AXImage", "AXTitle")] {
+        for label in ["Anonymní režim", "Incognito (2)", "Gość"] {
+            let w = tree2.add(nil, "AXWindow", ["AXTitle": "Example Domain - Google Chrome"])
+            let bar = tree2.add(w, "AXToolbar")
+            _ = tree2.add(bar, "AXTextField", ["AXDescription": "Address and search bar"])
+            _ = tree2.add(bar, role, [key: label])
+            _ = tree2.add(w, "AXWebArea")
+            let v = PrivateWindow.windowVerdict(tree2, window: w, bundle: chromeApp, language: "en")
+            check(v.signal == .privateWindow, "a private string in the window chrome as " + role + " " + key + ": " + label)
+            check(PrivateWindow.stamp(v, bundle: chromeApp, install: chromeCovered, read: true) == .none,
+                  "no page stamp with a private string as " + role + ": " + label)
+        }
+    }
+    // No value is ever read for this decision, in the chrome or the page: a value can hold what a person typed.
+    let tree4 = Tree()
+    let w4 = tree4.add(nil, "AXWindow", ["AXTitle": "Example Domain - Google Chrome"])
+    let bar4 = tree4.add(w4, "AXToolbar")
+    for role in ["AXStaticText", "AXGroup", "AXImage", "AXButton"] { _ = tree4.add(bar4, role, ["AXValue": "Incognito (2)"]) }
+    _ = tree4.add(w4, "AXWebArea")
+    _ = PrivateWindow.windowVerdict(tree4, window: w4, bundle: chromeApp, language: "en")
+    check(!tree4.reads.contains { $0.1 == "AXValue" }, "the window chrome is read by title and description only, never a value")
+    // Inside the page, static text and groups stay unread: only Chrome's own headline counts there.
+    let tree3 = Tree()
+    let w3 = tree3.add(nil, "AXWindow", ["AXTitle": "Example Domain - Google Chrome"])
+    let area3 = tree3.add(w3, "AXWebArea")
+    _ = tree3.add(area3, "AXStaticText", ["AXValue": "Incognito (2)"])
+    _ = tree3.add(area3, "AXGroup", ["AXDescription": "Anonymní režim"])
+    check(PrivateWindow.windowVerdict(tree3, window: w3, bundle: chromeApp, language: "en").signal != .privateWindow,
+          "static text and groups inside the page are not read for private strings")
+
+    // The auditor's probe: a complete, ordinary-looking Chrome window, both flags published and false, a toolbar
+    // with an address field. It is never confirmed, so a confirmed-only stamp was always nil in Chrome.
+    let tree = Tree()
+    let window = tree.add(nil, "AXWindow", ["AXTitle": "Example Domain - Google Chrome"],
+                          flags: ["AXPrivateBrowsing": false, "AXIncognito": false])
+    let toolbar = tree.add(window, "AXToolbar")
+    _ = tree.add(toolbar, "AXTextField", ["AXDescription": "Address and search bar"])
+    _ = tree.add(window, "AXWebArea")
+    let probe = PrivateWindow.windowVerdict(tree, window: window, bundle: chromeApp, language: "en")
+    check(probe.signal == .unknown && !probe.confirmed && probe.complete, "probe: Chrome is complete and unknown, never confirmed")
+    check(PrivateWindow.stamp(probe, bundle: chromeApp, install: chromeCovered, read: true) == .gate,
+          "probe: a covered Chrome now gets its page stamp")
+    check(PrivateWindow.stamp(probe, bundle: chromeApp, install: PrivateWindow.Install(version: nil, locales: nil), read: true) == .none,
+          "probe: without install facts there is no stamp")
 }
 
 // MARK: The generated Chromium strings
@@ -720,10 +858,10 @@ private func checkChromiumStrings() {
         ("a Polish guest of honour", chromeApp, evidence(title: "Gość honorowy", [])),
         ("a Polish guest of honour as a label", chromeApp,
          evidence([chrome("AXButton", description: "Gość honorowy", toolbar: true)])),
-        ("a short word before a separator", chromeApp,
-         evidence([chrome("AXButton", description: "Gość, honorowy", toolbar: true)])),
-        ("a short Czech word before a separator", chromeApp,
-         evidence([chrome("AXButton", description: "Host: Jan Novák", toolbar: true)])),
+        ("a short word before a separator, in the title", chromeApp, evidence(title: "Gość, honorowy", [])),
+        ("a short Czech word before a separator, in the title", chromeApp, evidence(title: "Host: Jan Novák", [])),
+        ("a short word before a separator, as a heading in the page", chromeApp,
+         evidence([Control(role: "AXHeading", identifier: "", title: "Gość, honorowy", description: "", inPage: true)])),
         ("an Indonesian story label", chromeApp,
          evidence([chrome("AXButton", description: "Samaran dan cerita", toolbar: true)])),
         ("a longer word that starts with the label", chromeApp,
@@ -862,7 +1000,8 @@ private func checkUnknownBrowsers() {
     for (name, bundle, handler, kind, expected) in rows {
         let tree = Tree()
         let window = tree.add(nil, "AXWindow", ["AXTitle": "Example"])
-        _ = tree.add(tree.add(tree.add(window, "AXSplitGroup"), "AXGroup"), "AXWebArea")
+        let split = tree.add(window, "AXSplitGroup")
+        let area = tree.add(tree.add(split, "AXGroup"), "AXWebArea")
         let searched: PrivateWindow.WebAreaSearch? = handler == .unreadable ? .found : nil
         check(PrivateWindow.browserKind(bundle: bundle, handler: handler, webArea: searched) == kind, "browser kind: " + name)
         let verdict = PrivateWindow.windowVerdict(tree, window: window, bundle: bundle, language: nil, handler: handler)
@@ -871,8 +1010,10 @@ private func checkUnknownBrowsers() {
             check(tree.reads.allSatisfy { $0.0 == window } && !tree.reads.contains { $0.1 == "AXTitle" },
                   "an ordinary app is judged by its window's own flags only: " + name)
         } else {
-            check(!tree.reads.contains { ["AXTitle", "AXDescription", "AXValue"].contains($0.1) && $0.0 != window },
-                  "the browser decision reads no label or value inside the window: " + name)
+            // Groups, static text and images in the window's own chrome are read for private strings since the audit
+            // fixes review; the page and plain containers never are.
+            check(!tree.reads.contains { ["AXTitle", "AXDescription", "AXValue"].contains($0.1) && ($0.0 == area || $0.0 == split) },
+                  "the browser decision reads no label or value of the page or a plain container: " + name)
         }
     }
 

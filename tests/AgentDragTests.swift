@@ -10,6 +10,7 @@ func checkAgentDrag() {
     checkDragGrip()
     checkDragVerify()
     checkDragRelease()
+    checkDragDropWindow()
     checkDragWording()
 }
 
@@ -100,6 +101,16 @@ private func checkDragRulesFromSnapshot() {
         check(rule(args, off) == .refuse(AgentPointer.dragKinds), "switch off: refused as before")
     }
     check(rule([at(8), "offset", 100, 0], off) == .run, "switch off: a slider still moves")
+    // A drag step with no usable target or offset. The decoder never builds one, but the native guards and the rule
+    // still answer it: with the switch on the line must not claim Proxa never drags anything else.
+    check(AgentDrag.malformed(dragOn: false) == AgentPointer.dragKinds, "malformed, switch off: the slider line, as before")
+    check(AgentDrag.malformed(dragOn: true) == AgentDrag.needTarget, "malformed, switch on: the drag line")
+    check(AgentDrag.malformed(dragOn: true) != AgentPointer.dragKinds && !AgentDrag.needTarget.contains("never drag"),
+          "malformed, switch on: no false claim")
+    check(AgentDrag.all.contains(AgentDrag.needTarget), "malformed: the line is in the fixed list")
+    if let offset = dragStep(s, [at(0), "offset", 0, 40]), let onto = dragStep(s, [at(0), at(1)]) {
+        check(AgentDrag.hasOffset(offset) && !AgentDrag.hasOffset(onto), "a whole offset is told apart from a target")
+    } else { check(false, "offset fixture") }
     // The switch never works without the Agent and Wider actions keys.
     for gates in [AgentPointer.Gates(wide: false, loop: true, spoken: false, objects: true, drag: true),
                   AgentPointer.Gates(wide: true, loop: false, spoken: false, objects: true, drag: true),
@@ -627,4 +638,100 @@ private func checkDragWording() {
     unnamed.drop = .offset(dx: 0, dy: 40, under: nil)
     check(AgentDrag.detail(app: "Files", unnamed) == nil, "no card without a named landing")
     check(Set(AgentDrag.all).count == AgentDrag.all.count, "every refusal is distinct")
+}
+
+/// The far end of a drag in another app or window: its own window is judged with its own bundle before any name is
+/// read from it, and that judgement is reused at press and release.
+private func checkDragDropWindow() {
+    // The two browser lists are one: every listed browser by bundle or prefix is a drag browser, and nothing else.
+    for bundle in ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.apple.Safari.WebApp.1", "com.google.Chrome",
+                   "com.google.Chrome.canary", "org.chromium.Chromium", "com.brave.Browser", "com.brave.Browser.beta",
+                   "com.microsoft.edgemac", "org.mozilla.firefox", "org.mozilla.nightly", "company.thebrowser.Browser",
+                   "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "org.torproject.torbrowser", "com.openai.atlas",
+                   "ai.perplexity.comet"] {
+        check(AgentDrag.browser(bundle) == PrivateWindow.isBrowser(bundle) && AgentDrag.browser(bundle),
+              "drag browsers are PrivateWindow's: " + bundle)
+    }
+    for bundle in ["com.apple.finder", "com.apple.dock", "com.apple.reminders", "com.tinyspeck.slackmacgap", ""] {
+        check(!AgentDrag.browser(bundle) && !PrivateWindow.isBrowser(bundle), "not a drag browser: " + bundle)
+    }
+
+    func verdict(_ signal: PrivateWindow.Signal, complete: Bool = true, unknownBrowser: Bool = false) -> PrivateWindow.Verdict {
+        var v = PrivateWindow.Verdict(signal: signal, sources: [:], complete: complete)
+        v.unknownBrowser = unknownBrowser
+        return v
+    }
+    let chromeInstall = PrivateWindow.Install(version: PrivateWindow.chromium["chrome"]?.version,
+                                              locales: PrivateWindow.chromiumLocales("chrome"))
+    func drop(_ bundle: String, _ v: PrivateWindow.Verdict?, pid: Int32 = 77, window: UInt32 = 12,
+              handler: PrivateWindow.URLHandler? = nil) -> AgentDrag.DropWindow {
+        AgentDrag.DropWindow(pid: pid, window: window, bundle: bundle, verdict: v, install: chromeInstall, handler: handler)
+    }
+    let rows: [(String, AgentDrag.DropWindow, Bool)] = [
+        ("the source's own window", drop("test.files", nil, pid: 41, window: 9), true),
+        ("another window of the source app, read and plain", drop("test.files", verdict(.unknown), pid: 41, window: 10), true),
+        ("another window of the source app that says private", drop("test.files", verdict(.privateWindow), pid: 41, window: 10), false),
+        ("another window of the source app, no verdict", drop("test.files", nil, pid: 41, window: 10), false),
+        ("Finder, read and plain", drop("com.apple.finder", verdict(.unknown)), true),
+        ("Finder, a failed or unfinished read", drop("com.apple.finder", verdict(.unknown, complete: false)), false),
+        ("Finder, a private signal", drop("com.apple.finder", verdict(.privateWindow)), false),
+        ("the Dock, no window, no web links", drop("com.apple.dock", nil, handler: .notWeb), true),
+        ("no window, web links declared", drop("com.example.tool", nil, handler: .declaresWeb), false),
+        ("no window, Info.plist unreadable", drop("com.example.tool", nil, handler: .unreadable), false),
+        ("no window, handler not looked up", drop("com.example.tool", nil), false),
+        ("a browser with no window", drop("com.apple.Safari", nil, handler: .notWeb), false),
+        ("Safari confirmed ordinary", drop("com.apple.Safari", verdict(.notPrivate)), true),
+        ("Safari unknown", drop("com.apple.Safari", verdict(.unknown)), false),
+        ("Safari private", drop("com.apple.Safari", verdict(.privateWindow)), false),
+        ("Chrome on the shared gate is still not enough for a drop", drop("com.google.Chrome", verdict(.unknown)), false),
+        ("Chrome private", drop("com.google.Chrome", verdict(.privateWindow)), false),
+        ("Brave", drop("com.brave.Browser", verdict(.unknown)), false),
+        ("Edge", drop("com.microsoft.edgemac", verdict(.unknown)), false),
+        ("Firefox", drop("org.mozilla.firefox", verdict(.unknown)), false),
+        ("an unknown browser", drop("com.example.newbrowser", verdict(.unknown, unknownBrowser: true)), false),
+    ]
+    for (name, judged, wanted) in rows {
+        check(AgentDrag.dropWindowOK(judged, sourcePID: 41, sourceWindow: 9) == wanted, "drop window: " + name)
+    }
+    // Reused at press and release: the same process and window as judged, never another.
+    let finder = drop("com.apple.finder", verdict(.unknown))
+    check(AgentDrag.dropWindowStill(finder, pid: 77, window: 12, sourcePID: 41, sourceWindow: 9), "drop window still: same window")
+    check(!AgentDrag.dropWindowStill(finder, pid: 77, window: 13, sourcePID: 41, sourceWindow: 9), "drop window still: another window")
+    check(!AgentDrag.dropWindowStill(finder, pid: 78, window: 12, sourcePID: 41, sourceWindow: 9), "drop window still: another app")
+    check(!AgentDrag.dropWindowStill(nil, pid: 77, window: 12, sourcePID: 41, sourceWindow: 9), "drop window still: never judged")
+    let privateSafari = drop("com.apple.Safari", verdict(.privateWindow))
+    check(!AgentDrag.dropWindowStill(privateSafari, pid: 77, window: 12, sourcePID: 41, sourceWindow: 9),
+          "drop window still: a refused judgement stays refused")
+    // A Dock item is judged by what it opens, not by the Dock process.
+    func dock(_ target: AgentDrag.DockTarget) -> AgentDrag.DropWindow {
+        var d = drop("com.apple.dock", nil, handler: .notWeb)
+        d.dock = target
+        return d
+    }
+    let dockRows: [(String, AgentDrag.DockTarget, Bool)] = [
+        ("Chrome's Dock icon", .app(bundle: "com.google.Chrome", handler: .declaresWeb), false),
+        ("Safari's Dock icon", .app(bundle: "com.apple.Safari", handler: .declaresWeb), false),
+        ("a listed browser whose Info.plist says no web", .app(bundle: "com.brave.Browser", handler: .notWeb), false),
+        ("an unlisted app that declares web links", .app(bundle: "com.example.newbrowser", handler: .declaresWeb), false),
+        ("an app whose Info.plist could not be read", .app(bundle: "com.example.tool", handler: .unreadable), false),
+        ("an app with no bundle identifier", .app(bundle: "", handler: .notWeb), false),
+        ("a web link kept in the Dock", .web, false),
+        ("an unreadable AXURL", .unreadable, false),
+        ("TextEdit's Dock icon", .app(bundle: "com.apple.TextEdit", handler: .notWeb), true),
+        ("the Bin, a folder or a file", .item, true),
+    ]
+    for (name, target, wanted) in dockRows {
+        check(AgentDrag.dropWindowOK(dock(target), sourcePID: 41, sourceWindow: 9) == wanted, "drop onto the Dock: " + name)
+    }
+    // The end's own window must be the one drawn on top at the point.
+    var covered = drop("com.apple.finder", verdict(.unknown))
+    covered.windowMatches = false
+    check(!AgentDrag.dropWindowOK(covered, sourcePID: 41, sourceWindow: 9), "drop window: another window drawn on top")
+    let frame = CGRect(x: 100, y: 80, width: 600, height: 400)
+    check(AgentDrag.sameWindowFrame(frame, listed: CGRect(x: 101, y: 79, width: 600, height: 401)), "window frame: within two points")
+    check(!AgentDrag.sameWindowFrame(frame, listed: CGRect(x: 100, y: 80, width: 300, height: 400)), "window frame: another size")
+    check(!AgentDrag.sameWindowFrame(nil, listed: frame) && !AgentDrag.sameWindowFrame(frame, listed: nil),
+          "window frame: unreadable is a mismatch")
+    // The refusal names nothing: it is the fixed private window line.
+    check(AgentDrag.privateWindow == "That window may be private, so I don’t drag in it.", "drop window: the fixed refusal")
 }

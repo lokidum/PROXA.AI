@@ -214,19 +214,25 @@ enum SnapshotWeb {
             LearningScreen.resourceApp(origin.pid) != nil && binding.isCurrent(for:origin.pid) &&
             ContinuousClock.now < end
         }
+        // Gate, not confirmed: the stamp is issued on the shared gate (`PrivateWindow.stamp`), and `scope` checks
+        // `PrivateWindow.mayRead` again on every read. Safari is stamped only when confirmed and is also checked by
+        // `safariPage`.
         guard current(), let stamp = onset.pageStamp else { return nil }
+        // The window verdict kept on the main actor, taken now and checked again inside the read with a fresh
+        // cheap read of the window's own flags and title.
+        let kept = WindowPrivacyMemo.entry(pid:origin.pid,window:onset.focus.window)
         let result = await BrowserManual.readPage(pid:origin.pid,chromeOnly:true,safari:allowSafari) { signed -> ScreenSnapshot? in
             var tree = signed
             tree.deadline = end
             tree.timeout = 0.009
             tree.classifyTimeouts = true
-            guard try GuideOnset.stamp(tree,focus:onset.focus) == stamp, try onset.matches(tree), try tree.sheetFree(onset.focus.window),
+            guard try GuideOnset.stamp(tree,focus:onset.focus,kept:kept) == stamp, try onset.matches(tree), try tree.sheetFree(onset.focus.window),
                   !safari || safariPage(tree,onset:onset),
                   let snapshot = try collect(tree,pid:origin.pid,window:binding.window,expected:onset.focus,pageStamp:stamp,deadline:end,
                                              app:app,bundle:bundle,dialogs:dialogs),
                   try tree.sheetFree(onset.focus.window), try onset.matches(tree),
                   !safari || safariPage(tree,onset:onset),
-                  try GuideOnset.stamp(tree,focus:onset.focus) == stamp else { return nil }
+                  try GuideOnset.stamp(tree,focus:onset.focus,kept:kept) == stamp else { return nil }
             return snapshot
         }
         return current() ? result : nil
@@ -354,6 +360,10 @@ extension SnapshotWeb {
         var changedTab = false
         /// Groups reported as ARIA dialogs, for a bundled recipe's dialog step.
         var dialogNodes = Set<Int>()
+        /// Nil: judged as an app outside the browser table. A browser bundle runs the shared private-window rule.
+        var bundle:String?
+        var version:String? = PrivateWindow.chromium["chrome"]?.version
+        var locales:Set<String>? = PrivateWindow.chromiumLocales("chrome")
         var reads = 0
         let bounds = CGRect(x:0,y:0,width:800,height:600)
         func focused() -> (window:Int,focus:Int) {
@@ -425,6 +435,20 @@ extension SnapshotWeb {
         framed.iframe = true
         precondition(read(framed,dialogs:true) == nil)
         precondition(read(Fixture(),dialogs:true) == nil)
+        // A covered Chrome window: the page stamp is issued on the shared gate and the page is read. Before, the
+        // stamp needed a confirmed window, which Chrome never is, so no Chrome snapshot could be read at all.
+        let chrome = Fixture()
+        chrome.bundle = SafariWeb.chromeBundle
+        let chromeStamp = try? BrowserManual.pageStamp(chrome,window:0,area:1)
+        precondition(chromeStamp == Fixture().address.hashValue)
+        precondition(read(chrome)?.host == "example.org")
+        // Edge and a Safari window that is not confirmed get neither a stamp nor a snapshot.
+        for bundle in ["com.microsoft.edgemac",SafariWeb.bundle] {
+            let other = Fixture()
+            other.bundle = bundle
+            let stamp = try? BrowserManual.pageStamp(other,window:0,area:1)
+            precondition(stamp == nil && read(other) == nil)
+        }
         let base = read(Fixture())
         precondition(base?.host == "example.org" && base?.partial == false && base?.elements.count == 4)
         precondition(base?.elements.first(where: { $0.label == "Save" })?.labelRisk == .blocked)

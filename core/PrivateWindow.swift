@@ -53,6 +53,11 @@ enum PrivateWindow {
 
     static let buttonRoles: Set<String> = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXRadioButton", "AXImage"]
 
+    /// Roles read for private words only in the window's own chrome (outside the page), by title and description
+    /// (never a value): Chrome may draw its avatar, badge or guest label as plain text or a group rather than a button. Never
+    /// read inside the page, where they hold page text.
+    static let chromeTextRoles: Set<String> = ["AXStaticText", "AXGroup", "AXImage"]
+
     /// Every role read as a control for private words. Static text is not a control.
     static let controlRoles: Set<String> = buttonRoles.union([
         "AXCheckBox", "AXTextField", "AXSearchField", "AXComboBox", "AXTab", "AXLink", "AXMenuItem"
@@ -325,7 +330,12 @@ enum PrivateWindow {
     // MARK: Matching
 
     /// Private words of the browser, or the generic ones for any other app.
-    static func privateText(_ text: String, _ browser: Browser?) -> Bool {
+    /// `toolbarButton`: the text is the label of a button outside the page, where Chrome's and Brave's avatar or
+    /// profile button sits. There a short table label (five characters or fewer, such as "Gość", "Host", "Tamu")
+    /// followed by an Accessibility suffix ("Gość, przycisk") also counts. Whether the button sits under an
+    /// `AXToolbar` is not required: that position is unverified on a live Chrome, so every button outside the page
+    /// gets the wider match, which can only refuse more.
+    static func privateText(_ text: String, _ browser: Browser?, toolbarButton: Bool = false) -> Bool {
         guard !text.isEmpty else { return false }
         if marked(text) { return true }
         guard let browser else { return false }
@@ -333,7 +343,8 @@ enum PrivateWindow {
         let folded = squash(fold(text))
         if browser.words.contains(where: { folded.contains(fold($0)) }) { return true }
         if !browser.tokens.isEmpty, tokens(folded).contains(where: { browser.tokens.contains($0) }) { return true }
-        if let key = browser.chromium, chromiumTitle(text, key: key) || chromiumLabel(text, key: key) { return true }
+        if let key = browser.chromium,
+           chromiumTitle(text, key: key) || chromiumLabel(text, key: key, short: toolbarButton) { return true }
         guard browser.safariStrings else { return false }
         if safariPhrases.contains(where: { folded.contains($0) }) { return true }
         let split = Set(tokens(folded))
@@ -362,9 +373,14 @@ enum PrivateWindow {
             guard control.inPage, let key = browser?.chromium else { return false }
             return chromiumLabel(control.title, key: key)
         }
+        if !control.inPage, chromeTextRoles.contains(control.role), !controlRoles.contains(control.role) {
+            return privateText(control.title, browser) || privateText(control.description, browser)
+        }
         guard controlRoles.contains(control.role) else { return false }
         if privateIdentifier(control.identifier, browser) { return true }
-        return privateText(control.title, browser) || privateText(control.description, browser)
+        let button: Bool = !control.inPage && buttonRoles.contains(control.role)
+        return privateText(control.title, browser, toolbarButton: button)
+            || privateText(control.description, browser, toolbarButton: button)
     }
 
     /// The role of a heading inside the page, read only for a Chromium browser's new tab headline.
@@ -521,6 +537,12 @@ enum PrivateWindow {
                 found.inToolbar = item.toolbar && !item.bar
                 identifier = found.identifier
                 evidence.controls.append(found)
+            } else if chromeTextRoles.contains(role), var found = control(tree, item.node, role: role, inPage: false) {
+                // Within the same budget and cap, by title and description only: no value is ever read, so nothing a
+                // person typed or a page wrote reaches this decision. Kept only when it has some text.
+                if !found.title.isEmpty || !found.description.isEmpty {
+                    evidence.controls.append(found)
+                }
             }
             guard let kids = tree.allChildren(item.node) else { complete = false; continue }
             if kids.isEmpty { continue }
@@ -693,6 +715,35 @@ enum PrivateWindow {
         if browser.safariStrings || !browser.confirmable { return false }
         guard let key = browser.chromium, chromiumCovered(key, install: install) else { return false }
         return verdict.complete
+    }
+
+    /// Under which rule a page stamp (`GuideOnset.pageStamp`, a process-local hash of the focused web area's address
+    /// that the web readers compare before and after a read) may be issued.
+    enum Stamp: Equatable, Sendable {
+        /// Not issued: the window is or may be private, the read failed or did not finish, or the app is not a
+        /// listed browser whose rule allows it.
+        case none
+        /// Issued on the shared gate: Chrome or Brave, a complete read with no private signal in any locale, and
+        /// generated strings that cover the running copy's locales and version (`mayRead`). The web readers built
+        /// on it (agent, numbers, Guide, gaze, Canva recipes, search results, window choice) proceed on this.
+        case gate
+        /// Issued because the window is confirmed not private by both signals, which today means Safari alone.
+        case confirmed
+
+        var issued: Bool { self != .none }
+    }
+
+    /// The page stamp decision, as one pure rule. `read` is false when any Accessibility read behind `verdict`
+    /// failed. Safari, and any browser that can be confirmed, needs a confirmed window; Chrome and Brave pass on the
+    /// shared gate; Edge (no generated strings), Firefox, Arc, the other listed browsers, unknown browsers and every
+    /// app outside the browser table never get a stamp, whatever their window says.
+    static func stamp(_ verdict: Verdict, bundle: String?, install: Install, read: Bool) -> Stamp {
+        guard read, verdict.complete, verdict.signal != .privateWindow, !verdict.unknownBrowser else { return .none }
+        guard let browser = browser(bundle) else { return .none }
+        if verdict.confirmed { return .confirmed }
+        // Only a Chromium browser with its own generated strings may pass on unknown. Safari never does.
+        guard browser.chromium != nil, !browser.safariStrings else { return .none }
+        return mayRead(verdict, bundle: bundle, install: install) ? .gate : .none
     }
 
     /// Apps whose own web views (a Mail message, for example) are not browsing: dictation shapes text there as before.

@@ -23,7 +23,8 @@ import Carbon
         guard let window = ScreenBinding.frontWindow(origin.pid),
               let binding = ScreenBinding(window:window,displays:ScreenBinding.currentDisplays(),pointer:.zero,visible:false)
         else { fail(6,"window binding") }
-        // The first contact with an app can be slow, so sample a few times.
+        // The first contact with an app can be slow, so sample a few times. Gate, not confirmed: a Chrome page stamp
+        // comes from the shared gate, as in the app.
         var captured:GuideOnset?
         for attempt in 0..<8 where captured == nil || (origin.bundle == "com.google.Chrome" && captured?.pageStamp == nil) {
             if attempt > 0 { try? await Task.sleep(for:.milliseconds(300)) }

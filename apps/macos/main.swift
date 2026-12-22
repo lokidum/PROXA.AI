@@ -326,6 +326,8 @@ final class Strip: NSPanel {
            !island.exclusive, island.request == nil, !island.paused, !island.reading,
            island.page == .compact || island.page == .drive {
             guideOnset = GuideOnset.capture(origin,deadline:min(deadline,.now.advanced(by:.milliseconds(16))))
+            // The full window read for the page stamp, off this path, for the captures that follow.
+            WindowPrivacyMemo.prime(origin)
         }
     }
     var front: pid_t { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1 }
@@ -1231,6 +1233,8 @@ final class Strip: NSPanel {
         revokeWork()
         meetingRecords.endListening()
         wakeListener.stopPressed()
+        // Kept private-window verdicts for page stamps go with Stop.
+        WindowPrivacyMemo.clear()
         pointerDriver.cancel()
         // A held agent drag is released at its origin and any context menu Proxa opened is closed.
         stopSequence.menus { agentExecutor.cancel() }

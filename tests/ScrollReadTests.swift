@@ -325,8 +325,13 @@ private func checkPrivateWindow() {
     let byDescription = PrivateWindow.Button(role: "AXButton", identifier: "", title: "", description: "Incógnito")
     check(PrivateWindow.isPrivate(title: "Cats", privateFlag: false, incognitoFlag: false, buttons: [byDescription]), "a described Incognito button refuses")
     let wrongRole = PrivateWindow.Button(role: "AXStaticText", identifier: "", title: "Incognito", description: "")
-    check(!PrivateWindow.isPrivate(title: "Cats", privateFlag: false, incognitoFlag: false, buttons: [wrongRole]),
-          "text that is not a toolbar control is not a button signal")
+    // Since the audit fixes review, static text in the window's own chrome is read for private strings too, which
+    // can only refuse more.
+    check(PrivateWindow.isPrivate(title: "Cats", privateFlag: false, incognitoFlag: false, buttons: [wrongRole]),
+          "static text in the window chrome that names Incognito refuses")
+    let plainText = PrivateWindow.Button(role: "AXStaticText", identifier: "", title: "Cats", description: "")
+    check(!PrivateWindow.isPrivate(title: "Cats", privateFlag: false, incognitoFlag: false, buttons: [plainText]),
+          "ordinary static text in the window chrome is not a signal")
     check(!PrivateWindow.isPrivate(title: "Cats", privateFlag: false, incognitoFlag: false, buttons: privateButtons(["Back", "Reload", "Profile"])),
           "ordinary toolbar buttons do not refuse")
     // What is not detected is stated, not hidden.

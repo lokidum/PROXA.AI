@@ -524,7 +524,8 @@ import Carbon
               let binding = ScreenBinding(window: window, displays: ScreenBinding.currentDisplays(),
                                           pointer: pointerPoint, visible: model.pointerVisible),
               let onset = GuideOnset.capture(origin, deadline: .now.advanced(by: .milliseconds(16))),
-              // A browser window that is not proven ordinary is the existing private window refusal: no read.
+              // Gate, not confirmed: a Chrome window needs its page stamp, issued only on the shared private-window
+              // gate (`PrivateWindow.stamp`), and the snapshot reader checks that gate again.
               origin.bundle != "com.google.Chrome" || onset.pageStamp != nil,
               let snapshot = await SnapshotReader.forAction(.press, origin: origin, binding: binding, onset: onset),
               !Task.isCancelled, appWorkspace.active == origin else { return .none }

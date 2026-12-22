@@ -27,7 +27,8 @@ extension WebAXReading {
 /// Whether a browser window is ordinary, by the layered rule in core/PrivateWindow.swift: any private signal is
 /// private, and ordinary needs an explicit false flag and Safari's toolbar address field together and a complete
 /// read. One explicit false flag alone is no longer enough, the Tab Group picker only ever says private, and
-/// page-authored text never counts. This is the rule `GuideOnset.stamp` uses.
+/// page-authored text never counts. Dictation insert (apps/macos/Desktop.swift) and the drag scene use this rule.
+/// The web readers' page stamp uses `PrivateWindow.stamp` instead, which also passes Chrome and Brave on the shared gate.
 enum BrowserPrivacy: Equatable, Sendable {
     case normal, privateWindow, unknown
 

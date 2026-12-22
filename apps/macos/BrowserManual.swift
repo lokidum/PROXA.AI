@@ -230,6 +230,23 @@ extension BrowserManual {
         return judged.read && PrivateWindow.mayRead(judged.verdict, bundle: tree.bundle, install: install(tree))
     }
 
+    /// The page stamp for a focused web area (`GuideOnset.pageStamp`): a process-local hash of its address, compared
+    /// before and after a web read so a changed page refuses. Never kept past the run, logged or sent. Issued by
+    /// `PrivateWindow.stamp`, the one pure rule: Chrome and Brave on the shared gate (a complete read, no private signal
+    /// in any locale, generated strings covering the running copy), Safari only when confirmed by both signals, and
+    /// nothing for Edge, unknown browsers or a read that failed. The address is read only after that rule passes.
+    /// This is the full-read form, used by the offline checks. The live tight paths use the same rule on a verdict kept
+    /// from one full read (`GuideOnset.stamp` and `WindowPrivacyMemo` in apps/macos/LivePointerEvidence.swift).
+    static func pageStamp<T: Tree>(_ tree: T, window: T.Node, area: T.Node) throws -> Int? {
+        let reading = TreeReading(tree)
+        let verdict = PrivateWindow.windowVerdict(reading, window: window, bundle: tree.bundle,
+                                                  language: PrivateWindow.appLanguage, handler: tree.urlHandler)
+        let rule = PrivateWindow.stamp(verdict, bundle: tree.bundle, install: install(tree), read: !reading.failed)
+        guard rule.issued else { return nil }
+        guard let url = try tree.text(area, "AXURL"), host(url) != nil else { return nil }
+        return url.hashValue
+    }
+
     static func snapshot<T: Tree>(_ tree: T, controls: Bool = false, editing: T.Node? = nil, exporting: Bool = false) throws -> Snapshot<T.Node> {
         let (window, focus) = try tree.focused()
         guard mayRead(tree, window: window),

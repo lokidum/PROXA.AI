@@ -169,11 +169,13 @@ extension PrivateWindow {
     /// A long label (`prefixable`) may also be followed by a separator and anything ("Anonymní režim, tlačítko"),
     /// as Accessibility suffixes are. Never a word inside a longer label: "Samaran dan cerita" and "Gość honorowy"
     /// are not private windows, since a space alone is not a separator.
-    static func chromiumLabel(_ text: String, key: String) -> Bool {
+    /// `short` lets a short label take a separator suffix too ("Gość, przycisk"): only for a button outside the page.
+    static func chromiumLabel(_ text: String, key: String, short: Bool = false) -> Bool {
         let counted = counting(text)
         guard !counted.isEmpty, let labels = chromiumLabels[key] else { return false }
         for label in labels where counted.hasPrefix(label) {
-            if labelEnds(String(counted.dropFirst(label.count)), long: prefixable(label)) { return true }
+            let long: Bool = short || prefixable(label)
+            if labelEnds(String(counted.dropFirst(label.count)), long: long) { return true }
         }
         return false
     }
@@ -259,11 +261,12 @@ extension PrivateWindow {
 
     /// Whether the table covers this copy of the browser: every locale its own bundle ships is in the table, so
     /// whatever language the browser shows its strings in, the table holds them; and the recorded version is no more
-    /// than `chromiumMargin` majors behind the running one. A locale set or version that could not be read refuses.
+    /// than `chromiumMargin` majors behind the running one, nor more than `chromiumMargin` majors ahead of it (an old
+    /// copy may show strings the table no longer holds). A locale set or version that could not be read refuses.
     static func chromiumCovered(_ key: String, install: Install) -> Bool {
         guard let table = chromium[key], let locales = install.locales, !locales.isEmpty,
               let recorded = major(table.version), let running = major(install.version) else { return false }
-        guard running <= recorded + chromiumMargin else { return false }
+        guard running <= recorded + chromiumMargin, running >= recorded - chromiumMargin else { return false }
         let covered = chromiumLocales(key)
         return locales.allSatisfy { covered.contains(baseLocale($0)) }
     }

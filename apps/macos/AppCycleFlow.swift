@@ -44,7 +44,11 @@ import SwiftUI
     }
 
     private func activated(_ pid: pid_t, _ bundle: String) {
-        if pid != getpid() { recency.activated(pid) }
+        if pid != getpid() {
+            recency.activated(pid)
+            // Another app in front: no kept private-window verdict carries over.
+            WindowPrivacyMemo.clear()
+        }
         // The launcher of Mission Control is not a change of app. Any other app coming forward means the person
         // chose a window in it, which ends Mission Control.
         if bundle == MissionControl.bundleID || now - opening < 1.5 { return }

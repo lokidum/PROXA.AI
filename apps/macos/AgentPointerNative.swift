@@ -218,8 +218,11 @@ import Carbon
             detail = dragPlan.flatMap { AgentDrag.detail(app:app,$0.ends) }
         case .drag:
             // With the drag switch off, only a slider along its own track reaches here: it moves through its value.
+            // With it on, a slider whose offset is missing or malformed gets the drag line, not "I never drag anything else".
             guard step.destination == nil, case .number(let dx)? = step.arguments.dropFirst(2).first,
-                  case .number(let dy)? = step.arguments.dropFirst(3).first else { return .refuse(AgentPointer.dragKinds) }
+                  case .number(let dy)? = step.arguments.dropFirst(3).first else {
+                return .refuse(AgentDrag.malformed(dragOn:gates.drag))
+            }
             offset = (dx,dy)
         case .choose:
             guard let title = step.text, case .review(let consequential) = rule else { return .refuse(AgentPointer.notInMenu) }
@@ -798,14 +801,18 @@ import Carbon
         /// The private window reading taken just before the press, reused at release so the release check stays
         /// within its budget. A change of window or app in between is already a cancel.
         var pressPrivacy:BrowserPrivacy?
+        /// The drop end's own window, judged at planning with its own app's bundle before any name was read from it,
+        /// and reused at press and release (AgentDrag.dropWindowStill), never taken again.
+        let dropWindow:AgentDrag.DropWindow
         init(ends:AgentDrag.Ends,sourceNode:AXUIElement,dropNode:AXUIElement,dropItem:ScreenSnapshot.Element?,
-             start:CGPoint,target:CGPoint) {
+             start:CGPoint,target:CGPoint,dropWindow:AgentDrag.DropWindow) {
             self.ends = ends
             self.sourceNode = sourceNode
             self.dropNode = dropNode
             self.dropItem = dropItem
             self.start = start
             self.target = target
+            self.dropWindow = dropWindow
         }
     }
 
@@ -899,18 +906,32 @@ import Carbon
         case app(pid_t,window:UInt32)
     }
 
-    /// The drop end under a point: what the hit test finds there, walked up to a row, an item, a list, a button or a
-    /// tab. Nil when nothing readable and recognised is there, or it is on a web page.
-    private static func endAt(_ point:CGPoint,scope:Scope,source:ScreenSnapshot.Source,
-                              until:ContinuousClock.Instant = .now.advanced(by:.seconds(1))) -> (node:AXUIElement,end:AgentDrag.End)? {
+    /// What a hit test found at a point, walked up to a row, an item, a list, a button or a tab, and the process and
+    /// window it is in. Only roles and the tree are read here, never a name.
+    private struct Hit {
+        let node:AXUIElement
+        let role:ScreenSnapshot.Role
+        let pid:pid_t
+        let window:UInt32
+        /// The raw Accessibility role of the end (AXDockItem, AXRow and so on).
+        var axRole = ""
+        /// The bounds of the top window listed at the point, when the hit was found on the whole screen.
+        var listed:CGRect?
+    }
+
+    /// The drop end under a point, before any name is read. Nil when nothing recognised is there, or it is on a web page.
+    private static func hitAt(_ point:CGPoint,scope:Scope,
+                              until:ContinuousClock.Instant = .now.advanced(by:.seconds(1))) -> Hit? {
         var owner:pid_t
         var window:UInt32 = 0
+        var listed:CGRect?
         switch scope {
         case .screen:
             let rows = PointerOcclusion.current().windows
             guard let top = rows.first(where:{ $0.bounds.contains(point) }), top.visible else { return nil }
             owner = top.pid
             window = top.id
+            listed = top.bounds
         case .app(let pid,let id):
             owner = pid
             window = id
@@ -921,21 +942,96 @@ import Carbon
         guard AXUIElementCopyElementAtPosition(asked,Float(point.x),Float(point.y),&found) == .success, var node = found,
               let pid = pid(node), pid == owner else { return nil }
         var role:ScreenSnapshot.Role?
+        var raw = ""
         for _ in 0..<8 {
             guard ContinuousClock.now < until else { return nil }
             AXUIElementSetMessagingTimeout(node,0.03)
             guard let axRole = AgentWideMac.text(node,"AXRole") else { return nil }
-            if let mapped = dragRoles[axRole] { role = mapped; break }
+            if let mapped = dragRoles[axRole] { role = mapped; raw = axRole; break }
             guard dragInside.contains(axRole), case .value(let parent) = AgentWideMac.read(node,"AXParent"),
                   CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
             node = parent as! AXUIElement
         }
-        guard let role, onWebPage(node,until:until) == false, ContinuousClock.now < until, let frame = ControlLookup.frame(node),
-              var read = end(node,role:role,source:source,pid:pid,window:window,frame:frame,floor:.read,until:until),
+        guard let role, onWebPage(node,until:until) == false, ContinuousClock.now < until else { return nil }
+        return Hit(node:node,role:role,pid:pid,window:window,axRole:raw,listed:listed)
+    }
+
+    /// The end's names, read only after its window passed AgentDrag.dropWindowOK.
+    private static func endFrom(_ hit:Hit,source:ScreenSnapshot.Source,
+                                until:ContinuousClock.Instant = .now.advanced(by:.seconds(1))) -> AgentDrag.End? {
+        guard let frame = ControlLookup.frame(hit.node),
+              var read = end(hit.node,role:hit.role,source:source,pid:hit.pid,window:hit.window,frame:frame,floor:.read,until:until),
               ContinuousClock.now < until else { return nil }
         // Found at a point, not named by the model: an offset landing or a vision guess.
         read.seen = false
-        return (node,read)
+        return read
+    }
+
+    /// The window an element sits in: its AXWindow, or the AXWindow found walking up. `.some(nil)` when it sits in no
+    /// window at all (a Dock item under the application), nil when a read failed.
+    private static func ownerWindow(_ node:AXUIElement) -> AXUIElement?? {
+        switch AgentWideMac.read(node,"AXWindow") {
+        case .value(let raw):
+            guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+            return .some(raw as! AXUIElement)
+        case .gone,.failed: return nil
+        case .absent: break
+        }
+        var walk = node
+        for _ in 0..<32 {
+            guard let role = AgentWideMac.text(walk,"AXRole") else { return nil }
+            if role == "AXWindow" { return .some(walk) }
+            if role == "AXApplication" { return .some(nil) }
+            switch AgentWideMac.read(walk,"AXParent") {
+            case .value(let raw):
+                guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+                walk = raw as! AXUIElement
+            case .absent: return .some(nil)
+            case .gone,.failed: return nil
+            }
+        }
+        return nil
+    }
+
+    /// The drop end's own window, judged with its own app's bundle, version and locales by the shared rule
+    /// (`PrivateWindow.windowVerdict`), before any name is read from it. The source's own window is left to the scene.
+    /// Nil when the window could not be found: the drag is then refused.
+    private static func judgeDrop(_ hit:Hit,sourcePID:pid_t,sourceWindow:UInt32) -> AgentDrag.DropWindow? {
+        let tree = BrowserManual.LiveTree(pid:hit.pid,deadline:.now.advanced(by:.milliseconds(400)),timeout:0.05)
+        let bundle = tree.bundle ?? ""
+        var judged = AgentDrag.DropWindow(pid:hit.pid,window:hit.window,bundle:bundle,verdict:nil)
+        if hit.pid == sourcePID && hit.window == sourceWindow { return judged }
+        judged.install = BrowserManual.install(tree)
+        judged.handler = tree.urlHandler
+        guard let owner = ownerWindow(hit.node) else { return nil }
+        guard let window = owner else {
+            // A Dock item is judged by what it opens, not by the Dock: a drop onto a browser's icon refuses.
+            if hit.axRole == "AXDockItem" { judged.dock = dockTarget(hit.node) }
+            return judged
+        }
+        // What is drawn at the point must be the window just judged: its position and size against the window
+        // listed on top there.
+        judged.windowMatches = AgentDrag.sameWindowFrame(ControlLookup.frame(window),listed:hit.listed)
+        let seen = BrowserManual.windowPrivacy(tree,window:window)
+        var verdict = seen.verdict
+        if !seen.read { verdict.complete = false }
+        judged.verdict = verdict
+        return judged
+    }
+
+    /// What a Dock item opens, from its AXURL: an app (with its own Info.plist's answer about web links), a file,
+    /// folder or the Bin, a web link, or unreadable.
+    private static func dockTarget(_ node:AXUIElement) -> AgentDrag.DockTarget {
+        guard case .value(let raw) = AgentWideMac.read(node,"AXURL"), CFGetTypeID(raw) == CFURLGetTypeID() else {
+            return .unreadable
+        }
+        let url = (raw as! CFURL) as URL
+        guard url.isFileURL else { return .web }
+        guard url.pathExtension.lowercased() == "app" else { return .item }
+        let found = PrivateWindow.outermostApp(url)
+        let bundle = Bundle(url:found.app)?.bundleIdentifier ?? ""
+        let info = NSDictionary(contentsOf:found.info) as? [String:Any]
+        return .app(bundle:bundle,handler:PrivateWindow.urlHandler(info))
     }
 
     /// A drop end named by its snapshot ID in the bound window, found by its path like the source.
@@ -1000,25 +1096,43 @@ import Carbon
             guard let other = screen.element(screen.id(index)) else { return .refuse(AgentDrag.needNames) }
             let point = CGPoint(x:other.frame.midX,y:other.frame.midY)
             if other.source == .vision {
-                guard let read = endAt(point,scope:.screen,source:.vision) else { return .refuse(AgentDrag.needNames) }
-                let ends = AgentDrag.Ends(source:source,drop:.onto(read.end),scene:scene)
-                return .plan(DragPlan(ends:ends,sourceNode:found.node,dropNode:read.node,dropItem:nil,start:start,target:point))
+                guard let hit = hitAt(point,scope:.screen) else { return .refuse(AgentDrag.needNames) }
+                // The far end may be in another app or window: judge that window with its own bundle first, and
+                // refuse with no name read, shown, spoken or kept.
+                guard let judged = judgeDrop(hit,sourcePID:origin.pid,sourceWindow:binding.window.id),
+                      AgentDrag.dropWindowOK(judged,sourcePID:origin.pid,sourceWindow:binding.window.id) else {
+                    return .refuse(AgentDrag.privateWindow)
+                }
+                guard let read = endFrom(hit,source:.vision) else { return .refuse(AgentDrag.needNames) }
+                let ends = AgentDrag.Ends(source:source,drop:.onto(read),scene:scene)
+                return .plan(DragPlan(ends:ends,sourceNode:found.node,dropNode:hit.node,dropItem:nil,start:start,target:point,
+                                      dropWindow:judged))
             }
             guard other.source == .ax else { return .refuse(AgentDrag.nativeOnly) }
             guard let read = endByPath(other,screen:screen,origin:origin,onset:onset,binding:binding) else {
                 return .refuse(AgentDrag.needNames)
             }
+            // Found by its path in the bound window: the source's own window, which the scene judges.
+            let own = AgentDrag.DropWindow(pid:origin.pid,window:binding.window.id,bundle:origin.bundle,verdict:nil)
             let ends = AgentDrag.Ends(source:source,drop:.onto(read.end),scene:scene)
-            return .plan(DragPlan(ends:ends,sourceNode:found.node,dropNode:read.node,dropItem:other,start:start,target:point))
+            return .plan(DragPlan(ends:ends,sourceNode:found.node,dropNode:read.node,dropItem:other,start:start,target:point,
+                                  dropWindow:own))
         }
         guard case .number(let dx)? = step.arguments.dropFirst(2).first,
-              case .number(let dy)? = step.arguments.dropFirst(3).first else { return .refuse(AgentPointer.dragKinds) }
+              case .number(let dy)? = step.arguments.dropFirst(3).first else { return .refuse(AgentDrag.malformed(dragOn:true)) }
         guard let point = AgentDrag.landing(item.frame,dx:dx,dy:dy,window:binding.window.bounds) else {
             return .refuse(AgentDrag.distance)
         }
-        guard let read = endAt(point,scope:.screen,source:.ax) else { return .refuse(AgentDrag.needUnder) }
-        let ends = AgentDrag.Ends(source:source,drop:.offset(dx:dx,dy:dy,under:read.end),scene:scene)
-        return .plan(DragPlan(ends:ends,sourceNode:found.node,dropNode:read.node,dropItem:nil,start:start,target:point))
+        guard let hit = hitAt(point,scope:.screen) else { return .refuse(AgentDrag.needUnder) }
+        // Another window can sit over the landing point inside the source window's bounds: judge it first.
+        guard let judged = judgeDrop(hit,sourcePID:origin.pid,sourceWindow:binding.window.id),
+              AgentDrag.dropWindowOK(judged,sourcePID:origin.pid,sourceWindow:binding.window.id) else {
+            return .refuse(AgentDrag.privateWindow)
+        }
+        guard let read = endFrom(hit,source:.ax) else { return .refuse(AgentDrag.needUnder) }
+        let ends = AgentDrag.Ends(source:source,drop:.offset(dx:dx,dy:dy,under:read),scene:scene)
+        return .plan(DragPlan(ends:ends,sourceNode:found.node,dropNode:hit.node,dropItem:nil,start:start,target:point,
+                              dropWindow:judged))
     }
 
     /// Just before the button goes down: both ends read again the way they were first read, the same nodes, and the
@@ -1036,7 +1150,12 @@ import Carbon
             drop = endByPath(other,screen:screen,origin:origin,onset:onset,binding:binding)
         } else {
             let kind:ScreenSnapshot.Source = plan.ends.drop.vision ? .vision : .ax
-            drop = endAt(plan.target,scope:.screen,source:kind)
+            // The same node in the same window as at planning, whose judgement is reused, before any name is read.
+            guard let hit = hitAt(plan.target,scope:.screen), CFEqual(hit.node,plan.dropNode),
+                  AgentDrag.dropWindowStill(plan.dropWindow,pid:hit.pid,window:hit.window,sourcePID:plan.ends.source.pid,
+                                            sourceWindow:plan.ends.source.window),
+                  let read = endFrom(hit,source:kind) else { return false }
+            drop = (hit.node,read)
         }
         guard let drop, CFEqual(drop.node,plan.dropNode) else { return false }
         let scene = dragScene(screen:screen,onset:onset,binding:binding)
@@ -1076,8 +1195,14 @@ import Carbon
         }
         guard AgentDrag.releaseWindowOK(listed,at:plan.target,planned:planned.window,sourcePID:plan.ends.source.pid) else { return false }
         let kind:ScreenSnapshot.Source = plan.ends.drop.vision ? .vision : .ax
-        guard let drop = endAt(plan.target,scope:.app(planned.pid,window:planned.window),source:kind,until:until),
-              CFEqual(drop.node,plan.dropNode) else { return false }
+        // The window judged at planning is reused here, never walked again, so this stays within the budget. The same
+        // node is checked before any name is read.
+        guard let hit = hitAt(plan.target,scope:.app(planned.pid,window:planned.window),until:until),
+              CFEqual(hit.node,plan.dropNode),
+              AgentDrag.dropWindowStill(plan.dropWindow,pid:hit.pid,window:hit.window,sourcePID:plan.ends.source.pid,
+                                        sourceWindow:plan.ends.source.window),
+              let read = endFrom(hit,source:kind,until:until) else { return false }
+        let drop = (node:hit.node,end:read)
         var seen = drop.end
         seen.seen = planned.seen
         // A drop end found by its path was named by the resolver, a different reading from the hit test's. Its

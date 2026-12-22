@@ -129,6 +129,7 @@ import Carbon
             case .unavailable,.occupied,.uncertain: return false
             }
         }
+        // Gate, not confirmed: opening a search result is Chrome only, and its result readers are on the shared gate.
         guard let start = onset.chrome, let stamp = onset.pageStamp else { return nil }
         let selected = choice(step,app:app,origin:origin,binding:binding)
         let target = await Task.detached(priority:.userInitiated) { LaunchTarget.resolve("Chrome") }.value
@@ -166,6 +167,7 @@ import Carbon
             guard authorised() else { return false }
             guard let next = GuideOnset.capture(origin,deadline:.now.advanced(by:.milliseconds(24))),
                   let tab = next.chrome, tab.window == start.window, tab.area != start.area,
+                  // The arrival tab's stamp, on the same shared gate as the first.
                   let pageStamp = next.pageStamp else { previous = nil; continue }
             let fresh:BrowserManual.ResultBinding?
             if let command {

@@ -19,6 +19,15 @@ struct AXBudget: Equatable {
     static let observerStartSeconds = 0.050
     /// How long a burst of notifications must stay quiet before one new observation is asked for.
     static let observerQuietSeconds = 0.100
+    /// The one full private-window read of a browser window whose verdict is kept briefly
+    /// (core/WindowPrivacyCache.swift): up to 800 nodes outside the page and 400 inside. It runs off the main thread,
+    /// at the start of a spoken request, never on a tight capture path, so it may take longer than any of those; at a
+    /// few tenths of a millisecond per call a window of several hundred nodes finishes well inside it, and a slower
+    /// or larger window simply gives no kept verdict, so no page stamp (it fails closed). To be timed on a real Mac.
+    static let windowPrivacySeconds = 0.400
+    /// One call inside that read. Long enough for a busy browser to answer, short enough that a hung one stops the
+    /// read early instead of holding its whole budget on one node.
+    static let windowPrivacyCallSeconds = 0.050
 
     /// The order to visit sibling containers near the top of a window: the one furthest right first, since an
     /// inspector sits at the right-hand side of the window in Keynote and Pages. Containers whose position could

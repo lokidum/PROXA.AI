@@ -635,11 +635,15 @@ enum AgentPointer {
             // drag switch, and then the decision is AgentDrag's, from the live ends when native code read them.
             let slider = item.role == .slider && step.destination == nil
             if gates.drag && !slider {
-                guard let found = ends ?? AgentDrag.standIn(step, in: s) else { return .refuse(AgentDrag.needNames) }
+                guard let found = ends ?? AgentDrag.standIn(step, in: s) else {
+                    // No target and no whole offset is a malformed step, not a pair of unreadable names.
+                    let malformed: Bool = step.destination == nil && !AgentDrag.hasOffset(step)
+                    return .refuse(malformed ? AgentDrag.malformed(dragOn: true) : AgentDrag.needNames)
+                }
                 return AgentDrag.rule(found)
             }
             guard case .number(let dx)? = step.arguments.dropFirst(2).first, case .number(let dy)? = step.arguments.dropFirst(3).first
-            else { return .refuse(dragKinds) }
+            else { return .refuse(AgentDrag.malformed(dragOn: gates.drag)) }
             return drag(t, dx: dx, dy: dy, frame: item.frame, destination: step.destination != nil)
         case .selectObject: return object(.selectObject, t, pack: pack)
         case .nudge, .moveObject, .resizeObject:

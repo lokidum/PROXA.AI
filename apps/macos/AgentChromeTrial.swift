@@ -174,6 +174,7 @@ import Security
                   await sample(pid:pid,window:window) == page, front() == origin else { return 6 }
             print("Chrome same process and window, changed tab, exact query stable",elapsed)
             print("Privacy metadata",page.privacy,"onset",onset?.focus == page.focus,
+                  // Gate, not confirmed: the trial reports whether the shared gate issued the same stamp.
                   "page stamp",onset?.pageStamp == page.address.hashValue,
                   "snapshot",inventory != nil,"partial",inventory?.partial == true)
             return 0

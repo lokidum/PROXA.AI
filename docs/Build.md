@@ -1247,6 +1247,10 @@ Left out, with the reason. Per-step Accessibility read caching: the repeated rea
 
 Hands-on timing is in `docs/ManualTests.md`, "Efficiency round".
 
+## Audit fixes round: page stamps in Chrome
+
+Before this branch Chrome never had a page stamp: the stamp needed an explicit false private flag, which Chrome does not publish (above), and the private windows round then made it confirmed-only, which Chrome never is. This branch issues it on the shared gate (`PrivateWindow.stamp`), so every stamp consumer runs in Chrome for the first time, protected exactly by `PrivateWindow.mayRead`. The verdict behind it is kept briefly per window (`core/WindowPrivacyCache.swift`) because the 16 ms capture path cannot finish a full window read. Built and unit checked only; not run against a live Chrome. Manual rows are in `docs/ManualTests.md`, "Private window signals".
+
 ## App knowledge packs
 
 `build.sh` copies `packs/apps/*.json` into `Contents/Resources/packs/apps/` (and `packs/writing.json` into `Contents/Resources/packs/`, as before). At launch `PackStore` reads that folder, then the person's `packs-user` folder. `--smoke` checks that every bundled pack loads with no problem and never reads the person's folder. Add an app by adding a file; `tests/DataPackTests.swift` loads every file in `packs/apps` and fails on any problem. See `docs/Packs.md`. Check a build with `ls "$app/Contents/Resources/packs/apps"` and `"$app/Contents/MacOS/Proxa" --smoke`.

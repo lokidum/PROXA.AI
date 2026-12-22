@@ -349,6 +349,7 @@ import Carbon
               agentLoopAllowed, let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
               speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed,
               !DirectControl.isProtected(origin.bundle), !IsSecureEventInputEnabled() else { return false }
+        WindowPrivacyMemo.prime(origin)
         pointLesson.cancel()
         clearSearchOffer()
         pendingDriveLaunch = nil

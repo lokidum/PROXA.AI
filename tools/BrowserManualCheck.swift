@@ -182,6 +182,54 @@ import Foundation
         print("Guide onset, same-window tab and selection changes, secure fields and content isolation passed")
     }
 
+    /// The web readers' page stamp (`BrowserManual.pageStamp`, behind `GuideOnset.stamp`). A regression in the private
+    /// windows round made it confirmed-only, so Chrome, which is never confirmed, had no stamp and no web snapshot
+    /// could be read at all. A covered Chrome window now gets a stamp that matches the page the readers then take.
+    private static func checkPageStamp() throws {
+        func stamped(_ mutate: (Fixture) -> Void) throws -> (stamp: Int?, tree: Fixture) {
+            let tree = Fixture()
+            tree.bundle = "com.google.Chrome"
+            mutate(tree)
+            return (try BrowserManual.pageStamp(tree, window: 0, area: 2), tree)
+        }
+        let chrome = try stamped { _ in }
+        precondition(chrome.stamp != nil, "a covered Chrome window gets its page stamp")
+        // The same page the snapshot readers then take: SnapshotWeb.collect compares exactly this hash.
+        let page = try BrowserManual.snapshot(chrome.tree)
+        precondition(page.address.hashValue == chrome.stamp, "the stamp matches the page the readers take")
+        precondition(BrowserManual.mayRead(chrome.tree, window: 0), "the readers' own gate passes too")
+        let brave = try stamped {
+            $0.bundle = "com.brave.Browser"
+            $0.version = PrivateWindow.chromium["brave"]?.version
+            $0.locales = PrivateWindow.chromiumLocales("brave")
+        }
+        precondition(brave.stamp != nil, "a covered Brave window gets its page stamp")
+        let refused: [(String, (Fixture) -> Void)] = [
+            ("a private flag", { $0.privateMode = true }),
+            ("an English private title", { $0.title = "Example - Google Chrome (Incognito)" }),
+            ("a German private title", { $0.title = "Beispiel (anonym)" }),
+            ("a Czech private label", { $0.roles[1] = "AXToolbar"; $0.links[1] = [30]; $0.roles[30] = "AXButton"; $0.descriptions[30] = "Anonymní režim" }),
+            ("a Polish Guest label", { $0.roles[1] = "AXToolbar"; $0.links[1] = [30]; $0.roles[30] = "AXButton"; $0.descriptions[30] = "Gość" }),
+            ("a locale the table lacks", { $0.locales = ["en", "ga"] }),
+            ("unreadable locales", { $0.locales = nil }),
+            ("no version", { $0.version = nil }),
+            ("a version past the margin", { $0.version = "999.0.0.0" }),
+            ("an incomplete read", { $0.links[1] = Array(repeating: 8, count: 300) }),
+            ("Edge", { $0.bundle = "com.microsoft.edgemac" }),
+            ("Safari, not confirmed", { $0.bundle = "com.apple.Safari" }),
+            ("Firefox", { $0.bundle = "org.mozilla.firefox" }),
+            ("an unknown browser", { $0.bundle = "com.example.newbrowser"; $0.urlHandler = .declaresWeb }),
+            ("an app outside the table", { $0.bundle = "com.tinyspeck.slackmacgap"; $0.urlHandler = .notWeb }),
+            ("no bundle", { $0.bundle = nil }),
+        ]
+        for (name, mutate) in refused {
+            let found = try stamped(mutate)
+            precondition(found.stamp == nil, "no page stamp: " + name)
+            precondition(!found.tree.keyReads.contains { $0.1 == "AXURL" }, "no address read before the rule passes: " + name)
+        }
+        print("Offline page stamp checks passed: Chrome and Brave on the shared gate, private, uncovered, incomplete, Edge, Safari unknown and unknown browsers refused")
+    }
+
     private static func checkPointerEvidence() throws {
         let point = CGPoint(x:60,y:80)
         func example() -> Fixture {
@@ -1517,6 +1565,7 @@ import Foundation
         try checkButtonBinding()
         try checkGuideFocus()
         try checkPointerEvidence()
+        try checkPageStamp()
         try checkResultFocus()
         try checkActionObservation()
         let example = Fixture()
