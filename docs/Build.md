@@ -79,9 +79,9 @@ What can only be seen with a real signed release: that GitHub's download redirec
 
 Crash and hang reports. `apps/macos/Diagnostics.swift` uses MetricKit (macOS 12 and later, so no availability guard is needed at the macOS 14 floor), only while the setting `proxa.diagnostics.enabled` is on. With it off nothing is registered and no folder is created. The SDK marks the MetricKit classes it uses as to be replaced by newer Swift types. Those need a newer macOS than the floor, so this build uses the classes that exist at macOS 14. Whether macOS delivers a payload to a Developer ID app, and when, has not been observed.
 
-## Launch fixes | branch launch-fixes | not released, not installed
+## Launch fixes | landed in main | not released, not installed
 
-22 December 2026. Twelve launch blockers from an audit, on the branch `launch-fixes` cut from `origin/main` at `20f0cf1`. Nothing here is merged, pushed, released or installed, and the installed app was not run or touched. Each item was checked by reading the code first. All of it is checked only by `./test.sh`, the scratch build and `codesign --verify --strict`. Nothing was timed on a real Mac. The hands-on list is `docs/ManualTests.md`, "Launch fixes: what a person must time".
+22 December 2026. Twelve launch blockers from an audit, first built on a branch cut from `origin/main` at `20f0cf1` and now in `main` history (commit `8cc4db7`). Nothing here is released or installed, and the installed app was not run or touched. Each item was checked by reading the code first. All of it is checked only by `./test.sh`, the scratch build and `codesign --verify --strict`. Nothing was timed on a real Mac. The hands-on list is `docs/ManualTests.md`, "Launch fixes: what a person must time".
 
 - **Optimised app build.** `build.sh` now compiles the app with `-O`. The audit was right: there was no optimisation flag. `./test.sh` still builds its checks unoptimised on purpose, so they compile quickly and keep their preconditions as before. The optimised build is therefore proved only by the scratch build below and the `--smoke` launch, not by the test suite.
 - **Contacts entitlement and release check.** See "Entitlements" under Release build. The key is in the file, `tools/release-check.sh` checks it, and `tests/EmailComposeTests.swift` pins it.
