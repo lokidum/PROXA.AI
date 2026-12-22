@@ -1,5 +1,4 @@
 import AppKit
-import Network
 import SwiftUI
 
 /// Connects the updater to the app: the settings, the once-a-day schedule, the menu item, Stop, the panel
@@ -31,7 +30,7 @@ import SwiftUI
     let engine: UpdateEngine
     private var timer: Timer?
     private var window: NSPanel?
-    private var monitor: NWPathMonitor?
+    private var path: NetworkWatch.Subscription?
     private var expensive: Bool?
     private var constrained: Bool?
     private var spoken: (UpdateWavePhase, Double)?
@@ -81,14 +80,10 @@ import SwiftUI
             UserDefaults.standard.set(count, forKey: Self.unknownKey)
             couldNotCheck = UpdateUnknownLaunches.shouldShow(count)
         }
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self] path in
-            let costly = path.isExpensive
-            let low = path.isConstrained
-            Task { @MainActor in self?.expensive = costly; self?.constrained = low }
+        path = NetworkWatch.shared.subscribe { [weak self] snapshot in
+            self?.expensive = snapshot.expensive
+            self?.constrained = snapshot.constrained
         }
-        monitor.start(queue: .main)
-        self.monitor = monitor
         // The first look waits two minutes so launch stays quick, then once an hour the rule decides.
         // Timers carry a tolerance: neither check has a deadline, so the system may batch them with other wake-ups.
         let first = Timer(timeInterval: 120, repeats: false) { [weak self] _ in

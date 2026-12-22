@@ -1,12 +1,11 @@
 import AppKit
 import AVFoundation
 import Speech
-import Network
 import Observation
 
 /// Presentation only. A path update does not authorise a lookup or disable local work.
 @MainActor @Observable final class BubbleFeedback {
-    @ObservationIgnored private var path: NWPathMonitor?
+    @ObservationIgnored private var path: NetworkWatch.Subscription?
     var offline = false
     var partial = false {
         didSet { if partial && retryCue != nil { clearRetryCue() } }
@@ -21,16 +20,10 @@ import Observation
 
     func observeNetwork() {
         guard path == nil else { return }
-        let monitor = NWPathMonitor()
-        path = monitor
-        monitor.pathUpdateHandler = { [weak self] update in
-            let unavailable = update.status == .unsatisfied
-            Task { @MainActor in
-                guard let self, self.path != nil else { return }
-                self.offline = unavailable
-            }
+        path = NetworkWatch.shared.subscribe { [weak self] snapshot in
+            guard let self, self.path != nil else { return }
+            self.offline = snapshot.offline
         }
-        monitor.start(queue:.main)
     }
 
     func close() {
