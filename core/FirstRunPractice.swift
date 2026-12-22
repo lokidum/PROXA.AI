@@ -127,6 +127,14 @@ struct StopPractice: Equatable {
         phase = .idle
     }
 
+    /// Back to the start of a try, keeping the tries already scored. A sleep or lock during the demo comes here.
+    mutating func rewind() {
+        phase = .idle
+        count = 0
+        lastMillis = nil
+        lastHalted = nil
+    }
+
     mutating func reset() { self = StopPractice() }
 
     static let explanation = "Stop always works, even in the middle of a sentence. Say Stop, press Option Escape, or use your switch."

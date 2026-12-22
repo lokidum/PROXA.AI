@@ -93,17 +93,35 @@ import Cocoa
         }
         voice.inputLost = { [weak self] in self?.discardDriveTargets() }
         voice.recoverEmptyDrive = { [weak self] in self?.recoverDrive() ?? false }
-        listenAgain()
+        listenAgain(first:true)
         noteDriveStart()
     }
 
-    func listenAgain() {
+    /// `first` is true only for Drive's first capture. Every later one is a re-arm after a turn, whose
+    /// "Listening" line is queued after the turn's reason rather than cutting it short (`StatusVoice.capture`).
+    func listenAgain(first:Bool = false) {
         guard model.continuous, !voice.active, !model.practice, !model.guided, !model.recovered,
               model.input.isEmpty, !model.checking, island.numbersID == nil, island.imageImport == nil,
               !island.paused, !island.reading, island.undo == nil,
               island.phase == .idle || island.phase == .completed else { endDrive(); return }
         guard driveReady else { endDrive(); report("Check voice access"); show(); return }
-        start(handsFree:true)
+        openDriveCapture(rearm: !first) { start(handsFree:true) }
+    }
+
+    /// Runs `work` after the current turn's own announcements, which are queued the same way (BubbleState), so
+    /// a reason said in this turn is always posted before anything `work` says.
+    func afterTurn(_ work: @escaping @MainActor () -> Void) {
+        if let afterTurnForCheck { afterTurnForCheck(work); return }
+        DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
+    }
+
+    /// Opens Drive's capture. While `rearm` holds, the capture's own "Listening" line is reported at low priority,
+    /// queued behind the turn's reason (`StatusVoice.capture`). Split out so the smoke check can follow the real
+    /// path without opening the microphone.
+    func openDriveCapture(rearm: Bool, open: () -> Void) {
+        driveRearming = rearm
+        open()
+        driveRearming = false
     }
 
     func dismissDriveRequest() {
@@ -127,7 +145,13 @@ import Cocoa
         bubble.readyAtTurnEnd()
         if model.mode == .learn {
             island.phase = .idle
-            listenAgain()
+            // After the turn's own announcement (queued just above on the main queue), so the reason is posted
+            // first and the low priority "Listening" line queues behind it.
+            let session = ticket
+            afterTurn { [weak self] in
+                guard let self, self.ticket == session, self.model.continuous else { return }
+                if let listenAgainForCheck = self.listenAgainForCheck { listenAgainForCheck() } else { self.listenAgain() }
+            }
         } else {
             present(.idle)
             rearmDrive()

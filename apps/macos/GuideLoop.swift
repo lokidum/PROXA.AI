@@ -44,6 +44,16 @@ import Carbon
     /// True while a guided lesson runs, waits or is parked. Read by plain Escape (apps/macos/EscapeState.swift).
     var busy: Bool { work != nil || lessonID != nil || parked != nil }
 
+    /// A lesson running or waiting. Voice setup waits for it.
+    var lessonRunning: Bool { work != nil || lessonID != nil }
+
+    /// A lesson parked within the window it can still be picked up in. A parked lesson is kept until Stop clears
+    /// it, so `busy` stays true while Proxa is idle; Voice setup waits only while this is true.
+    var parkedRecently: Bool {
+        guard let parked else { return false }
+        return ContinuousClock.now - parked.at < GuideRoute.Parked.window
+    }
+
     func cancel() {
         work?.cancel()
         work = nil

@@ -13,18 +13,32 @@ struct ProxaMarkView: View {
     @AppStorage("proxa.coach.reduce") private var quiet = false
     @MarkState private var motion = MarkTransition()
     @MarkState private var settled = false
+    /// The window holding the mark is on screen and not covered (`WindowShownReader`).
+    @MarkState private var shown = true
+    @ObservedObject private var power = ScreenPower.shared
     private struct Signal: Equatable {
         let state: ProxaState
         let level: Double
     }
     private var still: Bool { reduced || quiet || forceStill }
 
+    /// How often to redraw (core/MarkFrameRate.swift, installed by the app). Idle is slow; nothing moves while the
+    /// window is hidden or covered, the screen is locked or asleep, or, at idle, in Low Power Mode.
+    private var pace: MarkPace {
+        let activity: MarkPaceFacts.Activity
+        if state.settles { activity = settled ? .settled : .moving } else if state == .idle { activity = .idle } else { activity = .moving }
+        return MarkPacing.rule(MarkPaceFacts(activity: activity, still: still, visible: shown, screenLocked: power.screenLocked,
+                                             displaysAsleep: power.displaysAsleep, lowPower: power.lowPower))
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval:1.0/60,paused:still || settled)) { tick in
+        let pace = self.pace
+        TimelineView(.animation(minimumInterval:pace.interval,paused:pace.paused)) { tick in
             let seconds = motion.frameTime(tick.date, state:state, settled:settled)
             MarkFrame(state:state,seconds:seconds,level:level,still:still,
                       high:contrast == .increased,origin:motion.origin,yaw:yaw,pitch:pitch)
         }
+        .background(WindowShownReader { shown = $0 })
         .onChange(of:Signal(state:state,level:level)) { old,new in
             guard old.state != new.state else { return }
             settled = false

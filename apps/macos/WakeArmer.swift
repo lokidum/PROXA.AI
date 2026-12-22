@@ -8,6 +8,9 @@ enum WakeRecognitionEvent {
     case ended(task: Int, errorDomain: String?, errorCode: Int?)
     /// The audio route or the engine's configuration changed. The microphone must be opened again.
     case routeChanged
+    /// The sound level rose above the room's background while no task was open. Only with the experimental
+    /// "Save power when the room is quiet" switch on (core/WakeLevelGate.swift).
+    case levelRose
 }
 
 /// The audio and speech side of the armer: its own audio engine, its own tap and its own on-device recognition
@@ -25,6 +28,16 @@ enum WakeRecognitionEvent {
     var secondsSinceAudio: TimeInterval? { get }
     /// Release the microphone and every task.
     func close()
+    /// The experimental level gate (core/WakeLevelGate.swift): on, the tap keeps a short pre-roll while no task is
+    /// open and reports `levelRose` at an onset. Never called with the switch off.
+    func setLevelGate(_ on: Bool)
+    /// True unless the level gate is on and the room is at its background level.
+    var levelOpen: Bool { get }
+}
+
+extension WakeRecognising {
+    func setLevelGate(_ on: Bool) {}
+    var levelOpen: Bool { true }
 }
 
 /// The real armer. It drives a `WakeRecognising` with the pure policies in `core/WakeArmerPolicy.swift`:
@@ -38,6 +51,15 @@ enum WakeRecognitionEvent {
     private let recogniser: WakeRecognising
     private let now: () -> TimeInterval
     private let retention: WakeRetention.Settings
+    /// The experimental "Save power when the room is quiet" switch, read when it matters. Off by default; with it
+    /// off nothing below about the level gate runs.
+    private let levelGateOn: () -> Bool
+    /// Work Stop would cancel, Proxa speaking, or a hand-off under way: the recogniser is fed all the time then.
+    private var stopNeeded = false
+    /// What the tap was last told about the gate.
+    private var feedGating = false
+    /// No task is open because the room is quiet. The next onset, or Stop starting to matter, starts one.
+    private var waitingForLevel = false
     private var policy = WakeRestartPolicy()
     private var heard: (@MainActor (WakeHeard) -> Void)?
     private var failed: (@MainActor () -> Void)?
@@ -50,10 +72,34 @@ enum WakeRecognitionEvent {
     private var restartAt: TimeInterval?
 
     init(recogniser: WakeRecognising, retention: WakeRetention.Settings = WakeRetention.Settings(),
-         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         levelGate: @escaping () -> Bool = { false }) {
         self.recogniser = recogniser
         self.retention = retention
         self.now = now
+        self.levelGateOn = levelGate
+    }
+
+    /// From the listener: whether Stop could matter now. While it does, the level gate never holds a task back.
+    func stopMatters(_ on: Bool) {
+        stopNeeded = on
+        guard armed else { return }
+        syncGate()
+    }
+
+    /// Keeps the tap's gate in line with the switch and with Stop, and starts a task that was waiting for sound
+    /// once the gate allows it. Returns at once with the switch off and nothing left over from it being on.
+    private func syncGate() {
+        guard levelGateOn() || feedGating || waitingForLevel else { return }
+        let gating = levelGateOn() && !stopNeeded
+        if gating != feedGating {
+            feedGating = gating
+            recogniser.setLevelGate(gating)
+        }
+        guard waitingForLevel, current == nil, restartAt == nil else { return }
+        if WakeLevelGate.mayStartTask(switchOn: levelGateOn(), stopMatters: stopNeeded, levelOpen: recogniser.levelOpen) {
+            startTask()
+        }
     }
 
     func arm(heard: @escaping @MainActor (WakeHeard) -> Void, failed: @escaping @MainActor () -> Void) -> String? {
@@ -76,6 +122,8 @@ enum WakeRecognitionEvent {
         dropTasks()
         restartAt = nil
         micOpen = false
+        feedGating = false
+        waitingForLevel = false
         recogniser.close()
     }
 
@@ -88,6 +136,7 @@ enum WakeRecognitionEvent {
 
     func tick() {
         guard armed else { return }
+        syncGate()
         let time = now()
         for (id, since) in finishing where time - since >= retention.finishGrace {
             recogniser.cancelTask(id)
@@ -126,6 +175,23 @@ enum WakeRecognitionEvent {
                 return
             }
             micOpen = true
+            feedGating = false
+        }
+        // The experimental level gate. With the switch off and nothing left over from it, this is skipped.
+        if levelGateOn() || feedGating || waitingForLevel {
+            let gating = levelGateOn() && !stopNeeded
+            if gating != feedGating {
+                feedGating = gating
+                recogniser.setLevelGate(gating)
+            }
+            if !WakeLevelGate.mayStartTask(switchOn: levelGateOn(), stopMatters: stopNeeded, levelOpen: recogniser.levelOpen) {
+                // A quiet room: no task until the level rises. The tap keeps the pre-roll meanwhile.
+                waitingForLevel = true
+                current = nil
+                lastReading = nil
+                return
+            }
+            waitingForLevel = false
         }
         guard let id = recogniser.startTask() else {
             follow(policy.ended(.failure, at: now()))
@@ -148,6 +214,7 @@ enum WakeRecognitionEvent {
     private func reopen(_ restart: WakeRestart) {
         dropTasks()
         micOpen = false
+        feedGating = false
         recogniser.close()
         follow(restart == .now ? .after(0) : restart)
     }
@@ -181,6 +248,8 @@ enum WakeRecognitionEvent {
             taskOver(id, end)
         case .routeChanged:
             reopen(policy.routeChanged(at: now()))
+        case .levelRose:
+            syncGate()
         }
     }
 
@@ -199,18 +268,89 @@ enum WakeRecognitionEvent {
 
 /// Moves microphone buffers to the current recognition request. Locked, because the tap runs on the audio
 /// thread. It holds one request at a time and no copy of any audio.
+/// Where the tap's sound goes: a recognition request in the app, a recorder in the check.
+protocol WakeAudioSink: AnyObject {
+    func append(_ buffer: AVAudioPCMBuffer)
+}
+
+extension SFSpeechAudioBufferRecognitionRequest: WakeAudioSink {}
+
 final class WakeFeed: @unchecked Sendable {
     private let lock = NSLock()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private let clock: @Sendable () -> TimeInterval
+    private var request: WakeAudioSink?
     private var lastAudio: TimeInterval?
+    /// The experimental level gate (core/WakeLevelGate.swift). Off unless the armer turns it on, and with it off
+    /// `append` and `target` do exactly what they always did.
+    private var gating = false
+    private var gate = WakeLevelGate()
+    /// While gated and no task is open: the last stretch of sound, replaced all the time, handed to the next task.
+    private var preRoll = WakePreRoll<AVAudioPCMBuffer>(keep: WakeLevelGate().preRoll)
+    /// From an onset (or a gate that starts open) until a task takes the sound: the pre-roll is not trimmed then,
+    /// up to its cap, so a slow main thread never costs the start of the word.
+    private var holdingForTask = false
+    /// When the gate last measured a buffer, so a rebuilt gate carries only a fresh background.
+    private var gatedAt: TimeInterval?
+    private var rose: (@Sendable () -> Void)?
 
-    func target(_ next: SFSpeechAudioBufferRecognitionRequest?) {
+    init(clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.clock = clock
+    }
+
+    func target(_ next: WakeAudioSink?) {
         lock.lock()
         request = next
+        if let next, gating {
+            for held in preRoll.drain() { next.append(held) }
+            holdingForTask = false
+        }
         lock.unlock()
     }
 
-    func isTarget(_ candidate: SFSpeechAudioBufferRecognitionRequest) -> Bool {
+    /// Turns the level gate on or off. A change drops the pre-roll. The new gate starts from the background the
+    /// last one measured, or `seed` (carried over from an earlier feed), so speech under way is not taken as the
+    /// room's background; with neither it starts open for a short grace.
+    func setGating(_ on: Bool, seed: Double? = nil) {
+        lock.lock()
+        if gating != on {
+            gating = on
+            let own = WakeLevelGate.seed(ambient: gate.hasReading ? gate.ambient : nil, measuredAt: gatedAt, now: clock())
+            gate = WakeLevelGate(seed: own ?? seed)
+            preRoll.clear()
+            holdingForTask = false
+        }
+        lock.unlock()
+    }
+
+    /// The background level the gate has measured and when, to carry into the next feed. Nil before any reading.
+    var ambient: (level: Double, at: TimeInterval)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard gate.hasReading, let gatedAt else { return nil }
+        return (gate.ambient, gatedAt)
+    }
+
+    /// The sound held for the next task, in seconds. For the check.
+    var heldSeconds: TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        return preRoll.seconds
+    }
+
+    /// Called on the audio thread at an onset while no task is open.
+    func onRise(_ handler: @escaping @Sendable () -> Void) {
+        lock.lock()
+        rose = handler
+        lock.unlock()
+    }
+
+    var levelOpen: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !gating || gate.open
+    }
+
+    func isTarget(_ candidate: WakeAudioSink) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         return request === candidate
@@ -219,28 +359,83 @@ final class WakeFeed: @unchecked Sendable {
     var secondsSinceAudio: TimeInterval? {
         lock.lock()
         defer { lock.unlock() }
-        return lastAudio.map { ProcessInfo.processInfo.systemUptime - $0 }
+        return lastAudio.map { clock() - $0 }
     }
 
     func started() {
         lock.lock()
-        lastAudio = ProcessInfo.processInfo.systemUptime
+        lastAudio = clock()
         lock.unlock()
     }
 
-    func append(_ buffer: AVAudioPCMBuffer) {
+    /// `owned` is true when the buffer is already a copy nobody else reuses, so the pre-roll can keep it as is.
+    func append(_ buffer: AVAudioPCMBuffer, owned: Bool = false) {
         guard buffer.frameLength > 0, buffer.format.sampleRate > 0 else { return }
         lock.lock()
-        lastAudio = ProcessInfo.processInfo.systemUptime
-        request?.append(buffer)
+        let time = clock()
+        lastAudio = time
+        guard gating else {
+            request?.append(buffer)
+            lock.unlock()
+            return
+        }
+        let seconds = Double(buffer.frameLength) / buffer.format.sampleRate
+        let event = gate.sample(level: Self.level(buffer), duration: seconds, at: time)
+        gatedAt = time
+        var notify = false
+        if let request {
+            request.append(buffer)
+        } else {
+            if gate.open { holdingForTask = true }
+            if let held = owned ? buffer : Self.copy(buffer) {
+                preRoll.append(held, seconds: seconds, hold: holdingForTask)
+            }
+            if event == .closed && holdingForTask {
+                // The gate closed and no task took the sound (a restart backing off, a task that failed to start):
+                // nothing more is held for it, and only the normal pre-roll stays.
+                holdingForTask = false
+                preRoll.trim()
+            }
+            notify = event == .opened
+        }
+        let handler = rose
         lock.unlock()
+        if notify { handler?() }
+    }
+
+    /// The buffer's level in decibels. A format without float samples reads as loud, so the gate stays open and
+    /// nothing is missed.
+    static func level(_ buffer: AVAudioPCMBuffer) -> Double {
+        guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return 0 }
+        let count = Int(buffer.frameLength) * (buffer.format.isInterleaved ? Int(buffer.format.channelCount) : 1)
+        let samples = data[0]
+        var sum: Float = 0
+        for index in 0..<count { sum += samples[index] * samples[index] }
+        return WakeLevelGate.decibels(rms: Double((sum / Float(count)).squareRoot()))
+    }
+
+    /// A copy the pre-roll can hold: the tap may reuse its buffer once the block returns.
+    static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let source = buffer.floatChannelData,
+              let out = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength),
+              let target = out.floatChannelData else { return nil }
+        out.frameLength = buffer.frameLength
+        let frames = Int(buffer.frameLength)
+        let channels = Int(buffer.format.channelCount)
+        let bytes = MemoryLayout<Float>.size
+        if buffer.format.isInterleaved {
+            memcpy(target[0], source[0], frames * channels * bytes)
+        } else {
+            for channel in 0..<channels { memcpy(target[channel], source[channel], frames * bytes) }
+        }
+        return out
     }
 
     func install(on input: AVAudioInputNode) throws {
         #if compiler(>=6.4)
         if #available(macOS 27.0, *) {
             try input.installAudioTap(onBus: 0, bufferSize: 1024, format: nil) { [self] audio, _ in
-                append(AVAudioPCMBuffer(copying: audio))
+                append(AVAudioPCMBuffer(copying: audio), owned: true)
             }
         } else {
             input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [self] audio, _ in append(audio) }
@@ -317,6 +512,17 @@ final class WakeFeed: @unchecked Sendable {
 
     var secondsSinceAudio: TimeInterval? { engine == nil ? nil : feed?.secondsSinceAudio }
 
+    /// The background the last feed measured, carried into the next one (a reopen after a route change or a
+    /// restart), so a rebuilt gate does not take speech under way as the room's background.
+    private var lastAmbient: (level: Double, at: TimeInterval)?
+
+    func setLevelGate(_ on: Bool) {
+        let seed = WakeLevelGate.seed(ambient: lastAmbient?.level, measuredAt: lastAmbient?.at,
+                                      now: ProcessInfo.processInfo.systemUptime)
+        feed?.setGating(on, seed: seed)
+    }
+    var levelOpen: Bool { feed?.levelOpen ?? true }
+
     func open(_ events: @escaping @MainActor (WakeRecognitionEvent) -> Void) -> String? {
         guard engine == nil else { return nil }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
@@ -332,6 +538,10 @@ final class WakeFeed: @unchecked Sendable {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return "Not listening. No microphone input was found." }
         let feed = WakeFeed()
+        // Only ever called with the experimental level gate on: an onset while no task is open.
+        feed.onRise { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.events?(.levelRose) } }
+        }
         do {
             try feed.install(on: input)
         } catch {
@@ -392,6 +602,7 @@ final class WakeFeed: @unchecked Sendable {
     }
 
     func close() {
+        if let measured = feed?.ambient { lastAmbient = measured }
         feed?.target(nil)
         for entry in tasks.values { entry.task.cancel() }
         tasks = [:]

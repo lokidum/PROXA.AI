@@ -38,8 +38,19 @@ func checkStopOrder() {
     check(interrupt.contains("if !model.guided { voice.cancel() }") && interrupt.contains("if guided { cancelRehearsalAudio() }"),
           "a guided Stop keeps its own order")
     check(!interrupt.contains("UpdateController"), "the updater is not told from inside the interrupt")
-    check(main.contains("interrupt(\"Stopped\"); stopSequence.updater { UpdateController.shared.stop() }"),
+    check(main.contains("interrupt(\"Stopped\"); stopSequence.updater { UpdateController.shared.stop(keepingReady: keepUpdate) }"),
           "the updater is told last")
+    // Setup's Stop practice keeps a verified update waiting; the choice is read before the interrupt ends the
+    // practice, and every other Stop discards it as before.
+    if let keep = main.range(of: "let keepUpdate = SetupGate.stopKeepsUpdate(UpdateController.shared.state, practiceOnly: firstRun.practising && setupBlocker == nil)"),
+       let told = main.range(of: "interrupt(\"Stopped\"); stopSequence.updater") {
+        check(keep.lowerBound < told.lowerBound, "whether Stop keeps the update is read before the interrupt")
+    } else {
+        check(false, "Stop reads whether it comes from setup's practice")
+    }
+    let updater = (try? String(contentsOfFile: "apps/macos/UpdateController.swift", encoding: .utf8)) ?? ""
+    check(updater.contains("func stop(keepingReady: Bool = false) {\n        if keepingReady, state == .readyToInstall { return }\n        forgetConfirmation()\n        engine.cancel()"),
+          "only a waiting update is kept, and only when asked")
     check(!main.contains("presence.stopPressed(); UpdateController.shared.stop(); interrupt"), "the updater is never ahead of the interrupt")
     check(main.contains("AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(),Float(AXBudget.systemWideSeconds))"),
           "the system-wide Accessibility timeout is set at launch")

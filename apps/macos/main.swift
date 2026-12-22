@@ -270,6 +270,15 @@ final class Strip: NSPanel {
     var wordingOnly = false
     var capturedAt: TimeInterval = 0
     var startedByKey = false
+    /// True only while Drive opens its microphone again after a turn (`listenAgain`), so the capture's own
+    /// "Listening" line is queued after the turn's reason instead of cutting it short (core/VoiceReportRoute.swift).
+    var driveRearming = false
+    /// Set only by the smoke check: receives each status announcement and its priority instead of posting it.
+    var announcedForCheck: ((String, StatusVoice) -> Void)?
+    /// Set only by the smoke check: collects the end-of-turn work in order instead of queueing it on the main queue.
+    var afterTurnForCheck: ((@escaping @MainActor () -> Void) -> Void)?
+    /// Set only by the smoke check: stands in for opening the microphone when Drive re-arms.
+    var listenAgainForCheck: (() -> Void)?
     var voiceTarget: pid_t = 0
     private(set) var spokenChapterID:UUID?
     private var onset = SpeechOnset()
@@ -392,32 +401,39 @@ final class Strip: NSPanel {
         }
         voice.report = { [weak self] message in
             guard let self else { return }
-            if self.island.page == .video {
+            // One pure decision for every page (core/VoiceReportRoute.swift). Setup keeps its page whatever is said.
+            let facts = self.voiceReportFacts
+            let route = VoiceReportRoute.decide(facts)
+            if route == .setup {
+                self.firstRun.voiceReported(message)
+                return
+            }
+            if route == .video {
                 self.model.refresh()
                 self.video.notice = self.model.ready ? "Voice ready. Select the microphone to speak." : message
                 return
             }
-            if !self.voice.active {
+            if VoiceReportRoute.endsDrive(facts) {
                 if self.wordingCapture != nil { self.model.wordings = nil }
                 self.endDrive()
             }
-            if self.voice.dictatingNote {
+            if route == .dictation {
                 self.reportCaptureStatus(self.voice.recording ? "Dictating a local note" : "Finishing your note")
                 self.present(self.voice.recording ? .listening : .thinking, page:.console)
                 return
             }
             if self.model.continuous && self.voice.active {
-                self.reportCaptureStatus(message)
+                self.reportDriveCapture(message)
             } else {
                 self.report(message)
             }
-            if self.voice.active {
-                let keepDetails = self.island.page == .inspector && self.island.phase != .idle
+            switch route {
+            case .listening(let keepDetails):
                 self.present(self.voice.recording ? .listening : self.voice.finishing ? .thinking : .held,
                              page:keepDetails ? .inspector : .compact)
-            } else if self.island.phase != .approval && self.island.phase != .working {
-                if self.island.page == .meeting { self.model.meetingNotice = message }
-                else if self.island.page != .drive { self.present(.idle,page:.console) }
+            case .meetingNotice: self.model.meetingNotice = message
+            case .idleConsole: self.present(.idle,page:.console)
+            default: break
             }
         }
         voice.caption = { [weak self] text in
@@ -480,6 +496,7 @@ final class Strip: NSPanel {
         // Every Accessibility call without its own per-element timeout gives up after a quarter of a second,
         // not the system default of several seconds, so a hung app cannot hold Stop on the main thread.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(),Float(AXBudget.systemWideSeconds))
+        App.installMarkPacing()
         if let i = CommandLine.arguments.firstIndex(of:"--speech-fixture"), CommandLine.arguments.indices.contains(i+1) {
             let url = URL(fileURLWithPath:CommandLine.arguments[i+1])
             Task {
@@ -824,6 +841,8 @@ final class Strip: NSPanel {
             checkBubbleState()
             checkVoiceSetup()
             checkFirstRunPages()
+            checkSetupSeams()
+            checkMarkPacing()
             checkPermissionRecovery()
             // The updater is wired but idle: a smoke launch makes no network request.
             precondition(item.menu?.item(withTitle:"Check for Updates…") != nil)
@@ -1159,8 +1178,18 @@ final class Strip: NSPanel {
               app.processIdentifier != pid else { return }
         stop()
     }
-    @objc private func sessionBoundary(_ notification: Notification) {
+    @objc func sessionBoundary(_ notification: Notification) {
+        let returning = notification.name == NSWorkspace.screensDidWakeNotification ||
+            notification.name == NSWorkspace.didWakeNotification || notification.name == NSWorkspace.sessionDidBecomeActiveNotification
+        // Setup is never closed by a session boundary: a slow person in System Settings past the display sleep
+        // timeout comes back to the same page. The Stop below still ends any capture, speech or demo.
+        let setupHeld = island.page == .welcome || firstRun.holdsPage
+        if setupHeld { firstRun.sessionLeft(returning: returning) }
         stop()
+        if setupHeld && island.page != .welcome {
+            island.phase = .idle
+            island.page = .welcome
+        }
         wakeListener.systemSleeping = notification.name == NSWorkspace.willSleepNotification ||
             (wakeListener.systemSleeping && notification.name != NSWorkspace.didWakeNotification)
         // Display sleep often comes with a lock that sends no session notification. Best effort.
@@ -1177,9 +1206,10 @@ final class Strip: NSPanel {
         rail.orderOut(nil)
         // SwiftUI does not see this hide, so setup stops reading permissions here too, and resumes when shown.
         firstRun.panelHidden()
-        if notification.name == NSWorkspace.screensDidWakeNotification || notification.name == NSWorkspace.didWakeNotification || notification.name == NSWorkspace.sessionDidBecomeActiveNotification {
+        if returning {
             if model.pointerVisible { pointer.show(at:pointerPoint,animated:false) }
-            present(.idle)
+            present(.idle, page: setupHeld ? .welcome : .compact)
+            if setupHeld { firstRun.sessionReturned() }
         }
     }
     @objc private func retryKeys(_ notification: Notification) {
@@ -1207,11 +1237,18 @@ final class Strip: NSPanel {
 
     // Status changes between captures need no permission round trip.
     // Start and setup still check access before opening the microphone.
-    func reportCaptureStatus(_ message:String) {
-        updateStatus(message,refreshPermissions:false)
+    /// `voice` says how the line is announced: high by default, low to queue it after what is being said, or
+    /// silent when the caller announces the same line itself (core/VoiceReportRoute.swift, `StatusVoice`).
+    /// A line from Drive's own capture while it is open: low priority while Drive is re-arming after a turn.
+    func reportDriveCapture(_ message:String) {
+        reportCaptureStatus(message, voice:StatusVoice.capture(driveOn:model.continuous, voiceActive:true, rearm:driveRearming))
     }
 
-    private func updateStatus(_ message:String,refreshPermissions:Bool) {
+    func reportCaptureStatus(_ message:String, voice announce:StatusVoice = .high) {
+        updateStatus(message,refreshPermissions:false,announce:announce)
+    }
+
+    private func updateStatus(_ message:String,refreshPermissions:Bool,announce:StatusVoice = .high) {
         model.status = message
         let current = video.capture ?? approvalVoice ?? numberVoice ?? rehearsal ?? voice
         model.active = current.active
@@ -1223,7 +1260,42 @@ final class Strip: NSPanel {
         #if DEBUG
         if rehearsalTest || driveSequence != nil { return }
         #endif
-        NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
+        if let announcedForCheck {
+            // The smoke check reads the priority here and nothing is posted.
+            announcedForCheck(message, announce)
+            return
+        }
+        switch announce {
+        case .high:
+            NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.high.rawValue])
+        case .low:
+            NSAccessibility.post(element:panel,notification:.announcementRequested,userInfo:[.announcement:message,.priority:NSAccessibilityPriorityLevel.low.rawValue])
+        case .silent:
+            break
+        }
+    }
+
+    /// The facts `VoiceReportRoute` decides from, read now.
+    var voiceReportFacts: VoiceReportRoute.Facts {
+        var facts = VoiceReportRoute.Facts()
+        switch island.page {
+        case .welcome: facts.page = .setup
+        case .video: facts.page = .video
+        case .meeting: facts.page = .meeting
+        case .drive: facts.page = .drive
+        case .inspector: facts.page = .inspector
+        default: facts.page = .other
+        }
+        switch island.phase {
+        case .idle: facts.phase = .idle
+        case .approval: facts.phase = .approval
+        case .working: facts.phase = .working
+        default: facts.phase = .other
+        }
+        facts.setupHolding = firstRun.holdsPage
+        facts.voiceActive = voice.active
+        facts.dictatingNote = voice.dictatingNote
+        return facts
     }
     @objc func show() {
         if voice.dictatingNote { stop() }
@@ -1326,7 +1398,11 @@ final class Strip: NSPanel {
     @objc func clear() { interrupt("Ready") }
     /// Stop. Listening and the agent end first, then menus close (inside `interrupt`), and only then is the
     /// updater told, because a download or a mount is the least urgent thing Stop ends.
-    @objc func stop() { presence.stopPressed(); interrupt("Stopped"); stopSequence.updater { UpdateController.shared.stop() } }
+    @objc func stop() {
+        // Read before the interrupt ends the practice: a Stop practised in setup keeps a verified update waiting.
+        let keepUpdate = SetupGate.stopKeepsUpdate(UpdateController.shared.state, practiceOnly: firstRun.practising && setupBlocker == nil)
+        presence.stopPressed(); interrupt("Stopped"); stopSequence.updater { UpdateController.shared.stop(keepingReady: keepUpdate) }
+    }
     @objc func checkForUpdates() { UpdateController.shared.checkNow() }
     func routeVoiceFinal(_ text:String) {
         if ContextSearch.transferDestination(text) == nil { clearSearchOffer() }

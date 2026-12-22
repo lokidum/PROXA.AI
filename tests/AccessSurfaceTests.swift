@@ -402,6 +402,7 @@ private func checkEscapeRoute() {
     check(source("apps/macos/UpdateController.swift").contains("panel.identifier = EscapeTarget.identifier"), "pin: the update window has its own cancel")
     let state = source("apps/macos/EscapeState.swift")
     for word in ["model.continuous", "voice.active", "agentWork", "agentExecutor.reviewing", "ReadAloud.speaking", "pointerDriver.active",
+                 "firstRun.demoRunning", "if agentHasWork { return true }",
                  "UpdateController.shared.state.active", "numberOverlay.live", "video.exporting"] {
         check(state.contains(word), "pin: running includes " + word)
     }
@@ -420,7 +421,7 @@ private func checkStopHasWorkMatchesInterrupt(_ state: String) {
         ("agentExecutor.halt", "agentExecutor.busy", "a running or checked step, a late approval or its re-read"),
         ("gaze.cancel", "gaze.dwelling", "a dwell locked on a target, or a dwell press on its way"),
         ("firstRun.stopBegan", "firstRun.capture != nil", "a first run practice capture"),
-        ("firstRun.stopEnded", "firstRun.capture != nil", "the same"),
+        ("firstRun.stopEnded", "firstRun.demoRunning", "the setup Stop demo"),
         ("editorSession.cancel", "editorSession.busy", "a Canva lookup, capture or press"),
         ("numberOverlay.end", "numberOverlay.live", "numbers on screen"),
         ("dismissMissionForStop", "AppCycleWatch.shared.missionShowing", "Mission Control opened by a command"),
@@ -449,6 +450,7 @@ private func checkStopHasWorkMatchesInterrupt(_ state: String) {
         ("stopSequence.updater", "UpdateController.shared.state.active", "an update"),
         ("UpdateController.shared.stop", "UpdateController.shared.state.active", "an update"),
         ("presence.stopPressed", nil, "presence is a standing setting; Stop only settles it"),
+        ("SetupGate.stopKeepsUpdate", nil, "reads whether a Stop is setup's practice, to keep a waiting update; it ends nothing"),
         ("WindowPrivacyMemo.clear", nil, "a cache of verdicts, not work"),
         ("interrupt", nil, "Stop itself"),
         ("SpeechOnset", nil, "a reset value"),

@@ -18,7 +18,7 @@ private func checkExperimentalTable() {
                     "proxa.presence.display", "proxa.presence.voice",
                     "proxa.wake.listen", "proxa.memory.learn", "proxa.planner.cloud", "proxa.meeting.followup", "proxa.dictation.email",
                     "proxa.numbers.web", "proxa.pointer.dwell", "proxa.browser.safari", "proxa.dictation.insert.web", "proxa.canvas.objects",
-                    "proxa.page.read", "proxa.pointer.drag"]
+                    "proxa.page.read", "proxa.pointer.drag", "proxa.wake.quiet"]
     check(ExperimentalFlags.keys.count == Set(ExperimentalFlags.keys).count, "every experimental key appears once")
     // The legacy flow keys sit beside the table, not in it: they default ON and the experimental list stays all off.
     check(ExperimentalFlags.legacyKeys == ["proxa.legacy.canva", "proxa.legacy.editor", "proxa.legacy.lessons"], "the legacy flow keys")
@@ -37,7 +37,7 @@ private func checkExperimentalTable() {
                                        "proxa.routines": "proxa.agent.loop", "proxa.planner.cloud": "proxa.agent.loop", "proxa.guide.hints": "proxa.guide.loop",
                                        "proxa.agent.loop": nil, "proxa.guide.loop": nil, "proxa.dictation.rewrite": nil, "proxa.dictation.insert": nil, "proxa.dictation.email": nil, "proxa.pointer.dwell": nil,
                                        "proxa.meeting.routing": nil, "proxa.presence.display": nil, "proxa.presence.voice": nil, "proxa.browser.safari": nil,
-                                       "proxa.dictation.insert.web": "proxa.dictation.insert"]
+                                       "proxa.dictation.insert.web": "proxa.dictation.insert", "proxa.wake.quiet": "proxa.wake.listen"]
     for (key, parent) in parents { check(ExperimentalFlags.flag(key)?.parent == parent, "dependency of \(key)") }
     let acting = Set(ExperimentalFlags.actingKeys)
     var actingExpected: Set<String> = ["proxa.agent.loop", "proxa.agent.loop.continue", "proxa.agent.act.wide"]

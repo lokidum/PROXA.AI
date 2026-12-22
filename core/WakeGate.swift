@@ -98,6 +98,12 @@ struct WakeGate {
         acted = false
     }
 
+    /// Whether a heard Stop would pass now: the same rule `consider` applies (Proxa speaking or inside the echo
+    /// tail after it, work to stop, or asleep). The experimental level gate never holds the recogniser back then.
+    func stopCanAct(at time: TimeInterval, busy: Bool, asleep: Bool) -> Bool {
+        inEchoWindow(time) || busy || asleep
+    }
+
     private func inEchoWindow(_ time: TimeInterval) -> Bool {
         if speaking { return true }
         guard let ended = speechEndedAt else { return false }

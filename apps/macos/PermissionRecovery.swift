@@ -9,7 +9,9 @@ import SwiftUI
 /// for anything itself. Asking stays with the existing buttons.
 @MainActor final class PermissionWatch {
     /// The last reading. Nil until Drive has started once in this run.
-    var baseline: PermissionSnapshot? { didSet { changeAnnounced = false } }
+    var baseline: PermissionSnapshot? { didSet { changeAnnounced = false; setupLossPending = false } }
+    /// A loss setup said and left pending for the recovery page. Any new baseline clears it.
+    var setupLossPending = false
     /// True once "A permission changed" was said for this baseline, so a busy page is not announced on every activation.
     var changeAnnounced = false
     /// True once the Guide loop switch line has been said in this Drive session.
@@ -48,6 +50,12 @@ import SwiftUI
     func noteDriveStart() {
         permissions.guideSwitchHinted = false
         let now = PermissionWatch.sample(analyzer: model.usesAnalyzer)
+        if permissions.setupLossPending {
+            // A loss setup said and left pending: handle it first rather than forget it under a new baseline.
+            permissionsMayHaveChanged(injected: now)
+            // Still pending (setup still shows, or a busy page waits), or the recovery page ended Drive.
+            if permissions.setupLossPending || !model.continuous { return }
+        }
         permissions.baseline = now
         island.accessNotice = false
         if !now.accessibility { showAccessNeeded() }
@@ -146,9 +154,10 @@ import SwiftUI
     }
 
     /// Proxa became active or its panel became key. Compares with the last reading, never prompts.
-    func permissionsMayHaveChanged() {
+    /// `injected` is only for the smoke check, which supplies the reading instead of asking macOS.
+    func permissionsMayHaveChanged(injected: PermissionSnapshot? = nil) {
         guard let before = permissions.baseline else { return }
-        let now = PermissionWatch.sample(analyzer: model.usesAnalyzer)
+        let now = injected ?? PermissionWatch.sample(analyzer: model.usesAnalyzer)
         if now.accessibility && island.accessNotice { island.accessNotice = false; position() }
         let change = PermissionChange.diff(before: before, after: now)
         // Screen Recording counts only while "Read creative app controls visually" is on (core/PermissionChange.swift).
@@ -157,6 +166,16 @@ import SwiftUI
             permissions.baseline = now
             // Quiet while the page is simply on screen: only act once something is back.
             if island.page == .permission, let pending = island.recovery?.pending, pending.contains(where: now.granted) { recheckPermissions() }
+            return
+        }
+        // Setup says any loss itself, once, on whatever page shows (`FirstRun.observe`). The recovery page never
+        // replaces setup. A main voice capture that needed what was lost ends (its line goes to setup, which keeps
+        // its page). The baseline is left as it was, so the loss stays pending: when setup ends
+        // (`FirstRunHost.disappear`) this runs again and the recovery page shows if it is still lost.
+        if island.page == .welcome || firstRun.holdsPage {
+            if lost.contains(.microphone) || lost.contains(.speech) { voice.cancel() }
+            firstRun.permissionsChanged(now)
+            permissions.setupLossPending = true
             return
         }
         // A meeting, video or writing page holds work that stopping would discard. Say so and look again later.

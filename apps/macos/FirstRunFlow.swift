@@ -30,6 +30,11 @@ import SwiftUI
     private var pendingStart: TimeInterval?
     private var holding = false
     private var keepPage = false
+    /// A session boundary (display or system sleep, a lock, a switch of user) came while setup held the page.
+    /// Setup keeps its page and says nothing until the person is back.
+    private var away = false
+    /// The current page is announced once when the person is back and the panel shows.
+    private var returnPending = false
     private var observers: [NSObjectProtocol] = []
     private var visibilityObserver: NSObjectProtocol?
     private var permissionTimer: Timer?
@@ -57,11 +62,31 @@ import SwiftUI
 
     var visible: Bool { owner?.island.page == .welcome }
     var holdsPage: Bool { holding }
+    /// The Stop practice demo is counting. Stop has work then (apps/macos/EscapeState.swift).
+    var demoRunning: Bool { demo != nil }
+    /// A Stop now comes from setup's own practice: the demo or a practice capture is open, or setup is halting
+    /// them itself (`halt` closes them just before it calls Stop).
+    var practising: Bool { holding && (demo != nil || capture != nil || (pendingStart != nil && run.page.isPractice)) }
+
+    /// A line the main voice reported while setup held the page: the microphone and speech prompts that setup's
+    /// own Allow opened (core/VoiceReportRoute.swift). The page never moves for it. Setup shows and announces its
+    /// own wording, or nothing when its own line already says it. It does not read the permissions here: the
+    /// answer to the Allow (`allowAnswered`) and the regular reading do, so only one line is said for each answer.
+    func voiceReported(_ line: String) {
+        guard holding || visible else { return }
+        perform(run.voiceReported(line))
+    }
 
     // MARK: Showing
 
     /// The page is on screen. Reads the permissions fresh, resumes where the person left off and starts the idle watch.
     func appear() {
+        // A new showing starts unmuted and with nothing owed, unless a lock or sleep is still under way (the page
+        // can be shown again by the Stop of a session boundary itself).
+        if !boundaryNow {
+            away = false
+            returnPending = false
+        }
         holding = true
         inFrontByPerson = true
         run.reopened()
@@ -83,6 +108,20 @@ import SwiftUI
     }
 
     func disappear() {
+        if !boundaryNow {
+            away = false
+            returnPending = false
+        }
+        // A permission lost while setup showed was said by setup and left pending; now setup has gone, the app
+        // looks again and shows its recovery page if it is still lost (apps/macos/PermissionRecovery.swift).
+        if !checkMode {
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let owner = self?.owner, owner.island.page != .welcome else { return }
+                    owner.permissionsMayHaveChanged()
+                }
+            }
+        }
         holding = false
         inFrontByPerson = false
         if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
@@ -103,6 +142,53 @@ import SwiftUI
 
     private func followVisibility() {
         if holding && panelShowing { resumeReading() } else { pauseReading() }
+        announceReturnIfShown()
+    }
+
+    // MARK: Session boundaries
+
+    /// Called by `App.sessionBoundary` before its Stop when setup holds the page. The Stop still ends every
+    /// capture, speech and demo, but keeps setup on its page, and nothing is announced while the person is away.
+    /// `returning` is true for the wake or unlock notifications themselves.
+    func sessionLeft(returning: Bool) {
+        away = true
+        if !returning { returnPending = true }
+    }
+
+    /// The person is back (displays or system awake, session active again) and setup is on screen again. Reads the
+    /// permissions afresh and announces the current page once, when the panel really shows and the screen is
+    /// neither locked nor asleep.
+    func sessionReturned() {
+        guard away else { return }
+        away = false
+        run.reopened()
+        resumeReading()
+        announceReturnIfShown()
+        // The lock and display state may be updated just after this notification. Look once more.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.announceReturnIfShown() }
+        }
+    }
+
+    /// The session's lock state read now, not only the notifications (`ScreenLockReading`).
+    static var screenLockedNow: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return ScreenLockReading.locked(live: ScreenLockReading.live(session), cached: ScreenPower.shared.screenLocked)
+    }
+
+    /// The screen is locked or the displays sleep (a system sleep counts as asleep in `ScreenPower`).
+    private var boundaryNow: Bool {
+        let power = ScreenPower.shared
+        return power.screenLocked || power.displaysAsleep
+    }
+
+    private func announceReturnIfShown() {
+        guard returnPending, !away, holding, panelShowing, !checkMode else { return }
+        let power = ScreenPower.shared
+        guard !power.screenLocked, !power.displaysAsleep else { return }
+        returnPending = false
+        lastAnnounced = ""
+        announce(run.message)
     }
 
     /// The observers and the timer, only while setup holds the page and the panel shows.
@@ -274,12 +360,13 @@ import SwiftUI
     }
 
     private func say(_ text: String) {
-        guard Self.speechOn(defaults), !NSWorkspace.shared.isVoiceOverEnabled, !checkMode, let owner, capture == nil else { return }
+        guard !away, !Self.screenLockedNow, Self.speechOn(defaults), !NSWorkspace.shared.isVoiceOverEnabled, !checkMode, let owner, capture == nil else { return }
         owner.speech.start(text, progress: { _ in }, finished: {})
     }
 
     private func announce(_ message: String, high: Bool = false) {
-        guard !message.isEmpty, message != lastAnnounced, let panel = owner?.panel, !checkMode else { return }
+        // Never while away, or at the lock screen: the displays can wake there before anyone has unlocked.
+        guard !message.isEmpty, !away, !Self.screenLockedNow, message != lastAnnounced, let panel = owner?.panel, !checkMode else { return }
         lastAnnounced = message
         // A closed panel cannot speak, so the app itself carries the line once setup has gone.
         let element: Any = panel.isVisible ? panel as Any : NSApp as Any
@@ -406,11 +493,21 @@ import SwiftUI
     /// First thing in `App.interrupt`. Any Stop, from any source, passes through here.
     func stopBegan() {
         guard holding else { return }
+        if away {
+            // The Stop of a sleep, lock or switch of user: everything ends, nothing is scored or said, and a demo
+            // goes back to its start. `stopEnded` then has nothing to do.
+            closeOwned()
+            run.sessionInterrupted()
+            stopStart = nil
+            pendingStart = nil
+            keepPage = false
+            return
+        }
         stopStart = pendingStart ?? ProcessInfo.processInfo.systemUptime
         pendingStart = nil
         // A Stop in the middle of a practice, or with a capture or the demo open, keeps the page. A Stop on any
         // other page closes it as Stop always has, and the person resumes from the Proxa menu.
-        keepPage = run.page.isPractice || capture != nil || demo != nil
+        keepPage = run.page.isPractice || capture != nil || demo != nil || away
         closeOwned()
         // The same Stop, seen from the page: idempotent when the page asked for it.
         _ = run.press(.stop)
@@ -430,7 +527,8 @@ import SwiftUI
             // Stop closed setup. Say how to come back, and keep the place for the Proxa menu.
             run.closedByStop()
             save()
-            owner?.reportCaptureStatus(FirstRun.closedByStopLine)
+            // The status line changes quietly and the line is announced once, here.
+            owner?.reportCaptureStatus(FirstRun.closedByStopLine, voice: .silent)
             announce(FirstRun.closedByStopLine, high: true)
         }
         keepPage = false
@@ -619,11 +717,13 @@ import SwiftUI
 
 @MainActor extension App {
     /// Settings, Always on. Walks the first run pages again. Nothing in the system changes until a page is used.
-    func startFirstRunAgain() -> Bool {
-        guard island.phase == .idle, !island.exclusive else { return false }
+    /// Nil when setup opened, or the reason it did not. Refused before anything is reset, so a step, its review
+    /// card or other work on screen keeps the keyboard and the saved place is kept.
+    func startFirstRunAgain() -> String? {
+        if let reason = setupGate.reason { report(reason); return reason }
         firstRun.restart()
         showVoiceSetup()
-        return island.page == .welcome
+        return island.page == .welcome ? nil : SetupGate.busyLine
     }
 
     /// The headless walk the smoke check runs: a throwaway host with its own defaults, no owner and no microphone.
@@ -660,6 +760,22 @@ import SwiftUI
 
 extension FirstRunHost {
     /// For the headless check only: a reading that did not come from the system.
+    /// From the app's permission watch, while setup holds the page: setup reads and says the change itself. The
+    /// smoke check passes its own reading.
+    func permissionsChanged(_ snapshot: PermissionSnapshot) {
+        if checkMode { perform(run.observe(snapshot)) } else { refreshPermissions() }
+    }
+
+    /// The smoke check's own run, so a check never depends on how far this Mac's real setup got. Returns the run
+    /// it replaced, for the check to put back.
+    @discardableResult
+    func replaceRunForCheck(_ next: FirstRun) -> FirstRun {
+        precondition(checkMode)
+        let previous = run
+        run = next
+        return previous
+    }
+
     func refreshPermissionsForCheck(_ snapshot: PermissionSnapshot) {
         precondition(checkMode)
         perform(run.observe(snapshot))

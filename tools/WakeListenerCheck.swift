@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 
 /// Checks the wake listener's owner and the real armer's driver with fakes: no microphone, no speech model, no
 /// permission prompt and no stored text. A fake armer proves the owner arms only when everything allows it and
@@ -69,6 +70,14 @@ import Foundation
         events?(.ended(task: current, errorDomain: domain, errorCode: code))
     }
     func routeChange() { events?(.routeChanged) }
+
+    // The experimental level gate: what the armer told the tap, and a room the check makes quiet or loud.
+    var gateCalls: [Bool] = []
+    var roomLoud = false
+    func setLevelGate(_ on: Bool) { gateCalls.append(on); note(on ? "gate on" : "gate off") }
+    var levelOpen: Bool { (gateCalls.last ?? false) ? roomLoud : true }
+    /// The tap heard an onset with no task open.
+    func rise() { roomLoud = true; events?(.levelRose) }
 }
 
 /// One listener, one real armer driver and one fake recogniser, on a clock the check moves.
@@ -89,12 +98,17 @@ import Foundation
                         systemSleeping: false)
     }
 
+    /// The experimental "Save power when the room is quiet" switch, and whether work that Stop cancels is running.
+    var quietSwitch = false
+    var busy = false
+
     init(retention: WakeRetention.Settings = WakeRetention.Settings()) {
         recogniser.note = { [unowned self] in self.log.append($0) }
         let clock: () -> TimeInterval = { [unowned self] in self.time }
         let maker: @MainActor () -> WakeArming = { [unowned self] in
             self.made += 1
-            return RecognisingWakeArmer(recogniser: self.recogniser, retention: retention, now: clock)
+            return RecognisingWakeArmer(recogniser: self.recogniser, retention: retention, now: clock,
+                                        levelGate: { [unowned self] in self.quietSwitch })
         }
         listener = WakeListener(makeArmer: maker, now: clock, schedule: { [unowned self] work in
             if self.deferArm { self.pending.append(work) } else { work() }
@@ -106,6 +120,7 @@ import Foundation
             self.facts.microphoneInUse = true
         }
         listener.onStop = { [unowned self] in self.log.append("stop") }
+        listener.busy = { [unowned self] in self.busy }
     }
 
     func flush() {
@@ -159,6 +174,8 @@ import Foundation
         checkReviewerProbes()
         checkPowerAndIdle()
         checkTickRate()
+        checkQuietRoomGate()
+        checkWakeFeed()
         print("Wake listener: \(count) checks, \(failures) failed")
         if failures != 0 { exit(1) }
     }
@@ -1027,5 +1044,228 @@ import Foundation
         stop.listener.stopPressed()
         check(stop.listener.armed && stop.recogniser.isOpen, "probe D: Stop leaves the armer listening, as documented")
     }
-}
 
+    // MARK: the experimental level gate (core/WakeLevelGate.swift)
+
+    static func checkQuietRoomGate() {
+        // Switch off: the tap is never told about a gate and tasks run back to back as before.
+        let off = Rig()
+        off.listener.reconcile()
+        off.advance(60)
+        check(off.recogniser.gateCalls.isEmpty, "quiet switch off: the gate is never touched")
+        check(off.recogniser.tasks >= 5, "quiet switch off: tasks keep starting in a quiet room, as before (\(off.recogniser.tasks))")
+        // Switch on, quiet room: the microphone is open but no task starts, for a whole minute.
+        let quiet = Rig()
+        quiet.quietSwitch = true
+        quiet.listener.reconcile()
+        quiet.advance(60)
+        check(quiet.recogniser.isOpen && quiet.listener.armed, "quiet switch on: still listening")
+        check(quiet.recogniser.gateCalls == [true], "quiet switch on: the tap is told once")
+        check(quiet.recogniser.tasks == 0, "quiet switch on: no recognition task in a quiet room (\(quiet.recogniser.tasks))")
+        // An onset starts a task at once, and the wake word still works.
+        quiet.recogniser.rise()
+        check(quiet.recogniser.tasks == 1, "an onset starts a task at once")
+        quiet.time += 0.1
+        quiet.recogniser.say("Proxa")
+        quiet.time += 0.2
+        quiet.recogniser.say("Proxa")
+        quiet.advance(1)
+        check(quiet.position("capture") != nil, "the wake word still hands over after an onset")
+        // Work running, as the app really has it: busy and the microphone counted in use (`wakeMicrophoneInUse`
+        // is true whenever the model is active or the island is working or waiting on a card). The wake listener
+        // is released then, with or without the switch, and Stop is heard by the separate Stop listener.
+        let working = Rig()
+        working.quietSwitch = true
+        working.listener.reconcile()
+        working.advance(2)
+        check(working.recogniser.tasks == 0, "quiet before work starts")
+        working.busy = true
+        working.facts.microphoneInUse = true
+        working.advance(2)
+        check(!working.listener.armed && !working.recogniser.isOpen, "work running: the wake listener is released, switch or not")
+        // Proxa speaking: Stop passes then, so the recogniser is fed at once.
+        let speaking = Rig()
+        speaking.quietSwitch = true
+        speaking.listener.reconcile()
+        speaking.advance(2)
+        speaking.listener.proxaSpeech(true)
+        check(speaking.recogniser.tasks >= 1 && speaking.recogniser.gateCalls.last == false, "Proxa speaking: a task starts at once, ungated")
+        speaking.time += 0.1
+        speaking.recogniser.say("Proxa stop", final: true)
+        check(speaking.position("stop") != nil, "Stop is heard in a quiet room while Proxa speaks")
+        // The echo tail just after Proxa speaks: still ungated, then gated again once it has passed.
+        let echo = Rig()
+        echo.quietSwitch = true
+        echo.listener.reconcile()
+        echo.advance(2)
+        echo.listener.proxaSpeech(true)
+        echo.listener.proxaSpeech(false)
+        echo.advance(0.5)
+        check(echo.recogniser.gateCalls.last == false, "inside the echo tail the recogniser is still fed")
+        echo.advance(2)
+        check(echo.recogniser.gateCalls.last == true, "after the echo tail the gate is back on")
+        // Asleep: Stop passes then too, so nothing is gated.
+        let asleep = Rig()
+        asleep.quietSwitch = true
+        asleep.listener.machine = { PresenceMachine(state: .asleep) }
+        asleep.listener.reconcile()
+        asleep.advance(2)
+        check(asleep.listener.armed && asleep.recogniser.tasks >= 1 && asleep.recogniser.gateCalls.last != true,
+              "asleep: still listening, fed all the time, as with the switch off")
+        // Turning the switch off while waiting starts a task on the next tick, as before.
+        let turned = Rig()
+        turned.quietSwitch = true
+        turned.listener.reconcile()
+        turned.advance(2)
+        turned.quietSwitch = false
+        turned.advance(1)
+        check(turned.recogniser.tasks >= 1 && turned.recogniser.gateCalls.last == false, "switching off mid wait feeds the recogniser again")
+    }
+
+    // MARK: the real tap feed, with synthetic buffers (no microphone, no engine, no recogniser)
+
+    static func tone(_ value: Float, frames: Int = 1024, rate: Double = 16000, channels: UInt32 = 1,
+                     interleaved: Bool = false) -> AVAudioPCMBuffer {
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: channels, interleaved: interleaved)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+        buffer.frameLength = AVAudioFrameCount(frames)
+        let data = buffer.floatChannelData!
+        let perChannel = interleaved ? frames * Int(channels) : frames
+        let lanes = interleaved ? 1 : Int(channels)
+        for lane in 0..<lanes {
+            for index in 0..<perChannel { data[lane][index] = (index % 2 == 0 ? value : -value) }
+        }
+        return buffer
+    }
+
+    final class Recorder: WakeAudioSink {
+        var buffers: [AVAudioPCMBuffer] = []
+        func append(_ buffer: AVAudioPCMBuffer) { buffers.append(buffer) }
+    }
+
+    final class FeedClock: @unchecked Sendable {
+        var time: TimeInterval = 100
+    }
+
+    final class Count: @unchecked Sendable {
+        var rises = 0
+    }
+
+    /// Appends `seconds` of one level in 64 millisecond buffers, moving the clock with them.
+    static func feed(_ feed: WakeFeed, _ clock: FeedClock, level: Float, seconds: Double) {
+        var left = seconds
+        while left > 0.0001 {
+            clock.time += 0.064
+            left -= 0.064
+            feed.append(tone(level))
+        }
+    }
+
+    static func checkWakeFeed() {
+        // Level and copy.
+        check(abs(WakeFeed.level(tone(0.1)) + 20) < 0.01, "feed: a 0.1 tone reads -20 dB")
+        check(WakeFeed.level(tone(0)) == WakeLevelGate.silence, "feed: silence reads as silence")
+        let int16 = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: false)!
+        let whole = AVAudioPCMBuffer(pcmFormat: int16, frameCapacity: 256)!
+        whole.frameLength = 256
+        check(WakeFeed.level(whole) == 0, "feed: a format without float samples reads loud, so nothing is missed")
+        let source = tone(0.25, channels: 2)
+        let copy = WakeFeed.copy(source)
+        check(copy != nil && copy !== source && copy!.frameLength == source.frameLength, "feed: copy is a new buffer of the same length")
+        check(copy!.floatChannelData![1][3] == source.floatChannelData![1][3] && copy!.floatChannelData![0][0] == 0.25,
+              "feed: copy keeps every channel's samples")
+        let mixed = tone(0.5, channels: 2, interleaved: true)
+        let mixedCopy = WakeFeed.copy(mixed)
+        check(mixedCopy?.floatChannelData![0][2047] == mixed.floatChannelData![0][2047], "feed: copy keeps interleaved samples")
+
+        // Switch off: straight to the task, nothing held.
+        let clock = FeedClock()
+        let plain = WakeFeed(clock: { clock.time })
+        let sink = Recorder()
+        plain.target(sink)
+        let first = tone(0.001)
+        plain.append(first)
+        check(sink.buffers.count == 1 && sink.buffers[0] === first && plain.heldSeconds == 0, "feed off: each buffer goes straight to the task")
+        plain.target(nil)
+        feed(plain, clock, level: 0.001, seconds: 2)
+        check(plain.heldSeconds == 0, "feed off: nothing is held with no task")
+
+        // Switch on, a quiet room: about 0.6 seconds held, never a rise.
+        let room = FeedClock()
+        let gated = WakeFeed(clock: { room.time })
+        let count = Count()
+        gated.onRise { count.rises += 1 }
+        gated.setGating(true, seed: -60)
+        check(gated.levelOpen, "feed on: a new gate is open for its grace")
+        feed(gated, room, level: 0.001, seconds: 5)
+        check(count.rises == 0 && !gated.levelOpen, "feed on: a quiet room closes after the grace and stays closed")
+        check(gated.heldSeconds >= 0.6 - 0.0001 && gated.heldSeconds < 0.7, "feed on: the pre-roll keeps about 0.6 seconds (\(gated.heldSeconds))")
+
+        // An onset, then 0.9 seconds before the main thread opens the task: nothing from the onset is lost.
+        let onset = tone(0.1)
+        room.time += 0.064
+        gated.append(onset)
+        check(count.rises == 1 && gated.levelOpen, "feed on: an onset reports one rise and opens")
+        feed(gated, room, level: 0.05, seconds: 0.9)
+        check(gated.heldSeconds > 0.6 + 0.9, "feed on: from the onset nothing is trimmed while the task is awaited (\(gated.heldSeconds))")
+        let task = Recorder()
+        gated.target(task)
+        check(task.buffers.contains { $0.floatChannelData![0][0] == 0.1 }, "feed on: the onset itself reaches the task")
+        let levels = task.buffers.map { $0.floatChannelData![0][0] }
+        check(levels.first == 0.001 && levels.last == 0.05, "feed on: pre-roll first, oldest to newest")
+        check(gated.heldSeconds == 0, "feed on: the task took everything")
+        gated.append(tone(0.05))
+        check(task.buffers.count == levels.count + 1, "feed on: then each buffer goes to the task")
+
+        // A task that never comes: the hold is capped at three seconds.
+        gated.target(nil)
+        room.time += 5
+        feed(gated, room, level: 0.001, seconds: 3)
+        feed(gated, room, level: 0.2, seconds: 6)
+        check(gated.heldSeconds <= WakePreRoll<Int>.defaultCap + 0.0001, "feed on: the held sound never passes the cap (\(gated.heldSeconds))")
+
+        // A rise that starts no task: once the gate closes, the hold ends and only the normal pre-roll stays.
+        let lone = FeedClock()
+        let orphan = WakeFeed(clock: { lone.time })
+        orphan.setGating(true, seed: -60)
+        feed(orphan, lone, level: 0.001, seconds: 5)
+        feed(orphan, lone, level: 0.1, seconds: 0.5)
+        check(orphan.heldSeconds > 0.6 + 0.4, "feed on: held from the onset while a task is awaited")
+        feed(orphan, lone, level: 0.001, seconds: 3)
+        check(!orphan.levelOpen && orphan.heldSeconds < 0.7, "feed on: no task came, so the gate closing drops the hold (\(orphan.heldSeconds))")
+
+        // A rebuilt gate keeps the room's background and is open for its grace, so speech after it is heard.
+        let rebuilt = FeedClock()
+        let again = WakeFeed(clock: { rebuilt.time })
+        again.setGating(true, seed: -60)
+        feed(again, rebuilt, level: 0.001, seconds: 5)
+        again.setGating(false)
+        again.setGating(true)
+        check(again.levelOpen, "feed rebuilt: open for its grace")
+        feed(again, rebuilt, level: 0.001, seconds: 4)
+        check(!again.levelOpen, "feed rebuilt: closes on the carried background")
+        feed(again, rebuilt, level: 0.0178, seconds: 0.3)
+        check(again.levelOpen, "feed rebuilt: speech at -35 dB opens it")
+        // A stale loud background is never carried, and even a seeded gate hears speech in its grace.
+        let loud = WakeFeed(clock: { rebuilt.time })
+        loud.setGating(true, seed: -20)
+        feed(loud, rebuilt, level: 0.02, seconds: 3)
+        check(loud.levelOpen, "feed seeded loud: three seconds of speech at -34 dB are heard")
+        // No background known at all: open from the start, so speech under way is heard.
+        let fresh = FeedClock()
+        let unseeded = WakeFeed(clock: { fresh.time })
+        unseeded.setGating(true)
+        check(unseeded.levelOpen, "feed new: opens at once with no background known")
+        feed(unseeded, fresh, level: 0.0178, seconds: 2)
+        check(unseeded.levelOpen, "feed new: two seconds of speech at -35 dB stay open")
+
+        // The newer tap path hands over its own copy, which is kept as is.
+        let owned = WakeFeed(clock: { fresh.time })
+        owned.setGating(true, seed: -60)
+        let mine = tone(0.001)
+        owned.append(mine, owned: true)
+        let taker = Recorder()
+        owned.target(taker)
+        check(taker.buffers.count == 1 && taker.buffers[0] === mine, "feed on: an owned buffer is not copied again")
+    }
+}

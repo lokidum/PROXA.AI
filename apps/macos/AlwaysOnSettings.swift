@@ -143,7 +143,8 @@ extension MemorySummary {
     /// The one plain line about saved spellings (the move not finished, or the store unavailable), or empty.
     var spellingNotice = ""
     /// Walks the first run pages again. Returns false when Proxa is busy.
-    var onStartAgain: () -> Bool = { false }
+    /// Nil when setup opened, or the reason it could not.
+    var onStartAgain: () -> String? = { SetupGate.busyLine }
     @Environment(\.colorScheme) private var scheme
     private var palette: SurfaceTokens { SurfaceTokens(scheme: scheme) }
     @StateObject private var model = AlwaysOnModel()
@@ -200,7 +201,7 @@ extension MemorySummary {
             Text("Walk through the first run pages again. Nothing is changed until you use a page, and the microphone stays off.")
                 .font(.callout).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             Button("Start the first run again") {
-                model.firstRunNote = onStartAgain() ? "" : "Finish what is on screen first, then try again."
+                model.firstRunNote = onStartAgain() ?? ""
             }
             .accessibilityHint("Opens the first run again from the welcome page. Nothing changes until you use a page.")
             if !model.firstRunNote.isEmpty { Text(model.firstRunNote).font(.callout).foregroundStyle(palette.textSecondary) }

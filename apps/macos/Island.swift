@@ -308,7 +308,10 @@ import AppKit
         island.paused = false
         let timer = UUID()
         island.timer = timer
-        present(.completed)
+        // A result that arrives while setup holds the page is said and kept, and setup stays: a finishing step
+        // never closes setup (core/VoiceReportRoute.swift).
+        let setupHolds = island.page == .welcome || firstRun.holdsPage
+        present(.completed, page:setupHolds ? .welcome : .compact)
         if model.continuous { rearmDrive() }
         if guideAfterLaunch {
             guideAfterLaunch = false

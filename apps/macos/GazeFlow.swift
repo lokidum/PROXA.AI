@@ -59,6 +59,9 @@ import Carbon
     var pressing: Bool { pressTask != nil }
     /// True while a dwell is locked on a target, before it becomes a press, or a press is on its way.
     var dwelling: Bool { pressTask != nil || engine.lock != nil }
+    /// A countdown or a ready control, or a press on its way: dwell is about to act. Narrower than `dwelling`,
+    /// whose cooldown lock stays after every cancel, so setup can open once dwell is idle.
+    var aboutToAct: Bool { pressTask != nil || engine.countingOrReady }
     private var handler: EventHandlerRef?
     private var confirmKey: (ref: EventHotKeyRef, text: String)?
     private var pauseKey: (ref: EventHotKeyRef, text: String)?
@@ -156,10 +159,18 @@ import Carbon
         resting = true
     }
 
+    private var activeInterval: Double { max(GazeSettings.sampleInterval, 1 / GazeSettings.maxSamplesPerSecond) }
+    private var tickInterval: Double = 0
+
     private func startTimer() {
         guard timer == nil else { return }
         running = true
-        let interval = max(GazeSettings.sampleInterval, 1 / GazeSettings.maxSamplesPerSecond)
+        schedule(activeInterval)
+    }
+
+    private func schedule(_ interval: Double) {
+        timer?.invalidate()
+        tickInterval = interval
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -167,9 +178,20 @@ import Carbon
         timer?.tolerance = TimerPolicy.tolerance(forInterval:interval)
     }
 
+    /// Once a second while dwell is paused, the screen is locked or the displays sleep (core/GazePace.swift), and
+    /// back to the sample rate on the first tick after that ends.
+    private func pace(paused: Bool) {
+        guard timer != nil else { return }
+        let power = ScreenPower.shared
+        let wanted = GazePace.interval(paused: paused, screenLocked: power.screenLocked, displaysAsleep: power.displaysAsleep,
+                                       active: activeInterval)
+        if wanted != tickInterval { schedule(wanted) }
+    }
+
     private func stopTimer() {
         timer?.invalidate()
         timer = nil
+        tickInterval = 0
         running = false
         engine.resume()
     }
@@ -208,6 +230,7 @@ import Carbon
         let t = now()
         guard let facts = facts?() else { return }
         let paused = GazeRules.pause(facts) != nil
+        pace(paused: paused)
         // No pointer sample is read while any pause is in force.
         let raw: CGPoint? = paused ? nil : NSEvent.mouseLocation
         var edge = false
@@ -461,6 +484,7 @@ import Carbon
         facts.resting = gaze.isResting
         facts.frontBundle = appWorkspace.active?.bundle ?? ""
         facts.reviewCardShowing = agentExecutor.reviewing || island.request != nil
+        facts.setupShowing = island.page == .welcome || firstRun.holdsPage
         facts.systemDialog = NSApp.modalWindow != nil
         facts.secureInput = IsSecureEventInputEnabled()
         facts.meetingRecording = model.meetingLive
@@ -481,7 +505,24 @@ import Carbon
 
     /// What Accessibility says about the focused window, read only: a sheet, a modal window or a dialog, and a
     /// private or incognito browser window. Nil when it cannot be told, which is treated as "do not read".
-    private func gazeWindowState(_ pid: pid_t) -> (dialog: Bool, privateWindow: Bool)? {
+    /// Every Accessibility call happens off the main thread (`gazeWindowRead`). A browser's private state comes from
+    /// the verdict `WindowPrivacyMemo` keeps from one full read, taken off the main thread exactly as the pointer
+    /// paths take it, checked against a fresh cheap read of the window's own values (core/GazePace.swift). A missing,
+    /// stale or other-window verdict counts as private, so dwell never reads and never presses there.
+    private func gazeWindowState(_ pid: pid_t) async -> (dialog: Bool, privateWindow: Bool)? {
+        let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+        let browser = PrivateWindow.isBrowser(bundle)
+        let seen = await Task.detached(priority: .userInitiated) { App.gazeWindowRead(pid: pid, browser: browser) }.value
+        guard let window = seen.window else { return (true, false) }
+        let kept = browser ? WindowPrivacyMemo.entry(pid: pid, window: window) : nil
+        // The full read (up to 800 nodes) starts only when no verdict is kept for this window. A kept one past half
+        // its life starts its own refresh (`WindowPrivacyMemo.entry`). Until a verdict arrives this read refuses.
+        if browser && kept == nil { WindowPrivacyMemo.prime(pid: pid, bundle: bundle) }
+        let allowed = GazePace.mayRead(browser: browser, kept: kept, fresh: seen.fresh, fullRead: seen.mayRead)
+        return (seen.dialog, !allowed)
+    }
+
+    nonisolated static func gazeWindowRead(pid: pid_t, browser: Bool) -> GazeWindowRead {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.05)
         // A value, or "failed" when Accessibility could not answer for a reason other than "this window has none".
@@ -495,7 +536,10 @@ import Carbon
             }
         }
         let focused = read(app, "AXFocusedWindow")
-        guard let raw = focused.value, CFGetTypeID(raw) == AXUIElementGetTypeID() else { return (true, false) }
+        // No focused window to read counts as a dialog.
+        guard let raw = focused.value, CFGetTypeID(raw) == AXUIElementGetTypeID() else {
+            return GazeWindowRead(dialog: true, window: nil, fresh: nil, mayRead: nil)
+        }
         let window = raw as! AXUIElement
         AXUIElementSetMessagingTimeout(window, 0.05)
         let subrole = read(window, "AXSubrole")
@@ -510,11 +554,19 @@ import Carbon
                                         sheets: (sheets.value as? [AXUIElement])?.count ?? 0,
                                         defaultButton: standard.value != nil, cancelButton: cancel.value != nil,
                                         readFailed: failed)
-        // The shared private-window gate (core/PrivateWindow.swift, `mayRead`): a browser needs the layered rule,
-        // any other app a read of its window's own values with nothing private.
         let tree = BrowserManual.LiveTree(pid: pid, deadline: .now.advanced(by: .milliseconds(400)), timeout: 0.05)
-        let isPrivate = !BrowserManual.mayRead(tree, window: window)
-        return (dialog, isPrivate)
+        if browser {
+            let reading = BrowserManual.TreeReading(tree)
+            let fresh = WindowPrivacyCache.Fresh(privateFlag: reading.bool(window, "AXPrivateBrowsing"),
+                                                 incognitoFlag: reading.bool(window, "AXIncognito"),
+                                                 title: reading.string(window, "AXTitle") ?? "",
+                                                 identifier: reading.string(window, "AXIdentifier") ?? "",
+                                                 read: !reading.failed)
+            return GazeWindowRead(dialog: dialog, window: window, fresh: fresh, mayRead: nil)
+        }
+        // The shared private-window gate (core/PrivateWindow.swift, `mayRead`): any other app a read of its window's
+        // own values with nothing private.
+        return GazeWindowRead(dialog: dialog, window: window, fresh: nil, mayRead: BrowserManual.mayRead(tree, window: window))
     }
 
     /// One read of the front window, with the same checks a spoken press makes. Read at most about once every
@@ -522,7 +574,8 @@ import Carbon
     private func gazeRead(_ origin: AppIdentity) async -> GazeSession.Reading {
         guard GazeRules.mayRead(bundle: origin.bundle), origin.pid != getpid(), AXIsProcessTrusted(),
               !IsSecureEventInputEnabled() else { return .none }
-        guard let state = gazeWindowState(origin.pid), !state.privateWindow else { return .none }
+        guard let state = await gazeWindowState(origin.pid), !state.privateWindow,
+              !Task.isCancelled, appWorkspace.active == origin else { return .none }
         if state.dialog { return .dialog }
         guard let window = LearningScreen.frontWindowSnapshot(origin.pid),
               let binding = ScreenBinding(window: window, displays: ScreenBinding.currentDisplays(),
@@ -548,7 +601,10 @@ import Carbon
             }
             guard self.gaze.current(mine), let step = try? AgentStep.local(.press, [target.index], in: context.snapshot) else { return }
             // The reading can be 2.5 seconds old. Ask Accessibility again, now, for a dialog or sheet.
-            if let now = self.gazeWindowState(context.origin.pid) {
+            // Read off the main thread; a press cancelled meanwhile says nothing.
+            let asked = await self.gazeWindowState(context.origin.pid)
+            guard self.gaze.current(mine) else { return }
+            if let now = asked {
                 if now.dialog || now.privateWindow { self.gaze.hideRing(); self.spokenCue(GazeRules.dialogNow); return }
             } else { self.gaze.hideRing(); self.spokenCue(GazeRules.dialogNow); return }
             let live: @MainActor () -> Bool = { [weak self] in
@@ -641,4 +697,15 @@ import Carbon
         }
         return true
     }
+}
+
+/// One read of the focused window for dwell, taken off the main thread (`App.gazeWindowRead`). Never used to act.
+struct GazeWindowRead: @unchecked Sendable {
+    let dialog: Bool
+    /// The focused window, compared whole with the window a kept verdict was taken from.
+    let window: AXUIElement?
+    /// A browser's fresh cheap read of the window's own flags, title and identifier.
+    let fresh: WindowPrivacyCache.Fresh?
+    /// Any other app's full private-window answer (`BrowserManual.mayRead`).
+    let mayRead: Bool?
 }

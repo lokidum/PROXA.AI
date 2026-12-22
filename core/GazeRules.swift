@@ -8,7 +8,7 @@ enum GazeRules {
     // MARK: Pausing
 
     enum Pause: String, CaseIterable, Sendable {
-        case off, resting, ownWindow, reviewCard, systemDialog, secureInput, protectedApp, meeting, typing
+        case off, resting, ownWindow, reviewCard, setup, systemDialog, secureInput, protectedApp, meeting, typing
     }
 
     struct Facts: Equatable, Sendable {
@@ -17,6 +17,8 @@ enum GazeRules {
         var resting = false
         var frontBundle = ""
         var reviewCardShowing = false
+        /// Voice setup holds Proxa's panel. Setup takes the keyboard, so dwell never presses meanwhile.
+        var setupShowing = false
         var systemDialog = false
         var secureInput = false
         var meetingRecording = false
@@ -42,6 +44,7 @@ enum GazeRules {
         if f.resting { return .resting }
         if isOwn(f.frontBundle) { return .ownWindow }
         if f.reviewCardShowing { return .reviewCard }
+        if f.setupShowing { return .setup }
         if f.systemDialog { return .systemDialog }
         if f.secureInput { return .secureInput }
         if neverRead(f.frontBundle) { return .protectedApp }
@@ -178,6 +181,7 @@ enum GazeRules {
         case .resting: return "Dwell is resting."
         case .ownWindow: return "Dwell is resting while Proxa is in front."
         case .reviewCard: return "Dwell is resting while a review card is up."
+        case .setup: return "Dwell is resting while Voice setup is open."
         case .systemDialog: return "Dwell is resting while a system dialog is up."
         case .secureInput: return "Dwell is resting while you type a password."
         case .protectedApp: return "Dwell is resting in this app, to keep it private."

@@ -14,6 +14,13 @@ import Foundation
     /// Called on the owner's timer: restarts, the rolling window and backoff live here.
     func tick()
     func disarm()
+    /// Whether Stop could matter now (work Stop would cancel, Proxa speaking, a hand-off). Only the experimental
+    /// level gate reads it, so Stop is never gated (core/WakeLevelGate.swift).
+    func stopMatters(_ on: Bool)
+}
+
+extension WakeArming {
+    func stopMatters(_ on: Bool) {}
 }
 
 /// Owns the wake gate, the hand-off and the armer. Thin on purpose: the decisions are in `core/WakeGate.swift`
@@ -211,7 +218,10 @@ import Foundation
         let wasRefused = armerRefused
         if armerRefused, recovery.timedRetry(now: now()) { armerRefused = false }
         run(handoff.tick(now: now(), captureOpen: facts.microphoneInUse))
-        if armed { armer?.tick() }
+        if armed {
+            armer?.stopMatters(stopMattersNow)
+            armer?.tick()
+        }
         // The facts are reused unless this tick changed something that could change what is allowed.
         if handoff.phase != phase || armed != wasArmed || armerRefused != wasRefused { reconcile() }
     }
@@ -249,7 +259,21 @@ import Foundation
     }
 
     /// Proxa started or stopped speaking. Everything heard inside that window is its own voice.
-    func proxaSpeech(_ on: Bool) { gate.proxaSpeech(on, at: now()) }
+    func proxaSpeech(_ on: Bool) {
+        gate.proxaSpeech(on, at: now())
+        proxaSpeaking = on
+        if armed { armer?.stopMatters(stopMattersNow) }
+    }
+
+    /// Proxa is reading aloud or a lesson voice speaks.
+    private var proxaSpeaking = false
+    /// Stop could act now, by the wake gate's own rule (core/WakeGate.swift `stopCanAct`: Proxa speaking or in the
+    /// echo tail after it, work to stop, or asleep), or a hand-off is under way. While Proxa works on a task the
+    /// listener is released anyway (`wakeMicrophoneInUse`) and Stop is heard by the separate Stop listener.
+    private var stopMattersNow: Bool {
+        proxaSpeaking || handoff.phase != .idle ||
+            gate.stopCanAct(at: now(), busy: busy(), asleep: machine().state == .asleep)
+    }
 
     /// One reading. Judged and dropped: the text is never kept, shown, logged or passed on.
     func receive(_ heard: WakeHeard) {

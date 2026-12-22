@@ -9,14 +9,17 @@ import Speech
 @MainActor extension App {
     /// The armer the listener makes the first time listening is allowed. Never called with the key off.
     static func makeWakeArmer() -> WakeArming {
-        RecognisingWakeArmer(recogniser: SpeechWakeRecogniser())
+        // The experimental level gate is read each time it matters, so turning it off takes effect at once.
+        RecognisingWakeArmer(recogniser: SpeechWakeRecogniser(), levelGate: { ExperimentalFlags.effective(WakeLevelGate.key) })
     }
 
     /// Any capture, card or lesson that holds the microphone or the person's attention. The armer is released
-    /// while this is true and re-arms only after it has been false for a moment.
-    private var wakeMicrophoneInUse: Bool {
+    /// while this is true and re-arms only after it has been false for a moment. The setup page's practice capture
+    /// (`firstRun.capture`) is its own `Voice`, so it is named here as well as the main voice.
+    var wakeMicrophoneInUse: Bool {
         let captures = !voice.isClosed || model.active || numberVoice != nil || approvalVoice != nil ||
-            rehearsal != nil || video.capture != nil || meeting != nil || meetingRecords.listening
+            rehearsal != nil || video.capture != nil || meeting != nil || meetingRecords.listening ||
+            firstRun.capture != nil
         let cards = model.continuous || model.practice || model.guided || model.checking || model.recording ||
             subtitles.phase != .off || island.phase != .idle || island.exclusive
         return captures || cards

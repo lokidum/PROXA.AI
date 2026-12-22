@@ -261,8 +261,11 @@ import SwiftUI
         }
     }
 
-    /// Stop: ends a check, download or verification. The swap itself cannot be stopped.
-    func stop() {
+    /// Stop: ends a check, download or verification. The swap itself cannot be stopped. `keepingReady` is set
+    /// only for setup's Stop practice (`SetupGate.stopKeepsUpdate`): a verified update waiting for Install is left
+    /// as it is, and nothing else changes.
+    func stop(keepingReady: Bool = false) {
+        if keepingReady, state == .readyToInstall { return }
         forgetConfirmation()
         engine.cancel()
     }

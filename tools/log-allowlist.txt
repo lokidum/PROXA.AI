@@ -39,3 +39,5 @@ apps/macos/VoiceInputBoundary.swift[1]:command-line check mode only (--check); p
 apps/macos/WindowCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
 apps/macos/WordCheck.swift[1]:command-line check mode only (--check); prints one fixed pass line
 apps/macos/main.swift[15]:command-line check modes only (--teacher-voice-check, --chrome-access-check, --control-goal-check, --lesson-ring-check, --check); fixed words, booleans, a voice name and timings, no transcript or field text
+apps/macos/MarkPacingRule.swift[1]:command-line check mode only (--smoke); prints one fixed pass line
+apps/macos/VoiceSetup.swift[1]:command-line check mode only (--smoke); prints one fixed pass line

@@ -16,8 +16,14 @@ import Carbon
         let pageRead = ExperimentalFlags.effective(PageText.key)
         guard let found = DefaultCommand.parse(command, pageReading: pageRead), let request = found.step else { return }
         // Read before anything is torn down, so a refusal leaves what is on screen as it was.
+        // Setup holds the keyboard and its page: a step never runs under it and never closes it.
+        if island.page == .welcome || firstRun.holdsPage {
+            bubble.showRetryCue(TalkOnceRoute.busy, duration: .seconds(4), told: .status)
+            return
+        }
         switch talkOnceGate.decision {
-        case .busy: report(TalkOnceRoute.busy); bubble.showRetryCue(TalkOnceRoute.busy, duration: .seconds(4)); return
+        // The cue alone, as `talkOnceCue` does: it sets the status line and is announced once.
+        case .busy: bubble.showRetryCue(TalkOnceRoute.busy, duration: .seconds(4), told: .status); return
         case .practice: report("Recognised in practice. Nothing ran."); return
         case .run: break
         }

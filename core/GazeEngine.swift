@@ -106,6 +106,8 @@ struct GazeEngine: Sendable {
     init(seconds: Double = GazeSettings.defaultDwell) { dwell = GazeDwell(seconds: seconds) }
 
     var isReady: Bool { dwell.isReady }
+    /// A countdown is running on a control, or it has finished and waits for the confirm key.
+    var countingOrReady: Bool { dwell.counting || dwell.isReady }
 
     /// Starts again from nothing, as when dwell is resumed or turned on. A pointer that has not moved since
     /// then never arms.

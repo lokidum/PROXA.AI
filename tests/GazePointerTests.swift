@@ -635,6 +635,7 @@ private func checkGazePause() {
     cases.append(("rest", .resting, { $0.resting = true }))
     cases.append(("Proxa in front", .ownWindow, { $0.frontBundle = "co.nunik.proxa.local" }))
     cases.append(("review card", .reviewCard, { $0.reviewCardShowing = true }))
+    cases.append(("Voice setup", .setup, { $0.setupShowing = true }))
     cases.append(("system dialog", .systemDialog, { $0.systemDialog = true }))
     cases.append(("secure input", .secureInput, { $0.secureInput = true }))
     cases.append(("protected app", .protectedApp, { $0.frontBundle = "com.apple.systempreferences" }))
@@ -1476,7 +1477,12 @@ private func checkGazeDialogRule() {
     }
     if let flow = try? String(contentsOfFile: "apps/macos/GazeFlow.swift", encoding: .utf8) {
         check(flow.contains("GazeRules.isDialog(") && flow.contains("readFailed: failed"), "the native read uses the shared rule and its failure flag")
-        check(flow.contains("else { return (true, false) }"), "no focused window to read counts as a dialog")
+        check(flow.contains("return GazeWindowRead(dialog: true, window: nil, fresh: nil, mayRead: nil)") &&
+              flow.contains("guard let window = seen.window else { return (true, false) }"), "no focused window to read counts as a dialog")
+        check(flow.contains("Task.detached(priority: .userInitiated) { App.gazeWindowRead(") &&
+              flow.contains("nonisolated static func gazeWindowRead(") && flow.contains("WindowPrivacyMemo.entry(pid: pid, window: window)") &&
+              flow.contains("GazePace.mayRead("), "dwell reads the window off the main thread and uses the kept privacy verdict")
+        check(flow.contains("pace(paused: paused)") && flow.contains("GazePace.interval("), "the dwell timer slows while paused, locked or asleep")
     }
 }
 

@@ -120,8 +120,9 @@ import Observation
         // The status at the start of the turn: only a line set after this was announced in this turn.
         turnStatus = owner?.model.status
         // The main queue runs this after the code that asked, so every cue of the same turn is in.
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.finishTurn() }
+        let finish: @MainActor () -> Void = { [weak self] in self?.finishTurn() }
+        if let owner { owner.afterTurn(finish) } else {
+            DispatchQueue.main.async { MainActor.assumeIsolated { finish() } }
         }
     }
 
@@ -172,6 +173,11 @@ import Observation
 
     /// The accessibility announcement path. Never spoken through ReadAloud, so Drive never hears itself.
     static func announce(_ text: String,_ priority: NSAccessibilityPriorityLevel) {
+        if let check = (NSApp.delegate as? App)?.announcedForCheck {
+            // The smoke check reads the order and priority here and nothing is posted.
+            check(text, priority == .high ? .high : .low)
+            return
+        }
         NSAccessibility.post(element:NSApp as Any,notification:.announcementRequested,
                              userInfo:[.announcement:text,.priority:priority.rawValue])
     }

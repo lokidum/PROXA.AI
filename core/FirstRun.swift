@@ -705,12 +705,16 @@ struct FirstRun: Equatable {
             effects.append(.speak(message))
             return effects
         }
+        // Lost here and now: the page's own permission is told by the page's own line; any other is said below.
+        var ownKinds: [PermissionKind] = []
+        if let kind = page.permission { ownKinds = kind == .microphone ? [.microphone, .speech] : [kind] }
+        let lostElsewhere = PermissionChange.relevant(change.lost, visionOn: facts.visionOn).filter { !ownKinds.contains($0) }
         if page == .voiceAccess && change.gained.contains(.microphone) && !now.speech {
             // While the person's own Allow is waiting for its answer, that answer says the next step. Saying
             // "choose Allow speech" first would contradict it a moment later.
-            if askedVoice { message = status; return [] }
+            if askedVoice { message = status; return Self.joinLoss(lostElsewhere, to: [], message: &message) }
             message = "Microphone allowed. Choose Allow speech to answer macOS about Speech Recognition."
-            return [.speak(message)]
+            return Self.joinLoss(lostElsewhere, to: [.speak(message)], message: &message)
         }
         if let kind = page.permission {
             let gainedKinds = change.gained
@@ -719,12 +723,51 @@ struct FirstRun: Equatable {
             if relevant && granted(page) {
                 askedVoice = false
                 effects += tell("Allowed. \(returnOr("next")) to go on.")
-            } else if relevant || lostHere {
+            } else if lostHere {
+                // This page's own permission was lost: the page's own line says it, once.
+                effects += tell(status)
+            } else if relevant {
                 // Say what changed without claiming more than the reading shows.
                 message = status
             }
         }
-        return effects
+        // Any other permission Proxa needs that was lost is said once, on whatever page is showing, in plain words,
+        // joined to the page's own line when the same reading also gained or lost something here. A reading only
+        // gets here on a change, so the same loss is not said again.
+        return Self.joinLoss(lostElsewhere, to: effects, message: &message)
+    }
+
+    /// `effects` with the loss line for `lost` joined into its one spoken line, or added as the only one.
+    private static func joinLoss(_ lost: [PermissionKind], to effects: [FirstRunEffect], message: inout String) -> [FirstRunEffect] {
+        guard let line = lossLine(lost) else { return effects }
+        var out: [FirstRunEffect] = []
+        var joined = false
+        for effect in effects {
+            if !joined, case .speak(let text) = effect {
+                message = text + " " + line
+                out.append(.speak(message))
+                joined = true
+            } else {
+                out.append(effect)
+            }
+        }
+        if !joined {
+            message = line
+            out.append(.speak(line))
+        }
+        return out
+    }
+
+    /// "Accessibility is no longer allowed for Proxa. ..." for the permissions just lost, or nil for none.
+    static func lossLine(_ lost: [PermissionKind]) -> String? {
+        guard !lost.isEmpty else { return nil }
+        let names = lost.map(\.name)
+        let list: String
+        if names.count == 1 { list = names[0] }
+        else { list = names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1] }
+        let verb = names.count == 1 ? "is" : "are"
+        let them = names.count == 1 ? "it" : "them"
+        return list + " " + verb + " no longer allowed for Proxa. You can allow " + them + " again in System Settings, Privacy and Security."
     }
 
     /// The answer to the person's own Allow on the voice page, as macOS gave it. Straight after the microphone is
@@ -803,10 +846,44 @@ struct FirstRun: Equatable {
         }
     }
 
+    /// A sleep, a lock or a switch of user came while setup held the page. A practice try under way is not scored
+    /// (the Stop that ended it was the system's, not the person's), the demo goes back to its start with the tries
+    /// already scored kept, any question to macOS is forgotten, and the page's own words are what is said when the
+    /// person is back. Nothing is spoken here.
+    mutating func sessionInterrupted() {
+        askedVoice = false
+        capture = nil
+        stop.rewind()
+        message = spoken
+    }
+
     /// Stop closed setup. Said in the status line and announced. The page and its place stay, for the menu.
     mutating func closedByStop() {
         askedVoice = false
         message = Self.closedByStopLine
+    }
+
+    /// What setup says for a line the main voice reported while setup held the page (core/VoiceReportRoute.swift).
+    /// Nil when setup's own line already says it ("Choose Allow in the macOS microphone prompt.", "Microphone
+    /// allowed", "Speech allowed. Try the sample check."), or when the line names a control from another screen.
+    static func setupLine(forVoiceReport line: String) -> String? {
+        if line.hasPrefix("Microphone blocked") {
+            return "Microphone not allowed. You can allow it in System Settings, Privacy and Security, Microphone."
+        }
+        if line.hasPrefix("Speech blocked") {
+            return "Speech Recognition not allowed. You can allow it in System Settings, Privacy and Security, Speech Recognition."
+        }
+        if line == "Microphone access is restricted" || line == "Speech access is restricted" { return line + " on this Mac." }
+        if line == "Allow access in Privacy & Security" { return "System Settings is open at Privacy and Security. You choose there." }
+        return nil
+    }
+
+    /// A line from the main voice while setup holds the page. The page never moves for it; setup shows and says
+    /// its own wording, or nothing when its own line already covers it.
+    mutating func voiceReported(_ line: String) -> [FirstRunEffect] {
+        guard !finished, let said = Self.setupLine(forVoiceReport: line) else { return [] }
+        message = said
+        return [.speak(said)]
     }
 
     /// Setup is on screen again after Stop closed it. The page says itself again, not the closing line.

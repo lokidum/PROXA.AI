@@ -55,8 +55,13 @@ extension BrowserManual.PointerEvidence where Node == AXUIElement {
     /// Starts the full read for the front window of a browser, off the main thread, at the start of a spoken
     /// request, an agent loop or a guide. Not awaited: the next capture uses what it keeps.
     static func prime(_ origin:AppIdentity) {
-        guard PrivateWindow.isBrowser(origin.bundle), origin.pid != getpid() else { return }
-        start(origin.pid)
+        prime(pid:origin.pid,bundle:origin.bundle)
+    }
+
+    /// The same, by process and bundle. Dwell (apps/macos/GazeFlow.swift) primes the window it reads this way.
+    static func prime(pid:pid_t,bundle:String) {
+        guard PrivateWindow.isBrowser(bundle), pid != getpid() else { return }
+        start(pid)
     }
 
     private static func start(_ pid:pid_t) {
