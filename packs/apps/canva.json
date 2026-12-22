@@ -114,11 +114,13 @@
           "role": "button"
         },
         {
+          "dialog": true,
           "label": "Download",
           "op": "press",
           "role": "button"
         },
         {
+          "dialog": true,
           "label": "Download",
           "op": "press",
           "role": "button"

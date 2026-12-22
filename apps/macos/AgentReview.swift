@@ -8,6 +8,16 @@ import SwiftUI
     private var pending:CheckedContinuation<Bool,Never>?
     private var expiry:Task<Void,Never>?
     private var id:UUID?
+    /// Set only while a number chosen in a switch scan is pressed (apps/macos/NumberOverlayView.swift). Its card is then
+    /// scanned by the switch, Cancel first (core/CardSwitch.swift), and takes the keyboard so the switch never reaches
+    /// another app. Nil for every other card, which is exactly as before.
+    var switchSpeed:TimeInterval?
+    /// The Proxa window that takes the keyboard back when a switch-scanned card closes.
+    weak var switchReturn:NSWindow?
+    private var cardSwitch:CardSwitch?
+    private var switchTicks:Task<Void,Never>?
+    private var respond:((Bool) -> Void)?
+    private let highlight = CardHighlight()
 
     /// True while a card is up. Read by the pointer flow so dwell rests; it can never answer the card.
     var showing:Bool { panel != nil }
@@ -19,9 +29,55 @@ import SwiftUI
         id = nil
         expiry?.cancel()
         expiry = nil
+        let scanned = cardSwitch != nil
+        switchTicks?.cancel()
+        switchTicks = nil
+        cardSwitch = nil
+        respond = nil
+        highlight.stop = nil
         panel?.orderOut(nil)
         panel = nil
+        // The switch's release must land in Proxa too, never in the app behind.
+        if scanned, let back = switchReturn, back.isVisible { back.makeKey() }
         answer?.resume(returning:accepted)
+    }
+
+    /// One edge of the switch key while a switch-scanned card is up. Proxa keeps every edge; only a fresh press after
+    /// the highlight appeared answers (core/CardSwitch.swift).
+    func switchKey(down:Bool,repeating:Bool,bare:Bool,timestamp:TimeInterval) {
+        guard var scan = cardSwitch else { return }
+        let outcome = scan.key(down:down,repeating:repeating,bare:bare,timestamp:timestamp,now:ProcessInfo.processInfo.systemUptime)
+        cardSwitch = scan
+        if case .answer(let accepted) = outcome { respond?(accepted) }
+    }
+
+    private func announce(_ window:NSWindow,_ stop:CardSwitch.Stop) {
+        let label = stop == .proceed ? "Continue" : "Cancel"
+        NSAccessibility.post(element:window,notification:.announcementRequested,
+                             userInfo:[.announcement:label,.priority:NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    /// Cancel first, then Continue, at the scan speed, until the card is answered or expires.
+    private func scanCard(_ window:NSWindow,request:UUID,deadline:ContinuousClock.Instant) {
+        guard let speed = switchSpeed else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let left = deadline - ContinuousClock.now
+        let seconds = Double(left.components.seconds) + Double(left.components.attoseconds) / 1e18
+        guard let scan = CardSwitch(opened:now,deadline:now + seconds,speed:speed) else { return }
+        cardSwitch = scan
+        highlight.stop = scan.stop
+        window.makeKey()
+        announce(window,scan.stop)
+        switchTicks = Task { @MainActor [weak self] in
+            while true {
+                do { try await Task.sleep(for:.seconds(speed)) } catch { return }
+                guard let self, self.id == request, var next = self.cardSwitch,
+                      next.advance(now:ProcessInfo.processInfo.systemUptime) else { return }
+                self.cardSwitch = next
+                self.highlight.stop = next.stop
+                self.announce(window,next.stop)
+            }
+        }
     }
 
     /// `replay` is set only for a step whose source is `.routine`.
@@ -83,13 +139,16 @@ import SwiftUI
                 window.titleVisibility = .hidden
                 window.level = .floating
                 window.hidesOnDeactivate = false
-                window.contentView = NSHostingView(rootView:AgentReviewCard(title:title,detail:detail) { [weak self] accepted in
+                let reply:(Bool) -> Void = { [weak self] accepted in
                     guard self?.id == request else { return }
                     self?.finish(accepted && ContinuousClock.now < deadline)
-                })
+                }
+                respond = reply
+                window.contentView = NSHostingView(rootView:AgentReviewCard(title:title,detail:detail,highlight:highlight,answer:reply))
                 panel = window
                 window.center()
                 window.orderFrontRegardless()
+                scanCard(window,request:request,deadline:deadline)
                 expiry = Task { [weak self] in
                     do { try await Task.sleep(until:deadline,clock:.continuous) } catch { return }
                     if self?.id == request { self?.dismiss() }
@@ -103,18 +162,27 @@ import SwiftUI
     }
 }
 
+/// Which stop a switch-scanned card highlights. Nil on every other card.
+@MainActor final class CardHighlight:ObservableObject {
+    @Published var stop:CardSwitch.Stop?
+}
+
 private struct AgentReviewCard:View {
     let title:String
     let detail:String
+    @ObservedObject var highlight:CardHighlight
     let answer:(Bool)->Void
+    private func ring(_ stop:CardSwitch.Stop) -> some View {
+        RoundedRectangle(cornerRadius:10).stroke(Color.accentColor,lineWidth:highlight.stop == stop ? 4 : 0).padding(-5)
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             Text(title).font(.title2.weight(.semibold))
             ScrollView { Text(verbatim:detail).frame(maxWidth:.infinity,alignment:.leading) }
             HStack {
                 Spacer()
-                Button("Cancel") { answer(false) }.frame(minHeight:44)
-                Button("Continue") { answer(true) }.buttonStyle(.borderedProminent).frame(minHeight:44)
+                Button("Cancel") { answer(false) }.frame(minHeight:44).overlay(ring(.cancel))
+                Button("Continue") { answer(true) }.buttonStyle(.borderedProminent).frame(minHeight:44).overlay(ring(.proceed))
             }
         }.padding(24)
     }

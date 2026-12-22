@@ -84,7 +84,7 @@ import AppKit
         case .preferences: return .init(width:400,height:530)
         case .numbers:
             if let apps { return .init(width:344,height:CGFloat(min(5,apps.choices.count)*54+160)) }
-            if scan != nil { return .init(width:340,height:windowNumbers == nil ? 462 : 300) }
+            if scan != nil { return .init(width:340,height:windowNumbers == nil && scan?.numbersID == nil ? 462 : 300) }
             return .init(width:310,height:windowNumbers == nil ? 414 : 254)
         case .words, .history: return .init(width:460,height:490)
         case .video: return .init(width:460,height:644)

@@ -272,7 +272,8 @@ enum NumberOverlay {
     // MARK: Spoken numbers
 
     enum Spoken: Equatable, Sendable {
-        case show, hide, next, previous, choose(Int)
+        /// `scan` starts a switch scan over the numbers showing now (core/SwitchScan.swift). It only moves a highlight.
+        case show, hide, next, previous, scan, choose(Int)
     }
 
     private static let small = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
@@ -315,6 +316,7 @@ enum NumberOverlay {
     private static let hideWords: Set<String> = ["hide numbers", "hide the numbers", "numbers off", "hide numbers please"]
     private static let nextWords: Set<String> = ["next numbers", "more numbers", "next numbers please"]
     private static let previousWords: Set<String> = ["previous numbers", "previous numbers please"]
+    private static let scanWords: Set<String> = ["scan numbers", "scan the numbers", "scan numbers please"]
 
     /// The exact phrases after the wake name. A bare number, a number word, "number 14" and the three homophones
     /// and "click 14" need `showing`, so room talk is never read as a number and "click <name>" is never shadowed.
@@ -326,6 +328,7 @@ enum NumberOverlay {
         if hideWords.contains(words) { return .hide }
         if nextWords.contains(words) { return .next }
         if previousWords.contains(words) { return .previous }
+        if scanWords.contains(words) { return .scan }
         for verb in ["click ", "press "] where words.hasPrefix(verb) {
             var rest = String(words.dropFirst(verb.count))
             if rest.hasPrefix("number ") { rest = String(rest.dropFirst(7)) }
@@ -597,4 +600,7 @@ enum NumberOverlay {
     static func scanList(_ session: Session) -> [Int] {
         (0..<session.shown).map { $0 + 1 }
     }
+
+    static let scanNotNow = "I can’t start a number scan now. Finish what is on screen first, then say scan numbers again."
+    static let scanNoChoice = "Number scan ended. The numbers changed, so I pressed nothing."
 }

@@ -770,7 +770,7 @@ private func checkOverlayCommands() {
     check(Drive.addressed("14") == nil, "a bare number needs the wake name too")
     check(Command.parse("show numbers") == .numbers, "the Proxa panel numbers keep their phrase")
     let listed = DefaultCommand.catalogue.filter { $0.owner == .numbers }
-    check(listed.map(\.text) == ["show numbers", "click 14", "next numbers", "hide numbers"], "the help list names the numbers")
+    check(listed.map(\.text) == ["show numbers", "click 14", "next numbers", "hide numbers", "scan numbers"], "the help list names the numbers")
     for phrase in listed { check(DefaultCommand.parses(phrase), "listed phrase parses: " + phrase.text) }
     let help = DefaultCommand.lines().first { $0.title == "Click" }?.text ?? ""
     check(help.contains("show numbers") && help.contains("click 14"), "the Click line shows the numbers")

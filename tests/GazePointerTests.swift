@@ -1571,7 +1571,7 @@ private func checkGazeRound3() {
         check(!offLines.contains(word), "the help list does not mention " + word + " with dwell off")
         check(DefaultCommand.lines(dwellOn: true).map { $0.text }.joined().contains(word), "and does with dwell on: " + word)
     }
-    let mainClick = "click · click the back button · show grid · show numbers · click 14 · next numbers · hide numbers · double click budget · right click budget"
+    let mainClick = "click · click the back button · show grid · show numbers · click 14 · next numbers · hide numbers · scan numbers · double click budget · right click budget"
     let clickLine = DefaultCommand.lines(dwellOn: false).first { $0.title == "Click" }?.text ?? ""
     check(clickLine == mainClick, "the Click line is exactly main's")
     // Item 4: the settings words.

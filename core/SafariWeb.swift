@@ -100,7 +100,9 @@ enum SafariWeb {
         case .numbers(let kind)?:
             // Hide, next and previous only turn Proxa's own overlay, before any app is looked at.
             switch kind {
-            case .hide, .next, .previous: return .untouched
+            // A number scan only moves a highlight over numbers already showing. Choosing a stop is a press by number
+            // and takes the same refusals as "click N" before anything is read.
+            case .hide, .next, .previous, .scan: return .untouched
             case .show, .choose: break
             }
             if let why = NumberOverlay.refusal(bundle: bundle, safari: enabled) { return .refused(NumberOverlay.sentence(why)) }

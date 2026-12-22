@@ -12,6 +12,15 @@ import Carbon
     }
 
     func handleSwitch(_ event:NSEvent) -> Bool {
+        // A number chosen in a switch scan: every edge of the switch stays with Proxa until that press ends, and only
+        // its card's own scan can use one (core/CardSwitch.swift).
+        if scanChoiceHold != nil {
+            guard event.keyCode == kVK_Space, event.type == .keyDown || event.type == .keyUp else { return false }
+            // Every Space edge is kept. Only a bare press can answer, the same test as the scan (core/CardSwitch.swift).
+            let bare = event.modifierFlags.intersection([.command,.option,.control,.shift,.function]).isEmpty
+            agentExecutor.cardSwitchKey(down:event.type == .keyDown,repeating:event.isARepeat,bare:bare,timestamp:event.timestamp)
+            return true
+        }
         if island.page == .welcome { return firstRun.handleSwitch(event) }
         guard event.keyCode == kVK_Space, event.type == .keyDown || event.type == .keyUp else { return false }
         let id = island.numbersID
@@ -36,6 +45,11 @@ import Carbon
               numberVoice == nil, !model.active else { return false }
         if let apps = island.apps { return scan.appID == id && apps.id == id && appWorkspace.active == apps.origin }
         guard scan.appID == nil else { return false }
+        // A numbers scan walks the numbers showing on another app's window, and only while they are exactly those.
+        if scan.numbersID != nil {
+            return scan.numbersID == id && island.windowNumbers == nil && scan.walks(numberOverlay.session) &&
+                numberOverlay.session?.pid == front
+        }
         guard let snapshot = island.windowNumbers else { return scan.windowID == nil }
         return scan.windowID == id && snapshot.id == id && snapshot.pid == front &&
             snapshot.hasValidGeometry && Set(scan.windowChoices) == Set(snapshot.frames.keys) &&
@@ -59,7 +73,13 @@ import Carbon
     }
 
     func scheduleScan(_ id:UUID) {
-        guard canScan(id), let scan = island.scan else { return }
+        guard canScan(id), let scan = island.scan else {
+            // Numbers that changed or ended end their scan at once, rather than leave a highlight on nothing.
+            if island.scan?.numbersID == id { dismissScan(); report(NumberOverlay.scanNoChoice) }
+            return
+        }
+        // Each highlight is activity, so the numbers do not end for quiet while a scan walks them.
+        if scan.numbersID != nil { numberOverlay.touch() }
         let tick = UUID()
         scanTick = tick
         highlightedSince = ProcessInfo.processInfo.systemUptime
@@ -86,7 +106,9 @@ import Carbon
     }
 
     func advanceScan(_ id:UUID,tick:UUID) {
-        guard tick == scanTick, canScan(id), island.scan?.paused == false else { return }
+        guard tick == scanTick else { return }
+        if island.scan?.numbersID == id, !canScan(id) { dismissScan(); report(NumberOverlay.scanNoChoice); return }
+        guard canScan(id), island.scan?.paused == false else { return }
         guard panel.isKeyWindow && panel.isVisible else { dismissScan(); return }
         island.scan?.advance()
         scheduleScan(id)
@@ -94,7 +116,7 @@ import Carbon
 
     func pickSwitch(_ target:SwitchTarget,id:UUID) {
         guard canScan(id), var scan = island.scan else { return }
-        if scan.windowID != nil || scan.appID != nil {
+        if scan.windowID != nil || scan.appID != nil || scan.numbersID != nil {
             guard panel.isKeyWindow, panel.isVisible else { dismissScan(); return }
             guard target == scan.target || target == .exit else { return }
         }
@@ -108,8 +130,18 @@ import Carbon
             chooseWindow(choice,id:id)
             return
         case .panel(let choice): choose(choice,id:id); return
-        // A numbers scan is not started from here: a switch cannot press a control in another app.
-        case .control: return
+        // A numbers scan stop asks for that one number, the way "click N" does: the scan closes first, then the press
+        // takes the guarded path with its card (apps/macos/NumberOverlayView.swift, `pressScannedNumber`).
+        case .control:
+            guard scan.numbersID == id, panel.isKeyWindow, panel.isVisible, scanPressAllowed,
+                  let number = scan.numberChosen(target,session:numberOverlay.session) else { return }
+            // Proxa keeps the switch from here until the press ends, so no edge of it reaches the app behind.
+            let hold = UUID()
+            scanChoiceHold = hold
+            dismissScan()
+            panel.makeKeyAndOrderFront(nil)
+            pressScannedNumber(number,showing:id,hold:hold)
+            return
         case .exit: dismissScan(); return
         case .speed: scan.changeSpeed(); scanSpeed = scan.speed
         case .pause: scan.togglePause()
@@ -117,5 +149,39 @@ import Carbon
         }
         island.scan = scan
         scheduleScan(id)
+    }
+
+    /// "Proxa, scan numbers" with numbers showing on the front window of another app. The scan walks the numbers on
+    /// the page showing now, in the order the bundled pack's `scan` notes give for that app (core/PackScan.swift), or
+    /// as drawn when there are none. A stop only moves the highlight. Choosing a stop with Space asks for that number,
+    /// always behind its card. Exit, Stop and any change to the numbers end the scan. Returns false when it cannot start.
+    func startNumbersScan(_ session:NumberOverlay.Session) -> Bool {
+        guard scanPressAllowed, island.numbersID == nil, island.apps == nil, island.windowNumbers == nil,
+              scanChoiceHold == nil, agentWork == nil,
+              island.phase != .approval, island.phase != .working,
+              session.live, session.pid == front, session.pid != getpid() else { return false }
+        // Bundled notes only: a person's own file never orders a scan.
+        let pack = PackScan.pack(bundle:session.bundle,host:session.host,in:AppPacks.trusted)
+        guard let scan = SwitchScan(numbers:session,pack:pack,speed:scanSpeed) else { return false }
+        // As "scan panels" does, listening ends while Space drives the scan. The Stop button and shortcut still work.
+        voice.cancel()
+        model.active = voice.active
+        model.recording = voice.recording
+        model.finishing = voice.finishing
+        guard !model.active else { return false }
+        let id = session.id
+        let duration:TimeInterval = 300
+        island.numbersID = id
+        island.numbersDeadline = ProcessInfo.processInfo.systemUptime + duration
+        island.scan = scan
+        report("Number scan")
+        present(.idle,page:.numbers)
+        panel.makeKeyAndOrderFront(nil)
+        scheduleScan(id)
+        DispatchQueue.main.asyncAfter(deadline:.now()+duration) { [weak self] in
+            guard let self, self.island.numbersID == id, self.island.scan?.numbersID == id else { return }
+            self.dismissScan()
+        }
+        return true
     }
 }

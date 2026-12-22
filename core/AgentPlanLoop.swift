@@ -26,7 +26,10 @@ enum AgentStepSource: Equatable, Sendable {
     /// ended at `until` like a planned step.
     /// `web` is the bundled pack that owns the Chrome page this step may press on (core/PackWeb.swift), set only by
     /// the recipe flow from `PackWeb.trustedPack`. Nil for a native window, where a web control is never pressed.
-    case recipe(until: ContinuousClock.Instant, web: AppPack? = nil)
+    /// `dialog` is true only for a step whose bundled notes expect the control inside the page's one dialog
+    /// (core/PackWebDialog.swift), set by the recipe flow after `PackWebDialog.mayRead`. The executor's fresh read
+    /// for that step then reads the dialog alone.
+    case recipe(until: ContinuousClock.Instant, web: AppPack? = nil, dialog: Bool = false)
 }
 
 /// Everything the loop touches is injected. The perform closure is the only

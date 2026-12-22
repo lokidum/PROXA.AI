@@ -96,6 +96,8 @@ final class Strip: NSPanel {
     var scanSpeed = 2
     var scanTick = UUID()
     var highlightedSince:TimeInterval = 0
+    /// From a number chosen in a switch scan until its press ends: Proxa keeps the switch key, and its card is scanned.
+    var scanChoiceHold:UUID?
     let editorSession = EditorSession()
     let resultSession = ResultSession()
     var searchOffer: SearchOffer?

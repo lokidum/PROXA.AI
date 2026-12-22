@@ -294,6 +294,12 @@ private final class NumberBadgeView: NSView {
             if !numberOverlay.turn(forward:false) { say(NumberOverlay.firstPage) }
             return true
         }
+        if case .scan = spoken {
+            // Only walks the numbers already showing. Nothing is read or pressed here.
+            guard numberOverlay.live, let session = numberOverlay.session else { say(NumberOverlay.notShowing); return true }
+            if !startNumbersScan(session) { say(NumberOverlay.scanNotNow) }
+            return true
+        }
         guard let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
               speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed else {
             if holdForAccessibility() { return true }
@@ -338,10 +344,92 @@ private final class NumberBadgeView: NSView {
                 if made == nil { say(NumberOverlay.nothingToNumber) }
             case .choose(let number):
                 await self.pressNumber(number,clean:clean,fresh:snapshot,origin:origin,binding:binding,onset:onset,valid:valid,say:say)
-            case .hide,.next,.previous: break
+            case .hide,.next,.previous,.scan: break
             }
         }
         return true
+    }
+
+    /// A stop chosen in a numbers scan (apps/macos/SwitchInput.swift). It is "click N" for that number, never a clean
+    /// one, so the card always shows: the window and the page are read again now, `NumberOverlay.decide` checks the
+    /// number against the badges still showing, and the press goes through the executor like any numbered press.
+    /// Stop ends it at any point (`revokeWork` changes the ticket and the work is cancelled).
+    func pressScannedNumber(_ number:Int,showing id:UUID,hold:UUID) {
+        func say(_ text:String) {
+            waitForDrive()
+            bubble.showRetryCue(text,duration:.seconds(4))
+            report(text)
+        }
+        guard scanChoiceHold == hold else { return }
+        // Until the press ends, its card is scanned by the switch, Cancel first, with the keyboard kept in Proxa.
+        agentExecutor.switchCards(speed:TimeInterval(scanSpeed),returnTo:panel)
+        guard scanPressAllowed, agentWork == nil, let session = numberOverlay.session, session.id == id, session.live,
+              let origin = appWorkspace.active, origin.pid == session.pid, origin.pid != getpid(), origin.bundle == session.bundle,
+              !IsSecureEventInputEnabled() else {
+            say(NumberOverlay.outOfDate)
+            releaseScanChoice(hold)
+            return
+        }
+        if let why = NumberOverlay.refusal(bundle:origin.bundle,safari:SafariWeb.on) {
+            numberOverlay.end(.focus)
+            say(NumberOverlay.sentence(why))
+            releaseScanChoice(hold)
+            return
+        }
+        guard let window = LearningScreen.frontWindowSnapshot(origin.pid), window == session.window,
+              let binding = ScreenBinding(window:window,displays:ScreenBinding.currentDisplays(),
+                                          pointer:pointerPoint,visible:model.pointerVisible),
+              let onset = GuideOnset.capture(origin,deadline:.now.advanced(by:.milliseconds(16))) else {
+            numberOverlay.end(.focus)
+            say(NumberOverlay.outOfDate)
+            releaseScanChoice(hold)
+            return
+        }
+        ticket = UUID()
+        let mine = ticket
+        // The same standing gates as a spoken number, checked now and again before the press.
+        let valid:@MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return !Task.isCancelled && self.ticket == mine && self.appWorkspace.active == origin &&
+                self.scanPressAllowed && self.scanChoiceHold == hold
+        }
+        pointLesson.cancel()
+        clearSearchOffer()
+        waitForDrive()
+        agentWork = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if !Task.isCancelled { self.agentWork = nil }
+                self.releaseScanChoice(hold)
+            }
+            guard valid(), let snapshot = await SnapshotReader.read(origin,binding:binding,onset:onset), valid() else {
+                self.numberOverlay.end(.focus)
+                if !Task.isCancelled { say(NumberOverlay.couldNotRead) }
+                return
+            }
+            await self.pressNumber(number,clean:false,fresh:snapshot,origin:origin,binding:binding,onset:onset,valid:valid,say:say)
+        }
+    }
+
+    /// The standing gates a spoken number keeps (`pairAllowed`), less the ones a switch scan changes on purpose:
+    /// listening ends while Space drives the scan, and the scan's own panel page shows. Checked when a scan starts, when a
+    /// number is chosen and again before the press.
+    var scanPressAllowed:Bool {
+        model.mode == .selfDrive && !model.recovered && !island.paused && !pointerDriver.active &&
+        !model.practice && !model.guided && !model.checking && !model.meetingLive && !island.reading &&
+        island.request == nil && island.imageImport == nil && !island.exclusive && island.undo == nil &&
+        !IsSecureEventInputEnabled()
+    }
+
+    /// Ends what a scan choice held: cards go back to how they were, and a moment later the switch key is no longer
+    /// kept, so the release of the press that answered the card lands in Proxa too.
+    func releaseScanChoice(_ hold:UUID) {
+        guard scanChoiceHold == hold else { return }
+        agentExecutor.switchCards(speed:nil,returnTo:nil)
+        DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self] in
+            guard let self, self.scanChoiceHold == hold else { return }
+            self.scanChoiceHold = nil
+        }
     }
 
     private func pressNumber(_ number:Int,clean:Bool,fresh:ScreenSnapshot,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,

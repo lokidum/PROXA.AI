@@ -18,6 +18,20 @@ enum SnapshotWeb {
         "AXCell","AXGrid","AXParagraph","AXHeading"
     ]
 
+    /// A node's role, and whether it is the kind of web dialog a bundled recipe's dialog step may read into
+    /// (core/PackWebDialog.swift). With `dialogs` off this is exactly `inspect`, and a dialog refuses as it always did.
+    private static func look<T:SnapshotTree>(_ tree:T,_ node:T.Node,dialogs:Bool) throws -> (role:String,dialog:Bool)? {
+        guard dialogs else { return try inspect(tree,node).map { ($0,false) } }
+        guard try tree.owned(node), let role = try tree.text(node,"AXRole"), !role.isEmpty else { return nil }
+        let sub = try tree.text(node,"AXSubrole") ?? ""
+        let tag = try tree.text(node,"AXDOMTag") ?? ""
+        switch PackWebDialog.kind(role:role,subrole:sub,tag:tag,modal:try tree.flag(node,"AXModal")) {
+        case .plain: return (role,false)
+        case .dialog: return (role,true)
+        case .frame, .refused: return nil
+        }
+    }
+
     private static func inspect<T:SnapshotTree>(_ tree:T,_ node:T.Node) throws -> String? {
         guard try tree.owned(node), let role = try tree.text(node,"AXRole"), !role.isEmpty,
               !role.contains("Secure"), !role.contains("Dialog"), !role.contains("Frame"),
@@ -30,7 +44,7 @@ enum SnapshotWeb {
     }
 
     private static func scope<T:SnapshotTree>(_ tree:T, expected:BrowserManual.GuideFocus<T.Node>,
-                                               bounds:CGRect) throws -> BrowserManual.Snapshot<T.Node>? {
+                                               bounds:CGRect, dialogs:Bool = false) throws -> BrowserManual.Snapshot<T.Node>? {
         try Task.checkCancellation()
         let (window,focus) = try tree.focused()
         guard window == expected.window, focus == expected.focus, let area = expected.area,
@@ -57,7 +71,8 @@ enum SnapshotWeb {
         var seen = Set<T.Node>()
         var reached = false
         while node != window {
-            guard seen.count < 32, seen.insert(node).inserted, let role = try inspect(tree,node),
+            // In a dialog step's read the focus may sit inside the page's own dialog. Above the web area nothing changes.
+            guard seen.count < 32, seen.insert(node).inserted, let role = try look(tree,node,dialogs:dialogs && !reached)?.role,
                   node != focus || role == expected.role, try !tree.flag(node,"AXHidden"),
                   try !tree.flag(node,"AXBusy"), try tree.containerEnabled(node),
                   let parent = try tree.parent(node) else { return nil }
@@ -78,25 +93,32 @@ enum SnapshotWeb {
     }
 
     private static func collect<T:SnapshotMenuTree>(_ tree:T, pid:pid_t, window:ScreenBinding.Window,
-        expected:BrowserManual.GuideFocus<T.Node>, pageStamp:Int, deadline:ContinuousClock.Instant, limit:Int = 1024,
-        app:String = "Chrome", bundle:String = "com.google.Chrome") throws -> ScreenSnapshot? {
+        expected:BrowserManual.GuideFocus<T.Node>, pageStamp:Int, deadline:ContinuousClock.Instant, limit:Int? = nil,
+        app:String = "Chrome", bundle:String = "com.google.Chrome", dialogs:Bool = false) throws -> ScreenSnapshot? {
         let safari = SafariWeb.isSafari(bundle)
+        // Only Chrome, and only for a bundled recipe's dialog step: every other reader passes false.
+        guard !dialogs || bundle == SafariWeb.chromeBundle else { return nil }
         let start = ContinuousClock.now
         let cutoff = deadline.advanced(by:.milliseconds(-110))
-        guard start < cutoff, let page = try scope(tree,expected:expected,bounds:window.bounds),
+        guard start < cutoff, let page = try scope(tree,expected:expected,bounds:window.bounds,dialogs:dialogs),
               page.address.hashValue == pageStamp, let host = BrowserManual.host(page.address) else { return nil }
         var entries = [ScreenSnapshot.Element]()
-        var pending = [(page.area,[Int](),page.viewport,true)]
+        // The last value marks a hidden subtree, walked in a dialog step's read for its shape only.
+        var pending = [(page.area,[Int](),page.viewport,true,false)]
         var seen:Set<T.Node> = [page.window,page.area]
         var partial = false
         var cursor = 0
-        var remaining = min(1024,max(0,limit))
+        // A dialog step counts more nodes, to prove the page's shape, and keeps only the dialog's controls.
+        let budget = dialogs ? PackWebDialog.nodeBudget : 1024
+        var remaining = min(budget,max(0,limit ?? budget))
+        var visits = [PackWebDialog.Visit]()
         do {
-            if let menus = try SnapshotMenu.top(tree) { entries = menus } else { partial = true }
+            // A dialog step's snapshot holds the dialog's controls alone, so the menu bar is not read for it.
+            if dialogs {} else if let menus = try SnapshotMenu.top(tree) { entries = menus } else { partial = true }
             walk: while cursor < pending.count {
                 try Task.checkCancellation()
                 guard ContinuousClock.now < cutoff else { partial = true; break }
-                let (parent,path,clip,enabled) = pending[cursor]
+                let (parent,path,clip,enabled,hiddenAbove) = pending[cursor]
                 cursor += 1
                 let count = try tree.childCount(parent)
                 guard count >= 0 else { return nil }
@@ -112,9 +134,26 @@ enum SnapshotWeb {
                     for (index,node) in children.enumerated() {
                         try Task.checkCancellation()
                         guard ContinuousClock.now < cutoff else { partial = true; break walk }
-                        guard seen.insert(node).inserted, let role = try inspect(tree,node),
-                              role != "AXWebArea", role != "AXWindow", try tree.parent(node) == parent else { return nil }
-                        if try tree.flag(node,"AXHidden") { continue }
+                        guard seen.insert(node).inserted, let found = try look(tree,node,dialogs:dialogs),
+                              found.role != "AXWebArea", found.role != "AXWindow", try tree.parent(node) == parent else { return nil }
+                        let role = found.role
+                        if try hiddenAbove || tree.flag(node,"AXHidden") {
+                            guard dialogs else { continue }
+                            // A dialog step walks a hidden subtree for its shape only: a dialog or a frame there refuses,
+                            // and nothing in it is kept (core/PackWebDialog.swift).
+                            switch PackWebDialog.hidden(found.dialog ? .dialog : .plain,children:try tree.childCount(node)) {
+                            case .refuse: return nil
+                            case .leaf: continue
+                            case .walk:
+                                pending.append((node,path + [offset+index],clip,false,true))
+                                continue
+                            }
+                        }
+                        if found.dialog {
+                            // A second dialog refuses at once.
+                            visits.append(.init(kind:.dialog,path:path + [offset+index]))
+                            guard visits.count == 1 else { return nil }
+                        }
                         guard controls[role] != nil || groups.contains(role) else {
                             if try tree.childCount(node) > 0 { partial = true }
                             continue
@@ -125,6 +164,8 @@ enum SnapshotWeb {
                         let ready = try enabled && !tree.flag(node,"AXBusy")
                         if let kind = controls[role] {
                             if try tree.childCount(node) > 0 { partial = true }
+                            // A dialog step keeps the dialog's controls alone. The rest of the page is only counted.
+                            if dialogs, !(visits.first.map { PackWebDialog.inside(location,dialog:$0.path) } ?? false) { continue }
                             var label = ("",RiskTier.read)
                             if [.button,.menuButton,.checkbox,.radio].contains(kind),
                                try !tree.flag(node,"AXEditable"), try !tree.writable(node) {
@@ -135,7 +176,7 @@ enum SnapshotWeb {
                             entries.append(.init(role:kind,label:label.0,enabled:try ready && tree.flag(node,"AXEnabled"),
                                 focused:node == expected.focus,frame:frame,source:.web,path:location,labelRisk:label.1))
                         } else {
-                            pending.append((node,location,clip.intersection(frame),try ready && tree.containerEnabled(node)))
+                            pending.append((node,location,clip.intersection(frame),try ready && tree.containerEnabled(node),false))
                         }
                     }
                     offset += size
@@ -144,15 +185,25 @@ enum SnapshotWeb {
             }
         } catch is BrowserManual.ReadTimeout { partial = true }
         try Task.checkCancellation()
-        guard ContinuousClock.now < deadline, try scope(tree,expected:expected,bounds:window.bounds) == page,
+        guard ContinuousClock.now < deadline, try scope(tree,expected:expected,bounds:window.bounds,dialogs:dialogs) == page,
               ContinuousClock.now < deadline else { return nil }
+        if dialogs {
+            // Exactly one dialog, a full read, and only the controls inside it (core/PackWebDialog.swift).
+            guard let inside = PackWebDialog.pick(entries,visits:visits,partial:partial) else { return nil }
+            return ScreenSnapshot(app:app,bundle:bundle,pid:pid,window:window,host:host,
+                                  candidates:inside,partial:false,takenAt:start)
+        }
         return ScreenSnapshot(app:app,bundle:bundle,pid:pid,window:window,host:host,
                               candidates:entries,partial:partial,takenAt:start)
     }
 
-    @MainActor static func read(_ origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset) async -> ScreenSnapshot? {
+    /// `dialogs` is true only for a bundled recipe's dialog step (apps/macos/PackRecipeFlow.swift and the executor's
+    /// fresh read for that step). Every other reader leaves it off and refuses a dialog exactly as before.
+    @MainActor static func read(_ origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,
+                                dialogs:Bool = false) async -> ScreenSnapshot? {
         let end = ContinuousClock.now.advanced(by:.milliseconds(650))
         let safari = SafariWeb.isSafari(origin.bundle)
+        if dialogs, safari { return nil }
         let allowSafari = safari && SafariWeb.on
         let app = safari ? "Safari" : "Chrome"
         let bundle = safari ? SafariWeb.bundle : SafariWeb.chromeBundle
@@ -172,7 +223,7 @@ enum SnapshotWeb {
             guard try GuideOnset.stamp(tree,focus:onset.focus) == stamp, try onset.matches(tree), try tree.sheetFree(onset.focus.window),
                   !safari || safariPage(tree,onset:onset),
                   let snapshot = try collect(tree,pid:origin.pid,window:binding.window,expected:onset.focus,pageStamp:stamp,deadline:end,
-                                             app:app,bundle:bundle),
+                                             app:app,bundle:bundle,dialogs:dialogs),
                   try tree.sheetFree(onset.focus.window), try onset.matches(tree),
                   !safari || safariPage(tree,onset:onset),
                   try GuideOnset.stamp(tree,focus:onset.focus) == stamp else { return nil }
@@ -301,6 +352,8 @@ extension SnapshotWeb {
         var disabled = false
         var focusedNode = 1
         var changedTab = false
+        /// Groups reported as ARIA dialogs, for a bundled recipe's dialog step.
+        var dialogNodes = Set<Int>()
         var reads = 0
         let bounds = CGRect(x:0,y:0,width:800,height:600)
         func focused() -> (window:Int,focus:Int) {
@@ -324,13 +377,17 @@ extension SnapshotWeb {
             switch key {
             case "AXRole": return roles[node] ?? "AXStaticText"
             case "AXDOMTag": return iframe && node == 4 ? "iframe" : nil
-            case "AXSubrole": return node == 0 ? "AXStandardWindow" : secure && node == 3 ? "AXSecureTextField" : nil
+            case "AXSubrole":
+                if dialogNodes.contains(node) { return "AXApplicationDialog" }
+                return node == 0 ? "AXStandardWindow" : secure && node == 3 ? "AXSecureTextField" : nil
             case "AXURL" where node == 1: return changedURL && reads > 1 ? "https://example.org/changed" : address
             case "AXTitle" where node == 0: return title
             case "AXTitle" where node == 2: return "Save"
             case "AXDescription" where node == 2: return "Pay $50"
             case "AXHelp" where node == 2: return nil
             case "AXTitle" where node == 8: return "File"
+            case "AXTitle" where node == 11: return "Download"
+            case "AXTitle" where node >= 10, "AXDescription" where node >= 10, "AXHelp" where node >= 10: return nil
             // The private-window check reads identifiers and the labels of controls, never a value.
             case "AXIdentifier": return nil
             case "AXTitle" where node == 3 || node == 5, "AXDescription" where node == 3 || node == 5: return nil
@@ -340,12 +397,34 @@ extension SnapshotWeb {
     }
 
     static func check() {
-        func read(_ tree:Fixture,limit:Int = 1024) -> ScreenSnapshot? {
+        func read(_ tree:Fixture,limit:Int = 1024,dialogs:Bool = false) -> ScreenSnapshot? {
             try? collect(tree,pid:42,window:.init(id:8,bounds:tree.bounds),
                 expected:.init(window:0,focus:tree.focusedNode,role:tree.roles[tree.focusedNode]!,area:1,selection:nil),
                 pageStamp:Fixture().address.hashValue,
-                deadline:.now.advanced(by:.milliseconds(650)),limit:limit)
+                deadline:.now.advanced(by:.milliseconds(650)),limit:limit,dialogs:dialogs)
         }
+        // A page with one ARIA dialog (node 10) holding a Download button (node 11).
+        func withDialog(_ more:Bool = false) -> Fixture {
+            let tree = Fixture()
+            tree.edges[1] = [2,3,4,5,10] + (more ? [12] : [])
+            tree.edges[10] = [11]
+            tree.roles[10] = "AXGroup"
+            tree.roles[11] = "AXButton"
+            tree.roles[12] = "AXGroup"
+            tree.dialogNodes = more ? [10,12] : [10]
+            return tree
+        }
+        // Every ordinary reader refuses a dialog exactly as before.
+        precondition(read(withDialog()) == nil)
+        // A dialog step's read holds the dialog's controls alone: no page control, no menu bar item.
+        let inside = read(withDialog(),dialogs:true)
+        precondition(inside?.partial == false && inside?.elements.map(\.label) == ["Download"] && inside?.elements.first?.path == [4,0])
+        // Two dialogs, a frame anywhere, or no dialog at all refuse the dialog step.
+        precondition(read(withDialog(true),dialogs:true) == nil)
+        let framed = withDialog()
+        framed.iframe = true
+        precondition(read(framed,dialogs:true) == nil)
+        precondition(read(Fixture(),dialogs:true) == nil)
         let base = read(Fixture())
         precondition(base?.host == "example.org" && base?.partial == false && base?.elements.count == 4)
         precondition(base?.elements.first(where: { $0.label == "Save" })?.labelRisk == .blocked)

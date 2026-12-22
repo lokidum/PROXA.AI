@@ -262,6 +262,7 @@ enum DefaultCommand: Equatable, Sendable {
         Phrase(text: "click 14", owner: .numbers, topic: .click),
         Phrase(text: "next numbers", owner: .numbers, topic: .click),
         Phrase(text: "hide numbers", owner: .numbers, topic: .click),
+        Phrase(text: "scan numbers", owner: .numbers, topic: .click),
         Phrase(text: "double click budget", owner: .pointerSteps, topic: .click),
         Phrase(text: "right click budget", owner: .pointerSteps, topic: .click),
         Phrase(text: "scroll up", owner: .direct, topic: .scroll),

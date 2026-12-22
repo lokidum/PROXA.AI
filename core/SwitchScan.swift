@@ -21,6 +21,8 @@ struct SwitchScan: Equatable {
     let appID: UUID?
     let windowID: UUID?
     let numbersID: UUID?
+    /// The page of numbers this scan walks. A page turn changes every number, so the scan then chooses nothing.
+    let numbersPage: Int?
     let windowChoices: [WindowChoice]
     private let order: [SwitchTarget]
     private var stops: [Int: String] = [:]
@@ -35,6 +37,7 @@ struct SwitchScan: Equatable {
         appID = nil
         windowID = nil
         numbersID = nil
+        numbersPage = nil
         windowChoices = []
         order = Self.panelOrder
         speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
@@ -44,6 +47,7 @@ struct SwitchScan: Equatable {
         guard window.hasValidGeometry, window.pid > 0, window.deadline.isFinite, window.deadline > 0 else { return nil }
         appID = nil
         numbersID = nil
+        numbersPage = nil
         windowID = window.id
         windowChoices = WindowChoice.allCases.filter { window.frames[$0] != nil }
         order = windowChoices.map(SwitchTarget.window) + [.exit]
@@ -54,6 +58,7 @@ struct SwitchScan: Equatable {
         appID = apps.id
         windowID = nil
         numbersID = nil
+        numbersPage = nil
         windowChoices = []
         order = apps.choices.indices.map(SwitchTarget.app) + [.exit]
         speedIndex = Self.speeds.firstIndex(of: speed) ?? 1
@@ -68,6 +73,7 @@ struct SwitchScan: Equatable {
         appID = nil
         windowID = nil
         numbersID = session.id
+        numbersPage = session.page
         windowChoices = []
         let rows = PackScan.rows(session.current, pack: pack)
         order = rows.map { SwitchTarget.control($0.number) } + [.exit]
@@ -78,11 +84,27 @@ struct SwitchScan: Equatable {
     /// What to say at a numbered stop: "Number 3", or with a pack's notes "Number 3, Play, Transport".
     func announcement(forNumber number: Int) -> String { stops[number] ?? "Number \(number)" }
 
+    /// True while this numbers scan still walks exactly the numbers showing: the same showing, live, on the same page.
+    func walks(_ session: NumberOverlay.Session?) -> Bool {
+        guard let session, let numbersID, let numbersPage else { return false }
+        return session.live && session.id == numbersID && session.page == numbersPage
+    }
+
+    /// The number a chosen stop asks for, or nil. Only the stop highlighted now, only while `walks` holds, and only a
+    /// number on the page. Choosing it asks for that one numbered control, the way "click N" does, through every
+    /// check and card that press always had. Exit is not a number and is handled by the caller as before.
+    func numberChosen(_ chosen: SwitchTarget, session: NumberOverlay.Session?) -> Int? {
+        guard !paused, chosen == target, case .control(let number) = chosen, walks(session),
+              let session, number >= 1, number <= session.shown else { return nil }
+        return number
+    }
+
     /// A scan over the controls of one first run page, in the order the page lists them, then Stop.
     init(rows: Int, speed: Int = 2) {
         appID = nil
         windowID = nil
         numbersID = nil
+        numbersPage = nil
         windowChoices = []
         order = (0..<max(0, rows)).map(SwitchTarget.row) + [.exit]
         speedIndex = Self.speeds.firstIndex(of: speed) ?? 1

@@ -28,7 +28,8 @@ enum PackFile {
     }
 
     private static let step: Node = .object(["op": .leaf, "role": .leaf, "label": .leaf, "alternates": .list(.leaf),
-                                              "path": .list(.leaf), "keys": .leaf, "slot": .leaf, "url": .leaf, "seconds": .leaf])
+                                              "path": .list(.leaf), "keys": .leaf, "slot": .leaf, "url": .leaf, "seconds": .leaf,
+                                              "dialog": .leaf])
     private static let schema: Node = .object([
         "version": .leaf, "id": .leaf, "bundles": .list(.leaf), "hosts": .list(.leaf), "name": .leaf,
         "menus": .map(.list(.leaf)), "shortcuts": .map(.leaf), "hints": .list(.leaf),
@@ -115,12 +116,19 @@ enum PackFile {
         // A person's file never names a control that reads as risky, whatever site it lists: the short list of labels
         // that a bundled pack for a trusted site may name (core/PackWeb.swift) is for bundled packs alone.
         if origin == .user, namesRiskyControl(pack) { return fail("a recipe has a control name that is not plain or is not allowed") }
+        // Reading a control inside a page's dialog is for the notes that ship with Proxa alone (core/PackWebDialog.swift).
+        // A person's file that asks for it is refused whole, not stripped.
+        if origin == .user, expectsDialog(pack) { return fail(PackWebDialog.userFile) }
         if let why = problem(in: pack) { return fail(why) }
         // A person's file is data that adds hints, traps, recipes (run by name) and lessons. Anything Swift trusts to
         // act, such as menu paths, shortcuts, zoom routes and canvas settings, comes from bundled packs only.
         if origin == .user { pack.canvas = nil; pack.scan = nil; pack.arrowNudge = nil; pack.menus = [:]; pack.shortcuts = [:] }
         guard pack.isValid else { return fail("the notes do not pass the checks") }
         return .success(pack)
+    }
+
+    private static func expectsDialog(_ pack: AppPack) -> Bool {
+        (pack.typedRecipes ?? []).contains { recipe in recipe.steps.contains { $0.dialog != nil } }
     }
 
     private static func namesRiskyControl(_ pack: AppPack) -> Bool {

@@ -211,7 +211,9 @@ enum SnapshotReader {
     /// `viewOnly` is set only for a fixed spoken command that changes nothing. It asks for the window frame alone,
     /// never the controls, so an app Proxa will not read (Mail, Notes) is never read for it.
     @MainActor static func forAction(_ op:AgentStep.Op,origin:AppIdentity,binding:ScreenBinding,
-                                     onset:GuideOnset,viewOnly:Bool = false) async -> ScreenSnapshot? {
+                                     onset:GuideOnset,viewOnly:Bool = false,webDialog:Bool = false) async -> ScreenSnapshot? {
+        // A dialog step is a press on a Chrome page and nothing else.
+        if webDialog { return op == .press && !viewOnly ? await read(origin,binding:binding,onset:onset,webDialog:true) : nil }
         guard op.usesWindowFrame || viewOnly, onset.focus.area == nil,
               !browser(origin.bundle) else {
             return await read(origin,binding:binding,onset:onset)
@@ -236,7 +238,14 @@ enum SnapshotReader {
                               window:binding.window,candidates:[],partial:false,takenAt:start,windowOnly:true)
     }
 
-    @MainActor static func read(_ origin:AppIdentity, binding:ScreenBinding, onset:GuideOnset) async -> ScreenSnapshot? {
+    /// `webDialog` reads only the controls inside the one dialog of a Chrome page, for a bundled recipe's dialog step
+    /// (core/PackWebDialog.swift). Every other caller leaves it off, so a dialog refuses as it always did.
+    @MainActor static func read(_ origin:AppIdentity, binding:ScreenBinding, onset:GuideOnset,
+                                webDialog:Bool = false) async -> ScreenSnapshot? {
+        if webDialog {
+            guard origin.bundle == SafariWeb.chromeBundle else { return nil }
+            return await SnapshotWeb.read(origin,binding:binding,onset:onset,dialogs:true)
+        }
         if origin.bundle == "com.google.Chrome" || (origin.bundle == SafariWeb.bundle && SafariWeb.on) {
             return await SnapshotWeb.read(origin,binding:binding,onset:onset)
         }

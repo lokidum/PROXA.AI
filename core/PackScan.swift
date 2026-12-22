@@ -7,7 +7,8 @@ import Foundation
 ///
 /// With no pack, no notes, or notes that do not apply, the order is exactly today's: the numbers as drawn.
 /// Every control is always in the order: `skip` moves a control to the end, it never removes one.
-/// Today nothing in the app calls `SwitchScan(numbers:pack:)`: no part of the app starts a numbers scan.
+/// "Proxa, scan numbers" with the numbers showing starts such a scan (apps/macos/SwitchInput.swift), with the pack
+/// from `pack(bundle:host:in:)` for the numbered window.
 enum PackScan {
     struct Row: Equatable, Sendable {
         /// The number on the badge, from 1.

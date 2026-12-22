@@ -211,6 +211,9 @@ extension AppPack {
         var slot: String?
         var url: String?
         var seconds: Int?
+        /// True when this press expects the control to be inside the one dialog open on the page (core/PackWebDialog.swift).
+        /// Only a press, only in a bundled pack that names a trusted site. A person's own file that sets it is refused.
+        var dialog: Bool? = nil
 
         /// A risky label is allowed only when it is on the closed list for a trusted site and the pack names that site.
         private func plainLabel(_ text: String, hosts: [String]) -> Bool {
@@ -240,6 +243,10 @@ extension AppPack {
             let optional: Set<String> = (op == "press" || op == "doublePress") ? ["alternates"] : []
             guard used.isSuperset(of: needed), used.isSubset(of: needed.union(optional)) else {
                 return "a step with the wrong fields for its type"
+            }
+            if let dialog {
+                // Only `true`, only a plain press, and only for a pack that names a site on Swift's trusted list.
+                guard dialog, op == "press", hosts.contains(where: PackWeb.hostTrusted) else { return "a dialog step that is not allowed" }
             }
             if let label {
                 guard plainLabel(label, hosts: hosts) else { return "a control name that is not plain or is not allowed" }

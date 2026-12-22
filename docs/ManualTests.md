@@ -13,7 +13,7 @@ If you only have a few hours, do these ten, in this order. Each points at the se
 5. **Wake and Low Power Mode.** Section "Launch fixes: what a person must time", item 10 (lock, display sleep, a live meeting, and Low Power Mode with the pause choice on and off).
 6. **Captions auto-stop and Start again consent.** Section "Launch fixes: what a person must time", item 9.
 7. **Cloud preview card.** Section "Cloud planner (optional)", items 4, 5 and 7 (with your own key and a network monitor).
-8. **Canva recipe.** Section "App knowledge packs", the Canva rows. Expect the download recipe to refuse at the Share step.
+8. **Canva recipe.** Section "App knowledge packs", the Canva rows. The download recipe now reads inside the Share dialog: record whether it reaches Download or refuses after Share.
 9. **Final Cut menu paths.** Section "App knowledge packs", the Final Cut Pro and iMovie rows, including the split clip rows. Record the live menu path.
 10. **Contacts email.** Section "Launch fixes: what a person must time", item 12 (a signed build), then section "Dictation by app", the Email by voice block.
 
@@ -689,7 +689,7 @@ Also check: a typed spelling in Vocabulary shows in captions while the exported 
 
 ## App knowledge packs
 
-Setup: the trial copy. The Premiere Pro and CapCut rows need that app with a project open, **Agent**, **Wider actions** and the editor switch off. The Keynote rows need Keynote with a slide holding a shape, and **Agent**, **Wider actions** and **Move and resize objects** all on. Canva's notes also list arrow keys, but the web snapshot has no selectable objects, so nothing happens there: do not test Canva object moves. Nothing here has been run by a person. Record the result, build and date beside each row.
+Setup: the trial copy. The Premiere Pro and CapCut rows need that app with a project open, **Agent**, **Wider actions** and the editor switch off. The Keynote rows need Keynote with a slide holding a shape, and **Agent**, **Wider actions** and **Move and resize objects** all on. Canva's notes also list arrow keys, but the web snapshot has no selectable objects, so nothing happens there: do not test Canva object moves. Nothing here has been run by a person. In particular, neither the numbered switch scan (“scan numbers”) nor the Canva download recipe's dialog steps has run in a real app: both are tested as decisions and fixtures only. Record the result, build and date beside each row.
 
 | Where | Do | Pass looks like |
 | --- | --- | --- |
@@ -715,12 +715,24 @@ Setup: the trial copy. The Premiere Pro and CapCut rows need that app with a pro
 | Settings, with Move and resize objects off | Turn off “Canva phrases use the built in Canva code”, open a Canva design in Chrome, say “Proxa, add a heading” | The old code adds the heading, as before, because a pack press needs the objects switch |
 | Canva, Move and resize objects on, Canva switch off | “Proxa, add a heading” | A card says the step is from the app's notes and names the button “Add a heading”. Approve: a heading appears. Say Stop at the card: nothing happens. Record the Canva button name if it differs |
 | Canva, the same | “Proxa, customise this template”, “Proxa, show Canva text”, “Proxa, add a text box” | The same card each time. If Canva only half loads, the recipe stops and says it could not see the window well enough |
-| Canva, the same | “Proxa, run recipe download this canva design” | Expected on a real page: a card for Share, then a refusal at step 2. Canva's Share panel is probably a dialog, and the page reader returns no snapshot when it meets any dialog, so Download cannot be found and the recipe stops (safe, unverified). Each card names the control, "on www.canva.com" and carries the warning line, and a Download card also says it saves a file to your Mac. If it does get to Download, say Stop at the second card: nothing further is pressed, and stop before approving the third: no file is downloaded. Record what Canva shows after each press, whether the reader returned no snapshot, and what file type it picked |
+| Canva, the same | “Proxa, run recipe download this canva design” | A card for Share. Approve: Canva's Share panel opens. Then a card for Download, found only inside that panel (steps 2 and 3 are dialog steps). Each card names the control, "on www.canva.com" and carries the warning line, and a Download card also says it saves a file to your Mac. Say Stop at the second card: nothing further is pressed. Run again and stop before approving the third: no file is downloaded. If it refuses after Share, record that, and with Accessibility Inspector record the panel's role, subrole and AXDOMTag, whether it holds an iframe, and whether the second Download is in the same panel. Record what file type Canva picked |
+| Canva, the same, with a second panel open (a comment or a menu over the Share panel) | “Proxa, run recipe download this canva design” | Refused at step 2: two dialogs, nothing further pressed |
+| Canva, the same, Share panel open, a page button also named Download outside it if Canva shows one | The recipe up to step 2 | Only the Download inside the panel is named on the card. If nothing inside matches, the recipe stops |
+| Canva, the same | “Proxa, read this page” and “Proxa, show numbers” while the Share panel is open | Both refuse exactly as before: the dialog step reading is for that one recipe only |
 | Canva, an Incognito or Guest window | “Proxa, add a heading” | “I do not act in private browser windows, or in a window I cannot confirm is an ordinary one.” and no card |
 | Canva, the Canva switch on (the default) | “Proxa, add a heading” and “Proxa, run recipe download this canva design” | The old code adds the heading. The recipe line says “I only run recipes from the notes of the app in front, with the Agent and Wider actions on” |
 | Canva, any switch state | “Proxa, add a heading saying Hello”, “Proxa, change Canva text from Red to Blue”, “Proxa, download Canva as PNG” | The old code runs each, as before |
 | Another site in Chrome (a page that is not canva.com) | “Proxa, add a heading”, with the Canva switch off | The old Canva code finds no Canva page and says so. No pack press happens |
-| Settings, any app with numbers showing | Say “scan window controls” or start a switch scan of the window | Today no scan walks the numbers, so nothing to check. Record whether the Window or app scan still behaves as before |
+| Final Cut Pro or iMovie, a project open, numbers showing | “Proxa, scan numbers”, then wait | The Proxa panel shows “Number scan” and one highlighted stop at a time. Play, Pause, Previous Frame and Next Frame come first, each said as “Number N, Play, Transport”, then the rest as drawn, then Exit. No screen text is spoken. Record the order |
+| The same | Press Space on Play's stop | The scan closes and a card says you chose that number. The card highlights Cancel first, then Continue, in turn. Press Space while Continue is highlighted: playback starts. Run again and press while Cancel is highlighted: nothing happens. Run again and say Stop at the card: nothing happens |
+| The same | Press Space on Play's stop and keep holding it | The card never continues from the held key or its repeats, and Final Cut never receives the Space (playback does not toggle). Let the card time out: nothing is pressed |
+| The same | While the card is up, press Space several times quickly at a moment the highlight moves | Only a press clearly after the highlight moved answers. Record whether the highlight speed is comfortable |
+| The same | “scan numbers”, then scroll the window, or move it, or let the numbers time out | The scan ends with “Number scan ended. The numbers changed, so I pressed nothing.” |
+| The same | “scan numbers”, then Space on Exit, and again with “Proxa stop” and Option Escape | The scan ends each time and nothing is pressed |
+| Canva in Chrome, numbers showing, Web numbers on | “Proxa, scan numbers” | Text, Add a heading and Add a text box first, Share and Download last but still reached. Choosing one always shows a card. With Web numbers off, choosing says web numbers need the switch |
+| TextEdit, numbers showing | “Proxa, scan numbers” | The numbers in drawn order, then Exit, exactly as without notes |
+| Any app, no numbers showing | “Proxa, scan numbers” | “Numbers are not showing. Say show numbers first.” |
+| Any app, numbers showing, Window or app scan | Say “scan window controls” or “scan panels” | The window and app scans behave as before |
 
 Result: Pass, Fail or Not run, with build, Mac, macOS version and date. Failures:
 

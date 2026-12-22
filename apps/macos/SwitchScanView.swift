@@ -9,6 +9,50 @@ import SwiftUI
     private let accent = Color(red: 0, green: 0.32, blue: 0.73)
 
     var body: some View {
+        if scan.numbersID != nil { numbersBody } else { panelsBody }
+    }
+
+    /// A scan over the numbers showing on another app's window. Only the number and the bundled notes' own words
+    /// (`SwitchScan.announcement`) are shown, never text from the screen. Choosing asks for that number, behind its card.
+    private var numbersBody: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 9) {
+                WaveMark().frame(width: 35, height: 22)
+                Text("Number scan").font(.title2.bold())
+                Spacer(minLength: 0)
+                pick(.exit) {
+                    Label("Exit", systemImage: "xmark").font(.headline)
+                        .frame(width: 72, height: 44)
+                }.accessibilityLabel("Exit switch scan")
+            }
+            if case .control(let number) = scan.target {
+                pick(.control(number)) {
+                    HStack(spacing: 12) {
+                        Text(String(number)).font(.title3.bold()).foregroundStyle(.white).monospacedDigit()
+                            .frame(minWidth: 28, minHeight: 28).padding(.horizontal, 4)
+                            .background(accent.gradient, in: Capsule())
+                        Text(scan.announcement(forNumber: number)).font(.title3.weight(.medium))
+                            .lineLimit(2).minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                    }.padding(.horizontal, 13).frame(minHeight: 56)
+                }.accessibilityLabel(scan.announcement(forNumber: number))
+            } else {
+                pick(.exit) {
+                    Text("Exit").font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 56)
+                }.accessibilityLabel("Exit switch scan")
+            }
+            VStack(spacing: 3) {
+                Text(guidance).font(.headline)
+                Text("A card asks before anything is pressed.").font(.callout)
+            }.multilineTextAlignment(.center).frame(minHeight: 46)
+        }
+        .padding(.horizontal, 19)
+        .frame(width: 340, height: 300)
+        .buttonStyle(.plain)
+        .glass(26)
+    }
+
+    private var panelsBody: some View {
         VStack(spacing: 9) {
             HStack(spacing: 9) {
                 WaveMark().frame(width: 35, height: 22)
@@ -64,7 +108,7 @@ import SwiftUI
         case .app: return "Press Space to review the app."
         case .window(let choice): return "Press Space to review \(choice.title)."
         case .panel(let choice): return "Press Space to open \(choice.title)."
-        case .control(let number): return "Press Space to press number \(number)."
+        case .control(let number): return "Press Space to ask for number \(number)."
         case .speed: return "Press Space to change speed."
         case .pause: return "Press Space to pause scanning."
         case .exit: return "Press Space to exit scanning."

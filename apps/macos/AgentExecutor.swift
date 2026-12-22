@@ -31,6 +31,18 @@ import Carbon
     /// True while a review card is in front, so dwell can rest. This only reads the card's presence.
     var reviewing:Bool { review.showing }
 
+    /// For a number chosen in a switch scan: its card is scanned by the switch, Cancel first, and hands the keyboard
+    /// back to `returnTo` when it closes (core/CardSwitch.swift). Nil speed puts every card back as it was.
+    func switchCards(speed:TimeInterval?,returnTo:NSWindow?) {
+        review.switchSpeed = speed
+        review.switchReturn = speed == nil ? nil : returnTo
+    }
+
+    /// One edge of the switch key while such a card is up. It answers only through `CardSwitch`.
+    func cardSwitchKey(down:Bool,repeating:Bool,bare:Bool,timestamp:TimeInterval) {
+        review.switchKey(down:down,repeating:repeating,bare:bare,timestamp:timestamp)
+    }
+
     private var checking = false
     /// Which undo “undo” reaches after wide steps (AgentWide.UndoLedger). It
     /// only ever holds an entry once a wide step reached dispatch, so with the
@@ -252,7 +264,7 @@ import Carbon
         var deadline = screen.takenAt.advanced(by:.seconds(8))
         if case .planner(_,let until) = source { deadline = min(deadline,until) }
         if case .routine(let ticket) = source { deadline = min(deadline,ticket.until) }
-        if case .recipe(let until,_) = source { deadline = min(deadline,until) }
+        if case .recipe(let until,_,_) = source { deadline = min(deadline,until) }
         let live:@MainActor () -> Bool = { [gate] in
             gate.accepts(token) && !Task.isCancelled && authorised() && ContinuousClock.now < deadline &&
             AXIsProcessTrusted() && !IsSecureEventInputEnabled() && NSEvent.pressedMouseButtons == 0 &&
@@ -281,8 +293,11 @@ import Carbon
         // A press from a bundled pack's recipe on that pack's own Chrome page (core/PackWeb.swift). It reaches a web
         // control the way a press by number does, and every rule below still applies on top.
         var webPack:AppPack?
-        if case .recipe(_,let owner) = source { webPack = owner }
+        var dialogStep = false
+        if case .recipe(_,let owner,let dialog) = source { webPack = owner; dialogStep = dialog }
         let webRecipe = webPack != nil && step.op == .press && item?.source == .web
+        // A dialog step reads the page's one dialog again after the card, the way its own snapshot was read.
+        let webDialog = webRecipe && dialogStep
         let numberedTarget = numberedPress || webRecipe
         // The first read of the step, before any card: it may reuse a window list under 40 ms old. Every recheck
         // below calls target without `planning`, so it reads the list fresh (apps/macos/WindowList.swift).
@@ -513,7 +528,8 @@ import Carbon
             guard reviewed else { return .cancelled }
         }
         await beforeRecheck?()
-        guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep),
+        guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep,
+                                                                                    webDialog:webDialog),
               current(), !watch.dirty, binding.isCurrent(for:origin.pid), onset.current(origin),
               pointerProof.map({ AgentPointerMac.same($0,screen:screen,origin:origin,onset:onset,binding:binding) }) ??
                   (item.map({ target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedTarget) == pinned && pinned != nil }) ?? true),
