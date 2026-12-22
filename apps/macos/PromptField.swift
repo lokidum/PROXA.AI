@@ -288,6 +288,10 @@ extension PromptField {
         var chrome = false
         var privateWindow = false
         var sibling = false
+        /// A Chrome fixture names Chrome, so the shared private-window gate judges it as the browser it stands for.
+        var bundle:String? { chrome ? "com.google.Chrome" : nil }
+        var version:String? { chrome ? PrivateWindow.chromium["chrome"]?.version : nil }
+        var locales:Set<String>? { chrome ? PrivateWindow.chromiumLocales("chrome") : nil }
         func focused() -> (window:Int,focus:Int) { (0,1) }
         func owned(_ node:Int) -> Bool { true }
         func containerEnabled(_ node:Int) -> Bool { true }

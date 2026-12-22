@@ -375,6 +375,12 @@ extension SnapshotWeb {
         func containerEnabled(_ node:Int) -> Bool { node != 0 || !disabled }
         func parent(_ node:Int) -> Int? { edges.first(where:{ $0.value.contains(node) })?.key }
         func children(_ node:Int,limit:Int) -> [Int] { preconditionFailure("Use paging") }
+        /// The capped read the shared private-window rule uses on a browser window: the first children, and whether
+        /// there were more. The web readers themselves still page.
+        func childrenCapped(_ node:Int,limit:Int) -> (nodes:[Int],cut:Bool) {
+            let all = edges[node] ?? []
+            return (Array(all.prefix(limit)),all.count > limit)
+        }
         func childCount(_ node:Int) -> Int { edges[node]?.count ?? 0 }
         func page(_ node:Int,offset:Int,count:Int) -> [Int] {
             precondition((1...32).contains(count))
@@ -470,7 +476,10 @@ extension SnapshotWeb {
             { $0.foreign = 2 }, { $0.foreign = 1 }, { $0.edges[1] = [1] },
             { $0.address = "http://example.org" }, { $0.address = "https://user@example.org" }
         ] {
+            // Judged as Chrome, the browser these readers serve: a live tree always names its owner, and the private
+            // signals (the window title, the Incognito flag) are browser rules.
             let tree = Fixture()
+            tree.bundle = SafariWeb.chromeBundle
             change(tree)
             precondition(read(tree) == nil)
         }
