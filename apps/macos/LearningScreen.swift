@@ -151,7 +151,8 @@ fileprivate struct LearningWindow: Equatable, Sendable {
         guard let root = focused(window.owner.pid), bounds(root) == window.frame else { return nil }
         let limit = ProcessInfo.processInfo.systemUptime + 0.55
         let tree = BrowserManual.LiveTree(pid:window.owner.pid,deadline:.now.advanced(by:.milliseconds(550)),timeout:0.018)
-        guard let pair = try? tree.focused(), pair.window == root,
+        // The shared private-window gate before any button or tab label is read: tab titles are page titles.
+        guard let pair = try? tree.focused(), pair.window == root, BrowserManual.mayRead(tree,window:root),
               (try? safeFocus(tree,pair.focus)) == true else { return nil }
         var nodes = [root], index = 0
         var result = Controls()

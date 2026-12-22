@@ -48,14 +48,17 @@ private final class WebTree: WebAXReading {
 }
 
 /// An ordinary Safari window with a page and a text field on it. `privateFlag` nil leaves the attribute unpublished.
-private func safariWindow(privateFlag: Bool? = false, title: String = "Example",
-                          url: String = "https://www.example.com/page") -> (tree: WebTree, window: Int, area: Int, field: Int) {
+/// The address field description and the Tab Group picker are the English Safari strings, as the private-window rule
+/// expects them. `picker` false leaves the picker out, so only the flag and the address field can agree.
+private func safariWindow(privateFlag: Bool? = false, title: String = "Example", url: String = "https://www.example.com/page",
+                          picker: Bool = true) -> (tree: WebTree, window: Int, area: Int, field: Int) {
     let tree = WebTree()
     var flags: [String: Bool] = [:]
     if let privateFlag { flags["AXPrivateBrowsing"] = privateFlag }
     let window = tree.add(nil, "AXWindow", ["AXSubrole": "AXStandardWindow", "AXTitle": title], flags: flags)
     let toolbar = tree.add(window, "AXToolbar")
-    _ = tree.add(toolbar, "AXTextField", ["AXIdentifier": SafariWeb.addressFieldIdentifier, "AXDescription": "Smart Search field"])
+    _ = tree.add(toolbar, "AXTextField", ["AXIdentifier": SafariWeb.addressFieldIdentifier, "AXDescription": "smart search field"])
+    if picker { _ = tree.add(toolbar, "AXPopUpButton", ["AXDescription": "Tab Group picker"]) }
     let scroll = tree.add(window, "AXScrollArea")
     let area = tree.add(scroll, "AXWebArea", ["AXURL": url, "AXDescription": "Example"])
     let group = tree.add(area, "AXGroup")
@@ -182,58 +185,85 @@ private func checkSafariRoutes() {
 }
 
 private func checkBrowserPrivacy() {
-    check(BrowserPrivacy.judge(privateBrowsing: false, incognito: nil, title: "Inbox") == .normal, "explicit false is ordinary")
-    check(BrowserPrivacy.judge(privateBrowsing: true, incognito: nil, title: "Inbox") == .privateWindow, "explicit true is private")
-    check(BrowserPrivacy.judge(privateBrowsing: nil, incognito: true, title: nil) == .privateWindow, "incognito is private")
-    check(BrowserPrivacy.judge(privateBrowsing: nil, incognito: nil, title: "Inbox") == .unknown, "no attribute is unknown, never ordinary")
-    check(BrowserPrivacy.judge(privateBrowsing: nil, incognito: nil, title: nil) == .unknown, "nothing is unknown")
-    check(BrowserPrivacy.judge(privateBrowsing: false, incognito: nil, title: "Private Browsing") == .privateWindow,
-          "warning words in the title win over false")
-    check(BrowserPrivacy.judge(privateBrowsing: nil, incognito: false, title: "x") == .normal, "Chrome incognito false is ordinary")
+    // The layered rule on fixture windows. The full signal table is in tests/PrivateWindowTests.swift.
+    let flagOnly = safariWindow(picker: false)
+    flagOnly.tree.strings[flagOnly.tree.children(flagOnly.tree.children(flagOnly.window)[0])[0]]?["AXDescription"] = "address"
+    check(BrowserPrivacy.of(flagOnly.tree, window: flagOnly.window, bundle: SafariWeb.bundle, language: "en") == .unknown,
+          "one explicit false flag alone is no longer ordinary")
+    let two = safariWindow(picker: false)
+    check(BrowserPrivacy.of(two.tree, window: two.window, bundle: SafariWeb.bundle, language: "en") == .normal,
+          "the false flag and the address field agree")
+    let three = safariWindow()
+    check(BrowserPrivacy.of(three.tree, window: three.window, bundle: SafariWeb.bundle, language: "en") == .normal,
+          "the flag and the address field agree, and the picker adds nothing")
+    check(BrowserPrivacy.of(three.tree, window: three.window, bundle: SafariWeb.bundle, language: nil) == .unknown,
+          "without a language neither Safari string can confirm, and the flag alone is not enough")
+    check(BrowserPrivacy.of(three.tree, window: three.window, bundle: SafariWeb.bundle, language: "de") == .unknown,
+          "English strings in a German Safari confirm only the flag")
+    let pickerOnly = safariWindow()
+    pickerOnly.tree.strings[pickerOnly.tree.children(pickerOnly.tree.children(pickerOnly.window)[0])[0]]?["AXDescription"] = "address"
+    check(BrowserPrivacy.of(pickerOnly.tree, window: pickerOnly.window, bundle: SafariWeb.bundle, language: "en") == .unknown,
+          "the false flag and the Tab Group picker never confirm")
+    let marked = safariWindow(title: "Example, Private Browsing")
+    check(BrowserPrivacy.of(marked.tree, window: marked.window, bundle: SafariWeb.bundle, language: "en") == .privateWindow,
+          "warning words in the title win over every not-private source")
+    let flagged = safariWindow(privateFlag: true)
+    check(BrowserPrivacy.of(flagged.tree, window: flagged.window, bundle: SafariWeb.bundle, language: "en") == .privateWindow,
+          "explicit true is private")
+    let chrome = safariWindow()
+    check(BrowserPrivacy.of(chrome.tree, window: chrome.window, bundle: SafariWeb.chromeBundle, language: "en") == .unknown,
+          "Chrome is never confirmed by Safari's strings")
+    check(BrowserPrivacy.of(chrome.tree, window: chrome.window, bundle: "org.mozilla.firefox", language: "en") == .unknown,
+          "Firefox is never confirmed")
+    check(BrowserPrivacy.of(chrome.tree, window: chrome.window, bundle: "company.thebrowser.Browser", language: "en") == .unknown,
+          "Arc is never confirmed")
 }
 
 private func checkSafariSurfaces() {
     let normal = safariWindow()
-    let page = SafariWeb.inspect(normal.tree, window: normal.window, focus: normal.field)
+    let page = SafariWeb.inspect(normal.tree, window: normal.window, focus: normal.field, language: "en")
     check(page.surface == .page, "an ordinary Safari page")
     check(page.area == normal.area, "the page area")
     check(page.host == "www.example.com", "the page host")
 
     let privateOne = safariWindow(privateFlag: true)
-    let privateSeen = SafariWeb.inspect(privateOne.tree, window: privateOne.window, focus: privateOne.field)
+    let privateSeen = SafariWeb.inspect(privateOne.tree, window: privateOne.window, focus: privateOne.field, language: "en")
     check(privateSeen.surface == .privateWindow, "a Private Browsing window is refused")
     check(privateSeen.area == nil, "no page area from a private window")
     check(SafariWeb.sentence(.privateWindow) == DefaultCommand.privateApp, "private Safari says what Chrome incognito says")
 
-    let unknown = safariWindow(privateFlag: nil)
-    check(SafariWeb.inspect(unknown.tree, window: unknown.window, focus: unknown.field).surface == .unknownPrivacy,
-          "a window without the private attribute is treated as private")
+    let unknown = safariWindow(privateFlag: nil, picker: false)
+    check(SafariWeb.inspect(unknown.tree, window: unknown.window, focus: unknown.field, language: "en").surface == .unknownPrivacy,
+          "a window without the private attribute and with only the address field is not confirmed")
+    let noFlag = safariWindow(privateFlag: nil)
+    check(SafariWeb.inspect(noFlag.tree, window: noFlag.window, focus: noFlag.field, language: "en").surface == .unknownPrivacy,
+          "with no flag, the address field and the Tab Group picker are not enough: the picker never confirms")
     let titled = safariWindow(privateFlag: nil, title: "Example - Private Browsing")
-    check(SafariWeb.inspect(titled.tree, window: titled.window, focus: titled.field).surface == .privateWindow, "private words in the title")
+    check(SafariWeb.inspect(titled.tree, window: titled.window, focus: titled.field, language: "en").surface == .privateWindow, "private words in the title")
 
     let reader = safariWindow(url: "safari-reader://www.example.com/page")
-    check(SafariWeb.inspect(reader.tree, window: reader.window, focus: reader.field).surface == .readerView, "Reader view is refused")
+    check(SafariWeb.inspect(reader.tree, window: reader.window, focus: reader.field, language: "en").surface == .readerView, "Reader view is refused")
     let readerWords = safariWindow()
     readerWords.tree.strings[readerWords.area]?["AXDescription"] = "Reader"
-    check(SafariWeb.inspect(readerWords.tree, window: readerWords.window, focus: readerWords.field).surface == .readerView,
+    check(SafariWeb.inspect(readerWords.tree, window: readerWords.window, focus: readerWords.field, language: "en").surface == .readerView,
           "Reader view by its label")
 
     let address = safariWindow()
     let addressField: Int = address.tree.children(address.tree.children(address.window)[0])[0]
-    check(SafariWeb.inspect(address.tree, window: address.window, focus: addressField).surface == .smartSearch,
+    check(SafariWeb.inspect(address.tree, window: address.window, focus: addressField, language: "en").surface == .smartSearch,
           "the Smart Search field is not the page")
     let suggestions = safariWindow()
     let list = suggestions.tree.add(suggestions.window, "AXList", ["AXDescription": "Search suggestions"])
-    check(SafariWeb.inspect(suggestions.tree, window: suggestions.window, focus: list).surface == .smartSearch,
+    check(SafariWeb.inspect(suggestions.tree, window: suggestions.window, focus: list, language: "en").surface == .smartSearch,
           "the Smart Search suggestions are not the page")
 
     let insecure = safariWindow(url: "http://www.example.com/")
-    check(SafariWeb.inspect(insecure.tree, window: insecure.window, focus: insecure.field).surface == .notPage, "http pages are not read")
+    check(SafariWeb.inspect(insecure.tree, window: insecure.window, focus: insecure.field, language: "en").surface == .notPage, "http pages are not read")
 
     let framed = safariWindow()
     let inner = framed.tree.add(framed.field, "AXWebArea", ["AXURL": "https://ads.example.net/"])
     let innerField = framed.tree.add(inner, "AXTextField")
-    check(SafariWeb.inspect(framed.tree, window: framed.window, focus: innerField).surface == .notPage, "a page inside a page is refused")
+    check(SafariWeb.inspect(framed.tree, window: framed.window, focus: innerField, language: "en").surface == .notPage, "a page inside a page is refused")
 
     // Sheets and popovers over the page: named by role and developer identifier only, never by text they show.
     let overlays: [(String, String, String, SafariWeb.Surface)] = [
@@ -250,7 +280,7 @@ private func checkSafariSurfaces() {
     for (name, role, identifier, expected) in overlays {
         let shown = safariWindow()
         _ = shown.tree.add(shown.window, role, ["AXIdentifier": identifier])
-        let seen = SafariWeb.inspect(shown.tree, window: shown.window, focus: shown.field)
+        let seen = SafariWeb.inspect(shown.tree, window: shown.window, focus: shown.field, language: "en")
         check(seen.surface == expected, "Safari " + name + " sheet is refused by name")
         check(seen.area == nil, "Safari " + name + " sheet gives no page")
         check(!SafariWeb.sentence(expected).isEmpty, "Safari " + name + " has a sentence")
@@ -259,14 +289,14 @@ private func checkSafariSurfaces() {
     let sheet = nested.tree.add(nested.window, "AXSheet")
     let group = nested.tree.add(sheet, "AXGroup")
     _ = nested.tree.add(group, "AXButton", ["AXIdentifier": "UsePasskeyButton"])
-    check(SafariWeb.inspect(nested.tree, window: nested.window, focus: nested.field).surface == .passkey, "a passkey button inside a sheet")
+    check(SafariWeb.inspect(nested.tree, window: nested.window, focus: nested.field, language: "en").surface == .passkey, "a passkey button inside a sheet")
 
     // A sheet whose text holds a suggested password and a user name: only its structure is read.
     let secret = safariWindow()
     let autofill = secret.tree.add(secret.window, "AXSheet", ["AXTitle": "Use strong password", "AXHelp": "sam@example.com"])
     let suggestion = secret.tree.add(autofill, "AXTextField", ["AXValue": "hunter2-Strong!", "AXDescription": "Suggested password"])
     secret.tree.reads = []
-    let secretSeen = SafariWeb.inspect(secret.tree, window: secret.window, focus: secret.field)
+    let secretSeen = SafariWeb.inspect(secret.tree, window: secret.window, focus: secret.field, language: "en")
     check(secretSeen.surface == .sheet, "an unnamed sheet is refused with the generic sentence")
     var overlayKeysRead = Set<String>()
     for (node, key) in secret.tree.reads where node == autofill || node == suggestion { overlayKeysRead.insert(key) }
@@ -279,18 +309,18 @@ private func checkSafariSurfaces() {
     // A private window: only the window's own private flags and title are looked at.
     let closed = safariWindow(privateFlag: true)
     closed.tree.reads = []
-    _ = SafariWeb.inspect(closed.tree, window: closed.window, focus: closed.field)
+    _ = SafariWeb.inspect(closed.tree, window: closed.window, focus: closed.field, language: "en")
     var otherNodes = 0
     for (node, _) in closed.tree.reads where node != closed.window { otherNodes += 1 }
     check(otherNodes == 0, "nothing below a private Safari window is read")
 
     let secure = safariWindow()
     let password = secure.tree.add(secure.area, "AXTextField", ["AXSubrole": "AXSecureTextField"])
-    check(SafariWeb.inspect(secure.tree, window: secure.window, focus: password).surface == .passwords, "a password field is refused")
+    check(SafariWeb.inspect(secure.tree, window: secure.window, focus: password, language: "en").surface == .passwords, "a password field is refused")
 
     let dialog = safariWindow()
     dialog.tree.strings[dialog.window]?["AXSubrole"] = "AXDialog"
-    check(SafariWeb.inspect(dialog.tree, window: dialog.window, focus: dialog.field).surface != .page, "a dialog window is not a page")
+    check(SafariWeb.inspect(dialog.tree, window: dialog.window, focus: dialog.field, language: "en").surface != .page, "a dialog window is not a page")
 
     // Labels that name Safari's protected surfaces are blocked in a Safari snapshot.
     let blocked: [String] = ["Pay with Apple Pay", "Use passkey", "Fill password", "AutoFill credit card", "Passwords"]
@@ -477,7 +507,7 @@ private func checkWebFieldInjection() {
         }
         let shown = safariWindow()
         shown.tree.strings[shown.field]?["AXPlaceholderValue"] = carrier
-        let seen = SafariWeb.inspect(shown.tree, window: shown.window, focus: shown.field)
+        let seen = SafariWeb.inspect(shown.tree, window: shown.window, focus: shown.field, language: "en")
         check(seen.surface == .page, "placeholder words do not change the Safari surface " + carrier)
     }
     check(actions == 0, "no unrequested text from page labels")

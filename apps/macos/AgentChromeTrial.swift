@@ -93,18 +93,17 @@ import Security
 
     private static func sample(pid:pid_t,window:ScreenBinding.Window) async -> Sample? {
         await BrowserManual.readPage(pid:pid,chromeOnly:true) { tree in
-            guard let focus = try BrowserManual.guideFocus(tree,chrome:true),
+            // Judge the window first, by the shared rule, and read the address only after.
+            let front = try tree.focused().window
+            let judged = BrowserManual.windowPrivacy(tree,window:front)
+            guard judged.read, PrivateWindow.mayRead(judged.verdict,bundle:tree.bundle,install:BrowserManual.install(tree)),
+                  let focus = try BrowserManual.guideFocus(tree,chrome:true), focus.window == front,
                   let area = focus.area, try tree.owned(area),
                   try tree.frame(focus.window)?.integral == window.bounds.integral,
                   try tree.sheetFree(focus.window), try !tree.flag(area,"AXBusy"),
                   let address = try tree.text(area,"AXURL") else { return nil }
-            var privacy = "unavailable"
-            for key in ["AXPrivateBrowsing","AXIncognito"] {
-                if let raw = try tree.attribute(focus.window,key) {
-                    guard let flag = raw as? Bool, !flag else { return nil }
-                    privacy = "ordinary"
-                }
-            }
+            // Chrome is never confirmed not private: "unknown" means no private signal after a complete read.
+            let privacy = judged.verdict.signal.rawValue
             guard try BrowserManual.guideFocus(tree,chrome:true) == focus,
                   try tree.text(area,"AXURL") == address else { return nil }
             return Sample(focus:focus,address:address,privacy:privacy)

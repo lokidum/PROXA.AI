@@ -53,10 +53,10 @@ enum SnapshotReader {
         "AXGroup", "AXToolbar", "AXSplitGroup", "AXRadioGroup", "AXTabGroup", "AXLayoutArea",
         "AXScrollArea", "AXList", "AXTable", "AXOutline", "AXGrid", "AXBrowser"
     ]
-    private static let privateBundles: Set<String> = [
-        "com.google.chrome", "com.apple.safari", "org.mozilla.firefox", "com.microsoft.edgemac",
-        "com.brave.browser", "company.thebrowser.browser"
-    ]
+    /// Every app in the private-window browser table, by bundle or prefix (core/PrivateWindow.swift): Chrome and its
+    /// channels, Safari and its web apps, Firefox, Edge, Brave, Arc, the privacy browsers and the AI browsers. The
+    /// native snapshot never reads them; any other app showing a web area is refused by the shared gate in `scope`.
+    private static func browser(_ bundle: String) -> Bool { PrivateWindow.isBrowser(bundle) }
 
     private static func native<T:SnapshotTree>(_ tree:T, _ node:T.Node) throws -> String? {
         guard try tree.owned(node), let role = try tree.text(node,"AXRole"), !role.isEmpty,
@@ -76,7 +76,7 @@ enum SnapshotReader {
               try tree.text(pair.window,"AXSubrole") == "AXStandardWindow",
               try tree.frame(pair.window)?.integral == bounds.integral,
               try !tree.flag(pair.window,"AXMinimized"), try !tree.flag(pair.window,"AXHidden"),
-              try !tree.flag(pair.window,"AXPrivateBrowsing"), try !tree.flag(pair.window,"AXIncognito")
+              BrowserManual.mayRead(tree,window:pair.window)
         else { return nil }
         var cursor = pair.focus
         var seen = Set<T.Node>()
@@ -116,7 +116,7 @@ enum SnapshotReader {
         let cutoff = end.advanced(by:.milliseconds(-85))
         let wideRoles = ExperimentalFlags.effective(AgentWide.flag)
         guard origin.pid > 0, !DirectControl.isProtected(origin.bundle),
-              !privateBundles.contains(origin.bundle.lowercased()), window.id != 0,
+              !browser(origin.bundle), window.id != 0,
               !window.bounds.isEmpty, !window.bounds.isInfinite, started < end,
               let root = try scope(tree,bounds:window.bounds) else { return nil }
         if let expected {
@@ -213,7 +213,7 @@ enum SnapshotReader {
     @MainActor static func forAction(_ op:AgentStep.Op,origin:AppIdentity,binding:ScreenBinding,
                                      onset:GuideOnset,viewOnly:Bool = false) async -> ScreenSnapshot? {
         guard op.usesWindowFrame || viewOnly, onset.focus.area == nil,
-              !privateBundles.contains(origin.bundle.lowercased()) else {
+              !browser(origin.bundle) else {
             return await read(origin,binding:binding,onset:onset)
         }
         let start = ContinuousClock.now
@@ -247,7 +247,7 @@ enum SnapshotReader {
             MacWorkspace().active == origin && LearningScreen.resourceApp(origin.pid) != nil &&
             binding.isCurrent(for:origin.pid) && ContinuousClock.now < end
         }
-        guard current(), !privateBundles.contains(origin.bundle.lowercased()) else { return nil }
+        guard current(), !browser(origin.bundle) else { return nil }
         let worker = Task.detached(priority:.userInitiated) { () throws -> ScreenSnapshot? in
             let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:end,timeout:0.009,classifyTimeouts:true)
             guard try onset.matches(tree), try tree.sheetFree(onset.focus.window) else { return nil }

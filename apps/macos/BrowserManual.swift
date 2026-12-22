@@ -6,8 +6,10 @@ import Security
 enum BrowserManual {
     typealias Result = (reference: LessonReference, name: String)
 
+    /// "Use this guide": Chrome, and Safari only with `proxa.browser.safari` on. `snapshot` then applies the shared
+    /// private-window gate, so Safari is read only from a window confirmed not private.
     @MainActor static func read(pid: pid_t) async -> Result? {
-        await readPage(pid: pid, chromeOnly: false) { try collect($0) }
+        await readPage(pid: pid, chromeOnly: true, safari: SafariWeb.on) { try collect($0) }
     }
 
     /// `safari` lets a Chrome-only read take Safari too, and is passed only with `proxa.browser.safari` on.
@@ -64,7 +66,17 @@ enum BrowserManual {
     struct UnavailableAttribute: Error {}
     enum Failure: Error { case rejected }
     protocol Tree {
-        associatedtype Node: Equatable
+        associatedtype Node: Hashable
+        /// The bundle identifier of the app that owns the tree, for the private-window table. Nil for a fake; the
+        /// live tree reports an owner it cannot name as an empty string, which is judged, never skipped.
+        var bundle: String? { get }
+        /// The owner's version (`CFBundleShortVersionString`), for the Chromium strings check. Nil when unknown.
+        var version: String? { get }
+        /// The locale folders the owner's bundle ships, for the Chromium strings check. Nil when unknown.
+        var locales: Set<String>? { get }
+        /// What the owner's Info.plist on disk says about http and https links, for `PrivateWindow.browserKind`.
+        /// Nil for a fake: the app is then judged as an ordinary app.
+        var urlHandler: PrivateWindow.URLHandler? { get }
         func focused() throws -> (window: Node, focus: Node)
         func text(_ node: Node, _ attribute: String) throws -> String?
         func flag(_ node: Node, _ attribute: String) throws -> Bool
@@ -74,14 +86,55 @@ enum BrowserManual {
         func childrenCapped(_ node: Node, limit: Int) throws -> (nodes: [Node], cut: Bool)
         func frame(_ node: Node) throws -> CGRect?
         func writable(_ node: Node) throws -> Bool
+        /// A Boolean attribute, or nil when it is not published. Never the same as false.
+        func optionalFlag(_ node: Node, _ attribute: String) throws -> Bool?
     }
 
 }
 
 extension BrowserManual.Tree {
+    var bundle: String? { nil }
+    var version: String? { nil }
+    var locales: Set<String>? { nil }
+    var urlHandler: PrivateWindow.URLHandler? { nil }
+
     /// Fakes without a long list use the plain read, and a refusal there stays a refusal.
     func childrenCapped(_ node: Node, limit: Int) throws -> (nodes: [Node], cut: Bool) {
         (try children(node, limit: limit), false)
+    }
+
+    /// Fakes report a true flag and nothing else: a missing or false flag is never turned into evidence.
+    func optionalFlag(_ node: Node, _ attribute: String) throws -> Bool? {
+        try flag(node, attribute) ? true : nil
+    }
+}
+
+extension BrowserManual {
+    /// Any `Tree` as values for `PrivateWindow` and `SafariWeb.inspect`. A read that throws marks the whole reading as
+    /// failed, so the private-window rule never takes it as complete.
+    final class TreeReading<T: Tree>: WebAXReading {
+        let tree: T
+        private(set) var failed = false
+        init(_ tree: T) { self.tree = tree }
+        func string(_ node: T.Node, _ key: String) -> String? {
+            do { return try tree.text(node, key) } catch { failed = true; return nil }
+        }
+        func bool(_ node: T.Node, _ key: String) -> Bool? {
+            do { return try tree.optionalFlag(node, key) } catch { failed = true; return nil }
+        }
+        func parent(_ node: T.Node) -> T.Node? {
+            do { return try tree.parent(node) } catch { failed = true; return nil }
+        }
+        func children(_ node: T.Node) -> [T.Node] { someChildren(node, limit: 64) }
+        func allChildren(_ node: T.Node) -> [T.Node]? {
+            do {
+                let found = try tree.childrenCapped(node, limit: 256)
+                return found.cut ? nil : found.nodes
+            } catch { failed = true; return nil }
+        }
+        func someChildren(_ node: T.Node, limit: Int) -> [T.Node] {
+            do { return try tree.childrenCapped(node, limit: limit).nodes } catch { failed = true; return [] }
+        }
     }
 }
 
@@ -105,11 +158,81 @@ extension BrowserManual {
         return !["iframe", "frame", "input", "textarea", "select", "form", "button", "script", "style"].contains(tag)
     }
 
+    /// The private-window verdict for a window of any app, by the layered rule (core/PrivateWindow.swift), and
+    /// whether every read behind it succeeded. It judges from outside the page only (the window, its toolbar and its
+    /// other controls): these readers promise not to touch page content before their gate passes, and the page could
+    /// only ever add a private signal, never confirm a window.
+    ///
+    /// `scanPage` is for readers that are about to read the page anyway (reading a page aloud): they also look at
+    /// headings inside the page for a Chromium browser's own new tab headline.
+    static func windowPrivacy<T: Tree>(_ tree: T, window: T.Node, scanPage: Bool = false) -> (verdict: PrivateWindow.Verdict, read: Bool) {
+        let reading = TreeReading(tree)
+        let verdict = PrivateWindow.windowVerdict(reading, window: window, bundle: tree.bundle,
+                                                  language: PrivateWindow.appLanguage, scanPage: scanPage,
+                                                  handler: tree.urlHandler)
+        return (verdict, !reading.failed)
+    }
+
+    /// What one app bundle on disk says, for the private-window rule: its http and https handler entry, its version
+    /// and the Chromium locale folders it ships.
+    struct BundleFacts: Equatable, Sendable {
+        var handler: PrivateWindow.URLHandler
+        var version: String?
+        var locales: Set<String>?
+    }
+
+    /// Bundle facts read from disk, keyed by the outermost app's path and its Info.plist modification date, so an
+    /// in-place browser update is read again. A helper inside another app (".../Foo.app/Contents/.../Helper.app") is
+    /// judged by Foo.app, and an iPhone or iPad app by the Info.plist its wrapper holds (`PrivateWindow.outermostApp`). An Info.plist that cannot be read is `.unreadable` and is never cached. No network and no
+    /// private API.
+    final class BundleCache: @unchecked Sendable {
+        static let shared = BundleCache()
+        private let lock = NSLock()
+        private var found = [String: BundleFacts]()
+
+        func facts(_ bundleURL: URL?) -> BundleFacts {
+            let unreadable = BundleFacts(handler: .unreadable, version: nil, locales: nil)
+            guard let bundleURL else { return unreadable }
+            let (app, file) = PrivateWindow.outermostApp(bundleURL)
+            guard let stamp = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+            else { return unreadable }
+            let key = app.standardizedFileURL.path + "\n" + String(stamp.timeIntervalSinceReferenceDate)
+            lock.lock()
+            let known = found[key]
+            lock.unlock()
+            if let known { return known }
+            guard let data = try? Data(contentsOf: file),
+                  let parsed = try? PropertyListSerialization.propertyList(from: data, format: nil),
+                  let info = parsed as? [String: Any] else { return unreadable }
+            let result = BundleFacts(handler: PrivateWindow.urlHandler(info),
+                                     version: info["CFBundleShortVersionString"] as? String,
+                                     locales: PrivateWindow.bundleLocales(app: app))
+            lock.lock()
+            found[key] = result
+            lock.unlock()
+            return result
+        }
+    }
+
+    /// The owner's version and shipped locale folders, for `PrivateWindow.mayRead`.
+    static func install<T: Tree>(_ tree: T) -> PrivateWindow.Install {
+        PrivateWindow.Install(version: tree.version, locales: tree.locales)
+    }
+
+    /// The one private-window gate for every reader built on `Tree`: `PrivateWindow.mayRead`. Safari needs a window
+    /// confirmed not private; Chrome and Brave a complete read with no private signal (their features also sit
+    /// behind their own switches, and only where their generated strings cover the Mac's language and the running
+    /// version); Edge, Firefox, Arc and the other listed browsers never; any other app a window whose own values were
+    /// read and say nothing private, unless it is an unknown browser by `PrivateWindow.browserKind` (it declares
+    /// itself an http or https handler, or its Info.plist is unreadable and it shows a web area).
+    static func mayRead<T: Tree>(_ tree: T, window: T.Node, scanPage: Bool = false) -> Bool {
+        let judged = windowPrivacy(tree, window: window, scanPage: scanPage)
+        return judged.read && PrivateWindow.mayRead(judged.verdict, bundle: tree.bundle, install: install(tree))
+    }
+
     static func snapshot<T: Tree>(_ tree: T, controls: Bool = false, editing: T.Node? = nil, exporting: Bool = false) throws -> Snapshot<T.Node> {
         let (window, focus) = try tree.focused()
-        let title = try tree.text(window, "AXTitle")?.lowercased() ?? ""
-        guard !["incognito", "private browsing", "private window", "private mode", "inprivate"].contains(where: title.contains),
-              try !tree.flag(window, "AXPrivateBrowsing"), try !tree.flag(window, "AXIncognito"),
+        guard mayRead(tree, window: window),
               try !tree.flag(window, "AXModal"), try !tree.flag(window, "AXMinimized"),
               try tree.text(window, "AXSubrole") == "AXStandardWindow",
               let frame = try tree.frame(window) else { throw Failure.rejected }
@@ -201,6 +324,11 @@ extension BrowserManual {
     struct LiveTree: Tree {
         typealias Node = AXUIElement
         let pid: pid_t
+        var bundle: String? { NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "" }
+        var facts: BundleFacts { BundleCache.shared.facts(NSRunningApplication(processIdentifier: pid)?.bundleURL) }
+        var urlHandler: PrivateWindow.URLHandler? { facts.handler }
+        var version: String? { facts.version }
+        var locales: Set<String>? { facts.locales }
         var deadline = ContinuousClock.now.advanced(by: .seconds(3))
         var timeout: Float = 0.025
         var notesSearch = false
@@ -256,6 +384,7 @@ extension BrowserManual {
             return value as? String
         }
         func flag(_ node: Node, _ key: String) throws -> Bool { try attribute(node, key) as? Bool ?? false }
+        func optionalFlag(_ node: Node, _ key: String) throws -> Bool? { try attribute(node, key) as? Bool }
         func parent(_ node: Node) throws -> Node? { try element(node, "AXParent") }
 
         func writable(_ node: Node) throws -> Bool {

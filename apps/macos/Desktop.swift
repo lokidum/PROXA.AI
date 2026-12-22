@@ -67,6 +67,8 @@ final class Desktop {
     private let queue = DispatchQueue(label:"co.nunik.proxa.desktop",qos:.userInitiated)
     /// `proxa.dictation.insert.web` and `proxa.browser.safari`, read on every use. Tests replace it before any call.
     var webKeys: () -> (web: Bool, safari: Bool) = { (ExperimentalFlags.effective(WebFieldInsert.key), SafariWeb.on) }
+    /// The Safari language folder the private-window rule matches strings against. Tests replace it before any call.
+    var browserLanguage: () -> String? = { PrivateWindow.appLanguage }
     private var undo: (AXUIElement,Insertion)? { didSet { if undo == nil { webUndo = false } } }
     /// The held undo came from a plain web input or textarea, so it restores the earlier value while the box still
     /// holds exactly what Proxa wrote (core/WebFieldInsert.swift). A rich editor undoes by range like a native field.
@@ -171,6 +173,12 @@ final class Desktop {
         var frame: CGRect? = nil
     }
 
+    /// The bundle of the app that owns `pid`: the front app's, and only when the front app is that process.
+    private func owner(_ pid: pid_t) -> String? {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid else { return nil }
+        return app.bundleIdentifier
+    }
+
     /// Binds the focused window and field of an in-scope app, or nil. Reads only roles, no text. A web text box also
     /// binds its web area, the address stamp and its frame, so a changed tab, page or layout refuses later.
     func bindDictation(_ pid: pid_t) -> DictationBinding? {
@@ -183,8 +191,10 @@ final class Desktop {
         // The page address is read and stamped only in a window the browser says is ordinary, and only for a field
         // inside exactly one web area. Otherwise the binding has no area and the insert refuses later.
         let reading = Reading()
-        guard NSWorkspace.shared.frontmostApplication.map({ DictationInsert.app(bundle: $0.bundleIdentifier) == nil }) == true,
-              BrowserPrivacy.of(reading, window: window) == .normal, let (area, single) = webArea(field, reading), single,
+        // The bundle of the process whose window was read, never merely whichever app is in front.
+        guard let front = owner(pid), DictationInsert.app(bundle: front) == nil,
+              BrowserPrivacy.of(reading, window: window, bundle: front, language: browserLanguage()) == .normal,
+              let (area, single) = webArea(field, reading), single,
               let page = pageStamp(area, reading), !reading.failed else { return binding }
         binding.area = area
         binding.page = page
@@ -230,7 +240,7 @@ final class Desktop {
             // A web text box in Chrome, or Safari with its key on. Values for the pure gate only, never the box's text.
             // Every field of an allowed browser goes through the web gate, so the browser's own address field or
             // toolbar is refused there and is never treated as a native field.
-            let browser = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            let browser = self.owner(pid)
             let keys = self.webKeys()
             if keys.web, WebFieldInsert.browserAllowed(browser, safari: keys.safari), DictationInsert.app(bundle: browser) == nil, let browser {
                 reading.web = true
@@ -289,6 +299,14 @@ final class Desktop {
         func bool(_ node: AXUIElement, _ key: String) -> Bool? { value(node,key) }
         func parent(_ node: AXUIElement) -> AXUIElement? { value(node,"AXParent") }
         func children(_ node: AXUIElement) -> [AXUIElement] { Array((value(node,"AXChildren") as [AXUIElement]? ?? []).prefix(64)) }
+        /// Every child for the private-window check, or nil past 256: a list that was cut is not complete.
+        func allChildren(_ node: AXUIElement) -> [AXUIElement]? {
+            let all: [AXUIElement] = value(node,"AXChildren") ?? []
+            return all.count <= 256 ? all : nil
+        }
+        func someChildren(_ node: AXUIElement, limit: Int) -> [AXUIElement] {
+            Array((value(node,"AXChildren") as [AXUIElement]? ?? []).prefix(limit))
+        }
     }
 
     /// The nearest web area above the field, and whether it is the only one up to the window. The walk must reach
@@ -331,9 +349,10 @@ final class Desktop {
         var web = WebField(browser: browser)
         web.role = role
         web.subrole = subrole
-        web.privacy = BrowserPrivacy.of(reading, window: window)
+        let language = browserLanguage()
+        web.privacy = BrowserPrivacy.of(reading, window: window, bundle: browser, language: language)
         if SafariWeb.isSafari(browser) {
-            web.safariSurface = web.privacy == .normal ? SafariWeb.inspect(reading, window: window, focus: field).surface
+            web.safariSurface = web.privacy == .normal ? SafariWeb.inspect(reading, window: window, focus: field, language: language).surface
                                                        : (web.privacy == .privateWindow ? .privateWindow : .unknownPrivacy)
         }
         guard !web.unread else { return web }
@@ -575,7 +594,7 @@ final class Desktop {
                 // and must be exactly the ones the card was decided on: page, frame, host, privacy, Safari surface,
                 // kind, labels and form buttons. Then one write and a readback. A box that ignored the write is said
                 // plainly, and nothing is ever typed or pasted instead. Return is never pressed.
-                guard let facts = saved.webFacts, let browser = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                guard let facts = saved.webFacts, let browser = owner(saved.pid),
                       let role: String = attribute(field,"AXRole") else { return WebFieldInsert.changedBeforeWrite }
                 let again = webField(browser, window: saved.window, field: field, role: role,
                                      subrole: attribute(field,"AXSubrole"), bound: saved.webBound)

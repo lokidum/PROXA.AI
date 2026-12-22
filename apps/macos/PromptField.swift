@@ -53,15 +53,10 @@ enum PromptField {
         let (window,focus) = try tree.focused()
         guard try tree.owned(window), try tree.owned(focus),
               try tree.text(window,"AXRole") == "AXWindow", try tree.text(window,"AXSubrole") == "AXStandardWindow",
-              try !tree.flag(window,"AXMinimized"), try !tree.flag(window,"AXPrivateBrowsing"),
-              try !tree.flag(window,"AXIncognito"), let bounds = try tree.frame(window),
+              try !tree.flag(window,"AXMinimized"), BrowserManual.mayRead(tree,window:window),
+              let bounds = try tree.frame(window),
               let role = try tree.text(focus,"AXRole"), !secure.contains(role),
               !secure.contains(try tree.text(focus,"AXSubrole") ?? "") else { return nil }
-        if chrome {
-            guard let title = try tree.text(window,"AXTitle")?.lowercased(),
-                  !["incognito","private window","private browsing","private mode","inprivate"].contains(where:title.contains)
-            else { return nil }
-        }
         var stack = [(window,[window],bounds)]
         var budget = 320
         var results = [Match<T.Node>]()

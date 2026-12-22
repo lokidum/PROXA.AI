@@ -200,6 +200,19 @@ check_bundle() {
     if xcrun stapler validate "$app" >/dev/null 2>&1; then item PASS "stapled ticket" "present"
     else item FAIL "stapled ticket" "none. Notarise and staple (docs/Build.md, Release build)."; fi
 
+    # Chrome's and Brave's private strings must match the browsers on the release Mac: Proxa refuses a browser more
+    # than two majors newer than its table (core/PrivateWindowChromium.swift), and a changed string would be missed.
+    local strings
+    if strings=$(tools/chromium-private-strings.sh 2>&1); then
+        if [[ "$strings" == "$(cat core/ChromiumPrivateStrings.swift)" ]]; then
+            item PASS "browser strings" "core/ChromiumPrivateStrings.swift matches the installed Chrome and Brave"
+        else
+            item FAIL "browser strings" "differ from the installed browsers. Run tools/chromium-private-strings.sh > core/ChromiumPrivateStrings.swift"
+        fi
+    else
+        item FAIL "browser strings" "could not be checked: ${strings##*: }. Install Chrome and Brave on the release Mac."
+    fi
+
     if [[ "$failed" == 0 ]]; then
         echo "READY: all $total items passed."
         echo "Publish as an update: run tools/update-sign.sh, then a GitHub release tagged ${names% *} with the assets ${names#* }, Proxa-$short.manifest.json and Proxa-$short.manifest.json.sig (docs/Build.md, Publishing an update)."

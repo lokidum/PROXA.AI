@@ -82,13 +82,64 @@ enum DictationFormatter {
 
     private static let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
     private static let secureRoles: Set<String> = ["AXSecureTextField", "AXSecureTextArea"]
-    private static let privateTitles = ["incognito", "private browsing", "private window", "private mode", "inprivate"]
+
+    /// The window as values for `PrivateWindow`, inside the same time budget. A read that fails, times out or runs
+    /// past the budget marks the whole reading as failed, and a failed reading is never taken as complete.
+    private final class WindowReading: WebAXReading {
+        let reader: Reader
+        private(set) var failed = false
+        init(_ reader: Reader) { self.reader = reader }
+        private func value(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
+            guard reader.inTime else { failed = true; return nil }
+            AXUIElementSetMessagingTimeout(node, 0.05)
+            var raw: CFTypeRef?
+            switch AXUIElementCopyAttributeValue(node, key as CFString, &raw) {
+            case .success: return raw
+            case .noValue, .attributeUnsupported: return nil
+            default:
+                failed = true
+                return nil
+            }
+        }
+        func string(_ node: AXUIElement, _ key: String) -> String? {
+            let raw = value(node, key)
+            if let url = raw as? URL { return url.absoluteString }
+            return raw as? String
+        }
+        func bool(_ node: AXUIElement, _ key: String) -> Bool? { value(node, key) as? Bool }
+        func parent(_ node: AXUIElement) -> AXUIElement? {
+            guard let raw = value(node, "AXParent"), CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+            return (raw as! AXUIElement)
+        }
+        func children(_ node: AXUIElement) -> [AXUIElement] { someChildren(node, limit: 64) }
+        func allChildren(_ node: AXUIElement) -> [AXUIElement]? {
+            let all = value(node, "AXChildren") as? [AXUIElement] ?? []
+            return all.count <= 256 ? all : nil
+        }
+        func someChildren(_ node: AXUIElement, limit: Int) -> [AXUIElement] {
+            Array((value(node, "AXChildren") as? [AXUIElement] ?? []).prefix(limit))
+        }
+    }
 
     /// One bounded read of the focused text field: its role, placeholder or label, whether it is a single line, a
     /// browser host and nearby button names. Returns nil, meaning unknown, for a protected app, the Proxa process,
-    /// secure input, no Accessibility permission, an unreadable or non-text focus, a private browser window or a
-    /// read that ran out of time. A secure field is reported by role only. Never reads a value or the window title
-    /// beyond a private-window check.
+    /// secure input, no Accessibility permission, an unreadable or non-text focus, a window that could not be read,
+    /// a browser window not confirmed not private, any window with a private signal or a read that ran out of time.
+    /// Nil means the dictation is inserted literally: never rewritten, nothing sent to any model. A secure field is
+    /// reported by role only. Never reads a value, and reads the window title and controls only for the private check.
+    /// Whether the focused element sits inside a web area: up to 24 parents, roles only. A failed read says yes.
+    private static func inWebArea(_ field: AXUIElement, _ reader: Reader) -> Bool {
+        var node = field
+        for _ in 0..<24 {
+            guard let role: String = reader.get(node, "AXRole") else { return true }
+            if role == "AXWebArea" { return true }
+            if role == "AXWindow" || role == "AXApplication" { return false }
+            guard let parent: AXUIElement = reader.get(node, "AXParent") else { return false }
+            node = parent
+        }
+        return true
+    }
+
     static func read(pid: pid_t, bundle: String, limit: TimeInterval = 0.3) -> WritingContext? {
         guard pid > 0, pid != getpid(), !DirectControl.isProtected(bundle), !IsSecureEventInputEnabled(),
               AXIsProcessTrusted() else { return nil }
@@ -104,14 +155,20 @@ enum DictationFormatter {
             return context
         }
         guard textRoles.contains(role) else { return nil }
-        if let window: AXUIElement = reader.get(app, "AXFocusedWindow") {
-            let private1: Bool = reader.get(window, "AXPrivateBrowsing") ?? false
-            let private2: Bool = reader.get(window, "AXIncognito") ?? false
-            let title = (reader.text(window, ["AXTitle"], limit: 4096) ?? "").lowercased()
-            if private1 || private2 || privateTitles.contains(where: title.contains) { return nil }
-            if let document: String = reader.get(window, "AXDocument"), let name = URL(string: document)?.host,
-               !name.isEmpty { context.host = name.lowercased() }
-        }
+        // The window must be read before anything else is. A browser window must be confirmed not private by the
+        // layered rule in core/PrivateWindow.swift; any other app's window must show no private signal. Otherwise
+        // the dictation stays literal: no label, button or host is read, and nothing is rewritten or sent anywhere.
+        guard let window: AXUIElement = reader.get(app, "AXFocusedWindow") else { return nil }
+        // A listed browser by bundle or prefix, or a focused field inside a web area in an app not known to show
+        // only its own content (an unlisted browser), is judged as a browser.
+        let browser = PrivateWindow.dictationTreatsAsBrowser(bundle: bundle, focusInWebArea: inWebArea(field, reader))
+        let reading = WindowReading(reader)
+        let signal = PrivateWindow.windowVerdict(reading, window: window, bundle: bundle,
+                                                 language: PrivateWindow.appLanguage, asBrowser: browser).signal
+        guard PrivateWindow.dictationContextAllowed(browser: browser, windowRead: !reading.failed && reader.inTime,
+                                                    signal: signal) else { return nil }
+        if let document: String = reader.get(window, "AXDocument"), let name = URL(string: document)?.host,
+           !name.isEmpty { context.host = name.lowercased() }
         context.fieldRole = subrole == "AXSearchField" ? subrole : role
         context.singleLine = ["AXTextField", "AXComboBox", "AXSearchField"].contains(context.fieldRole ?? "")
         context.fieldLabel = reader.text(field, ["AXPlaceholderValue", "AXTitle", "AXDescription", "AXHelp"])

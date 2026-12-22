@@ -3,6 +3,18 @@ import Foundation
 
 @main struct BrowserManualCheck {
     private final class Fixture: BrowserManual.PointerTree {
+        /// Nil by default: judged like a native app, by the window's own private flags only, so the content
+        /// isolation checks below see exactly the reads they did before. A browser bundle runs the shared
+        /// private-window rule (core/PrivateWindow.swift) on everything outside the page.
+        var bundle: String?
+        /// The Chrome version the generated strings came from, shipping exactly the table's locales, so a Chrome
+        /// fixture is covered by the locale and version rule unless a check changes these.
+        var version: String? = PrivateWindow.chromium["chrome"]?.version
+        var locales: Set<String>? = PrivateWindow.chromiumLocales("chrome")
+        /// What the owner's Info.plist says about web links. Nil by default, like any fake.
+        var urlHandler: PrivateWindow.URLHandler?
+        /// Every text attribute read, with its node, so tests can prove which keys were never read.
+        var keyReads = [(Int,String)]()
         var selections = [Int:NSRange]()
         var selectionReads = [Int]()
         var changedAfterRange: Int?
@@ -74,6 +86,7 @@ import Foundation
             return (changedWindow && reads > 1 ? 99 : 0, reads > 1 ? secondFocus ?? active : active)
         }
         func text(_ node: Int, _ key: String) -> String? {
+            keyReads.append((node,key))
             if ["AXValue","AXTitle","AXDescription","AXHelp","AXURL"].contains(key) { contentReads.append(node) }
             if key == "AXTitle", roles[node] == "AXWebArea" {
                 areaTitleReads += 1
@@ -116,7 +129,15 @@ import Foundation
 
     private static func checkGuideFocus() throws {
         func sample(_ tree:Fixture,chrome:Bool = false) throws -> BrowserManual.GuideFocus<Int>? {
-            defer { precondition(tree.contentReads.isEmpty && tree.enumerated.isEmpty && tree.values.isEmpty) }
+            defer {
+                if tree.bundle == nil {
+                    precondition(tree.contentReads.isEmpty && tree.enumerated.isEmpty && tree.values.isEmpty)
+                } else {
+                    // A browser window is read for the private-window check only: titles, descriptions and
+                    // identifiers of controls, never a value, an address or help text.
+                    precondition(tree.values.isEmpty && !tree.keyReads.contains { ["AXValue","AXURL","AXHelp"].contains($0.1) })
+                }
+            }
             return try BrowserManual.guideFocus(tree,chrome:chrome)
         }
         func native() -> Fixture {
@@ -1176,6 +1197,7 @@ import Foundation
     private static func checkCanvaArrival() throws {
         func observe(_ requested:CanvaPage = .home, _ change:(Fixture)->Void = { _ in }) -> (Bool,Int) {
             let tree = Fixture()
+            tree.bundle = "com.google.Chrome"
             tree.links[0] = [1,7]
             tree.active = 7
             tree.parents[7] = 0
@@ -1498,6 +1520,7 @@ import Foundation
         try checkResultFocus()
         try checkActionObservation()
         let example = Fixture()
+        example.bundle = "com.google.Chrome"
         example.active = 4
         let result = try BrowserManual.collect(example)
         precondition(result?.name == "guide.example · Open the piano roll." && example.reads == 2)
@@ -1512,10 +1535,58 @@ import Foundation
         }
         func reject(_ mutate: (Fixture) -> Void) {
             let tree = Fixture()
+            tree.bundle = "com.google.Chrome"
             mutate(tree)
             let response = try? BrowserManual.collect(tree)
             precondition(response == nil)
         }
+        // "Use this guide" goes through the shared private-window gate (PrivateWindow.mayRead).
+        let named = Fixture()
+        named.bundle = "com.google.Chrome"
+        named.active = 4
+        named.roles[1] = "AXToolbar"; named.links[1] = [30]; named.roles[30] = "AXPopUpButton"; named.titles[30] = "Sam"
+        let namedResult = try BrowserManual.collect(named)
+        precondition(namedResult != nil, "an ordinary Chrome profile button is read")
+        reject { $0.roles[1] = "AXToolbar"; $0.links[1] = [30]; $0.roles[30] = "AXPopUpButton"; $0.titles[30] = "Incognito (2)" }
+        reject { $0.roles[1] = "AXToolbar"; $0.links[1] = [30]; $0.roles[30] = "AXButton"; $0.descriptions[30] = "Guest" }
+        reject { $0.links[1] = Array(repeating: 8, count: 300) }
+        reject { $0.bundle = "com.apple.Safari" }
+        reject { $0.bundle = "org.mozilla.firefox" }
+        reject { $0.bundle = "company.thebrowser.Browser" }
+        reject { $0.bundle = "org.torproject.torbrowser" }
+        // Outside English: Chrome's own strings for Czech, Polish and German, and a copy the table does not cover.
+        reject { $0.roles[1] = "AXToolbar"; $0.links[1] = [30]; $0.roles[30] = "AXButton"; $0.descriptions[30] = "Anonymní režim" }
+        reject { $0.roles[1] = "AXToolbar"; $0.links[1] = [30]; $0.roles[30] = "AXButton"; $0.descriptions[30] = "Gość" }
+        reject { $0.title = "Beispiel (anonym)" }
+        reject { $0.roles[1] = "AXToolbar"; $0.links[1] = [30]; $0.roles[30] = "AXButton"; $0.descriptions[30] = "Anonymní (2)" }
+        reject { $0.roles[1] = "AXToolbar"; $0.links[1] = [30]; $0.roles[30] = "AXButton"; $0.descriptions[30] = "Jste v\u{00A0}anonymním režimu" }
+        reject { $0.roles[1] = "AXToolbar"; $0.links[1] = [30]; $0.roles[30] = "AXButton"; $0.descriptions[30] = "Anonymní režim, tlačítko" }
+        reject { $0.locales = ["en", "ga"] }
+        reject { $0.locales = nil }
+        reject { $0.version = nil }
+        reject { $0.version = String((PrivateWindow.major($0.version) ?? 0) + PrivateWindow.chromiumMargin + 1) + ".0.0.0" }
+        reject { $0.bundle = "com.microsoft.edgemac" }
+        reject { $0.bundle = "com.brave.Browser"; $0.title = "Example (Private)" }
+        reject { $0.bundle = "com.openai.atlas" }
+        reject { $0.bundle = "ai.perplexity.comet" }
+        // A browser is an app that declares itself an http or https handler, or one whose Info.plist could not be
+        // read and that shows a web area. Electron apps with their own schemes are read as before.
+        reject { $0.bundle = "com.example.newbrowser"; $0.urlHandler = .declaresWeb }
+        reject { $0.bundle = ""; $0.urlHandler = .unreadable }
+        for (bundle, handler) in [("com.apple.mail", PrivateWindow.URLHandler.notWeb),
+                                  ("com.tinyspeck.slackmacgap", .notWeb), ("com.microsoft.VSCode", .notWeb)] {
+            let app = Fixture()
+            app.bundle = bundle
+            app.urlHandler = handler
+            precondition(BrowserManual.mayRead(app, window: 0), "an app showing its own web view is read: " + bundle)
+            precondition(!app.keyReads.contains { $0.0 != 0 }, "an ordinary app is judged by its window only: " + bundle)
+        }
+        let unknown = Fixture()
+        unknown.bundle = "com.example.mystery"
+        unknown.urlHandler = .unreadable
+        precondition(!BrowserManual.mayRead(unknown, window: 0), "an unreadable Info.plist with a web area is never read")
+        precondition(!unknown.keyReads.contains { $0.1 != "AXRole" && $0.1 != "AXSubrole" && $0.0 != 0 },
+                     "the web area search reads roles only")
         reject { $0.active = 5 }
         reject { $0.active = 7 }
         reject { $0.active = 1 }
@@ -1523,6 +1594,7 @@ import Foundation
         reject { $0.privateMode = true }
         reject { $0.title = "New Incognito window" }
         reject { $0.title = "Private Browsing" }
+        reject { $0.title = "Example - Google Chrome (Incognito)" }
         reject { $0.links[0] = [1,2,7] }
         reject { $0.links[0] = [1] }
         reject { $0.links[2] = Array(repeating: 3, count: 641) }

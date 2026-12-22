@@ -57,8 +57,7 @@ extension BrowserManual {
         }
         guard let host = try inspect(window), host.role == "AXWindow", host.subrole == "AXStandardWindow",
               let bounds = host.frame, bounds.contains(point), try !tree.flag(window,"AXMinimized"),
-              try !tree.flag(window,"AXPrivateBrowsing"), try !tree.flag(window,"AXIncognito"),
-              try tree.sheetFree(window) else { return nil }
+              mayRead(tree,window:window), try tree.sheetFree(window) else { return nil }
         let focused = try focus == window ? host : inspect(focus)
         guard let focused, focused.frame?.intersects(bounds) != false else { return nil }
         let target = try hit == focus ? focused : hit == window ? host : inspect(hit)
@@ -115,7 +114,7 @@ extension BrowserManual {
         let (window,focus) = try tree.focused()
         guard try tree.owned(window), try tree.owned(focus),
               try tree.text(window,"AXSubrole") == "AXStandardWindow",
-              try !tree.flag(window,"AXPrivateBrowsing"), try !tree.flag(window,"AXIncognito"),
+              mayRead(tree,window:window),
               try !tree.flag(window,"AXModal"), try !tree.flag(window,"AXMinimized"),
               let role = try tree.text(focus,"AXRole"), !role.contains("Secure"),
               try tree.text(focus,"AXSubrole")?.contains("Secure") != true else { return nil }

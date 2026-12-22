@@ -28,8 +28,8 @@ extension BrowserManual {
         let (window, focus) = try tree.focused()
         guard try tree.owned(window), try tree.text(window,"AXRole") == "AXWindow",
               try tree.text(window,"AXSubrole") == "AXStandardWindow",
-              try !tree.flag(window,"AXMinimized"), try !tree.flag(window,"AXPrivateBrowsing"),
-              try !tree.flag(window,"AXIncognito"), try !tree.flag(window,"AXModal"),
+              try !tree.flag(window,"AXMinimized"), mayRead(tree,window:window),
+              try !tree.flag(window,"AXModal"),
               try !tree.flag(window,"AXBusy"), try !tree.flag(window,"AXHidden") else { return nil }
 
         let content: Set<String> = ["AXStaticText","AXGroup","AXParagraph","AXHeading","AXLink",

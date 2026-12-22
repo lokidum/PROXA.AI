@@ -70,6 +70,15 @@ enum ScrollEnd {
         }
     }
 
+    /// Said after a blind run in a web page that is private or not confirmed ordinary: no text, title or address
+    /// of that window was read, so nothing can say where the view is.
+    static func unreadWindow(_ edge: Edge) -> String {
+        "I scrolled a few times without reading this window, because I can’t confirm it is not private. I can’t confirm that is the \(edge.noun)."
+    }
+
+    /// A web page's position is read only in a window confirmed not private. Private and unknown scroll blind.
+    static func readsWebPosition(_ privacy: PrivateWindow.Signal) -> Bool { privacy == .notPrivate }
+
     static let askWhich = "I can see two scroll areas of about the same size. Point at the one you want and say it again."
     static let noArea = "I can’t find a scroll area to move here."
 
@@ -77,9 +86,8 @@ enum ScrollEnd {
 
     /// Roles that a wheel event could change instead of scrolling: a slider, stepper, combo box, text field, date
     /// field, pop-up and the like. A web page adds text areas, because a page textarea scrolls itself first.
-    /// Known limit: `AXMap` and `AXMapView` are for native map views. Chrome gives a web map (an embedded map on a
-    /// page) no such role, so a web map is not detected here; the run then ends because the view stops changing
-    /// or after about 3 events at most with no change, and a map that pans instead of scrolling can move a little.
+    /// `AXMap` and `AXMapView` are for native map views. A web map usually has no such role, so web pages are also
+    /// checked by core/WebMap.swift before the first wheel event and before each later one.
     static let wheelStopRoles: Set<String> = [
         "AXSlider", "AXIncrementor", "AXStepper", "AXComboBox", "AXTextField", "AXSearchField", "AXDateField",
         "AXDateTimeArea", "AXPopUpButton", "AXMenuButton", "AXMap", "AXMapView", "AXColorWell", "AXValueIndicator"

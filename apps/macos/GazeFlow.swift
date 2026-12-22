@@ -504,7 +504,10 @@ import Carbon
                                         sheets: (sheets.value as? [AXUIElement])?.count ?? 0,
                                         defaultButton: standard.value != nil, cancelButton: cancel.value != nil,
                                         readFailed: failed)
-        let isPrivate = ["AXPrivateBrowsing", "AXIncognito"].contains { (read(window, $0).value as? Bool) == true }
+        // The shared private-window gate (core/PrivateWindow.swift, `mayRead`): a browser needs the layered rule,
+        // any other app a read of its window's own values with nothing private.
+        let tree = BrowserManual.LiveTree(pid: pid, deadline: .now.advanced(by: .milliseconds(400)), timeout: 0.05)
+        let isPrivate = !BrowserManual.mayRead(tree, window: window)
         return (dialog, isPrivate)
     }
 

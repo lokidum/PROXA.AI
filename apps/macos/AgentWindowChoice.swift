@@ -99,7 +99,7 @@ import Carbon
                       try tree.text(node,"AXRole") == "AXWindow",
                       try tree.text(node,"AXSubrole") == "AXStandardWindow",
                       try tree.containerEnabled(node), try tree.sheetFree(node),
-                      try !tree.flag(node,"AXPrivateBrowsing"), try !tree.flag(node,"AXIncognito"),
+                      BrowserManual.mayRead(tree,window:node),
                       try !tree.flag(node,"AXModal"), try !tree.flag(node,"AXBusy"),
                       try !tree.flag(node,"AXMinimized"), try !tree.flag(node,"AXHidden"),
                       try !tree.flag(node,"AXFullScreen"), let frame = try tree.frame(node) else { return nil }

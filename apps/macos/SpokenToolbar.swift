@@ -32,8 +32,8 @@ extension BrowserManual {
         guard try tree.owned(window), try tree.owned(focus),
               try tree.text(window, "AXRole") == "AXWindow",
               try tree.text(window, "AXSubrole") == "AXStandardWindow",
-              try !tree.flag(window, "AXMinimized"), try !tree.flag(window, "AXPrivateBrowsing"),
-              try !tree.flag(window, "AXIncognito"), try toolbarContainer(tree, window),
+              try !tree.flag(window, "AXMinimized"), mayRead(tree, window: window),
+              try toolbarContainer(tree, window),
               try !["AXSecureTextField", "AXSecureTextArea"].contains(tree.text(focus, "AXSubrole")),
               let bounds = try tree.frame(window), !bounds.isEmpty else { return nil }
         let dialogs = ["AXSheet", "AXDialog", "AXSystemDialog"]

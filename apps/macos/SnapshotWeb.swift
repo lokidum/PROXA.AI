@@ -37,11 +37,21 @@ enum SnapshotWeb {
               try inspect(tree,window) == "AXWindow", try tree.text(window,"AXSubrole") == "AXStandardWindow",
               try tree.containerEnabled(window), try !tree.flag(window,"AXBusy"),
               try tree.frame(window)?.integral == bounds.integral, try !tree.flag(window,"AXHidden"),
-              try !tree.flag(window,"AXMinimized"), try !tree.flag(window,"AXPrivateBrowsing"),
-              try !tree.flag(window,"AXIncognito"), let title = try tree.text(window,"AXTitle"),
-              (1...4096).contains(title.utf8.count), !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
-              !["incognito","private browsing","private window","private mode","inprivate"].contains(where:title.lowercased().contains)
+              try !tree.flag(window,"AXMinimized"), let title = try tree.text(window,"AXTitle"),
+              (1...4096).contains(title.utf8.count), !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         else { return nil }
+        // The shared gate, `PrivateWindow.mayRead`: any private signal refuses (the flags, the title, the toolbar
+        // controls, private words on any control and Chrome's own new tab headline), and so does a read that failed
+        // or did not finish. Chrome is never confirmed ordinary, so this reader proceeds on unknown after a complete
+        // read with no private signal, behind its own switches (docs/Readiness.md); Safari is also checked by
+        // `safariPage`.
+        // The owner's real bundle, its shipped locales and the running version go through the same rule as every
+        // other reader, so a locale or version the generated strings do not cover refuses here too.
+        let reading = PagedReading(tree)
+        let verdict = PrivateWindow.windowVerdict(reading,window:window,bundle:tree.bundle,
+                                                  language:PrivateWindow.appLanguage,handler:tree.urlHandler)
+        guard PrivateWindow.mayRead(verdict,bundle:tree.bundle,install:BrowserManual.install(tree)),
+              !reading.failed else { return nil }
 
         var node = focus
         var seen = Set<T.Node>()
@@ -173,6 +183,49 @@ enum SnapshotWeb {
 }
 
 extension SnapshotWeb {
+    /// Any snapshot tree as values for `PrivateWindow`, read by paging as the snapshot itself is. A read that throws
+    /// marks the whole reading as failed.
+    final class PagedReading<T: SnapshotTree>: WebAXReading {
+        let tree: T
+        private(set) var failed = false
+        init(_ tree: T) { self.tree = tree }
+        func string(_ node: T.Node, _ key: String) -> String? {
+            do { return try tree.text(node,key) } catch { failed = true; return nil }
+        }
+        func bool(_ node: T.Node, _ key: String) -> Bool? {
+            do { return try tree.optionalFlag(node,key) } catch { failed = true; return nil }
+        }
+        func parent(_ node: T.Node) -> T.Node? {
+            do { return try tree.parent(node) } catch { failed = true; return nil }
+        }
+        func children(_ node: T.Node) -> [T.Node] { someChildren(node,limit:64) }
+        func allChildren(_ node: T.Node) -> [T.Node]? {
+            do {
+                let count = try tree.childCount(node)
+                guard count <= 256 else { return nil }
+                return try pages(node,count)
+            } catch { failed = true; return nil }
+        }
+        func someChildren(_ node: T.Node, limit: Int) -> [T.Node] {
+            do {
+                let count = min(try tree.childCount(node),limit)
+                return try pages(node,count)
+            } catch { failed = true; return [] }
+        }
+        private func pages(_ node: T.Node, _ count: Int) throws -> [T.Node] {
+            var found = [T.Node]()
+            var offset = 0
+            while offset < count {
+                let size = min(32,count-offset)
+                let page = try tree.page(node,offset:offset,count:size)
+                guard page.count == size else { throw BrowserManual.Failure.rejected }
+                found += page
+                offset += size
+            }
+            return found
+        }
+    }
+
     /// The live tree as values for `SafariWeb.inspect`. Any read that fails marks the whole inspection as failed.
     final class LiveReading: WebAXReading {
         let tree: BrowserManual.LiveTree
@@ -203,6 +256,16 @@ extension SnapshotWeb {
                 return found
             } catch { failed = true; return [] }
         }
+        /// Every child for the private-window check, or nil past 256. A long list is incomplete, not a failure.
+        func allChildren(_ node: AXUIElement) -> [AXUIElement]? {
+            do {
+                let found = try tree.childrenCapped(node,limit:256)
+                return found.cut ? nil : found.nodes
+            } catch { failed = true; return nil }
+        }
+        func someChildren(_ node: AXUIElement, limit: Int) -> [AXUIElement] {
+            do { return try tree.childrenCapped(node,limit:limit).nodes } catch { failed = true; return [] }
+        }
     }
 
     /// The surface of the front Safari window, for a view-only wheel scroll: nil when it could not be read, which the
@@ -211,7 +274,7 @@ extension SnapshotWeb {
         await BrowserManual.readPage(pid: pid, chromeOnly: true, safari: true) { tree -> SafariWeb.Surface? in
             let (window, focus) = try tree.focused()
             let reading = LiveReading(tree)
-            let found = SafariWeb.inspect(reading, window: window, focus: focus)
+            let found = SafariWeb.inspect(reading, window: window, focus: focus, language: PrivateWindow.appLanguage)
             return reading.failed ? nil : found.surface
         }
     }
@@ -219,7 +282,7 @@ extension SnapshotWeb {
     /// The Safari window is ordinary, nothing of Safari's own is over the page, and the focus is in the same web area.
     static func safariPage(_ tree:BrowserManual.LiveTree,onset:GuideOnset) -> Bool {
         let reading = LiveReading(tree)
-        let found = SafariWeb.inspect(reading,window:onset.focus.window,focus:onset.focus.focus)
+        let found = SafariWeb.inspect(reading,window:onset.focus.window,focus:onset.focus.focus,language:PrivateWindow.appLanguage)
         return !reading.failed && found.surface == .page && found.area != nil && found.area == onset.focus.area
     }
 
@@ -268,6 +331,9 @@ extension SnapshotWeb {
             case "AXDescription" where node == 2: return "Pay $50"
             case "AXHelp" where node == 2: return nil
             case "AXTitle" where node == 8: return "File"
+            // The private-window check reads identifiers and the labels of controls, never a value.
+            case "AXIdentifier": return nil
+            case "AXTitle" where node == 3 || node == 5, "AXDescription" where node == 3 || node == 5: return nil
             default: preconditionFailure("Unexpected content access")
             }
         }

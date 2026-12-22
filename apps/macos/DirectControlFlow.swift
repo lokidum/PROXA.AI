@@ -325,6 +325,14 @@ extension ScreenBinding {
             let started = ContinuousClock.now
             var stamp:String?
             var tabChanged = false
+            // Privacy is judged once, before the run. Only a Chrome window confirmed not private has its page read
+            // for a position; a private or unknown one is scrolled blind, with no text, title or address read.
+            var reads = false
+            if chrome {
+                let judged = await BrowserManual.readPage(pid:origin.pid,chromeOnly:true) { try BrowserManual.frontPrivacy($0) }
+                guard !Task.isCancelled else { return }
+                reads = ScrollEnd.readsWebPosition(judged ?? .unknown)
+            }
             /// Everything that must still hold before each event and each read. Any change ends the run quietly.
             @MainActor func steady() -> Bool {
                 guard !Task.isCancelled, !tabChanged, self.canDirect(origin), !IsSecureEventInputEnabled(),
@@ -340,6 +348,7 @@ extension ScreenBinding {
             }
             @MainActor func read() async -> ScrollEnd.Reading {
                 if chrome {
+                    guard reads else { return .none }
                     let found = await BrowserManual.readPage(pid:origin.pid,chromeOnly:true) { try BrowserManual.viewFingerprint($0) }
                     guard let seen = found.flatMap({ $0 }) else { return .none }
                     if let first = stamp, first != seen.address { tabChanged = true } else { stamp = seen.address }
@@ -351,9 +360,42 @@ extension ScreenBinding {
             @MainActor func end(_ outcome:ScrollEnd.Outcome) {
                 guard !Task.isCancelled, self.model.continuous else { return }
                 // A change of window, pointer or tab ends the run with fixed wording and never claims an edge.
-                let line = outcome == .cancelled ? "Window changed. Scrolling stopped" : ScrollEnd.say(outcome,edge)
+                var line = outcome == .cancelled ? "Window changed. Scrolling stopped" : ScrollEnd.say(outcome,edge)
+                if chrome, !reads, outcome == .unconfirmed { line = ScrollEnd.unreadWindow(edge) }
                 self.report(line)
                 self.finish(line,outcome:outcome.confirmed ? .verified : .notice)
+            }
+            /// A web map under the pointer, checked before the first wheel event and before each later one
+            /// (core/WebMap.swift), in every Chrome run, blind or not. Roles, subroles, DOM tags, map library class
+            /// names and frames always (none of them needs a confirmed window, and a class name can only refuse);
+            /// labels and the address only in a window confirmed not private.
+            @MainActor func mapAhead() -> WebMap.Refusal? {
+                guard chrome, let current = ControlLookup.window(app),
+                      let under = ControlLookup.hit(location,app:app,window:current,allowWindow:true) else { return nil }
+                var chain = [WebMap.Element]()
+                var areaFrame:CGRect?
+                var node = under
+                for _ in 0..<24 {
+                    let role = ax(node,"AXRole") as? String ?? ""
+                    if role == "AXWebArea" { areaFrame = ControlLookup.frame(node); break }
+                    var element = WebMap.Element(role:role,subrole:ax(node,"AXSubrole") as? String ?? "",
+                                                 tag:ax(node,"AXDOMTag") as? String ?? "",frame:ControlLookup.frame(node))
+                    element.classes = (ax(node,"AXDOMClassList") as? [String] ?? []).prefix(32).map { String($0.prefix(80)) }
+                    if reads {
+                        let keys = ["AXRoleDescription","AXDescription","AXTitle"]
+                        element.labels = keys.compactMap { ax(node,$0) as? String }
+                    }
+                    chain.append(element)
+                    guard let parent = ax(node,"AXParent"), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+                    node = parent as! AXUIElement
+                }
+                return WebMap.refusal(chain:chain,area:areaFrame,address:reads ? stamp : nil,confirmedOrdinary:reads)
+            }
+            /// The sentence says what was seen: a map, or a canvas-dominant page such as Sheets, Figma or Canva.
+            @MainActor func refuseMap(_ reason:WebMap.Refusal) {
+                guard !Task.isCancelled, self.model.continuous else { return }
+                self.report(reason.sentence)
+                self.finish(reason.sentence,outcome:.notice)
             }
             var run = ScrollEnd.Run(edge:edge)
             let first = await read()
@@ -366,6 +408,7 @@ extension ScreenBinding {
             guard steady() else { return halt() }
             var step = run.start(first)
             while case .again = step {
+                if let reason = mapAhead() { return refuseMap(reason) }
                 guard steady(), let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
                                                     wheel1:Int32(edge.wheel),wheel2:0,wheel3:0) else { return halt() }
                 event.location = location

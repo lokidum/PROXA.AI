@@ -5,20 +5,23 @@ import Carbon
 /// position fingerprint while scrolling to an edge. No network, no script, no pixels, and never a private window,
 /// a secure field or a form. What this reads is data: it is spoken and shown, and never parsed as a command.
 extension BrowserManual {
-    /// The private-window signals Accessibility can give, judged by `PrivateWindow`: the two flags, the window
-    /// title, and the buttons of the toolbar. Chrome publishes no flag for Incognito or Guest, so this is a set of
-    /// refusals and never proof that a window is ordinary.
-    private static func privateSignals<T: Tree>(_ tree: T, window: T.Node, buttons: [T.Node]) throws -> Bool {
-        var found = [PrivateWindow.Button]()
-        for node in buttons {
-            found.append(PrivateWindow.Button(role: try tree.text(node, "AXRole") ?? "",
-                                              identifier: try tree.text(node, "AXIdentifier") ?? "",
-                                              title: try tree.text(node, "AXTitle") ?? "",
-                                              description: try tree.text(node, "AXDescription") ?? ""))
-        }
-        return PrivateWindow.isPrivate(title: try tree.text(window, "AXTitle") ?? "",
-                                       privateFlag: try tree.flag(window, "AXPrivateBrowsing"),
-                                       incognitoFlag: try tree.flag(window, "AXIncognito"), buttons: found)
+    /// The private-window judgement for the front window, by the shared helper (`windowPrivacy`) with the owner's
+    /// real bundle, so the same table, language and version rule applies here: the flags, the title, the toolbar
+    /// controls, private words on any control and, because this reader reads the page next, a Chromium browser's own
+    /// new tab headline in the page. Chrome publishes no flag for Incognito or Guest and no known profile identifier,
+    /// so today this is never `.notPrivate` for Chrome. `allowed` is `PrivateWindow.mayRead`.
+    static func privacy<T: Tree>(_ tree: T, window: T.Node) -> (verdict: PrivateWindow.Verdict, allowed: Bool) where T.Node: Hashable {
+        let judged = windowPrivacy(tree, window: window, scanPage: true)
+        let allowed = judged.read && PrivateWindow.mayRead(judged.verdict, bundle: tree.bundle, install: install(tree))
+        return (judged.verdict, allowed)
+    }
+
+    /// The front window's privacy signal, judged once before a scroll run. Nothing else is read.
+    static func frontPrivacy<T: Tree>(_ tree: T) throws -> PrivateWindow.Signal where T.Node: Hashable {
+        let (window, _) = try tree.focused()
+        let judged = privacy(tree, window: window)
+        guard judged.allowed || judged.verdict.signal == .privateWindow else { return .unknown }
+        return judged.verdict.signal
     }
 
     /// What looking at the front window gave. A private signal is its own answer: it is the only case that is
@@ -32,13 +35,12 @@ extension BrowserManual {
     /// The web area of the front standard window, with the address it showed. A window that looks private (see
     /// `PrivateWindow`) is `.privateWindow`. A modal or sheet, an unreadable window, a busy page, a window with more
     /// nodes or toolbar buttons than were checked, gives `.unreadable`: an unchecked window is never taken as ordinary.
-    static func pageArea<T: Tree>(_ tree: T) throws -> PageLook<T.Node> {
+    static func pageArea<T: Tree>(_ tree: T) throws -> PageLook<T.Node> where T.Node: Hashable {
         let (window, _) = try tree.focused()
         guard try !tree.flag(window, "AXModal"), try !tree.flag(window, "AXMinimized"),
               try tree.text(window, "AXSubrole") == "AXStandardWindow",
               let frame = try tree.frame(window) else { return .unreadable }
         var nodes = [window], cursor = 0
-        var buttons = [T.Node]()
         var area: T.Node?
         while cursor < nodes.count {
             try Task.checkCancellation()
@@ -49,15 +51,14 @@ extension BrowserManual {
             if role == "AXWebArea" {
                 guard area == nil else { return .unreadable }
                 area = node
-            } else if PrivateWindow.buttonRoles.contains(role) {
-                // Past the cap the window was not fully checked, so it is refused, not read.
-                guard buttons.count < PrivateWindow.buttonCap else { return .unreadable }
-                buttons.append(node)
             } else if ["AXWindow", "AXGroup", "AXSplitGroup", "AXScrollArea", "AXTabGroup", "AXLayoutArea", "AXToolbar"].contains(role) {
                 nodes += try tree.children(node, limit: 240 - nodes.count)
             }
         }
-        if try privateSignals(tree, window: window, buttons: buttons) { return .privateWindow }
+        // Any private signal is its own answer. A window whose controls could not all be checked is refused, not read.
+        let judged = privacy(tree, window: window)
+        if judged.verdict.signal == .privateWindow { return .privateWindow }
+        guard judged.allowed else { return .unreadable }
         guard let area, try safe(tree, area), try !tree.flag(area, "AXBusy"),
               let address = try tree.text(area, "AXURL"), host(address) != nil,
               let bounds = try tree.frame(area), bounds.intersects(frame) else { return .unreadable }
@@ -116,7 +117,7 @@ extension BrowserManual {
 
     /// The readable rows of the page for "read this page". The private judgement is made before the first text is
     /// read and again after the last, and the page must be the same one both times. A long page is cut, and says so.
-    static func readableBlocks<T: Tree>(_ tree: T) throws -> PageRead {
+    static func readableBlocks<T: Tree>(_ tree: T) throws -> PageRead where T.Node: Hashable {
         guard case .page(let area, _, let address) = try pageArea(tree) else {
             if case .privateWindow = try pageArea(tree) { return .privateWindow }
             return .unreadable
@@ -138,7 +139,7 @@ extension BrowserManual {
         let print: Int
     }
 
-    static func viewFingerprint<T: Tree>(_ tree: T) throws -> ViewStamp? {
+    static func viewFingerprint<T: Tree>(_ tree: T) throws -> ViewStamp? where T.Node: Hashable {
         guard case .page(let area, let viewport, let address) = try pageArea(tree) else { return nil }
         let built = try pageTree(tree, area: area, viewport: viewport, budget: 600, rootLimit: 1500)
         guard let print = PageText.fingerprint(of: built.root, viewport: viewport) else { return nil }

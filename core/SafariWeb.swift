@@ -9,26 +9,39 @@ protocol WebAXReading {
     func bool(_ node: Node, _ key: String) -> Bool?
     func parent(_ node: Node) -> Node?
     func children(_ node: Node) -> [Node]
+    /// Every child, or nil when they could not all be listed. The private-window check needs a complete list.
+    func allChildren(_ node: Node) -> [Node]?
+    /// Up to `limit` children. A cut list is not a failure here.
+    func someChildren(_ node: Node, limit: Int) -> [Node]
+    /// A read failed or timed out somewhere since this reading began.
+    var failed: Bool { get }
 }
 
-/// Whether a browser window is ordinary. Only an explicit attribute that says false counts as evidence of an
-/// ordinary window. A missing attribute, a title without warning words or an English label is never that evidence
-/// (docs/Build.md, build 126: Chrome published neither attribute). This is the rule `GuideOnset.stamp` already uses.
+extension WebAXReading {
+    /// Fixtures list every child and never fail.
+    func allChildren(_ node: Node) -> [Node]? { children(node) }
+    func someChildren(_ node: Node, limit: Int) -> [Node] { Array(children(node).prefix(limit)) }
+    var failed: Bool { false }
+}
+
+/// Whether a browser window is ordinary, by the layered rule in core/PrivateWindow.swift: any private signal is
+/// private, and ordinary needs an explicit false flag and Safari's toolbar address field together and a complete
+/// read. One explicit false flag alone is no longer enough, the Tab Group picker only ever says private, and
+/// page-authored text never counts. This is the rule `GuideOnset.stamp` uses.
 enum BrowserPrivacy: Equatable, Sendable {
     case normal, privateWindow, unknown
 
-    static let titleWords = ["incognito", "private browsing", "private window", "private mode", "inprivate"]
-
-    static func judge(privateBrowsing: Bool?, incognito: Bool?, title: String?) -> BrowserPrivacy {
-        if privateBrowsing == true || incognito == true { return .privateWindow }
-        if let title, titleWords.contains(where: title.lowercased().contains) { return .privateWindow }
-        if privateBrowsing == false || incognito == false { return .normal }
-        return .unknown
+    static func from(_ signal: PrivateWindow.Signal) -> BrowserPrivacy {
+        switch signal {
+        case .notPrivate: return .normal
+        case .privateWindow: return .privateWindow
+        case .unknown: return .unknown
+        }
     }
 
-    static func of<T: WebAXReading>(_ tree: T, window: T.Node) -> BrowserPrivacy {
-        judge(privateBrowsing: tree.bool(window, "AXPrivateBrowsing"), incognito: tree.bool(window, "AXIncognito"),
-              title: tree.string(window, "AXTitle"))
+    /// `language` is the Safari language folder for the app (`PrivateWindow.safariLanguage`), or nil when unknown.
+    static func of<T: WebAXReading>(_ tree: T, window: T.Node, bundle: String?, language: String?) -> BrowserPrivacy {
+        from(PrivateWindow.verdict(tree, window: window, bundle: bundle, language: language).signal)
     }
 }
 
@@ -180,11 +193,12 @@ enum SafariWeb {
         let host: String?
     }
 
-    static func inspect<T: WebAXReading>(_ tree: T, window: T.Node, focus: T.Node) -> Inspection<T.Node> {
+    static func inspect<T: WebAXReading>(_ tree: T, window: T.Node, focus: T.Node, language: String?) -> Inspection<T.Node> {
         func refuse(_ s: Surface) -> Inspection<T.Node> { Inspection(surface: s, area: nil, host: nil) }
         guard tree.string(window, "AXRole") == "AXWindow" else { return refuse(.sheet) }
-        // Privacy first: below a window that is not confirmed ordinary nothing at all is read.
-        switch BrowserPrivacy.of(tree, window: window) {
+        // Privacy first: below a window that is not confirmed ordinary nothing is read beyond the private-window check
+        // itself (roles, identifiers and control labels, never a value, never a sheet's text).
+        switch BrowserPrivacy.of(tree, window: window, bundle: bundle, language: language) {
         case .privateWindow: return refuse(.privateWindow)
         case .unknown: return refuse(.unknownPrivacy)
         case .normal: break

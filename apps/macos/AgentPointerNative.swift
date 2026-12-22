@@ -960,7 +960,7 @@ import Carbon
             scene.privacy = privacy
         } else {
             let reading = PrivacyReading()
-            let seen = BrowserPrivacy.of(reading,window:onset.focus.window)
+            let seen = BrowserPrivacy.of(reading,window:onset.focus.window,bundle:front?.bundleIdentifier,language:PrivateWindow.appLanguage)
             scene.privacy = reading.failed ? .unknown : seen
         }
         scene.ownPID = getpid()

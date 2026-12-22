@@ -36,14 +36,13 @@ struct GuideOnset: @unchecked Sendable, Equatable {
 
     static func stamp(_ tree:BrowserManual.LiveTree,focus:BrowserManual.GuideFocus<AXUIElement>) throws -> Int? {
         guard let area = focus.area else { return nil }
-        var ordinary = false
-        for key in ["AXPrivateBrowsing","AXIncognito"] {
-            if let value = try tree.attribute(focus.window,key) {
-                guard let flag = value as? Bool, !flag else { return nil }
-                ordinary = true
-            }
-        }
-        guard ordinary, let url = try tree.text(area,"AXURL"), BrowserManual.host(url) != nil else { return nil }
+        // Only a window confirmed not private by the layered rule in core/PrivateWindow.swift: the false flag and
+        // Safari's toolbar address field together, and a complete read. One false flag alone is not enough.
+        let bundle = NSRunningApplication(processIdentifier:tree.pid)?.bundleIdentifier
+        let reading = BrowserManual.TreeReading(tree)
+        let verdict = PrivateWindow.verdict(reading,window:focus.window,bundle:bundle,language:PrivateWindow.appLanguage)
+        guard verdict.confirmed, !reading.failed else { return nil }
+        guard let url = try tree.text(area,"AXURL"), BrowserManual.host(url) != nil else { return nil }
         return url.hashValue
     }
 
