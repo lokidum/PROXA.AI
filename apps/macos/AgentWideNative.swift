@@ -656,8 +656,8 @@ import Carbon
                                         front:before.front && MacWorkspace().active == origin &&
                                             NSRunningApplication(processIdentifier:origin.pid)?.isActive == true)
         else { return nil }
-        down.postToPid(origin.pid)
-        up.postToPid(origin.pid)
+        down.postToPidTracked(origin.pid)
+        up.postToPidTracked(origin.pid)
         return await AgentWide.verify(before:before,live:current,sleep:sleep,
                                       sample:{ observe(origin,window:window,control:nil) })
     }

@@ -159,6 +159,8 @@ import Carbon
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        // A few milliseconds of slack lets the system batch this wake-up. The engine works from timestamps, not tick counts.
+        timer?.tolerance = TimerPolicy.tolerance(forInterval:interval)
     }
 
     private func stopTimer() {

@@ -16,7 +16,8 @@ struct VoiceRibbon: View {
     var body: some View {
         let animated = !reduceMotion && (mode == .thinking || mode == .listening)
         let samples = animated && mode == .listening ? model.samples : []
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !animated)) { context in
+        // The listening meter is redrawn about 20 times a second. The thinking ribbons keep the smoother rate.
+        TimelineView(.animation(minimumInterval: mode == .listening ? 1.0 / 20 : 1.0 / 60, paused: !animated)) { context in
             let t = animated ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 240) : 0
             Canvas { drawing, size in
                 if mode == .listening || mode == .held {

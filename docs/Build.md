@@ -1231,6 +1231,21 @@ Run `tools/check-bubble.sh` with Swift 6.2 or later. This test-only SwiftPM pack
 
 On the development Mac, Drive matched 10 of 11 generated phrases. The wake phrase cancelled safely without a confirmed name. Four of five noisy long variants had the same limitation. Standalone Stop passed in all five conditions. The 500 synthetic Escape trials measure event handling, not spoken latency.
 
+## Efficiency round
+
+Status: built and unit checked only. Nothing here has been timed on a real Mac, and the app bundle was not built. `./test.sh` runs the pure parts and a `swiftc -typecheck` of the app sources was clean. Safety rule for the whole round: nothing waits for Stop, and no recheck that guards a press, a release or a drag step may read an older copy of anything.
+
+| Item | What changed | Where |
+| --- | --- | --- |
+| Window list | A 40 ms copy of the on-screen window list. Only planning reads ask for it (the first resolve of an agent step and the pointer step's `prepare`). Every recheck, the pointer driver's pre-press and drag-step checks and the drag release check read fresh and store nothing. The copy is dropped at the start of every agent step, after an Accessibility press in the executor and after every event Proxa posts (`postTracked`, `postToPidTracked`). Reads off the main thread are never cached | `core/ShortLivedCache.swift`, `apps/macos/WindowList.swift`, `AgentExecutor.swift`, `AgentPointerNative.swift` |
+| Microphone meter | At most one redraw every 50 ms carrying the loudest level since the last, nothing for a change under 0.02 or while the rail and card are both hidden, and a fall to silence always goes through. The listening meter's timeline runs at 20 a second. Speech onset, Stop and the rehearsal checks read the audio before this gate | `core/LevelGate.swift`, `main.swift`, `VoiceRibbon.swift` |
+| Snapshot watch | One pending wait for a burst of notifications, which sleeps until 100 ms after the last. The per-call timeout is 20 ms (was 6 ms) and the whole start stays at 50 ms; both are in `core/AXBudget.swift` | `core/QuietDebounce.swift`, `core/AXBudget.swift`, `SnapshotWatch.swift` |
+| Timers | The dwell sample timer, the Record listener's leave watch and the dwell settings poll now carry a tolerance (a fifth of the interval). They already ran only while their feature was on | `core/TimerPolicy.swift`, `GazeFlow.swift`, `MeetingReviewListener.swift`, `GazeSettingsView.swift` |
+
+Left out, with the reason. A shared network monitor: the second monitor is inside the updater, which this round may not touch. Per-step Accessibility read caching: the repeated reads of one element sit inside the very rechecks that must read again after a card, and the rest are in one synchronous call where the saving (a few reads) is not worth threading a cache through two readers with different timeouts. The voice session's 200 ms tick and the one second caption ticks were left as they are because they carry timeouts that end a capture.
+
+Hands-on timing is in `docs/ManualTests.md`, "Efficiency round".
+
 ## App knowledge packs
 
 `build.sh` copies `packs/apps/*.json` into `Contents/Resources/packs/apps/` (and `packs/writing.json` into `Contents/Resources/packs/`, as before). At launch `PackStore` reads that folder, then the person's `packs-user` folder. `--smoke` checks that every bundled pack loads with no problem and never reads the person's folder. Add an app by adding a file; `tests/DataPackTests.swift` loads every file in `packs/apps` and fails on any problem. See `docs/Packs.md`. Check a build with `ls "$app/Contents/Resources/packs/apps"` and `"$app/Contents/MacOS/Proxa" --smoke`.

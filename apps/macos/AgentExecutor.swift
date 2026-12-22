@@ -85,7 +85,7 @@ import Carbon
     /// Resolve child slots in the pinned window, never by searching for a similar name.
     /// `wide` widens only the roles a control may have (AgentWide.pressRoles).
     private func target(_ item:ScreenSnapshot.Element,origin:AppIdentity,onset:GuideOnset,
-                        binding:ScreenBinding,wide:Bool = false,numbered:Bool = false) -> AXUIElement? {
+                        binding:ScreenBinding,wide:Bool = false,numbered:Bool = false,planning:Bool = false) -> AXUIElement? {
         if numbered, item.source == .web { return webTarget(item,origin:origin,onset:onset,binding:binding) }
         guard item.source == .ax, item.enabled, onset.focus.area == nil else { return nil }
         let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(40)),timeout:0.004)
@@ -100,7 +100,7 @@ import Carbon
             let p = CGPoint(x:item.frame.midX,y:item.frame.midY)
             guard try tree.frame(node) == item.frame, try tree.flag(node,"AXEnabled"),
                   binding.window.bounds.contains(p),
-                  PointerOcclusion.current().target(p,pid:origin.pid)?.id == binding.window.id,
+                  (planning ? PointerOcclusion.planning() : PointerOcclusion.current()).target(p,pid:origin.pid)?.id == binding.window.id,
                   let hit = ControlLookup.hit(p,app:AXUIElementCreateApplication(origin.pid),window:onset.focus.window)
             else { return nil }
             if item.role == .field {
@@ -180,6 +180,8 @@ import Carbon
                  onset:GuideOnset,app:App,authorised:@escaping @MainActor () -> Bool,
                  beforeRecheck:(@MainActor () async -> Void)? = nil,
                  source:AgentStepSource = .person, noCard:Bool = false) async -> Result {
+        // A new step never starts from a window list read before the last one finished.
+        WindowList.invalidate()
         // While Mission Control is showing nothing can be verified, so no step runs (core/MissionControl.swift).
         if case .refuse(let line) = MissionControl.gate(step:step.op,showing:AppCycleWatch.shared.missionShowing) { return .unverified(line) }
         // A fixed spoken command (core/DefaultCommand.swift) may only be one of these steps.
@@ -282,7 +284,9 @@ import Carbon
         if case .recipe(_,let owner) = source { webPack = owner }
         let webRecipe = webPack != nil && step.op == .press && item?.source == .web
         let numberedTarget = numberedPress || webRecipe
-        let pinned = item.flatMap { target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedTarget) }
+        // The first read of the step, before any card: it may reuse a window list under 40 ms old. Every recheck
+        // below calls target without `planning`, so it reads the list fresh (apps/macos/WindowList.swift).
+        let pinned = item.flatMap { target($0,origin:origin,onset:onset,binding:binding,wide:wide,numbered:numberedTarget,planning:true) }
         let fileProof = files.reviewResult(step)
         let resultProof = AgentSearch.reviewResult(step,app:app,origin:origin,binding:binding)
         var appProof:AgentApps.Proof?
@@ -697,6 +701,7 @@ import Carbon
                   match.labels.contains(item.label), current() else { return .refused }
             guard let expected = AgentWide.navigationOpposite[item.label.lowercased()] else { return .refused }
             let status = AXUIElementPerformAction(pinned,kAXPressAction as CFString)
+            WindowList.invalidate()
             guard status == .success || status == .cannotComplete else { return .uncertain }
             for delay in [90,240] {
                 do { try await Task.sleep(for:.milliseconds(delay)) } catch { return .cancelled }

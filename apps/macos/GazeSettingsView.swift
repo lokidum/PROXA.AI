@@ -134,7 +134,7 @@ import SwiftUI
 /// A ten times a second tick that lives only while it is in the view tree.
 @MainActor private struct GazeSettingsPoller: View {
     let tick: () -> Void
-    private let poll = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
+    private let poll = Timer.publish(every: 0.1, tolerance: TimerPolicy.tolerance(forInterval: 0.1), on: .main, in: .common).autoconnect()
 
     var body: some View {
         Color.clear.frame(width: 0, height: 0).onReceive(poll) { _ in tick() }

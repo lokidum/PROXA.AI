@@ -205,8 +205,8 @@ extension ScreenBinding {
         }
         down.flags = .maskControl
         up.flags = .maskControl
-        down.post(tap:.cghidEventTap)
-        up.post(tap:.cghidEventTap)
+        down.postTracked(tap:.cghidEventTap)
+        up.postTracked(tap:.cghidEventTap)
         finish("Desktop shortcut sent")
     }
 
@@ -255,7 +255,7 @@ extension ScreenBinding {
         }
         event.location = location
         event.flags = []
-        event.postToPid(origin.pid)
+        event.postToPidTracked(origin.pid)
         finish("Scroll sent")
         // The position check is for a vertical move only.
         if horizontal == 0 { observeAction(observation) }
@@ -413,7 +413,7 @@ extension ScreenBinding {
                                                     wheel1:Int32(edge.wheel),wheel2:0,wheel3:0) else { return halt() }
                 event.location = location
                 event.flags = []
-                event.postToPid(origin.pid)
+                event.postToPidTracked(origin.pid)
                 do { try await Task.sleep(for:.milliseconds(140)) } catch { run.cancel(); return }
                 let elapsed = started.duration(to:.now)
                 let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18

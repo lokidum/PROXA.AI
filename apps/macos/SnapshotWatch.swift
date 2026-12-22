@@ -7,6 +7,8 @@ import Carbon
     private static var listeners = [ObjectIdentifier:@MainActor () -> Void]()
     private var observer:AXObserver?
     private var pending:Task<Void,Never>?
+    /// One pending wait for the whole burst (core/QuietDebounce.swift), not a task for each notification.
+    private var debounce = QuietDebounce(quiet:AXBudget.observerQuietSeconds)
     private var invalidated:(@MainActor () -> Void)?
     private var settled:(@MainActor () -> Void)?
     private(set) var dirty = false
@@ -15,21 +17,25 @@ import Carbon
                onSettled:@escaping @MainActor () -> Void) -> Bool {
         stop()
         guard onset.pid > 0, AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return false }
-        let deadline = ContinuousClock.now.advanced(by:.milliseconds(50))
+        let deadline = ContinuousClock.now.advanced(by:.seconds(AXBudget.observerStartSeconds))
         var created:AXObserver?
         guard AXObserverCreate(onset.pid,{ observer,_,_,_ in
             MainActor.assumeIsolated { SnapshotWatch.listeners[ObjectIdentifier(observer)]?() }
         },&created) == .success, let created else { return false }
         let app = AXUIElementCreateApplication(onset.pid)
-        guard AXUIElementSetMessagingTimeout(app,0.006) == .success else { return false }
-        for name in [kAXFocusedWindowChangedNotification,kAXFocusedUIElementChangedNotification] {
+        guard AXUIElementSetMessagingTimeout(app,Float(AXBudget.observerAddSeconds)) == .success else { return false }
+        // Four are required: a change of focus, and a window that moved or an element that was destroyed, which
+        // dismiss the card. The deadline is checked before and after every call, so a slow app is refused.
+        for name in [kAXFocusedWindowChangedNotification,kAXFocusedUIElementChangedNotification,
+                     kAXWindowMovedNotification,kAXUIElementDestroyedNotification] {
             guard ContinuousClock.now < deadline,
-                  AXObserverAddNotification(created,app,name as CFString,nil) == .success else { return false }
+                  AXObserverAddNotification(created,app,name as CFString,nil) == .success,
+                  ContinuousClock.now < deadline else { return false }
         }
         // Support varies by host. Never use a quiet observer as a target proof.
         for event in [kAXLayoutChangedNotification,kAXTitleChangedNotification,kAXValueChangedNotification,kAXSelectedTextChangedNotification,
-                      kAXMenuOpenedNotification,kAXMenuClosedNotification,kAXWindowMovedNotification,
-                      kAXWindowResizedNotification,kAXUIElementDestroyedNotification,kAXSelectedChildrenChangedNotification] {
+                      kAXMenuOpenedNotification,kAXMenuClosedNotification,
+                      kAXWindowResizedNotification,kAXSelectedChildrenChangedNotification] {
             guard ContinuousClock.now < deadline else { break }
             AXObserverAddNotification(created,app,event as CFString,nil)
         }
@@ -43,10 +49,16 @@ import Carbon
     }
 
     private func changed() {
-        pending?.cancel()
-        pending = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
-            self?.settled?()
+        if debounce.note(at:ProcessInfo.processInfo.systemUptime) {
+            pending = Task { @MainActor [weak self] in
+                while true {
+                    guard let wait = self?.debounce.remaining(at:ProcessInfo.processInfo.systemUptime) else { break }
+                    do { try await Task.sleep(for:.seconds(wait),tolerance:.milliseconds(10)) } catch { return }
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.pending = nil
+                self.settled?()
+            }
         }
         if !dirty {
             dirty = true
@@ -62,6 +74,7 @@ import Carbon
     func stop() {
         pending?.cancel()
         pending = nil
+        debounce.cancel()
         invalidated = nil
         settled = nil
         if let observer { Self.detach(observer) }

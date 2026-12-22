@@ -25,8 +25,8 @@ import Carbon
         guard current(),binding.isCurrent(for:origin.pid),onset.current(origin),current() else { return nil }
         down.flags = .maskControl
         up.flags = .maskControl
-        down.post(tap:.cghidEventTap)
-        up.post(tap:.cghidEventTap)
+        down.postTracked(tap:.cghidEventTap)
+        up.postTracked(tap:.cghidEventTap)
         for _ in 0..<12 {
             do { try await Task.sleep(for:.milliseconds(100)) } catch { return false }
             if changed && binding.displays == ScreenBinding.currentDisplays(),

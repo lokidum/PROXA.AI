@@ -773,6 +773,25 @@ The launch fixes round changed how Stop, the updater, history, captions and the 
 12. **Email by voice under the hardened runtime.** In a signed build (`PROXA_SIGN_IDENTITY=developer-id`), click Allow Contacts in Settings, then say "Proxa, email" and a name that is in your Contacts. Pass: macOS asks once, Proxa finds the address, and it never presses Send. Without the new entitlement the request is refused silently. Also run `tools/release-check.sh --strict` and check the "entitlement keys" line says PASS. Result:
 13. **Next screen with one display, and none.** With one display, say "next screen". Pass: the pointer stays on that display. A Mac with no display cannot be tested by hand. Result:
 
+## Efficiency round: what a person must time
+
+The efficiency round changed how often Proxa reads the window list, redraws the microphone meter, waits on Accessibility notifications and wakes timers. None of it has been run on a real Mac. Use a trial copy, never the installed app. Record the build, the date and what you saw next to each row. Instruments' Time Profiler and Energy Log, or `sample`, give the numbers.
+
+| # | What to time | How | Pass |
+| --- | --- | --- | --- |
+| E1 | Window list reads per press | Profile one spoken "click" on a toolbar button in TextEdit with Time Profiler. Count calls to `CGWindowListCopyWindowInfo` in the step, from approval to verification | Fewer calls than the build before this round, and the press still refuses when a window is dragged over the button just before it. Record both counts |
+| E2 | A cover appearing late | Ask for a press, then drag another window over the button while the card is open, then approve | Refused every time. Never a press through the cover. A cached copy is under 40 ms old and only planning uses it, so any pass that clicks the covered control is a fail |
+| E3 | Drag release check | With drag and drop on, run a drag to a Finder folder and move a window over the drop point just before release | Cancelled with Escape as before. No change from the earlier build |
+| E4 | Microphone meter redraws | Say a sentence with the console open and sample the app with Time Profiler for 10 seconds | The meter looks the same by eye. SwiftUI body updates for the meter near 20 a second, not 60 or more. Record the CPU for the app against the earlier build |
+| E5 | Meter hidden | Start listening, then hide the controls so the rail and card are both closed, and sample for 10 seconds | No meter work in the profile. Reopen the controls: the meter moves again within a second |
+| E6 | Meter after the microphone closes | Speak, then stop listening | The bars fall to flat at once and stay flat |
+| E7 | Snapshot watch under typing | Start a Guide step in a text editor, hold a key down for two seconds, and watch tasks in Instruments (Swift Concurrency) | One pending wait for the whole burst, one new observation about 100 ms after the last key. Record how many tasks were created |
+| E8 | Snapshot watch starts in a slow app | Start a Guide step in Pages with a long document open, ten times | The watch starts (a changed screen is noticed) more often than the 6 ms timeout allowed. Record starts out of ten, and note that Stop is still instant while the app is busy |
+| E9 | Timer wake-ups | With dwell on, then with a Record listener open, run Energy Log or `powermetrics` for a minute | Wake-ups per second are not above the earlier build, and dwell still counts down at the same pace. Record both |
+| E10 | Dwell and capture while idle | Turn dwell off and stop listening | No dwell sample timer and no leave-the-page timer in the profile |
+
+The second network monitor (updater) was left alone because the updater is off limits for this round. Measure whether two path monitors cost anything visible before asking for that change.
+
 ## Open hands-on items
 
 - Re-run the Finder search, Chrome and Notes rows above on the current trial build and paste the printed lines here.

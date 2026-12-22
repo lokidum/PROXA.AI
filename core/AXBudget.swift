@@ -11,6 +11,14 @@ struct AXBudget: Equatable {
     /// because Keynote and Pages have deep windows; the walk also goes to the right-hand side first. Still a
     /// bound: the step is refused when it runs out. To be timed on a real Mac (docs/ManualTests.md).
     static let inspectorWalkSeconds = 0.400
+    /// One call that adds a notification to a snapshot watch (apps/macos/SnapshotWatch.swift). Raised from 6 ms, which
+    /// an ordinary app often cannot answer, so a watch silently never started. Under `focusCheckSeconds`, and the
+    /// whole start stays inside `observerStartSeconds`, so a hung app still cannot hold the main thread for long.
+    static let observerAddSeconds = 0.020
+    /// The whole of adding a watch's notifications, checked before and after each call. Unchanged from the earlier fixed 50 ms.
+    static let observerStartSeconds = 0.050
+    /// How long a burst of notifications must stay quiet before one new observation is asked for.
+    static let observerQuietSeconds = 0.100
 
     /// The order to visit sibling containers near the top of a window: the one furthest right first, since an
     /// inspector sits at the right-hand side of the window in Keynote and Pages. Containers whose position could

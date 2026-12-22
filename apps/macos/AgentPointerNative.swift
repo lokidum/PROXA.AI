@@ -27,7 +27,7 @@ import Carbon
     /// Like the executor's press resolver, but a hit inside the control counts (a row's cell is not the row),
     /// and a row or link is named from its own live text, which a snapshot never holds.
     static func resolve(_ item:ScreenSnapshot.Element,screen:ScreenSnapshot,origin:AppIdentity,onset:GuideOnset,
-                        binding:ScreenBinding) -> Resolved? {
+                        binding:ScreenBinding,planning:Bool = false) -> Resolved? {
         guard item.source == .ax, item.enabled, onset.focus.area == nil, screen.host == nil else { return nil }
         let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(60)),timeout:0.005)
         var node = onset.focus.window
@@ -41,7 +41,7 @@ import Carbon
             let p = CGPoint(x:item.frame.midX,y:item.frame.midY)
             guard try tree.frame(node) == item.frame, try tree.flag(node,"AXEnabled"),
                   binding.window.bounds.contains(p),
-                  PointerOcclusion.current().target(p,pid:origin.pid)?.id == binding.window.id,
+                  (planning ? PointerOcclusion.planning() : PointerOcclusion.current()).target(p,pid:origin.pid)?.id == binding.window.id,
                   let hit = ControlLookup.hit(p,app:AXUIElementCreateApplication(origin.pid),window:onset.focus.window)
             else { return nil }
             var ancestor = hit
@@ -155,7 +155,8 @@ import Carbon
     /// The rule for this step, decided from what native read live, never from the model.
     func prepare(_ step:AgentStep,screen:ScreenSnapshot,item:ScreenSnapshot.Element,origin:AppIdentity,onset:GuideOnset,
                  binding:ScreenBinding,pack:AppPack?,hold:AgentPointer.Hold?) -> Prepared {
-        guard let found = Self.resolve(item,screen:screen,origin:origin,onset:onset,binding:binding) else {
+        // Planning, before the card: the rechecks (`same`, the drag's own) read the window list fresh.
+        guard let found = Self.resolve(item,screen:screen,origin:origin,onset:onset,binding:binding,planning:true) else {
             return .refuse(AgentPointer.unsafeHere)
         }
         let app = origin.name ?? screen.app
@@ -352,8 +353,8 @@ import Carbon
     private static func escape(_ pid:pid_t) {
         guard pid > 0, let down = CGEvent(keyboardEventSource:nil,virtualKey:53,keyDown:true),
               let up = CGEvent(keyboardEventSource:nil,virtualKey:53,keyDown:false) else { return }
-        down.postToPid(pid)
-        up.postToPid(pid)
+        down.postToPidTracked(pid)
+        up.postToPidTracked(pid)
     }
 
     /// The row is the only selected row among its siblings.
@@ -382,14 +383,14 @@ import Carbon
             event.flags = []
             return event
         }
-        func move(to point:CGPoint) { make(.mouseMoved,point,1)?.post(tap:.cghidEventTap) }
+        func move(to point:CGPoint) { make(.mouseMoved,point,1)?.postTracked(tap:.cghidEventTap) }
         func down(at point:CGPoint,clicks:Int) {
             guard let down = make(.leftMouseDown,point,clicks), let up = make(.leftMouseUp,point,clicks) else { pending = nil; return }
             pending = up
-            down.post(tap:.cghidEventTap)
+            down.postTracked(tap:.cghidEventTap)
         }
         func up(at point:CGPoint,clicks:Int) {
-            pending?.post(tap:.cghidEventTap)
+            pending?.postTracked(tap:.cghidEventTap)
             pending = nil
         }
     }
@@ -774,7 +775,7 @@ import Carbon
             for event in [down,up] {
                 event.flags = shifted ? .maskShift : []
                 event.setIntegerValueField(.eventSourceUserData,value:marker)
-                event.postToPid(origin.pid)
+                event.postToPidTracked(origin.pid)
             }
             guard await AgentWideMac.sleep(.milliseconds(25)) else { return .cancelled }
         }
@@ -1109,18 +1110,18 @@ import Carbon
             event.flags = []
             return event
         }
-        func move(to point:CGPoint) { make(.mouseMoved,point)?.post(tap:.cghidEventTap) }
+        func move(to point:CGPoint) { make(.mouseMoved,point)?.postTracked(tap:.cghidEventTap) }
         func down(at point:CGPoint) {
             guard let down = make(.leftMouseDown,point), let up = make(.leftMouseUp,point) else { pending = nil; return }
             pending = up
-            down.post(tap:.cghidEventTap)
+            down.postTracked(tap:.cghidEventTap)
         }
-        func dragged(to point:CGPoint) { make(.leftMouseDragged,point)?.post(tap:.cghidEventTap) }
+        func dragged(to point:CGPoint) { make(.leftMouseDragged,point)?.postTracked(tap:.cghidEventTap) }
         func up(at point:CGPoint) {
             guard let up = pending else { return }
             pending = nil
             up.location = point
-            up.post(tap:.cghidEventTap)
+            up.postTracked(tap:.cghidEventTap)
         }
         /// Escape (key code 53), down and up, no modifiers, sent to the source app's process and marked with
         /// AgentDrag.escapeMarker so Proxa's Stop monitor ignores it. Sent while the button is held, it asks the app to
@@ -1131,7 +1132,7 @@ import Carbon
                 guard let key = CGEvent(keyboardEventSource:nil,virtualKey:53,keyDown:down) else { continue }
                 key.setIntegerValueField(.eventSourceUserData,value:AgentDrag.escapeMarker)
                 key.flags = []
-                key.postToPid(pid)
+                key.postToPidTracked(pid)
             }
         }
     }

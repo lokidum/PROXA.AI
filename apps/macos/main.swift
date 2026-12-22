@@ -8,6 +8,7 @@ final class Strip: NSPanel {
 @MainActor final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { stop() }
     let voice = Voice(), desktop = Desktop()
+    var levelGate = LevelGate()
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     let panel = Strip(contentRect:NSRect(x:0,y:0,width:460,height:380),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     let model = ConsoleState()
@@ -347,8 +348,12 @@ final class Strip: NSPanel {
         }
         voice.level = { [weak self] value in
             guard let self else { return }
+            // Presentation only. At most about 20 redraws a second, none for an unchanged level or a hidden
+            // meter (core/LevelGate.swift). Speech onset and Stop read the audio elsewhere and never wait here.
+            let shown = self.rail.isVisible || self.panel.isVisible
+            guard let level = self.levelGate.offer(value,at:ProcessInfo.processInfo.systemUptime,visible:shown) else { return }
             self.model.samples.removeFirst()
-            self.model.samples.append(value)
+            self.model.samples.append(level)
         }
         voice.report = { [weak self] message in
             guard let self else { return }
@@ -1435,6 +1440,7 @@ final class Strip: NSPanel {
         model.heard = ""
         model.plan = handsFree ? (model.pause == .manual ? "Choose Finish" : "Pause or choose Finish") : "Release to run"
         model.samples = Array(repeating:0,count:53)
+        levelGate.reset()
         voice.pause = model.continuous && model.pause == .manual ? .standard : model.pause
         #if DEBUG
         if let trial = driveSequence?.guideTrial {

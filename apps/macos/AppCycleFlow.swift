@@ -449,8 +449,8 @@ import SwiftUI
               let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { return false }
         down.flags = flags
         up.flags = flags
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        down.postTracked(tap:.cghidEventTap)
+        up.postTracked(tap:.cghidEventTap)
         return true
     }
 
@@ -460,8 +460,8 @@ import SwiftUI
               let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { return false }
         down.flags = .maskControl
         up.flags = .maskControl
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        down.postTracked(tap:.cghidEventTap)
+        up.postTracked(tap:.cghidEventTap)
         return true
     }
 

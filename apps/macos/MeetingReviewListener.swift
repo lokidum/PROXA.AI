@@ -51,9 +51,12 @@ import AVFoundation
         // Marked as listening first, so the wake armer (if on) sees the microphone in use and stays released.
         meetingRecords.startListening(capture)
         // Leaving the Record view (another page, Source, closing the review) closes the listener.
-        meetingRecords.leaveWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+        let leaveWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.closeRecordListenIfLeft() }
         }
+        // It closes the microphone, so it is a deadline: a tight tolerance, not the batching one.
+        leaveWatch.tolerance = 0.005
+        meetingRecords.leaveWatch = leaveWatch
         capture.begin(handsFree: true)
         if !capture.active, meetingRecords.capture === capture {
             meetingRecords.endListening()

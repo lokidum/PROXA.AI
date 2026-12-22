@@ -188,8 +188,8 @@ import Carbon
         }
         // Allocate the matching up event before down. Cancellation never has to
         // allocate or wait on the target application to release the button.
-        release = { up.post(tap:.cghidEventTap) }
-        down.post(tap:.cghidEventTap)
+        release = { up.postTracked(tap:.cghidEventTap) }
+        down.postTracked(tap:.cghidEventTap)
         guard plan.end != nil else { cancel(); completion(true); return }
         let limit = min(now+1.2, plan.deadline)
         Task { @MainActor [weak self] in
@@ -205,7 +205,7 @@ import Carbon
                     return
                 }
                 up.location = point
-                move.post(tap:.cghidEventTap)
+                move.postTracked(tap:.cghidEventTap)
             }
             guard let self, self.operation == plan.id else { return }
             self.cancel()
