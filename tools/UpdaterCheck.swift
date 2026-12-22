@@ -229,12 +229,17 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
     @MainActor static func relaunched(_ r: Rig, failing: Set<String>, unknown: Set<String> = []) -> UpdateEngine {
         let inspector = FakeInspector(identity: identity, facts: genuine)
         inspector.judge = judged(failing: failing, unknown: unknown)
+        // A new launch: the last run's deletes either finished or, when held, never ran. None is still running.
+        settleRemovals()
         let next = UpdateEngine(transport: r.transport, inspector: inspector, image: r.image, bundle: r.bundle, temporary: r.temp)
         next.sweep()
         return next
     }
 
+    /// Staging folders beside the bundle. Deletes run on a background queue, so every one queued so far is
+    /// waited for before looking, unless they are being held to stand for a quit before they ran.
     static func unfinished(_ r: Rig) -> [URL] {
+        settleRemovals()
         let names = (try? FileManager.default.contentsOfDirectory(atPath: r.apps.path)) ?? []
         return names.filter { $0.hasPrefix(".Proxa-update.") }.map { r.apps.appendingPathComponent($0) }
     }
@@ -290,9 +295,38 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                    transport: transport, engine: engine)
     }
 
-    static func leftovers(_ rig: Rig) -> Bool {
-        // Deletes run on a background queue, so wait for them before looking.
+    /// True while queued deletes are held, as a crash or a quit before they ran leaves them.
+    static var holding = false
+
+    /// Waits for every delete queued so far, then holds the ones queued after, so none of them is running or
+    /// can start while the folders are read or the next launch's sweep runs over them.
+    static func hold() {
         UpdateFiles.drain()
+        UpdateFiles.holdRemovals()
+        holding = true
+    }
+
+    static func release() {
+        holding = false
+        UpdateFiles.releaseRemovals()
+    }
+
+    /// Every queued delete has finished, unless they are held. Called before any folder is read and before a
+    /// relaunch's sweep, so a delete still running on the background queue never races either.
+    static func settleRemovals() {
+        if !holding { UpdateFiles.drain() }
+    }
+
+    /// The end of a case: waits for its queued deletes, then removes its folder, so a delete still running
+    /// cannot make the removal fail part way and leave the folder in the temporary directory.
+    static func finished(_ r: Rig) {
+        if holding { expect(false, "queued deletes released before the case ends") }
+        UpdateFiles.drain()
+        try? FileManager.default.removeItem(at: r.root)
+    }
+
+    static func leftovers(_ rig: Rig) -> Bool {
+        settleRemovals()
         let temp = (try? FileManager.default.contentsOfDirectory(atPath: rig.temp.path)) ?? []
         let apps = (try? FileManager.default.contentsOfDirectory(atPath: rig.apps.path)) ?? []
         return !temp.isEmpty || apps.contains { $0.hasPrefix(".Proxa-update.") }
@@ -318,7 +352,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         expect(!FileManager.default.fileExists(atPath: UpdateFiles.rollback(for: r.bundle).path), "\(name): no rollback copy")
         expect(r.image.detached >= r.image.attached, "\(name): every mount detached")
         untouched += 1
-        try? FileManager.default.removeItem(at: r.root)
+        finished(r)
     }
 
     @MainActor static func main() async {
@@ -374,7 +408,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(seen.contains(.verifying) && seen.contains(.readyToInstall), "success: verifying then ready")
             let progressed = seen.contains { if case .downloading(let p) = $0 { return p > 0 && p < 1 } else { return false } }
             expect(progressed, "success: progress reported")
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
 
         // Check outcomes that never download.
@@ -416,7 +450,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(r.engine.state == .idle && t.downloads == 0, "install without an offer does nothing")
             expect(snapshot(r.bundle) == before && !leftovers(r), "checks never write")
             untouched += 1
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
 
         // Builds that cannot verify can check but never download.
@@ -438,7 +472,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(r.transport.downloads == 0 && r.transport.fetches == 0, "\(name) never downloads")
             expect(snapshot(r.bundle) == before, "\(name) unchanged")
             untouched += 1
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
 
         // Busy: Install does nothing at all.
@@ -448,7 +482,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             await r.engine.check(beta: false, automatic: false, skipped: nil)
             await r.engine.install()
             expect(r.engine.state.isAvailable && r.transport.fetches == 0, "busy: install refused before any fetch")
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
 
         try await failing("download", expected: .failed(.network)) { r in r.transport.downloadError = UpdateTransportError.status }
@@ -485,7 +519,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             await r.engine.install()
             expect(r.image.detached == 1, "mount failure: the cleanup tries a detach (\(r.image.detached))")
             expect(!leftovers(r), "mount failure: the folder is removed after the detach was tried")
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
         try await failing("link", expected: .failed(.verification), refusal: .wrongIdentifier) { r in r.image.link = true }
         try await failing("image", expected: .failed(.verification), refusal: .imageSignature, mounts: 0) { r in
@@ -572,7 +606,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(r.engine.state == .idle && !r.engine.busy, "stop during the last check: idle and free")
             expect(snapshot(r.bundle) == before && !leftovers(r), "stop during the last check: nothing swapped or left")
             untouched += 1
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
     }
 
@@ -659,7 +693,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(r.image.aborts >= 1, "Stop tells the image helper to end")
             expect(snapshot(r.bundle) == before, "undo: running bundle unchanged")
             untouched += 1
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
         do {
             let r = try rig("waits")
@@ -679,7 +713,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(r.engine.state == .installing, "free again: install now swaps")
             r.engine.commit()
             expect(!leftovers(r), "waits: nothing left behind")
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
     }
 
@@ -717,7 +751,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(snapshot(r.bundle) == before, "damaged: next launch puts the previous version back")
             expect(unfinished(r).isEmpty && !leftovers(r), "damaged: refused copy removed at the next launch")
             untouched += 1
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
 
         // Undo after a cancelled quit, with both exchanges failing: damaged, never unchanged.
@@ -734,7 +768,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(marker(r.bundle) == "new build", "undo damaged: next launch keeps the passing copy in place")
             let rollback = UpdateFiles.rollback(for: r.bundle)
             expect(marker(rollback) == "old build" && unfinished(r).isEmpty, "undo damaged: previous version kept as rollback")
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
     }
 
@@ -760,15 +794,18 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                 r.inspector.bad[4] = f
             }
             await r.engine.check(beta: false, automatic: false, skipped: nil)
+            // A crash: no delete queued from here on ran, so the sweep alone must clean up.
+            hold()
             await r.engine.install()
             expect(unfinished(r).count == 1, "\(name): the folder is left as a crash leaves it")
             _ = relaunched(r, failing: failing)
+            release()
             expect(marker(r.bundle) == inPlace, "\(name): \(inPlace) at the bundle path")
             if inPlace == "old build" { expect(snapshot(r.bundle) == before, "\(name): previous version exactly") }
             let rollback = UpdateFiles.rollback(for: r.bundle)
             expect(marker(rollback) == kept, "\(name): rollback \(kept ?? "none")")
             expect(unfinished(r).isEmpty && !leftovers(r), "\(name): nothing unfinished left")
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
 
         // Quitting after the swap but before the final path passed: commit must not turn the previous version
@@ -803,7 +840,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                 expect(!FileManager.default.fileExists(atPath: rollback.path), "\(name): the refused copy is not kept")
             }
             expect(unfinished(r).isEmpty && !leftovers(r), "\(name): nothing unfinished left")
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
     }
 
@@ -831,6 +868,9 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                 r.engine.relaunch = { _ in relaunches += 1; return true }
                 r.engine.markWrite = { !broken.contains($0) }
                 await r.engine.check(beta: false, automatic: false, skipped: nil)
+                // With a crash no delete queued from here on ran, so the sweep alone must clean up. Without
+                // one, the engine's own queued deletes must; `unfinished` and `leftovers` wait for them.
+                if crash { hold() }
                 await r.engine.install()
                 if quitCancelled {
                     expect(r.engine.state == .installing && relaunches == 1, "\(label): swapped and restarting")
@@ -852,6 +892,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                 if crash {
                     // The next launch, whatever the marker on disk says.
                     _ = relaunched(r, failing: [])
+                    release()
                     expect(snapshot(r.bundle) == before, "\(label): after the sweep, running bundle as before")
                     expect(snapshot(rollback) == keep, "\(label): after the sweep, rollback copy kept")
                 } else if state == .readyToInstall {
@@ -863,7 +904,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                     expect(marker(r.bundle) == "new build" && marker(rollback) == "old build", "\(label): then commits")
                 }
                 expect(unfinished(r).isEmpty && !leftovers(r), "\(label): nothing unfinished left")
-                try? FileManager.default.removeItem(at: r.root)
+                finished(r)
             }
         }
     }
@@ -887,7 +928,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                 r.inspector.bad[4] = refused
             }
             await r.engine.check(beta: false, automatic: false, skipped: nil)
-            UpdateFiles.holdRemovals()
+            hold()
             await r.engine.install()
             if undoFails { r.engine.terminationCancelled() }
             expect(r.engine.state == .failed(.install), "\(name): plain failure, \(r.engine.state)")
@@ -903,9 +944,9 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(snapshot(r.bundle) == before, "\(name): running bundle exactly as before")
             expect(snapshot(rollback) == keep, "\(name): genuine rollback copy not replaced")
             expect(unfinished(r).isEmpty, "\(name): the sweep removed the folder")
-            UpdateFiles.releaseRemovals()
+            release()
             expect(!leftovers(r), "\(name): nothing left behind")
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
         do {
             let r = try rig("torn markers")
@@ -922,7 +963,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(!fm.fileExists(atPath: garbled.path), "torn: a folder with an unreadable marker is removed")
             expect(fm.fileExists(atPath: bare.path), "torn: a folder without a marker file is still left alone")
             expect(snapshot(r.bundle) == before, "torn: running bundle unchanged")
-            try? FileManager.default.removeItem(at: r.root)
+            finished(r)
         }
     }
 
@@ -941,7 +982,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
             expect(!fm.fileExists(atPath: planted.path), "forged \(mark): failing copy removed")
             expect(marker(rollback) == "genuine rollback", "forged \(mark): never promoted, genuine rollback kept")
             expect(snapshot(r.bundle) == before, "forged \(mark): running bundle unchanged")
-            try? fm.removeItem(at: r.root)
+            finished(r)
         }
         // Neither copy passes: nothing is moved or deleted.
         let r = try rig("forged neither")
@@ -951,7 +992,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         let before = snapshot(r.bundle)
         _ = relaunched(r, failing: ["forged", "old build"])
         expect(snapshot(r.bundle) == before && marker(planted.appendingPathComponent("Proxa.app")) == "forged", "neither passes: both left alone")
-        try? FileManager.default.removeItem(at: r.root)
+        finished(r)
     }
 
     /// A Gatekeeper timeout at launch is not a "no": every pass, fail and unknown for the bundle in place and the
@@ -988,7 +1029,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                     } else {
                         expect(marker(r.bundle) == "old build" && marker(copy) == "new build", "\(name): neither passes, nothing moved")
                     }
-                    try? FileManager.default.removeItem(at: r.root)
+                    finished(r)
                 }
             }
         }
@@ -999,7 +1040,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         try makeBundle(planted.appendingPathComponent("Proxa.app"), version: "1.2.0", build: "41", marker: "new build")
         _ = relaunched(r, failing: ["new build"], unknown: ["new build"])
         expect(!FileManager.default.fileExists(atPath: planted.path) && marker(r.bundle) == "old build", "a copy that fails anyway is removed")
-        try? FileManager.default.removeItem(at: r.root)
+        finished(r)
     }
 
     /// The sweep runs off the main thread, counts as the engine's one piece of work, and reports an unknown answer.
@@ -1034,7 +1075,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
                                  image: r.image, bundle: r.bundle, temporary: r.temp)
         let again = await clean.sweepInBackground()
         expect(!again, "background: a known answer reports no unknown")
-        try? FileManager.default.removeItem(at: r.root)
+        finished(r)
     }
 
     /// The launch sweep removes only this app's own leftovers.
@@ -1065,7 +1106,7 @@ final class FakeInspector: UpdateInspector, @unchecked Sendable {
         let kept = UpdateFiles.rollback(for: r.bundle).appendingPathComponent("Contents/MacOS/Proxa")
         expect((try? String(contentsOf: kept, encoding: .utf8)) == "older build", "sweep: previous version kept as rollback")
         expect(snapshot(r.bundle) == before, "sweep: running bundle unchanged")
-        try? fm.removeItem(at: r.root)
+        finished(r)
     }
 
     /// Real Security framework and CryptoKit calls, no fakes.
