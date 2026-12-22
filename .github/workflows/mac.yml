@@ -9,3 +9,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0, from gh api repos/actions/checkout/git/ref/tags/v4
       - run: ./test.sh
       - run: ./build.sh "$RUNNER_TEMP/Proxa.app"
+      # The app's own self-checks. They open no microphone and show no window. Run directly, never through a
+      # pipe, so a crash fails the job with the app's own exit status.
+      - run: '"$RUNNER_TEMP/Proxa.app/Contents/MacOS/Proxa" --smoke'
+        timeout-minutes: 5
