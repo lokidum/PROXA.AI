@@ -23,12 +23,21 @@ import SwiftUI
     /// scanned by the switch, Cancel first (core/CardSwitch.swift), and takes the keyboard so the switch never reaches
     /// another app. Nil for every other card, which is exactly as before.
     var switchSpeed:TimeInterval?
+    /// The window number of the last card that closed.
+    private var closed:Int?
     /// The Proxa window that takes the keyboard back when a switch-scanned card closes.
     weak var switchReturn:NSWindow?
     private var cardSwitch:CardSwitch?
     private var switchTicks:Task<Void,Never>?
     private var respond:((Bool) -> Void)?
     private let highlight = CardHighlight()
+    /// The card Proxa is reading aloud, or has read aloud, because VoiceOver is off (apps/macos/CardVoice.swift).
+    private var spoken:UUID?
+    /// The last moment Continue counts. It moves once, when the description ends.
+    private var answerBy = ContinuousClock.now
+    private var timing:ReviewCardKeys?
+    /// Called once, when the card has been read aloud or could not be: the executor reads the screen again.
+    private var readOut:(() -> Void)?
 
     /// True while a card is up. Read by the pointer flow so dwell rests; it can never answer the card.
     var showing:Bool { panel != nil }
@@ -50,6 +59,7 @@ import SwiftUI
         let closing = panel
         panel = nil
         closing?.keys = nil
+        closed = closing?.windowNumber
         closing?.orderOut(nil)
         if scanned {
             // The switch's release must land in Proxa too, never in the app behind.
@@ -60,11 +70,26 @@ import SwiftUI
             back.makeKey()
         }
         previousKey = nil
+        if let spoken { CardVoice.shared.stop(spoken) }
+        spoken = nil
+        readOut = nil
         // A timeout or a Cancel is told once, by the caller, with the rest of its turn (core/CueTurn.swift).
         answer?.resume(returning:outcome)
     }
 
+    /// Seconds until the card closes. Read by the smoke check.
+    var secondsLeft:TimeInterval {
+        let left = answerBy - ContinuousClock.now
+        return Double(left.components.seconds) + Double(left.components.attoseconds) / 1e18
+    }
+
     private static func say(_ text:String,_ priority:NSAccessibilityPriorityLevel) {
+        post(text,priority)
+        // With VoiceOver off nobody hears that, so the line is said aloud, once the card itself has been.
+        CardVoice.shared.line(text)
+    }
+
+    private static func post(_ text:String,_ priority:NSAccessibilityPriorityLevel) {
         NSAccessibility.post(element:NSApp as Any,notification:.announcementRequested,
                              userInfo:[.announcement:text,.priority:priority.rawValue])
     }
@@ -94,12 +119,56 @@ import SwiftUI
 
     /// A click or an Accessibility press (VoiceOver, Voice Control, Switch Control) on Cancel or Continue.
     private func pressed(_ proceed:Bool) {
-        // A switch-scanned card keeps its own rules (core/CardSwitch.swift); a click there answers as it always did.
-        if cardSwitch != nil { respond?(proceed); return }
+        let hand = Self.byHand(NSApp.currentEvent,now:ProcessInfo.processInfo.systemUptime)
+        // A switch-scanned card keeps its own rules (core/CardSwitch.swift); a click there answers as it always did,
+        // once the card has said what it is.
+        if cardSwitch != nil {
+            if !proceed || hand || timing?.assisted(now:ProcessInfo.processInfo.systemUptime) != false { respond?(proceed) }
+            return
+        }
         guard var rules = cardKeys, let window = panel else { return }
-        let outcome = rules.press(proceed:proceed,now:ProcessInfo.processInfo.systemUptime)
+        let outcome = rules.press(proceed:proceed,now:ProcessInfo.processInfo.systemUptime,byHand:hand)
         cardKeys = rules
         apply(outcome,window:window)
+    }
+
+    /// The smoke check's press: no mouse, so it is one that is not known to be the person's own hand.
+    func pressForCheck(_ proceed:Bool) { pressed(proceed) }
+    var windowForCheck:NSWindow? { panel }
+
+    /// True for a mouse click that came from the hardware just now. A dwell, a voice command or another assistive press
+    /// is posted by a process, or is no mouse event at all.
+    static func byHand(_ event:NSEvent?,now:TimeInterval) -> Bool {
+        guard let event, [.leftMouseDown,.leftMouseUp].contains(event.type), abs(now - event.timestamp) < 0.5,
+              let source = event.cgEvent else { return false }
+        return fromHardware(process:source.getIntegerValueField(.eventSourceUnixProcessID),
+                            state:source.getIntegerValueField(.eventSourceStateID))
+    }
+
+    /// No process posted it, and its source is the hardware state (1), as for the cloud preview card.
+    static func fromHardware(process:Int64,state:Int64) -> Bool { process == 0 && state == 1 }
+
+    /// Waits until the window server no longer lists the closed card, so the look after the answer does not see it.
+    /// The run loop turns meanwhile. After `limit` the look goes ahead, as strict as ever.
+    static func gone(_ number:Int,limit:Duration = .milliseconds(250),
+                     listed:@MainActor (Int) -> Bool = { AgentReview.listed($0) }) async -> Bool {
+        let end = ContinuousClock.now.advanced(by:limit)
+        while listed(number) {
+            guard ContinuousClock.now < end else { return false }
+            do { try await Task.sleep(for:.milliseconds(5)) } catch { return false }
+        }
+        return true
+    }
+
+    static func listed(_ number:Int) -> Bool {
+        PointerOcclusion.listed().contains { ($0[kCGWindowNumber as String] as? Int) == number }
+    }
+
+    /// Proxa has said the action and the target of the card it is reading.
+    private func essentialSaid(_ request:UUID) {
+        guard id == request else { return }
+        timing?.essentialSaid()
+        cardKeys?.essentialSaid()
     }
 
     private func apply(_ outcome:ReviewCardKeys.Outcome,window:NSWindow) {
@@ -134,6 +203,36 @@ import SwiftUI
         let label = lead + (stop == .proceed ? "Continue" : "Cancel")
         NSAccessibility.post(element:window,notification:.announcementRequested,
                              userInfo:[.announcement:label,.priority:NSAccessibilityPriorityLevel.high.rawValue])
+        // "button" keeps Proxa's own microphone from taking the one word "Cancel" for a Stop.
+        if lead.isEmpty { CardVoice.shared.line((stop == .proceed ? "Continue" : "Cancel") + " button") }
+    }
+
+    /// Closes the card at `answerBy`.
+    private func armExpiry(_ request:UUID) {
+        expiry?.cancel()
+        let end = answerBy
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(until:end,clock:.continuous) } catch { return }
+            if self?.id == request { self?.finish(.timedOut) }
+        }
+    }
+
+    /// The description ended, or could not be said. The time to answer starts now, never past the task's own end.
+    private func described(_ request:UUID,said:Bool) {
+        guard id == request, panel != nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if var rules = timing {
+            let heard = said || NSWorkspace.shared.isVoiceOverEnabled
+            rules.described(at:now,said:heard)
+            timing = rules
+            answerBy = ContinuousClock.now.advanced(by:.seconds(max(0,rules.deadline - now)))
+            cardKeys?.described(at:now,said:heard)
+            cardSwitch?.close(at:rules.deadline)
+        }
+        armExpiry(request)
+        let next = readOut
+        readOut = nil
+        next?()
     }
 
     /// Cancel first, then Continue, at the scan speed, until the card is answered or expires. `lead` is said before
@@ -167,8 +266,14 @@ import SwiftUI
     /// show the full typed text. Off, every card is as it was.
     /// The card waits `ReviewCardKeys.window` seconds from when it shows. `notBefore` is only a start check: a step
     /// whose time ran out before the card could show gets no card.
+    /// With VoiceOver off: `same` is a second card with exactly the first one's words, so it is said in short.
+    /// `readOut` is called when the card has been read aloud.
+    /// `lease` is the time left for a step that cannot be read again, VoiceOver on or off: the card closes with it.
+    /// `brief` is then all that is said, before the keys: the action and the target.
+    /// `answerTime` is the time to answer after the card has been read aloud, when it is less than the usual 30 seconds.
     func ask(_ op:AgentStep.Op,detail:String,notBefore deadline:ContinuousClock.Instant,replay:Bool = false,
-             wide:Bool = false,until:ContinuousClock.Instant? = nil,lead:String? = nil) async -> ReviewAnswer {
+             wide:Bool = false,until:ContinuousClock.Instant? = nil,lead:String? = nil,
+             same:Bool = false,lease:TimeInterval? = nil,brief:String? = nil,answerTime:TimeInterval? = nil,readOut:(() -> Void)? = nil) async -> ReviewAnswer {
         guard pending == nil, !Task.isCancelled, ContinuousClock.now < deadline,
               detail.count <= (wide ? AgentWide.reviewLimit : 240), !detail.isEmpty else { return .closed }
         let title:String
@@ -198,7 +303,10 @@ import SwiftUI
         case .findInApp: title = "Search this app?"
         default: return .closed
         }
-        return await present(title:title,detail:detail,until:until,lead:lead)
+        self.readOut = readOut
+        let answer = await present(title:title,detail:detail,until:until,lead:lead,same:same,lease:lease,brief:brief,answerTime:answerTime)
+        if answer == .approved, let closed { _ = await Self.gone(closed) }
+        return answer
     }
 
     /// The whole saved routine, shown before its first replay.
@@ -216,16 +324,39 @@ import SwiftUI
         return Double(left.components.seconds) + Double(left.components.attoseconds) / 1e18
     }
 
-    private func present(title:String,detail:String,until:ContinuousClock.Instant? = nil,lead:String? = nil) async -> ReviewAnswer {
+    private func present(title:String,detail:String,until:ContinuousClock.Instant? = nil,lead:String? = nil,
+                         same:Bool = false,lease:TimeInterval? = nil,brief:String? = nil,answerTime:TimeInterval? = nil) async -> ReviewAnswer {
         let request = UUID()
         id = request
         let opened = ProcessInfo.processInfo.systemUptime
         let cap = Self.timeLeft(until)
-        guard let rules = ReviewCardKeys(opened:opened,cap:cap) else { id = nil; return .closed }
+        guard var rules = ReviewCardKeys(opened:opened,cap:cap,lease:lease,answerTime:answerTime) else { id = nil; return .closed }
+        // With VoiceOver off Proxa reads the whole card aloud first, and the time to answer starts after that.
+        var script:String?
+        var essential = 0
+        if CardVoice.speaks {
+            let switched = switchSpeed != nil
+            let answer = switched ? CardSpeech.switchAnswer : CardSpeech.keysAnswer
+            var words = same ? CardSpeech.still(title:title,detail:detail,switched:switched)
+                             : CardSpeech.script(title:"Review card. " + title,detail:detail,answer:answer,room:cap)
+            if let lead, !same { words = lead + " " + words }
+            essential = CardSpeech.essential(words,detail:detail)
+            if let brief {
+                words = CardSpeech.quick(brief,switched:switched)
+                essential = brief.utf16.count
+            }
+            rules.describing(longest:CardSpeech.longest(words))
+            script = words
+        }
+        timing = rules
         // Counted from now, when the card shows, not from when the screen was read, and never past the task's end.
         let wait = rules.deadline - rules.opened
         let deadline = ContinuousClock.now.advanced(by:.seconds(wait))
+        answerBy = deadline
         let timeLine = ReviewCardKeys.timeLine(wait)
+        let limited = lease != nil || (cap.map { $0 <= wait } ?? false)
+        let closes = script != nil && !limited ? "Closes \(Int(min(ReviewCardKeys.window,answerTime ?? ReviewCardKeys.window))) seconds after Proxa finishes reading it, with nothing done."
+                                               : "Closes after \(Int(wait.rounded(.down))) seconds with nothing done."
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 pending = continuation
@@ -239,10 +370,10 @@ import SwiftUI
                 window.hidesOnDeactivate = false
                 let reply:(Bool) -> Void = { [weak self] accepted in
                     guard let self, self.id == request else { return }
-                    self.finish(accepted && ContinuousClock.now < deadline ? .approved : .declined)
+                    self.finish(accepted && ContinuousClock.now < self.answerBy ? .approved : .declined)
                 }
                 respond = reply
-                window.contentView = NSHostingView(rootView:AgentReviewCard(title:title,detail:detail,seconds:Int(wait.rounded(.down)),highlight:highlight,
+                window.contentView = NSHostingView(rootView:AgentReviewCard(title:title,detail:detail,closes:closes,highlight:highlight,
                                                                             press:{ [weak self] proceed in self?.pressed(proceed) }))
                 panel = window
                 window.center()
@@ -258,16 +389,19 @@ import SwiftUI
                     var said = ReviewCardKeys.announcement(title:title,detail:detail)
                     if let timeLine { said += " " + timeLine }
                     if let lead { said = lead + " " + said }
-                    Self.say(said,.high)
+                    Self.post(said,.high)
                 } else {
                     window.orderFrontRegardless()
                 }
                 scanCard(window,request:request,deadline:deadline,
                          lead:(lead.map { $0 + " " } ?? "") + ReviewCardKeys.scanAnnouncement(title:title,detail:detail) +
                               (timeLine.map { $0 + " " } ?? ""))
-                expiry = Task { [weak self] in
-                    do { try await Task.sleep(until:deadline,clock:.continuous) } catch { return }
-                    if self?.id == request { self?.finish(.timedOut) }
+                armExpiry(request)
+                if let script {
+                    spoken = request
+                    CardVoice.shared.describe(request,script,progress:{ [weak self] said in
+                        if said * Double(script.utf16.count) >= Double(essential) { self?.essentialSaid(request) }
+                    }) { [weak self] said in self?.described(request,said:said) }
                 }
             }
         } onCancel: {
@@ -302,8 +436,8 @@ final class ReviewPanel:NSPanel {
 private struct AgentReviewCard:View {
     let title:String
     let detail:String
-    /// How long the card waits, in whole seconds: 30, or less when the task ends sooner.
-    let seconds:Int
+    /// When the card closes by itself: 30 seconds after it shows or has been read aloud, or sooner with its task.
+    let closes:String
     @ObservedObject var highlight:CardHighlight
     /// True is Continue. The card's rules decide whether a press answers (core/ReviewCardKeys.swift).
     let press:(Bool)->Void
@@ -314,7 +448,7 @@ private struct AgentReviewCard:View {
         VStack(alignment:.leading,spacing:12) {
             Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
             ScrollView { Text(verbatim:detail).frame(maxWidth:.infinity,alignment:.leading) }
-            Text("Cancel is selected. Tab moves to Continue; wait a moment, then Return or Space presses it. Typing puts the selection back on Cancel. Escape is Stop. Closes after \(seconds) seconds with nothing done.")
+            Text("Cancel is selected. Tab moves to Continue; wait a moment, then Return or Space presses it. Typing puts the selection back on Cancel. Escape is Stop. \(closes)")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             HStack {
                 Spacer()

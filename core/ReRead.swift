@@ -21,6 +21,12 @@ enum ReRead {
     /// nothing changed that Proxa knows of, but it cannot tell this control from another.
     static let uncheckableLine = "Proxa cannot check this control again safely. Nothing was done. Ask again and answer within 8 seconds."
 
+    /// No card was shown: what the step is could not be said aloud with time left to answer (core/CardSpeech.swift).
+    static let noTimeLine = "Proxa cannot say what this step is and leave you time to answer safely. Nothing was done. Make the control easy to see and ask again, or use the pointer yourself."
+
+    /// No card was shown: the card itself would show no name for a control whose step matters.
+    static let noNameLine = "Proxa cannot read the name of that control, so it will not ask you to approve this step. Nothing was done. Choose a control with a name, or use the pointer yourself."
+
     /// How long a screen reading may be acted on. The same 8 seconds as `AgentPermit` and `RiskTier.assess`.
     static let freshLimit: Duration = .seconds(8)
     /// An approval this close to the limit is treated as late, so the recheck after it cannot outrun the 8 seconds.
@@ -32,7 +38,7 @@ enum ReRead {
 
     /// One of the lines above, for a caller that otherwise says only the generic refusal. Nil for anything else.
     static func told(_ refusal: String?) -> String? {
-        guard let refusal, [changedLine, tooLateLine, outOfTimeLine, againLine, uncheckableLine].contains(refusal) else { return nil }
+        guard let refusal, [changedLine, tooLateLine, outOfTimeLine, againLine, uncheckableLine, noTimeLine, noNameLine].contains(refusal) else { return nil }
         return refusal
     }
 
@@ -104,6 +110,41 @@ enum ReRead {
                      until: ContinuousClock.Instant?) -> Late {
         if let until, now >= until || until - now < actMargin { return .outOfTime }
         return now - takenAt >= freshLimit - staleMargin ? .stale : .none
+    }
+
+    /// What an approval may do next. `rereads` is true for a card Proxa read aloud about a step that can be read again
+    /// (`refreshable`): it may be answered until the card itself closes, because the person could not answer before
+    /// they had heard it. `looked` is true once Proxa has looked behind the open card. Such an approval is never acted
+    /// on from the old reading: the screen is read once more, and the whole window, the target and the card's words
+    /// must be the same (`Mode.act`), then the usual recheck runs.
+    ///
+    /// `own` is true for a step that matters on its own (`ownConsequential`): Send, Delete, Quit and the like.
+    /// The look cannot compare what the window's fields hold as a card shows it, so such an answer counts only while
+    /// the last look is fresh. Later, it is stale and the step gets one fresh card. `looked` is when that look was.
+    enum Next: Equatable { case act, readAgain, stale, outOfTime }
+    static func next(now: ContinuousClock.Instant, takenAt: ContinuousClock.Instant, rereads: Bool, looked: ContinuousClock.Instant?, own: Bool,
+                     until: ContinuousClock.Instant?) -> Next {
+        switch late(now: now, takenAt: own ? looked ?? takenAt : takenAt, until: until) {
+        case .outOfTime: return .outOfTime
+        case .stale: return rereads && !own ? .readAgain : .stale
+        case .none: return looked != nil ? .readAgain : .act
+        }
+    }
+    /// Seconds an answer counts after the look behind a card, for the last card of a step that matters.
+    static var answerSeconds: Double { answerTime(now: .now, takenAt: .now) }
+    /// Seconds left to answer a card about a reading taken at `takenAt`.
+    static func answerTime(now: ContinuousClock.Instant, takenAt: ContinuousClock.Instant) -> Double {
+        let left = freshLimit - staleMargin - (now - takenAt)
+        return max(0, Double(left.components.seconds) + Double(left.components.attoseconds) / 1e18)
+    }
+    /// Whether a step can be read again while its card waits. A masked name or a row cell can never be shown to be
+    /// the same one, so such a card says only what it is and its keys (`CardSpeech.quick`).
+    static func refreshable(_ kind: Kind, before: ScreenSnapshot, target: Int?, inCollection: Bool?) -> Bool {
+        guard kind == .reread else { return false }
+        guard let target else { return true }
+        guard before.elements.indices.contains(target), inCollection == false, !inRow(before, target: target) else { return false }
+        let item = before.elements[target]
+        return !item.label.isEmpty || (item.role == .field && item.focused)
     }
 
     // MARK: Is it the same thing

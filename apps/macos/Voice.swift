@@ -129,6 +129,8 @@ final class Voice {
     #endif
     var unconfirmedStop: (() -> Void)?
     var spokenStop: (() -> Void)?
+    /// Set only for the microphone that hears Stop while a card is read aloud: false for words that are Proxa's own.
+    var stopFilter: ((String) -> Bool)?
     var inputRunning: Bool { engine?.isRunning == true && sink != nil }
     var isClosed: Bool { !active && engine == nil && sink == nil && task == nil && cancelLocal == nil }
     var active: Bool { session.phase != .idle }
@@ -236,34 +238,11 @@ final class Voice {
         let recordSource: (@MainActor (GuidedCheck.StopSource) -> Void)? = nil
         #endif
         let receive: @MainActor (String,Bool,Bool) -> Void = { [weak self] text, final, failed in
-            guard let self, self.session.id == id else { return }
-            if self.overlapsLesson && LessonAudio.interrupts(text) {
-                self.apply(.stop)
-                return
-            }
-            // Let the session evaluate Stop first, even on the deadline.
-            // A concurrent device change can veto a final, never a Stop.
-            let lost = self.lostInput
-            let effect = self.session.receive(text, final:final, failed:failed, id:id, now:self.now, inputBroken:lost)
-            if lost && effect != .stop {
-                if effect == .none { self.interruptInput(id); return }
-                self.inputLost?()
-            }
-            if effect != .stop && (final || failed) && self.accessLost() {
-                self.revokeCapture()
-                return
-            }
-            if !text.isEmpty && effect != .stop { self.caption(text) }
-
             #if DEBUG
-            if effect == .stop { self.stopEvidence?(source == .monitorSuffix ? .other : GuidedCheck.StopEvidence(text)) }
+            self?.received(text,final:final,failed:failed,id:id,suffix:source == .monitorSuffix)
+            #else
+            self?.received(text,final:final,failed:failed,id:id)
             #endif
-            if effect == .stop, let unconfirmedStop = self.unconfirmedStop, !GuidedCheck.confirmsStop(text) {
-                unconfirmedStop()
-                if self.engine != nil { self.cancel() }
-                return
-            }
-            self.apply(effect)
         }
         let consume: @Sendable (AVAudioPCMBuffer) -> Void
         #if compiler(>=6.2)
@@ -349,6 +328,49 @@ final class Voice {
         }
     }
     #endif
+
+    /// Everything the recogniser says of capture `id` comes through here.
+    private func received(_ text:String,final:Bool,failed:Bool,id:UUID,suffix:Bool = false) {
+        guard session.id == id else { return }
+        if overlapsLesson && LessonAudio.interrupts(text) {
+            apply(.stop)
+            return
+        }
+        // Let the session evaluate Stop first, even on the deadline.
+        // A concurrent device change can veto a final, never a Stop.
+        let lost = lostInput
+        let effect = session.receive(text, final:final, failed:failed, id:id, now:now, inputBroken:lost)
+        if lost && effect != .stop {
+            if effect == .none { interruptInput(id); return }
+            inputLost?()
+        }
+        if effect != .stop && (final || failed) && accessLost() {
+            revokeCapture()
+            return
+        }
+        if !text.isEmpty && effect != .stop { caption(text) }
+
+        #if DEBUG
+        if effect == .stop { stopEvidence?(suffix ? .other : GuidedCheck.StopEvidence(text)) }
+        #endif
+        if effect == .stop, let unconfirmedStop = unconfirmedStop, !GuidedCheck.confirmsStop(text) {
+            unconfirmedStop()
+            if engine != nil { cancel() }
+            return
+        }
+        if effect == .stop, let stopFilter = stopFilter, !stopFilter(text) {
+            cancel()
+            review("")
+            return
+        }
+        apply(effect)
+    }
+
+    /// Set up by the smoke check only: words go through the same path as the recogniser's, with no microphone.
+    func hearForCheck(_ text:String,final:Bool = false) {
+        if session.phase == .idle { _ = session.start(handsFree:true,now:now,limit:VoiceSession.captureLimit,pause:pause,guidedTime:false,drive:directSpeech,literalNote:false) }
+        received(text,final:final,failed:false,id:session.id)
+    }
 
     private func legacy(_ receive: @escaping @MainActor (String,Bool,Bool) -> Void) -> (@Sendable (AVAudioPCMBuffer) -> Void)? {
         guard let speech = ["en-AU", "en-US"].compactMap({ SFSpeechRecognizer(locale:Locale(identifier:$0)) })

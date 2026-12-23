@@ -861,8 +861,10 @@ private func checkRiskyWords() {
                   "Block element", "End key", "Kick drum", "End-to-end encryption"] {
         check(RiskTier.label(label, role:"button") == .read && RiskTier.label(label, role:"AXMenuItem") == .read, "a plain use stays plain: " + label)
     }
-    for label in ["Block Settings", "Block Type", "Block Editor", "Block Library", "End Point", "End Slide", "Leave Management", "Clear", "Close Tab", "Cancel", "Close", "Close All", "Disable", "Eraser", "Wipe", "Cancel Download",
-                  "Clear Formatting"] {
+    for label in ["Block Settings", "Block Type", "Block Editor", "Block Library", "End Point", "End Slide", "Leave Management", "Clear", "Close Tab", "Cancel", "Close", "Close All", "Disable", "Eraser", "Cancel Download",
+                  "Clear Formatting", "Clear Chat Search", "Close Account Menu", "Cancel Account Search", "Disable User Tips", "Deactivate Layer",
+                  "Wiper", "Format", "Format Text", "Formatting", "Factory", "Cancel Search", "Planner", "Clear Selection", "Terminal", "Disable Tips",
+                  "Cancel Upload", "Clear Data Filter", "End Credits", "Wipe Transition", "Forget It"] {
         check(RiskTier.label(label, role:"button") == .read && RiskTier.label(label, role:"AXMenuItem") == .read, "a plain label stays plain: " + label)
     }
     for label in ["Leave Account", "Leave the shared family account on this Mac", "Leave this organisation and all of its projects",
@@ -874,6 +876,32 @@ private func checkRiskyWords() {
                   "Clear Everything", "Forget Device", "Forget This Device", "Erase", "Erase All Content and Settings", "Erasing"] {
         check(RiskTier.label(label, role:"button") >= .consequential && RiskTier.label(label, role:"AXMenuItem") >= .consequential, "asks first: " + label)
     }
+    let destroying = ["Wipe", "Wipe Now", "Wipe This Mac Now", "Cancel Plan", "Cancel my plan", "Clear Data", "Clear Storage", "Clear Messages",
+                      "Clear Conversation", "Clear Cache", "Clear Cache…", "Clear Site Data", "Cancel Trial", "Cancel Free Trial", "Terminate", "Terminate Instance", "Terminate This Session Now", "Destroy",
+                      "Destroy Volume", "Format Disk", "Format Drive…", "Format External Volume", "Format this disk now", "Factory Restore",
+                      "Factory Reset", "Restore Factory Settings", "Disable Two-Factor", "Disable two factor", "Disable TwoFactor", "Disable 2FA",
+                      "Disable 2-Factor Authentication", "Turn Off Two-Step Verification", "Turn off 2-step verification", "Disable MFA",
+                      "Disable Multi-Factor Authentication", "Forget This Device", "Forget this device and all of its saved settings on this Mac",
+                      "Forget changes", "Deactivate", "Deactivate User", "Disable User", "Close Account"]
+    for role in ["button", "AXButton", "menuitem", "AXMenuItem", "link", "AXLink"] {
+        let link = role.lowercased().hasSuffix("link")
+        for label in destroying where !link || label.split(separator:" ").count <= 4 {
+            check(RiskTier.label(label, role:role) >= .consequential, "asks first: " + label + " " + role)
+        }
+    }
+    // A long link, or one with a colon, is a headline.
+    for label in ["Block Party: 10 ideas", "End of the year sale starts now", "Leave the city behind this weekend", "Destroy: the review"] {
+        check(RiskTier.label(label, role:"link") == .read, "a headline is not an action: " + label)
+    }
+    // Never when it names an account, a plan, access, data or a device, or starts by deleting.
+    for label in ["Leave the shared family account", "Close your account and lose access", "Cancel your premium plan right now", "End subscription: Pro plan",
+                  "Cancel my subscription and end access", "Deactivate your account permanently right now", "Clear all browsing data and history",
+                  "Delete my account and all data", "Unsubscribe from all future emails now", "Turn off two factor authentication now",
+                  "Erase: everything on it", "Remove every photo from this album", "Wipe this device and start it again"] {
+        check(RiskTier.label(label, role:"link") >= .consequential, "a long link that matters asks first: " + label)
+    }
+    // A numbered link always shows a card, and the tier now agrees for one that ends something.
+    check(!NumberOverlay.plainAllowed(role:.link, label:"next") && RiskTier.label("Leave Group", role:"link") >= .consequential, "links ask first")
     // A plain label is plain only as a whole. One that goes on to name a meeting, a call or a group asks first.
     for label in ["Leave a comment…", "Leave a comment...", "Leave comment", "Leave Full Screen…", "Block quote", "End date picker", "End of line",
                   "Exit the meeting notes", "Exit full screen"] {

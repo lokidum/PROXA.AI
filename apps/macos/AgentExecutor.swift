@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import CryptoKit
 
 /// Only local callers construct a request. Screen text is never parsed as a command.
 @MainActor final class AgentExecutor {
@@ -54,10 +55,21 @@ import Carbon
         let field:String?
         let pinned:AXUIElement?
         /// True for a step that matters on its own (core/ReRead.swift `ownConsequential`): it is never acted on after
-        /// a late approval, only shown again on one fresh card.
+        /// a late approval, only shown again on one fresh card. False for an approval given in time after the card
+        /// was read aloud: the screen is read once more and everything must be the same.
         let renew:Bool
+        /// A digest of the window's text fields when the first card was shown, for a step that
+        /// matters (apps/macos/FieldValues.swift). Nil for any other step, or when they could not be read.
+        let values:SHA256.Digest?
     }
     private var approval:Approval?
+    /// The look taken when a card had been read aloud, while it is still up. It can only close the card.
+    private final class CardReading {
+        /// When a look behind the card found the same screen.
+        var takenAt:ContinuousClock.Instant?
+        var problem:String?
+        var task:Task<Void,Never>?
+    }
     private let review = AgentReview()
     /// True while a review card is in front, so dwell can rest. This only reads the card's presence.
     var reviewing:Bool { review.showing }
@@ -133,7 +145,8 @@ import Carbon
     /// Resolve child slots in the pinned window, never by searching for a similar name.
     /// `wide` widens only the roles a control may have (AgentWide.pressRoles).
     private func target(_ item:ScreenSnapshot.Element,origin:AppIdentity,onset:GuideOnset,
-                        binding:ScreenBinding,wide:Bool = false,numbered:Bool = false,planning:Bool = false) -> AXUIElement? {
+                        binding:ScreenBinding,wide:Bool = false,numbered:Bool = false,planning:Bool = false,
+                        behindCard:Bool = false) -> AXUIElement? {
         if numbered, item.source == .web { return webTarget(item,origin:origin,onset:onset,binding:binding) }
         guard item.source == .ax, item.enabled, onset.focus.area == nil else { return nil }
         let tree = BrowserManual.LiveTree(pid:origin.pid,deadline:.now.advanced(by:.milliseconds(40)),timeout:0.004)
@@ -146,9 +159,10 @@ import Carbon
                 node = next
             }
             let p = CGPoint(x:item.frame.midX,y:item.frame.midY)
+            let windows = behindCard ? PointerOcclusion.behindOwnCard() : planning ? PointerOcclusion.planning() : PointerOcclusion.current()
             guard try tree.frame(node) == item.frame, try tree.flag(node,"AXEnabled"),
                   binding.window.bounds.contains(p),
-                  (planning ? PointerOcclusion.planning() : PointerOcclusion.current()).target(p,pid:origin.pid)?.id == binding.window.id,
+                  windows.target(p,pid:origin.pid)?.id == binding.window.id,
                   let hit = ControlLookup.hit(p,app:AXUIElementCreateApplication(origin.pid),window:onset.focus.window)
             else { return nil }
             if item.role == .field {
@@ -165,7 +179,7 @@ import Carbon
             }
             guard hit == node, ControlLookup.nativeContainer(node,window:onset.focus.window),
                   let match = wide ? AgentWideMac.describe(node,numbered:numbered) : ControlLookup.describe(node), match.frame == item.frame,
-                  match.labels.contains(item.label), match.labels.allSatisfy({ RiskTier.label($0) <= item.labelRisk })
+                  match.labels.contains(item.label), match.labels.allSatisfy({ RiskTier.label($0,role:item.role.rawValue) <= item.labelRisk })
             else { return nil }
             return node
         } catch { return nil }
@@ -276,6 +290,10 @@ import Carbon
                                   fixedZoom:fixedZoom,viewOnlyStep:viewOnlyStep,named:named,noCard:noCard)
             rereading = false
         }
+        // With VoiceOver off nobody hears the announcement of why nothing was done, so it is said aloud.
+        if result == .timedOut { CardVoice.shared.line(ReviewCardKeys.timedOut) }
+        if result == .declined { CardVoice.shared.line(ReviewCardKeys.closedAloud) }
+        if result == .refused, let why = ReRead.told(refusal) { CardVoice.shared.line(why) }
         if case .refused = result, wide, !english, named == nil { return .unverified(AgentWide.englishOnly) }
         var verified = false
         if case .verified = result { verified = true }
@@ -291,7 +309,7 @@ import Carbon
                      beforeRecheck:(@MainActor () async -> Void)?,source:AgentStepSource,
                      wide:Bool,act:Bool,fixedZoom:Bool = false,viewOnlyStep:Bool = false,
                      named:(number:Int,web:Bool,review:Bool)? = nil,noCard:Bool = false,
-                     approved:Approval? = nil,renewed:Bool = false,stopToken:UUID? = nil) async -> Result {
+                     approved:Approval? = nil,renewed:Bool = false,stopToken:UUID? = nil,before:Approval? = nil) async -> Result {
         if running == nil { arrived = nil }
         guard running == nil, screen.window == binding.window, screen.generation == step.generation,
               origin.bundle == screen.bundle, origin.pid == screen.pid, !DirectControl.isProtected(origin.bundle)
@@ -556,6 +574,8 @@ import Carbon
         // A web press from a pack is always reviewed, whatever the tiers above said.
         if webRecipe { risk = max(risk,.consequential) }
         var reviewed = false
+        // What the window's text fields held when the first card was shown.
+        var values:SHA256.Digest?
         if fixedZoom, wideReview, risk == .consequential {
             // A zoom the person just asked for by its fixed phrase changes only how the view looks and is
             // undone by the opposite zoom, so it takes no card. Every menu, shortcut, sheet, protected app,
@@ -582,11 +602,13 @@ import Carbon
             }
             if let approved {
                 // The fresh reading of an approval that came late. No second card: the person already answered this
-                // one, and what it says now must be word for word what they approved, the field's contents included.
+                // one, and what it says now must be word for word what they approved. For typing, so must the field typed into. For any
+                // other step that matters, the window's fields are compared by digest just before it runs.
                 guard approved.step.op == step.op,
                       ReRead.samePayload(before:approved.detail,after:prompt,fieldBefore:approved.field,fieldAfter:field?.stamp)
                 else { refusal = ReRead.changedLine; return gate.accepts(token) ? .refused : .cancelled }
                 reviewed = true
+                values = approved.values
             } else {
                 // Never show a card while a context menu is open: close it first, and reopen it after approval.
                 if pointerProof?.op == .choose {
@@ -599,8 +621,68 @@ import Carbon
                 }
                 // The card waits 30 seconds from when it shows (core/ReviewCardKeys.swift), not from the snapshot, and
                 // never past the task's own end. A renewed card says first that the screen was read again.
+                let readKind = ReRead.kind(step.op,target:item?.source,pointer:pointerProof != nil || held != nil,webRecipe:webRecipe)
+                // Read aloud, the card outlasts its own screen reading. When it has been read, Proxa looks again and
+                // closes it if the screen changed. It may be answered until it closes, and a late answer is then read
+                // again as strictly. A step that cannot be read again says only what it is and its keys, in the
+                // seconds its first reading has left, or shows no card when that is too short.
+                let aloud = CardVoice.speaks
+                let since = ContinuousClock.now
+                let row:Bool? = step.target == nil ? false : aloud ? pinned.flatMap { Self.inCollection($0,since:since) } : nil
+                let refreshes = aloud && ReRead.refreshable(readKind,before:screen,target:step.target,inCollection:row)
+                let fresh = CardReading()
+                var labels = [item?.label, step.text].compactMap { $0 } + step.path
+                // Typing into a form: its buttons say whether it sends, pays or deletes.
+                if field != nil { labels += screen.elements.filter { [.button,.menuButton].contains($0.role) }.map(\.label) }
+                let own = ReRead.ownConsequential(step.op,ownTier:ownTier,flagged:widePress?.consequential == true || field != nil,
+                                                  labels:labels)
+                // The first card's reading of the fields stands for a renewed card too.
+                values = before?.values
+                if own, values == nil {
+                    values = await FieldValues.read(pid:origin.pid,window:onset.focus.window,budget:.milliseconds(250))
+                    guard current() else { return gate.accepts(token) ? .refused : .cancelled }
+                }
+                let seen = Approval(token:token,step:step,screen:screen,detail:prompt,field:field?.stamp,pinned:pinned,renew:false,values:values)
+                let readOut:() -> Void = { [weak self] in
+                    guard refreshes else { return }
+                    fresh.task = Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        let look = await self.look(seen,origin:origin,binding:binding,onset:onset,wide:wide,viewOnlyStep:viewOnlyStep,numbered:named != nil,behindCard:true)
+                        // No reading at all is not a change. The answer is still checked against a new reading.
+                        guard gate.accepts(token), let reading = look.reading else { return }
+                        if case .same = look.verdict { fresh.takenAt = reading.takenAt; return }
+                        fresh.problem = look.verdict == .uncheckable ? ReRead.uncheckableLine : ReRead.changedLine
+                        self.review.dismiss()
+                    }
+                }
+                let same = before.map { ReRead.samePayload(before:$0.detail,after:prompt,fieldBefore:$0.field,fieldAfter:field?.stamp) } ?? false
+                // The seconds the card really has, when nothing can be read again after them. A renewed card for a step
+                // that matters is the last one: read aloud, it can be answered while the look after it is fresh.
+                let last = renewed && own
+                let lease = readKind == .reread && (aloud ? refreshes : !last) ? nil : ReRead.answerTime(now:.now,takenAt:screen.takenAt)
+                var brief:String?
+                if let lease {
+                    if aloud {
+                        // Said from the card's own text, never from the screen reading, which has no name for a row.
+                        let said = CardSpeech.brief(card:detail ?? prompt,bare:step.op == .press && widePress == nil,risky:own)
+                        if let said, !said.named, own { refusal = ReRead.noNameLine; return .refused }
+                        brief = said?.words
+                    }
+                    guard lease >= CardSpeech.quickRoom,
+                          !aloud || brief.map({ CardSpeech.quickFits($0,seconds:lease,scan:review.switchSpeed) }) == true else {
+                        refusal = ReRead.noTimeLine
+                        return .refused
+                    }
+                }
                 let answer = await review.ask(step.op,detail:prompt,notBefore:deadline,replay:replay,wide:wideReview,
-                                              until:sourceUntil,lead:renewed ? ReRead.renewLead : nil)
+                                              until:sourceUntil,lead:renewed ? ReRead.renewLead : nil,same:same,lease:lease,brief:brief,
+                                              answerTime:last ? ReRead.answerSeconds : nil,readOut:readOut)
+                if answer == .approved || answer == .closed { await fresh.task?.value }
+                if let problem = fresh.problem, answer == .approved || answer == .closed {
+                    guard gate.accepts(token) else { return .cancelled }
+                    refusal = problem
+                    return .refused
+                }
                 if answer == .timedOut { return gate.accepts(token) ? .timedOut : .cancelled }
                 if answer == .declined { return gate.accepts(token) ? .declined : .cancelled }
                 // The card closed because the app's window changed under it: say so, never "Stopped".
@@ -609,8 +691,15 @@ import Carbon
                 guard reviewed else { return .cancelled }
                 // Approved after the screen reading got too old to act on. Never act on it: read again, once, through
                 // the same reader and gates as a new step, if this kind of step can be found again safely.
-                switch ReRead.late(now:.now,takenAt:screen.takenAt,until:sourceUntil) {
-                case .none: break
+                switch ReRead.next(now:.now,takenAt:screen.takenAt,rereads:refreshes,looked:fresh.takenAt,own:own,until:sourceUntil) {
+                case .act: break
+                case .readAgain:
+                    // Answered in time after the card was read aloud. The first reading is too old to act on, so the
+                    // screen is read once more: the same target, window and card words, or nothing is done.
+                    guard gate.accepts(token) else { return .cancelled }
+                    guard !watch.dirty else { refusal = ReRead.changedLine; return .refused }
+                    approval = seen
+                    return .refused
                 case .outOfTime:
                     guard gate.accepts(token) else { return .cancelled }
                     refusal = ReRead.outOfTimeLine
@@ -621,22 +710,23 @@ import Carbon
                     guard !watch.dirty else { refusal = ReRead.changedLine; return .refused }
                     // At most one renewed card.
                     guard !renewed else { refusal = ReRead.againLine; return .refused }
-                    guard ReRead.kind(step.op,target:item?.source,pointer:pointerProof != nil || held != nil,
-                                      webRecipe:webRecipe) == .reread else {
+                    guard readKind == .reread else {
                         refusal = ReRead.tooLateLine
                         return .refused
                     }
-                    var labels = [item?.label, step.text].compactMap { $0 } + step.path
-                    // Typing into a form: its buttons say whether it sends, pays or deletes.
-                    if field != nil { labels += screen.elements.filter { [.button,.menuButton].contains($0.role) }.map(\.label) }
-                    let own = ReRead.ownConsequential(step.op,ownTier:ownTier,flagged:widePress?.consequential == true || field != nil,
-                                                      labels:labels)
-                    approval = Approval(token:token,step:step,screen:screen,detail:prompt,field:field?.stamp,pinned:pinned,renew:own)
+                    approval = Approval(token:token,step:step,screen:screen,detail:prompt,field:field?.stamp,pinned:pinned,renew:own,values:values)
                     return .refused
                 }
             }
         }
         await beforeRecheck?()
+        // A press such as Send acts on what the fields hold, which the card does not show.
+        if values != nil {
+            guard current() else { return gate.accepts(token) ? .refused : .cancelled }
+            let now = await FieldValues.read(pid:origin.pid,window:onset.focus.window,budget:.milliseconds(500))
+            guard current() else { return gate.accepts(token) ? .refused : .cancelled }
+            guard FieldValues.same(values,now) else { refusal = ReRead.changedLine; return .refused }
+        }
         guard current(), !watch.dirty, let fresh = await SnapshotReader.forAction(step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep,
                                                                                     webDialog:webDialog),
               current(), !watch.dirty, binding.isCurrent(for:origin.pid), onset.current(origin),
@@ -1021,9 +1111,46 @@ import Carbon
                         named:(number:Int,web:Bool,review:Bool)?,noCard:Bool) async -> Result {
         let open:@MainActor () -> Bool = { [gate] in gate.accepts(approved.token) && authorised() && !Task.isCancelled }
         guard open(), running == nil else { return .cancelled }
+        let (verdict,reading) = await look(approved,origin:origin,binding:binding,onset:onset,wide:wide,viewOnlyStep:viewOnlyStep,numbered:named != nil)
+        guard open() else { return .cancelled }
+        guard case .same(let index) = verdict, let reading,
+              let step = ReRead.retarget(approved.step,to:reading,target:index), open() else {
+            if !open() { return .cancelled }
+            refusal = verdict == .uncheckable ? ReRead.uncheckableLine : ReRead.changedLine
+            return .refused
+        }
+        if approved.renew {
+            // A step that matters on its own is never acted on from a late answer: one fresh card, from the fresh
+            // reading, answered under the same rules. No await between the check above and the new run's token.
+            let result = await run(step,screen:reading,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
+                                   beforeRecheck:beforeRecheck,source:source,wide:wide,act:act,fixedZoom:fixedZoom,
+                                   viewOnlyStep:viewOnlyStep,named:named,noCard:noCard,renewed:true,stopToken:approved.token,before:approved)
+            // The fresh card was answered in time after it was read aloud: one last reading, and never another card.
+            if let next = approval {
+                approval = nil
+                guard !next.renew else { refusal = ReRead.againLine; return .refused }
+                return await reread(next,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
+                                    beforeRecheck:beforeRecheck,source:source,wide:wide,act:act,fixedZoom:fixedZoom,
+                                    viewOnlyStep:viewOnlyStep,named:named,noCard:noCard)
+            }
+            if case .refused = result, refusal == nil { refusal = ReRead.changedLine }
+            return result
+        }
+        let result = await run(step,screen:reading,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
+                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:act,fixedZoom:fixedZoom,
+                               viewOnlyStep:viewOnlyStep,named:named,noCard:noCard,approved:approved)
+        // Any check of the fresh run that failed without its own words means the screen is not what was approved.
+        if case .refused = result, refusal == nil { refusal = ReRead.changedLine }
+        return result
+    }
+
+    /// One reading of the window as it is now, compared with the one a card was about.
+    /// `behindCard` is set only while Proxa's own card is still up, which may cover the control: Proxa's floating
+    /// windows are then left out of what covers it. The look after an answer never sets it.
+    private func look(_ approved:Approval,origin:AppIdentity,binding:ScreenBinding,onset:GuideOnset,wide:Bool,
+                      viewOnlyStep:Bool,numbered:Bool,behindCard:Bool = false) async -> (verdict:ReRead.Verdict,reading:ScreenSnapshot?) {
         let start = ContinuousClock.now
         let reading = await SnapshotReader.forAction(approved.step.op,origin:origin,binding:binding,onset:onset,viewOnly:viewOnlyStep)
-        guard open() else { return .cancelled }
         let active = MacWorkspace().active
         let front = active.map { ReRead.Front(bundle:$0.bundle,pid:$0.pid) }
         let mode:ReRead.Mode = approved.renew ? .renew : .act
@@ -1036,36 +1163,14 @@ import Carbon
         // Where the reader gives an element, it must be the very same one the card was about.
         if let reading, let old = approved.pinned, case .same(let index?) = ReRead.decide(before:approved.screen,target:approved.step.target,
             fresh:ReRead.Fresh(snapshot:reading,front:front,privateWindow:false,secureInput:false,identity:nil,inBudget:true),mode:.renew) {
-            let now = target(reading.elements[index],origin:origin,onset:onset,binding:binding,wide:wide,numbered:named != nil)
+            let now = target(reading.elements[index],origin:origin,onset:onset,binding:binding,wide:wide,numbered:numbered,behindCard:behindCard)
             identity = now.map { CFEqual($0,old) } ?? false
         }
         let inBudget = ContinuousClock.now - start <= .seconds(AXBudget.rereadSeconds)
         // A private window gives no reading at all: the reader refuses it, as for a new step.
         let fresh = ReRead.Fresh(snapshot:reading,front:front,privateWindow:false,secureInput:IsSecureEventInputEnabled(),
                                  identity:identity,inBudget:inBudget,inCollection:inCollection,watchDirty:false)
-        let verdict = ReRead.decide(before:approved.screen,target:approved.step.target,fresh:fresh,mode:mode)
-        guard case .same(let index) = verdict, let reading,
-              let step = ReRead.retarget(approved.step,to:reading,target:index), open() else {
-            if !open() { return .cancelled }
-            refusal = verdict == .uncheckable ? ReRead.uncheckableLine : ReRead.changedLine
-            return .refused
-        }
-        if approved.renew {
-            // A step that matters on its own is never acted on from a late answer: one fresh card, from the fresh
-            // reading, answered under the same rules. No await between the check above and the new run's token.
-            let result = await run(step,screen:reading,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
-                                   beforeRecheck:beforeRecheck,source:source,wide:wide,act:act,fixedZoom:fixedZoom,
-                                   viewOnlyStep:viewOnlyStep,named:named,noCard:noCard,renewed:true,stopToken:approved.token)
-            if approval != nil { approval = nil; refusal = ReRead.againLine; return .refused }
-            if case .refused = result, refusal == nil { refusal = ReRead.changedLine }
-            return result
-        }
-        let result = await run(step,screen:reading,origin:origin,binding:binding,onset:onset,app:app,authorised:authorised,
-                               beforeRecheck:beforeRecheck,source:source,wide:wide,act:act,fixedZoom:fixedZoom,
-                               viewOnlyStep:viewOnlyStep,named:named,noCard:noCard,approved:approved)
-        // Any check of the fresh run that failed without its own words means the screen is not what was approved.
-        if case .refused = result, refusal == nil { refusal = ReRead.changedLine }
-        return result
+        return (ReRead.decide(before:approved.screen,target:approved.step.target,fresh:fresh,mode:mode),reading)
     }
 
     /// True when `node` sits in a table, outline, list, grid or collection, read up its parents with the

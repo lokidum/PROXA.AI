@@ -24,7 +24,7 @@ struct CardSwitch: Equatable, Sendable {
     private(set) var index = 0
     /// When the highlighted stop appeared, on the clock key events are stamped with (system uptime).
     private(set) var highlightedSince: TimeInterval
-    let deadline: TimeInterval
+    private(set) var deadline: TimeInterval
     let speed: TimeInterval
     private(set) var answered = false
 
@@ -37,6 +37,9 @@ struct CardSwitch: Equatable, Sendable {
         self.deadline = deadline
         self.speed = speed
     }
+
+    /// The card's description ended, so its time to answer runs from then. Only ever brings the end nearer.
+    mutating func close(at time: TimeInterval) { deadline = min(deadline, time) }
 
     /// Moves the highlight on. False, and nothing moves, once the card is answered or past its deadline.
     @discardableResult

@@ -185,7 +185,7 @@ private func checkReviewCardKeys() {
     check(K.typingLine == "Your typing was paused. A review card has the keyboard.", "the typing line")
     check(K.waitLine == "Not yet. Wait a moment, then press Return once.", "the wait line")
     for line in [K.timedOut, K.cancelledLine, K.typingLine, K.waitLine, K.tooSoonLine, K.keysLine, ReRead.changedLine, ReRead.tooLateLine,
-                 ReRead.outOfTimeLine, ReRead.renewLead, ReRead.againLine, ReRead.uncheckableLine] {
+                 ReRead.outOfTimeLine, ReRead.renewLead, ReRead.againLine, ReRead.uncheckableLine, ReRead.noTimeLine] {
         check(!line.contains("Stopped"), "a card never says Stopped: " + line)
         noLongDashes(line, line)
     }
@@ -206,7 +206,7 @@ private func checkReviewCardSources() {
     check(!review.contains("NSApp.activate"), "pin: a card never activates Proxa, so the step's app stays in front")
     check(review.contains("ReviewCardKeys.announcement(title:title,detail:detail)") && review.contains("ReviewCardKeys.scanAnnouncement"),
           "pin: every card is announced with its title and what will happen")
-    check(review.contains("ReviewCardKeys(opened:opened,cap:cap)") && review.contains("ContinuousClock.now.advanced(by:.seconds(wait))"),
+    check(review.contains("ReviewCardKeys(opened:opened,cap:cap,lease:lease,answerTime:answerTime)") && review.contains("ContinuousClock.now.advanced(by:.seconds(wait))"),
           "pin: the card's time counts from when it shows, capped by the task's end")
     check(review.contains("self?.finish(.timedOut)") && !review.contains("Self.say(ReviewCardKeys.timedOut"),
           "pin: the card itself never says the timeout, so it is said once, by the caller")
@@ -224,12 +224,14 @@ private func checkReviewCardSources() {
           "pin: a timed-out card is told as a timeout, never Stopped")
     check(executor.contains("case .declined: return ReviewCardKeys.cancelledLine") && executor.contains("if answer == .declined { return gate.accepts(token) ? .declined : .cancelled }"),
           "pin: a cancelled card says Cancelled. Nothing was done., never Stopped")
-    check(executor.contains("switch ReRead.late(now:.now,takenAt:screen.takenAt,until:sourceUntil)")
+    check(((try? String(contentsOfFile:"apps/macos/AgentReview.swift",encoding:.utf8)) ?? "").contains("limit:Duration = .milliseconds(250)"), "pin: the wait for a closed card to go is a quarter of a second at most")
+    check(executor.contains("switch ReRead.next(now:.now,takenAt:screen.takenAt,rereads:refreshes,looked:fresh.takenAt,own:own,until:sourceUntil)")
           && executor.contains("guard !watch.dirty else { refusal = ReRead.changedLine; return .refused }")
           && executor.contains("guard !renewed else { refusal = ReRead.againLine; return .refused }")
-          && executor.contains("approval = Approval(token:token,step:step,screen:screen,detail:prompt,field:field?.stamp,pinned:pinned,renew:own)"),
+          && executor.contains("approval = Approval(token:token,step:step,screen:screen,detail:prompt,field:field?.stamp,pinned:pinned,renew:own,values:values)")
+          && executor.contains("approval = seen\n                    return .refused"),
           "pin: a late approval checks the watch, renews at most once, and is never simply acted on")
-    check(executor.contains("let mode:ReRead.Mode = approved.renew ? .renew : .act") && executor.contains("noCard:noCard,renewed:true,stopToken:approved.token)"),
+    check(executor.contains("let mode:ReRead.Mode = approved.renew ? .renew : .act") && executor.contains("noCard:noCard,renewed:true,stopToken:approved.token,before:approved)"),
           "pin: a step that matters on its own gets a fresh card, never a silent act")
     check(executor.contains("let ownTier = risk") && executor.contains("ReRead.ownConsequential(step.op,ownTier:ownTier"),
           "pin: the step's own tier decides renewal, not the source's card rule")
@@ -454,6 +456,8 @@ private func checkStopHasWorkMatchesInterrupt(_ state: String) {
         ("WindowPrivacyMemo.clear", nil, "a cache of verdicts, not work"),
         ("interrupt", nil, "Stop itself"),
         ("SpeechOnset", nil, "a reset value"),
+        ("PhraseClock", nil, "a reset value"),
+        ("phrase", nil, "a reset value"),
         ("DispatchTime.now", nil, "a debug time stamp"),
         ("UUID", nil, "a new ticket or timer"),
         ("reportCaptureStatus", nil, "says Stopped"),
@@ -498,6 +502,7 @@ private func checkStopHasWorkMatchesInterrupt(_ state: String) {
         ("bubble.clearRetryCue", nil, "a shown cue"),
         ("bubble.clearConfirmation", nil, "a shown badge"),
         ("closeApprovalVoice", "model.approvalListening", "listening for an approval"),
+        ("cardStop.end", "island.phase != .idle", "the microphone that hears Stop while a card is read, open only while its card is"),
         ("DriveRecovery", nil, "a reset value"),
         ("guidePreparation", "guidePreparation != nil", "a guide being prepared"),
         ("browserGuide", "browserGuide != nil", "a browser guide running"),
@@ -896,7 +901,7 @@ private func checkReRead() {
     check(executor.contains("refusal = verdict == .uncheckable ? ReRead.uncheckableLine : ReRead.changedLine"),
           "pin: a masked control says Proxa cannot check it, not that the screen changed")
     check(executor.contains("if let stopToken { guard gate.accepts(stopToken) else { return .cancelled } }")
-          && executor.contains("noCard:noCard,renewed:true,stopToken:approved.token)"),
+          && executor.contains("noCard:noCard,renewed:true,stopToken:approved.token,before:approved)"),
           "pin: a renewed card checks the earlier run's token after the await and before renewing, so a Stop there wins")
     if let admit = executor.range(of: "let held = await pointerMac.admit(step,screen:screen)"),
        let check7 = executor.range(of: "if let stopToken { guard gate.accepts(stopToken)"),

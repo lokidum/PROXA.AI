@@ -42,7 +42,9 @@ struct DrivePreference:View {
     }
 
     func approvalOriginChanged(_ identity:AppIdentity?) {
-        guard approvalVoice != nil || approvalRetry != nil else { return }
+        // From when the card shows, so an app changed while the card is read aloud ends it too.
+        let reading = (island.turn?.state == .describing || cardStop.open) && island.request?.spokenApproval == true && model.continuous
+        guard approvalVoice != nil || approvalRetry != nil || reading else { return }
         guard let origin = approvalOrigin, identity == origin, appWorkspace.active == origin else {
             stop()
             return
@@ -61,15 +63,42 @@ struct DrivePreference:View {
         if reportClosure && capture != nil { report("Microphone off") }
     }
 
-    func listenForApproval(_ request:Island.Request) {
+    /// `origin` is the app in front when the card showed. A card that was not read out in full never listens.
+    func listenForApproval(_ request:Island.Request,origin shown:AppIdentity?) {
         guard request.spokenApproval, model.continuous else { return }
         closeApprovalVoice()
-        guard let origin = appWorkspace.active, !NSWorkspace.shared.isVoiceOverEnabled else {
-            model.approvalStatus = "Mic off. Choose a button."
+        guard appWorkspace.active == shown else { stop(); return }
+        guard let origin = shown, island.turn?.listens == true, !NSWorkspace.shared.isVoiceOverEnabled, !CardVoice.locked else {
+            // Stop is still heard on a card that could not be read out.
+            if CardVoice.locked { cardStop.end() } else { approvalOrigin = shown }
+            showStopEar()
             return
         }
         let scope = ApprovalScope(ticket:ticket, requestID:request.id, origin:origin, deadline:island.deadline)
         beginApproval(scope, failures:0)
+    }
+
+    /// What the card says about its microphone while only Stop is heard, or nothing is.
+    func showStopEar() {
+        guard island.request?.spokenApproval == true, let state = island.turn?.state, approvalVoice == nil else { return }
+        let ear = cardStop.recording ? "Only Stop is heard. " : cardStop.down ? "Stop key only. " : "Mic off. "
+        switch state {
+        case .describing: model.approvalStatus = ear + "Reading this card aloud."
+        case .described: model.approvalStatus = ear + "Listening in a moment…"
+        case .unspoken where CardVoice.shared.soundOff: model.approvalStatus = SoundOutput.offLine
+        case .announced, .unspoken: model.approvalStatus = ear + "Choose a button."
+        }
+        reportCaptureStatus(model.status,voice:.silent)
+    }
+
+    /// A card that was read, or was listening, when the screen locked takes no spoken answer afterwards.
+    func cardScreenLocked() {
+        CardVoice.shared.screenLocked()
+        guard island.request?.spokenApproval == true, model.continuous else { return }
+        island.turn?.locked()
+        closeApprovalVoice()
+        cardStop.end()
+        model.approvalStatus = "Mic off. Choose a button."
     }
 
     private struct ApprovalScope {
@@ -82,7 +111,7 @@ struct DrivePreference:View {
     private func currentApproval(_ scope:ApprovalScope) -> Island.Request? {
         guard ticket == scope.ticket, model.continuous, !voice.active, !model.guided, !model.practice,
               island.phase == .approval, let request = island.request, request.id == scope.requestID,
-              request.spokenApproval, island.deadline == scope.deadline else { return nil }
+              request.spokenApproval, island.deadline == scope.deadline, island.turn?.listens == true else { return nil }
         if case .launchPlan(let plan) = request.action {
             guard island.launchPlan == plan, plan.deadline == scope.deadline else { return nil }
         }
@@ -99,7 +128,7 @@ struct DrivePreference:View {
         silenceForApproval()
         let quiet = ReadAloud.ownSpeech.wait(at:ProcessInfo.processInfo.systemUptime)
         guard quiet == 0 else {
-            model.approvalStatus = "Mic off. Listening in a moment…"
+            if cardStop.open { showStopEar() } else { model.approvalStatus = "Mic off. Listening in a moment…" }
             approvalOrigin = scope.origin
             approvalRetry = Task { @MainActor [weak self] in
                 do { try await Task.sleep(for:.seconds(quiet ?? 0.2)) } catch { return }
@@ -109,6 +138,7 @@ struct DrivePreference:View {
             }
             return
         }
+        cardStop.end()
         let capture = Voice()
         configureApproval(capture,scope:scope,failures:failures)
         // The smoke check answers this capture itself. No microphone is opened, for a first capture or a retry.
@@ -121,7 +151,7 @@ struct DrivePreference:View {
     }
 
     /// Ends a page reading, the draft or a notice being read, and a lesson's voice.
-    private func silenceForApproval() {
+    func silenceForApproval() {
         guard ReadAloud.speaking || pageReader.active || tutor.speaking else { return }
         pageReader.stop()
         speech.stop()
@@ -287,7 +317,10 @@ struct DrivePreference:View {
         stop()
         precondition(island.queued == nil && fake.attempts == 0)
         checkApprovalEcho(fake)
-        print("Approval silence, retries, exact confirmation, cancellation, origin and expiry passed")
+        ReadAloud.forgetForCheck()
+        let read = checkCardVoice()
+        print("Approval silence, retries, exact confirmation, cancellation, origin and expiry passed" +
+              (read ? "" : ". SKIPPED: the order of a card read aloud, because VoiceOver is on or TextEdit is missing"))
     }
 
     /// Proxa's own voice never answers a card: the Open and Search, Clear and Forget cards, with speech marked the way a reading
@@ -303,10 +336,6 @@ struct DrivePreference:View {
         var stand = DriveCaptureStandIn()
         var removed = 0
         RoutineFlow.removeForCheck = { _ in removed += 1; return true }
-        func settle(_ done:() -> Bool) {
-            let end = Date().addingTimeInterval(4)
-            while !done(), Date() < end { RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.01)) }
-        }
         func card(_ kind:String) {
             stop()
             stand = DriveCaptureStandIn()
@@ -337,20 +366,19 @@ struct DrivePreference:View {
             stop()
             ReadAloud.markForCheck(true)
             card(kind)
-            let still = Date().addingTimeInterval(0.5)
-            settle { Date() >= still }
+            SmokeWait.pass(0.5)
             precondition(stand.approval == nil && approvalVoice == nil && waiting(),"no microphone while Proxa speaks: " + kind)
-            ReadAloud.markForCheck(false)
             let ended = ProcessInfo.processInfo.systemUptime
-            settle { stand.approval != nil }
-            precondition(stand.approval != nil && ProcessInfo.processInfo.systemUptime - ended >= OwnSpeech.tail,"the echo passes first: " + kind)
+            ReadAloud.markForCheck(false)
+            SmokeWait.until { stand.approval != nil }
+            precondition(stand.approval != nil && ProcessInfo.processInfo.systemUptime - ended >= ReadAloud.ownSpeech.tail,"the echo passes first: " + kind)
             // Speech during the capture: the words are Proxa's own, and the card listens again after the echo.
             let first = stand.approval
             ReadAloud.markForCheck(true)
             first?.execute(yes)
             precondition(waiting() && approvalVoice == nil,"a confirmation over Proxa's voice is refused: " + kind)
             ReadAloud.markForCheck(false)
-            settle { stand.approval !== first }
+            SmokeWait.until { stand.approval !== first }
             // Speech that began and ended inside the capture.
             let second = stand.approval
             precondition(second !== first && waiting(),"the card listens again: " + kind)
@@ -358,7 +386,7 @@ struct DrivePreference:View {
             ReadAloud.markForCheck(false)
             second?.execute(yes)
             precondition(waiting(),"a confirmation just after Proxa's voice is refused: " + kind)
-            settle { stand.approval !== second }
+            SmokeWait.until { stand.approval !== second }
             precondition(stand.approval !== second && waiting(),"the card listens once more: " + kind)
             stand.approval?.execute(yes)
             precondition(kind == "clear" ? !draft.hasText : kind == "forget" ? removed == 1 : island.queued != nil,
@@ -367,7 +395,7 @@ struct DrivePreference:View {
             // Cancel and Stop work while Proxa speaks.
             for stopping in [false,true] {
                 card(kind)
-                settle { stand.approval != nil }
+                SmokeWait.until { stand.approval != nil }
                 let capture = stand.approval
                 precondition(capture != nil,"the card listens: " + kind)
                 ReadAloud.markForCheck(true)

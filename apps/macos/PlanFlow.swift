@@ -3,7 +3,7 @@ import Foundation
 struct PlanReviewState {
     let plan: DraftPlan
     let revision: UUID
-    let deadline: TimeInterval
+    var deadline: TimeInterval
     let skipped: Set<Int>
     let preview: String?
 

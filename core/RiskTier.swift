@@ -31,25 +31,38 @@ enum RiskTier:Int, Comparable, Sendable {
 
     /// The same as `label`, with the element role when the caller has it. A tab, row or text named Archive is a
     /// place, so only the archive rule looks at the role; every other word is judged as before.
-    /// Roles that act when pressed: a button or a menu item.
-    private static let actionRoles:Set<String> = ["button","axbutton","menubutton","axmenubutton","item","menuitem","axmenuitem","popup"]
+    /// Roles that act when pressed: a button, a menu item or a link. A numbered link always shows a card anyway
+    /// (core/NumberOverlay.swift), and the tier now says the same.
+    private static let actionRoles:Set<String> = ["button","axbutton","menubutton","axmenubutton","item","menuitem","axmenuitem","popup",
+                                                  "link","axlink"]
     /// A button or menu item that ends or leaves something, or cuts someone off, asks first. Its first word is
     /// one of these, followed by at most three more words: "Leave", "End for All", "Block this Caller", "Decline",
     /// "Reject Call", "Disconnect Call", "Ban", "Kick". "Stop Sharing", "Stop Recording", "Exit Meeting", "Hang Up",
     /// "Report and Block" and "Remove from" a call or group start the same way. Whole words only, so "EndNote",
     /// "Endpoint", "Kickoff" and "Weekend Call" stay plain, and so do the plain uses below.
-    private static let endFirstWords:Set<String> = ["leave","end","block","ban","kick","decline","reject","disconnect","deactivate","forget"]
+    private static let endFirstWords:Set<String> = ["leave","end","block","ban","kick","decline","reject","disconnect","deactivate","forget",
+                                                    "wipe","terminate","destroy"]
     private static let endOpenings:[[String]] = [["stop","sharing"],["stop","recording"],["stop","share"],["exit","meeting"],
-                                                 ["exit","call"],["exit","group"],["drop","call"],["hang","up"],["report","and","block"],["remove","from"]]
+                                                 ["exit","call"],["exit","group"],["drop","call"],["hang","up"],["report","and","block"],["remove","from"],
+                                                 ["factory","restore"],["factory","reset"],["restore","factory"]]
     /// Openings that end or leave something however long the label is: "End the call for everyone in this meeting".
     private static let endLongOpenings:[[String]] = [["leave","the","meeting"],["end","the","meeting"],["end","the","call"],["leave","the","call"],
                                                      ["leave","this","meeting"],["end","this","meeting"],["end","this","call"],["leave","this","call"],
                                                      ["exit","the","meeting"],["exit","the","call"],["exit","the","group"]]
+    private static let diskWords:Set<String> = ["disk","disks","drive","drives","volume","volumes"]
+    /// The last word of a label that names a part of the app, not the thing itself: "Close Account Menu", "Clear
+    /// Chat Search", "Disable User Tips".
+    private static let partWords:Set<String> = ["menu","search","field","box","bar","tab","window","panel","picker","sidebar","tip","tips","tooltip","tooltips",
+                                               "filter","filters"]
+    /// What a drawing or editing app switches off. Nothing is lost.
+    private static let toolWords:Set<String> = ["layer","layers","tool","tools","guide","guides","grid","mask","masks","effect","effects"]
     /// Leaving, ending or blocking one of these asks first however long the label is: "Leave the shared family account".
     private static let endPeople:Set<String> = ["account","accounts","organisation","organisations","organization","organizations",
                                                 "subscription","subscriptions","everyone","person","people","user","users"]
-    private static let clearOpenings:[[String]] = [["clear","history"],["clear","all"],["clear","browsing"],["clear","chat"],["clear","chats"],
-                                                   ["clear","everything"]]
+    private static let clearOpenings:[[String]] = [["clear","history"],["clear","all"],["clear","browsing"],["clear","everything"]]
+    /// Clearing one of these asks first, unless the label goes on to name a part of the app.
+    private static let clearObjects:Set<String> = ["chat","chats","conversation","conversations","message","messages","data","storage",
+                                                   "cache","caches"]
     private static let accountWords:Set<String> = ["account","accounts","subscription","subscriptions","membership"]
     private static let wipeObjects:Set<String> = ["device","devices","disk","drive","data","mac","iphone","ipad","phone","computer","storage",
                                                   "all","everything"]
@@ -67,7 +80,9 @@ enum RiskTier:Int, Comparable, Sendable {
         "leave request","leave requests","leave request form","leave balance","leave balances","leave policy","leave management","leave type","leave types",
         "leave blank","leave as is","leave a comment","leave comment","leave comments","leave feedback","leave a review","leave review",
         "leave a reply","leave reply","leave a note","leave full screen","leave fullscreen","leave full screen mode",
-        "leave fullscreen mode","ban list","kick drum"]
+        "leave fullscreen mode","ban list","kick drum","end credits","wipe transition","wipe transitions","forget it"]
+    /// Whole labels that stop something Proxa's person started and lose nothing already saved.
+    private static let plainWhole:Set<String> = ["cancel upload","cancel uploads"]
     /// The first of these openings that the label starts with.
     private static func opening(of words:[String], in list:[[String]]) -> [String]? {
         for item in list where words.starts(with:item) { return item }
@@ -76,8 +91,17 @@ enum RiskTier:Int, Comparable, Sendable {
     static func endsSomething(_ words:[String]) -> Bool {
         guard let first = words.first else { return false }
         if plainLabels.contains(words.joined(separator:" ")) { return false }
-        if ["leave","end","block","deactivate","disable","terminate"].contains(first), !endPeople.isDisjoint(with:words) { return true }
-        if ["close","cancel","delete"].contains(first), !accountWords.isDisjoint(with:words) { return true }
+        let last = words[words.count - 1]
+        let namesPart = words.count >= 3 && partWords.contains(last)
+        if words.starts(with:["forget","this","device"]) { return true }
+        if first == "format", !diskWords.isDisjoint(with:words) { return true }
+        if first == "disable", !endPeople.isDisjoint(with:words) { return !namesPart }
+        if first == "deactivate", toolWords.contains(last) { return false }
+        if ["leave","end","block","deactivate","terminate"].contains(first), !endPeople.isDisjoint(with:words) { return true }
+        if ["close","cancel","delete"].contains(first), !accountWords.isDisjoint(with:words) { return !namesPart }
+        if first == "cancel", !["plan","plans","trial","trials"].allSatisfy({ !words.contains($0) }) { return !namesPart }
+        if first == "clear", words.count >= 2, clearObjects.contains(words[1]) { return !namesPart }
+        if first == "clear", words.count <= 4, clearObjects.contains(last) { return true }
         if first == "wipe", !wipeObjects.isDisjoint(with:words) { return true }
         if opening(of:words, in:clearOpenings) != nil { return true }
         if opening(of:words, in:endLongOpenings) != nil {
@@ -88,11 +112,31 @@ enum RiskTier:Int, Comparable, Sendable {
         return endFirstWords.contains(first) && words.count <= 4
     }
 
+    /// Turning off the second step of signing in, in any spelling: "Disable Two-Factor", "Turn off 2FA",
+    /// "Disable 2-Step Verification", "Remove multi-factor authentication".
+    private static func weakensSignIn(_ raw:String) -> Bool {
+        let joined = String(foldedText(raw).filter { $0.isLetter || $0.isNumber })
+        guard ["disable","turnoff","switchoff","deactivate","remove","stopusing"].contains(where:joined.hasPrefix) else { return false }
+        return ["twofactor","2factor","2fa","twofa","twostep","2step","mfa","multifactor"].contains(where:joined.contains)
+    }
+
+    /// Words that keep a long link, or one with a colon, from being taken for a headline.
+    private static let neverHeadline:Set<String> = accountWords.union(endPeople).union([
+        "memberships","plan","plans","trial","trials","access","data","device","devices","history"])
+    private static let neverHeadlineFirst:Set<String> = ["delete","erase","remove","wipe"]
+
     static func label(_ raw:String, role:String?) -> Self {
         var tier = label(raw)
-        if tier < .consequential, let role, actionRoles.contains(role.lowercased()),
-           endsSomething(foldedText(raw).split(whereSeparator:{ !$0.isLetter }).map(String.init)) {
-            tier = .consequential
+        let folded = foldedText(raw)
+        let spoken = folded.split(whereSeparator:{ !$0.isLetter }).map(String.init)
+        if let role, actionRoles.contains(role.lowercased()) {
+            if tier == .consequential, plainWhole.contains(spoken.joined(separator:" ")) { return .read }
+            // A long link, or one with a colon, is a headline: "Block Party: 10 ideas for the weekend".
+            let link = ["link","axlink"].contains(role.lowercased())
+            let plainWords = neverHeadline.isDisjoint(with:spoken) && !neverHeadlineFirst.contains(spoken.first ?? "")
+            let headline = link && plainWords && (spoken.count > 4 || folded.contains(":"))
+            let ends = !headline && endsSomething(spoken)
+            if tier < .consequential, ends || weakensSignIn(raw) { tier = .consequential }
         }
         guard tier == .consequential, let role, placeRoles.contains(role.lowercased()) else { return tier }
         let words = foldedText(raw).split(whereSeparator:{ !$0.isLetter }).map(String.init)

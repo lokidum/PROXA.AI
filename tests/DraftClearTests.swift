@@ -164,18 +164,39 @@ private func checkDraftClearConfirmation() {
     own.set(true, at: 10)
     check(own.wait(at: 11) == nil && own.overlaps(captureFrom: 9) && own.overlaps(captureFrom: 11), "speaking: it may not")
     own.set(false, at: 12)
-    check(own.wait(at: 12) == OwnSpeech.tail && own.wait(at: 12 + OwnSpeech.tail) == 0, "it waits for the echo")
-    check(own.overlaps(captureFrom: 11) && own.overlaps(captureFrom: 12.5) && !own.overlaps(captureFrom: 12 + OwnSpeech.tail), "speech and its echo overlap")
+    check(own.wait(at: 12) == OwnSpeech.nearTail && own.wait(at: 12 + OwnSpeech.nearTail) == 0, "it waits for the echo")
+    check(own.overlaps(captureFrom: 11) && own.overlaps(captureFrom: 12.5) && !own.overlaps(captureFrom: 12 + OwnSpeech.nearTail), "speech and its echo overlap")
     own.set(false, at: 20)
     check(own.endedAt == 12, "an end with no start changes nothing")
-    check(OwnSpeech.tail == WakeGate.Settings().echoTail, "the wake gate's own tail")
+    check(OwnSpeech.nearTail == WakeGate.Settings().echoTail, "the wake gate's own tail")
     // Every voice Proxa has goes through ReadAloud, which marks it. A second synthesiser would speak unmarked.
-    let folder = "apps/macos"
-    let files = (FileManager.default.enumerator(atPath: folder)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".swift") }
-    let speakers = files.filter { ((try? String(contentsOfFile: folder + "/" + $0, encoding: .utf8)) ?? "").contains("AVSpeechSynthesizer()") }
-    check(files.count > 50 && speakers == ["ReadAloud.swift"], "pin: only ReadAloud speaks")
+    // The say tool, started as a process, would too.
+    var scanned = 0
+    var speakers: [String] = []
+    for folder in ["apps", "core"] {
+        let files = (FileManager.default.enumerator(atPath: folder)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".swift") }
+        for file in files {
+            scanned += 1
+            let text = (try? String(contentsOfFile: folder + "/" + file, encoding: .utf8)) ?? ""
+            if speaksForItself(text) { speakers.append(folder + "/" + file) }
+        }
+    }
+    check(scanned > 200 && speakers == ["apps/macos/ReadAloud.swift"], "pin: only ReadAloud speaks: " + speakers.joined(separator: ", "))
+    for line in ["let voice = AVSpeechSynthesizer()", "let voice: AVSpeechSynthesizer = .init()", "NSSpeechSynthesizer(voice: nil)",
+                 "task.launchPath = \"/usr/bin/say\"", "let task = Process(); task.arguments = [\"say\", words]", "NSAppleScript(source: \"say \\\"hello\\\"\")"] {
+        check(speaksForItself(line), "the scan finds it: " + line)
+    }
+    check(!speaksForItself("[\"say\", \"tell\"].contains(word)"), "the word say in a list of words is not speech")
     check(!Drive.confirms("Proxa confirm forget everything", action: "Forget everything") && !Drive.confirms("Proxa confirm clear all", action: "Clear all"),
           "no other card gained a spoken confirmation")
+}
+
+/// A speech synthesiser of either kind, the say tool by its path, or "say" in a file that starts processes or scripts.
+private func speaksForItself(_ text: String) -> Bool {
+    if text.contains("SpeechSynthesizer") || text.contains("/bin/say") { return true }
+    let launches = ["Process()", "NSTask", "posix_spawn", "NSAppleScript", "osascript", "/bin/sh", "/bin/zsh", "/usr/bin/env"]
+    guard launches.contains(where: text.contains) else { return false }
+    return text.contains("\"say\"") || text.contains("\"say ")
 }
 
 private func checkCopyConcealed() {

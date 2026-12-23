@@ -40,13 +40,28 @@ struct PointerOcclusion {
 
     let windows: [Window]
 
-    @MainActor static func current() -> Self {
-        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],
-                                              kCGNullWindowID) as? [[String:Any]] ?? []
-        return decode(rows, owner:getpid()) { id in
+    static func listed() -> [[String:Any]] {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
+    }
+
+    @MainActor static func current(_ rows:[[String:Any]] = listed()) -> Self {
+        decode(rows, owner:getpid()) { id in
             guard let panel = NSApp?.window(withWindowNumber:Int(id)) else { return false }
             return panel.windowNumber == Int(id) && panel.isVisible && panel.ignoresMouseEvents
         }
+    }
+
+    /// The same list without Proxa's own floating windows, for one look only: the reading taken while Proxa's own
+    /// card is still up, which may sit over the very control it asks about. Nothing is pressed from that look. A
+    /// window is left out only when this process owns it and AppKit has that same window, floating above ordinary
+    /// ones. Another app's window, or an ordinary Proxa window, still covers what is under it.
+    @MainActor static func behindOwnCard(_ rows:[[String:Any]] = listed()) -> Self {
+        decode(rows,owner:getpid(),passesClicks:ownFloating)
+    }
+
+    @MainActor static func ownFloating(_ id:CGWindowID) -> Bool {
+        guard let window = NSApp?.window(withWindowNumber:Int(id)) else { return false }
+        return window.windowNumber == Int(id) && window.isVisible && window.level.rawValue > NSWindow.Level.normal.rawValue
     }
 
     static func decode(_ rows:[[String:Any]], owner:pid_t, passesClicks:(CGWindowID)->Bool) -> Self {

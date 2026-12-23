@@ -8,6 +8,8 @@ import Cocoa
     var opened = 0
     /// The card's own capture, which would listen for "Proxa cancel", a Stop or the confirmation.
     var approval: Voice?
+    /// The capture that hears only Stop while a card is read aloud.
+    var stopOnly: Voice?
 }
 
 @MainActor extension App {
@@ -57,6 +59,7 @@ import Cocoa
         voice.recoverEmptyDrive = nil
         driveRecovery = DriveRecovery()
         closeApprovalVoice(reportClosure:reportClosure)
+        cardStop.end()
     }
 
     @objc func openDrive() {

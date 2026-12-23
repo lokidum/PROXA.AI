@@ -66,6 +66,8 @@ struct ReviewCardKeys: Equatable, Sendable {
 
     static let timedOut = "The card timed out. Nothing was done."
     static let cancelledLine = "Cancelled. Nothing was done."
+    /// `cancelledLine` for Proxa's own voice. It has no word that Drive's open microphone could take for a Stop.
+    static let closedAloud = "The card is closed. Nothing was done."
     static let tooSoonLine = "Continue is not ready yet. Press it again in a moment."
     static let typingLine = "Your typing was paused. A review card has the keyboard."
     static let waitLine = "Not yet. Wait a moment, then press Return once."
@@ -88,22 +90,69 @@ struct ReviewCardKeys: Equatable, Sendable {
     private(set) var typed = false
     private var waitSaidAt: TimeInterval?
     let opened: TimeInterval
-    let deadline: TimeInterval
+    private(set) var deadline: TimeInterval
+    /// Seconds to answer, and the task's own end when it has one. A spoken description never moves that end.
+    private let window: TimeInterval
+    private let limit: TimeInterval?
     private(set) var answered = false
+    /// False while Proxa is reading the card aloud and has not yet said the action and the target.
+    private(set) var heard = true
+    /// When a card that could not be read aloud was left to be read on screen.
+    private(set) var unsaidAt: TimeInterval?
+    /// Seconds to answer once the card has been read, when that is less than `window`.
+    private let answerTime: TimeInterval?
 
     /// Nil for a time that cannot run a card. `opened` is when the card showed. `cap` is the time a task has left
     /// (a routine or plan ends at its own limit): the card then waits the lesser of `window` and `cap`, and no card
     /// is shown when that is under `shortest` seconds.
-    init?(opened: TimeInterval, window: TimeInterval = ReviewCardKeys.window, cap: TimeInterval? = nil) {
+    /// `lease` is the time left of a screen reading that cannot be taken again: the card then closes with it, however
+    /// short, so the time it says is the time it has. `answerTime` is for a card read aloud whose answer counts only
+    /// while the look taken after it is fresh.
+    init?(opened: TimeInterval, window: TimeInterval = ReviewCardKeys.window, cap: TimeInterval? = nil, lease: TimeInterval? = nil,
+          answerTime: TimeInterval? = nil) {
         guard opened.isFinite, window.isFinite, window >= Self.window else { return nil }
         var wait = window
         if let cap {
             guard cap.isFinite, cap >= Self.shortest else { return nil }
             wait = min(window, cap)
         }
+        if let lease {
+            guard lease.isFinite, lease > Self.settle else { return nil }
+            wait = min(wait, lease)
+        }
         self.opened = opened
         selectedSince = opened
         deadline = opened + wait
+        self.window = window
+        self.answerTime = answerTime.flatMap { $0.isFinite && $0 > Self.settle ? $0 : nil }
+        limit = [cap, lease].compactMap { $0 }.min().map { opened + $0 }
+    }
+
+    /// Proxa is reading the card aloud, for `longest` seconds at most. The time to answer starts after that.
+    mutating func describing(longest: TimeInterval) {
+        guard longest.isFinite, longest > 0 else { return }
+        let end = opened + window + longest
+        deadline = limit.map { min($0, end) } ?? end
+        heard = false
+    }
+
+    /// Proxa has said the action and the target.
+    mutating func essentialSaid() { heard = true }
+
+    /// The description ended at `time`. Only ever brings the end nearer. `said` is false when it could not be heard
+    /// (the sound is off, or speech failed): the card is then not taken as heard.
+    mutating func described(at time: TimeInterval, said: Bool = true) {
+        deadline = min(deadline, max(opened, time) + min(window, answerTime ?? window))
+        if said { heard = true } else if !heard { unsaidAt = max(opened, time) }
+    }
+
+    /// Whether a Continue that is not known to be the person's own hand may count. After the action and target were
+    /// said, or, on a card that could not be read aloud, once it has been on screen for `settle` since that was
+    /// known, which is the guard every such press has.
+    func assisted(now: TimeInterval) -> Bool {
+        if heard { return true }
+        guard let unsaidAt else { return false }
+        return now - unsaidAt >= Self.settle
     }
 
     func expired(now: TimeInterval) -> Bool { now >= deadline }
@@ -184,9 +233,12 @@ struct ReviewCardKeys: Equatable, Sendable {
     }
 
     /// A click or an Accessibility press on one of the card's buttons. Cancel always answers; Continue only once
-    /// the card has settled and before the deadline.
-    mutating func press(proceed: Bool, now: TimeInterval) -> Outcome {
+    /// the card has settled and before the deadline. `byHand` is false for a press that is not known to be the
+    /// person's own hand on the mouse (a dwell, a voice command, another assistive press). While Proxa reads the card
+    /// aloud, such a Continue counts only once the action and target have been said.
+    mutating func press(proceed: Bool, now: TimeInterval, byHand: Bool = true) -> Outcome {
         guard !answered, !expired(now: now), now >= opened else { return .consume }
+        if proceed, !byHand, !assisted(now: now) { return .tooSoon }
         return answer(proceed, at: now)
     }
 

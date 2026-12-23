@@ -4,10 +4,27 @@ import AppKit
 @Observable final class Island {
     enum Phase { case idle, listening, thinking, held, working, approval, completed }
     enum Page { case welcome, permission, video, preferences, meeting, writing, drive, compact, inspector, console, words, history, numbers }
-    enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t), clearDraft(DraftClear.Plan), forgetRoutine(String) }
+    enum Action { case pointer(PointerDriver.Plan), launchPlan(LaunchPlan), switchApp(RunningApps,Int), search(SearchSnapshot,Int), transfer(DraftTransfer,pid_t), plan(PlanReviewState), image(ImageReviewState), window(WindowNumbers,WindowChoice), word(WordProposal), copy(String,Int), desktop(Command,pid_t), clearDraft(DraftClear.Plan), forgetRoutine(String)
+        /// Tied to one reading of the screen, whose own end a card never moves.
+        var leased:Bool {
+            switch self {
+            case .pointer, .switchApp, .search, .window, .transfer, .desktop: true
+            case .launchPlan, .plan, .image, .word, .copy, .clearDraft, .forgetRoutine: false
+            }
+        }
+        /// The same action ending at `deadline`, for the ones that carry their own end.
+        func lasting(until deadline:TimeInterval) -> Self {
+            switch self {
+            case .launchPlan(var plan): plan.deadline = deadline; return .launchPlan(plan)
+            case .plan(var review): review.deadline = deadline; return .plan(review)
+            case .image(var review): review.deadline = deadline; return .image(review)
+            default: return self
+            }
+        }
+    }
     struct Request: Identifiable {
         let id = UUID()
-        let action: Action
+        var action: Action
         let title, detail, symbol, confirm: String
         var canKeepOriginal:Bool {
             if case .word(.append) = action { return true }
@@ -60,7 +77,13 @@ import AppKit
     var windowNumbers: WindowNumbers?
     var numbersDeadline: TimeInterval = 0
     var deadline: TimeInterval = 0
-    var request: Request?
+    var request: Request? {
+        didSet { if let old = oldValue, old.id != request?.id { cardClosed?(old.id) } }
+    }
+    /// The card on show: whether it has been read aloud, whether it may take a spoken answer, when it ends.
+    var turn: CardTurn?
+    /// Set by the app: a card was answered, cancelled, stopped, replaced or expired.
+    var cardClosed: ((UUID) -> Void)?
     enum Outcome { case notice, verified, failed }
     var outcome = Outcome.notice
     var result = ""
@@ -347,26 +370,98 @@ import AppKit
         case .forgetRoutine: island.deadline = now + 30
         }
         guard island.deadline > now else { expireRequest(); return }
-        let id = request.id
         let session = request.imageSession
         let sameImage = session != nil && session == island.request?.imageSession
         let updatingRows = sameImage && request.title == island.request?.title
-        island.request = request
         // Keep focus and VoiceOver feedback on the row that just changed.
-        if updatingRows { return }
+        if updatingRows {
+            island.request = request
+            // Choosing lines ends the description, so the time to answer runs from now.
+            if let turn = island.turn, turn.state == .describing {
+                island.turn?.finished(after:now - turn.shown,completed:false)
+                holdCard()
+                watchCard(request.id,session:session)
+            }
+            return
+        }
+        // A plan or image changed while its card was still being read keeps the time to answer it had.
+        var base = island.deadline
+        // A card tied to a screen reading never does: that reading's own end stands.
+        if !request.action.leased, island.request != nil, let turn = island.turn, turn.state == .describing, turn.deadline == base {
+            base = now + turn.answerTime(at:now)
+        }
+        let origin = appWorkspace.active
+        island.request = request
+        let words = CardVoice.speaks ? cardWords(request,room:request.action.leased ? base - now : nil) : nil
+        island.turn = CardTurn(shown:now,base:base,leased:request.action.leased,spoken:words)
+        holdCard()
         report(request.title + " Waiting for you")
         present(.approval)
         panel.makeKeyAndOrderFront(nil)
-        if request.spokenApproval, model.continuous { listenForApproval(request) }
-        // A single timer covers selection, preview and Back. Capture only IDs.
-        guard !sameImage else { return }
-        DispatchQueue.main.asyncAfter(deadline:.now() + (island.deadline - now)) { [weak self] in
+        watchCard(request.id,session:session)
+        guard let words else { listenForApproval(request,origin:origin); return }
+        if request.spokenApproval, model.continuous {
+            approvalOrigin = origin
+            model.approvalStatus = "Mic off. Reading this card aloud."
+            // The person's Stop is heard from the first word. Nothing else is, until the card has been read out.
+            if !CardVoice.locked { cardStop.start(script:words,installed:voice.installed) }
+        }
+        CardVoice.shared.describe(request.id,words) { [weak self] completed in
             guard let self, let current = self.island.request,
-                  current.id == id || (session != nil && current.imageSession == session) else { return }
+                  current.id == request.id || (session != nil && current.imageSession == session),
+                  self.island.phase == .approval else { return }
+            // From when the card was asked for, as its end is, so a window that is slow to show takes none of the answer.
+            let taken = CardVoice.tookForCheck ?? ProcessInfo.processInfo.systemUptime - now
+            self.island.turn?.finished(after:taken,completed:completed)
+            self.holdCard()
+            // The time to answer starts here, and only now may the card listen.
+            self.watchCard(current.id,session:session)
+            self.listenForApproval(current,origin:origin)
+        }
+    }
+
+    /// The card's end, on the island and inside an action that carries its own.
+    private func holdCard() {
+        guard let end = island.turn?.deadline else { return }
+        island.deadline = end
+        guard let action = island.request?.action.lasting(until:end) else { return }
+        island.request?.action = action
+        if case .launchPlan(let plan) = action, island.launchPlan?.id == plan.id { island.launchPlan = plan }
+    }
+
+    /// Expires the card at its deadline. A deadline that moved has its own timer.
+    private func watchCard(_ id:UUID,session:UUID?) {
+        let end = island.deadline
+        DispatchQueue.main.asyncAfter(deadline:.now() + max(0,end - ProcessInfo.processInfo.systemUptime)) { [weak self] in
+            guard let self, let current = self.island.request,
+                  current.id == id || (session != nil && current.imageSession == session),
+                  self.island.deadline <= end else { return }
             self.expireRequest()
         }
     }
+
+    /// Everything the card shows, then how to answer it. The text is the card's own, so what it masks stays masked.
+    private func cardWords(_ request:Island.Request,room:TimeInterval?) -> String {
+        var detail = request.detail
+        var answer = CardSpeech.buttonAnswer(confirm:request.confirm,
+                                             other:request.canKeepOriginal ? "Use original" : request.confirm == "Copy" ? "Keep draft" : nil)
+        switch request.action {
+        case .word(.forgetMemory): detail = ForgetEverything.detail(ForgetChoice.shared.options)
+        case .search(let snapshot,let index):
+            let match = snapshot.matches[index]
+            detail = "In TextEdit, line \(match.line). " + match.before + match.text + match.after
+        case .image(let review) where !review.confirming:
+            detail = "\(review.selected.count) of \(review.scan.lines.count) lines selected.\n" + detail
+            answer = CardSpeech.buttonAnswer(confirm:"Review text")
+        default: break
+        }
+        if request.spokenApproval, model.continuous { answer = CardSpeech.voiceAnswer(action:request.confirm) }
+        return CardSpeech.script(title:request.title,detail:detail,answer:answer,room:room)
+    }
     func expireRequest() {
+        // Said aloud last, after the card's own voice has ended with it.
+        let waiting = island.phase == .approval
+        defer { if waiting { CardVoice.shared.line("Approval expired. Nothing was done.") } }
         if model.continuous, island.phase == .approval,
            island.request?.spokenApproval == true || island.request?.isForgetRoutine == true {
             let clearing = island.request?.isClearDraft == true

@@ -1019,7 +1019,8 @@ import SwiftUI
             self?.finishOutput(owner,token:token)
         }
         narrator.cancelled = done
-        narrator.start(library.attached && !owner.model.continuous ? words : LessonAudio.line(words),teaching:true,progress:{ _ in },finished:done)
+        let line = library.attached && !owner.model.continuous ? words : LessonAudio.line(words)
+        if !narrator.start(line,teaching:true,progress:{ _ in },finished:done) { done() }
     }
 }
 

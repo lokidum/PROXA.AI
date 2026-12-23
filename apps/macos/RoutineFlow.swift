@@ -88,10 +88,12 @@ import Carbon
                 // Said even when the window has changed since: it is the true reason nothing ran.
                 if answer == .timedOut || answer == .declined, !Task.isCancelled {
                     app.bubble.showRetryCue(answer == .timedOut ? ReviewCardKeys.timedOut : ReviewCardKeys.cancelledLine,duration:.seconds(4))
+                    CardVoice.shared.line(answer == .timedOut ? ReviewCardKeys.timedOut : ReviewCardKeys.closedAloud)
                     told = true
                 }
                 if answer == .closed, valid(), let left = AgentReview.timeLeft(until), left < ReviewCardKeys.shortest {
                     app.bubble.showRetryCue(ReRead.outOfTimeLine,duration:.seconds(4))
+                    CardVoice.shared.line(ReRead.outOfTimeLine)
                     told = true
                 }
                 replay.reviewed(answer == .approved)
@@ -404,15 +406,8 @@ private enum RoutineSave: Sendable { case taken, saved, failed }
             while !Task.isCancelled { do { try await Task.sleep(for:.milliseconds(5)) } catch { break } }
             stopped += 1
         }
-        /// Lets the queued work run until `done`, or for two seconds.
-        func settle(_ done:() -> Bool) {
-            let end = Date().addingTimeInterval(2)
-            while !done(), Date() < end { RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.01)) }
-        }
-        func pause(_ seconds:TimeInterval) {
-            let end = Date().addingTimeInterval(seconds)
-            settle { Date() >= end }
-        }
+        func settle(_ done:() -> Bool) { SmokeWait.until(done) }
+        func pause(_ seconds:TimeInterval) { SmokeWait.pass(seconds) }
         var hold = false
         func lookup() async {
             repeat { do { try await Task.sleep(for:.milliseconds(60)) } catch { return } } while hold && !Task.isCancelled

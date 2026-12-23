@@ -213,10 +213,12 @@ extension BrowserManual {
         guard units.indices.contains(index) else { return }
         let unit = units[index]
         show(String(unit.text.prefix(160)), false)
-        speech.start(unit.text, teaching: false, progress: { _ in }, finished: { [weak self] in
+        let started = speech.start(unit.text, teaching: false, progress: { _ in }, finished: { [weak self] in
             guard let self, self.session.state == .speaking, self.session.index == index else { return }
             self.perform(self.session.unitFinished())
         })
+        // A card has the floor. The reading ends rather than waiting unheard.
+        if !started { stop() }
     }
 }
 

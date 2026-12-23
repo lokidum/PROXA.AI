@@ -4,7 +4,8 @@ struct LaunchPlan: Equatable {
     let id = UUID()
     let target: LaunchTarget
     let browser: BrowserCommand?
-    let deadline: TimeInterval
+    /// Moved later only by its own card, by the time Proxa took to read the card aloud (`Island.Action.lasting`).
+    var deadline: TimeInterval
     let previousChrome: AppIdentity?
     var lessonRevision: UUID? = nil
     var hit: CanvaSearchHit? = nil
@@ -241,9 +242,15 @@ struct CanvaSearchHit: Equatable {
         let confirm = plan.browser?.query == nil ? "Open" : "Search"
         ask(.init(action:.launchPlan(plan),title:plan.title+"?",detail:plan.detail,
                   symbol:confirm == "Search" ? "magnifyingglass" : "arrow.up.forward.app",confirm:confirm))
-        let id = plan.id
+        watchLaunch(plan.id)
+    }
+
+    /// Ends the launch at its deadline, which its card moves once Proxa has read the card aloud.
+    private func watchLaunch(_ id:UUID) {
+        guard let plan = island.launchPlan, plan.id == id else { return }
         DispatchQueue.main.asyncAfter(deadline:.now()+max(0,plan.deadline-ProcessInfo.processInfo.systemUptime)) { [weak self] in
-            guard let self, self.island.launchPlan?.id == id else { return }
+            guard let self, let now = self.island.launchPlan, now.id == id else { return }
+            if now.deadline > plan.deadline { self.watchLaunch(id); return }
             if self.model.continuous, self.island.phase == .working, !self.island.paused {
                 // A launch may already be with macOS. Never claim it was cancelled or resend it.
                 self.returnToDrive("Request expired. Check the app.")

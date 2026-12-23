@@ -1,6 +1,7 @@
 import Cocoa
 import SwiftUI
 import AVFoundation
+import Combine
 
 final class Strip: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -48,6 +49,9 @@ final class Strip: NSPanel {
     var meetingRefresh:Task<Void,Never>?
     var meetingUpdated:TimeInterval = 0
     var approvalVoice:Voice?
+    /// Hears only Stop while a card is read aloud (apps/macos/CardStopEar.swift).
+    let cardStop = CardStopEar()
+    private var lockWatch:AnyCancellable?
     var approvalRetry:Task<Void,Never>?
     var approvalOrigin:AppIdentity?
     var writingRevision:UUID?
@@ -282,6 +286,12 @@ final class Strip: NSPanel {
     var voiceTarget: pid_t = 0
     private(set) var spokenChapterID:UUID?
     private var onset = SpeechOnset()
+    /// When the words of this Drive capture began (core/SpeechOnset.swift).
+    private var phrase = PhraseClock()
+    /// Words that began while Proxa was speaking, or in its echo, may be Proxa's own. So may words it spoke over.
+    private var heardOwnVoice: Bool {
+        ReadAloud.ownSpeech.overlaps(captureFrom:phrase.start(at:ProcessInfo.processInfo.systemUptime))
+    }
     var highlightTurn = false
     private var hasSpeechTarget = false
     #if DEBUG
@@ -304,6 +314,8 @@ final class Strip: NSPanel {
 
     private func interruptForSpeech() {
         gaze.cancel(.speech)
+        // Proxa's own voice in the room is not the person speaking. Stop is heard elsewhere and never waits here.
+        guard ReadAloud.ownSpeech.wait(at:ProcessInfo.processInfo.systemUptime) == 0 else { return }
         cancelAgentWork(clear:false)
         browserGuide = nil
         canvaArrival.cancel()
@@ -380,6 +392,8 @@ final class Strip: NSPanel {
         voice.teacherSpeaking = { [weak self] in self?.tutor.speaking == true }
         voice.audioSample = { [weak self] rms,duration in
             guard let self, self.model.continuous else { return }
+            // Proxa's own short sound is not the start of a phrase.
+            if !MissedSound.sounding { self.phrase.sample(rms:rms,duration:duration,at:ProcessInfo.processInfo.systemUptime) }
             switch self.onset.sample(rms:rms,duration:duration) {
             case .began:
                 // A later burst shares the same recogniser stream. Never let
@@ -443,6 +457,7 @@ final class Strip: NSPanel {
             if self.bubble.partial { self.bubble.clearConfirmation() }
             if self.model.continuous {
                 if !text.isEmpty {
+                    self.phrase.words(at:ProcessInfo.processInfo.systemUptime)
                     self.onset.caption()
                     self.interruptForSpeech()
                 }
@@ -455,6 +470,7 @@ final class Strip: NSPanel {
                 return
             }
             if self.model.continuous {
+                if self.heardOwnVoice { self.answerOwnVoice(raw); return }
                 self.retryDriveSpeech(raw, incomplete:true)
                 return
             }
@@ -481,6 +497,7 @@ final class Strip: NSPanel {
                     self.stop()
                     return
                 }
+                if self.heardOwnVoice { self.answerOwnVoice(text); return }
                 guard !self.onset.uncertain, self.hasSpeechTarget,
                       self.voiceTarget == self.front, self.speechOrigin == self.appWorkspace.active,
                       self.speechWindowID == LearningScreen.frontWindowID(self.voiceTarget) else {
@@ -489,6 +506,48 @@ final class Strip: NSPanel {
                 }
             }
             self.routeVoiceFinal(text)
+        }
+    }
+
+    /// Words heard over Proxa's own voice. Only Stop, cancel and the reading controls count (core/ApprovalEcho.swift).
+    /// Nothing more is done with the rest, and Drive listens again. Words that start with the wake name may have been
+    /// a command, so the person is told to say it again.
+    private func answerOwnVoice(_ text:String) {
+        let answer = DriveEcho.decide(text)
+        if answer == .stop { stop(); return }
+        // As for any words Drive does not take: a card or a meeting page that is up is left as it is.
+        guard !voice.active, !model.practice, !model.guided, !island.exclusive, island.request == nil else { return }
+        switch answer {
+        case .reading(let voice) where pageReader.active:
+            waitForDrive()
+            pageReader.apply(voice)
+        default:
+            waitForDrive()
+            if Drive.addressed(text) != nil {
+                // The cue is announced for VoiceOver. With it off, a short sound says to look or to say it again.
+                bubble.showRetryCue(DriveEcho.missedLine,duration:.seconds(4))
+                MissedSound.play()
+            }
+        }
+    }
+
+    /// Cards are read aloud, alone, and nothing else Proxa says starts over one that is being read or is listening.
+    private func connectCardVoice() {
+        island.cardClosed = { [weak self] in
+            CardVoice.shared.stop($0)
+            self?.cardStop.end()
+        }
+        CardVoice.shared.unheard = { [weak self] why in self?.reportCaptureStatus(why) }
+        cardStop.stop = { [weak self] in self?.stop() }
+        cardStop.changed = { [weak self] in self?.showStopEar() }
+        lockWatch = ScreenPower.shared.$screenLocked.sink { [weak self] locked in
+            MainActor.assumeIsolated { if locked { self?.cardScreenLocked() } }
+        }
+        CardVoice.shared.makeQuiet = { [weak self] in self?.silenceForApproval() }
+        ReadAloud.mayStart = { [weak self] voice in
+            if voice === CardVoice.shared.voice { return true }
+            let listening = self?.approvalVoice != nil || self?.approvalRetry != nil
+            return !CardVoice.shared.describing && !listening
         }
     }
 
@@ -777,6 +836,14 @@ final class Strip: NSPanel {
             self.marker.show(bounds,pid:pid)
         }
         speech.cancelled = { [weak self] in self?.stop() }
+        connectCardVoice()
+        // A diagnostic launch makes no sound: each card counts as read at once.
+        if diagnosticLaunch {
+            CardVoice.standIn = { _, done in done(true) }
+            CardVoice.tookForCheck = 0
+            CardStopEar.shutForCheck = true
+            MissedSound.playForCheck = {}
+        }
         connectDriveSpeech()
         installSwitchInput()
         if !diagnosticLaunch { setUpGaze() }
@@ -836,6 +903,10 @@ final class Strip: NSPanel {
         }
         #endif
         if CommandLine.arguments.contains("--smoke") {
+            precondition(OwnSpeech.tail(transport:kAudioDeviceTransportTypeAirPlay) == OwnSpeech.farTail &&
+                         OwnSpeech.tail(transport:kAudioDeviceTransportTypeBluetooth) == OwnSpeech.farTail &&
+                         OwnSpeech.tail(transport:kAudioDeviceTransportTypeBluetoothLE) == OwnSpeech.farTail &&
+                         OwnSpeech.tail(transport:kAudioDeviceTransportTypeBuiltIn) == OwnSpeech.nearTail, "the echo tail follows the output")
             precondition(DictationRulesFile.loaded.usedFile, "packs/writing.json missing or invalid in the bundle")
             precondition(PackStore.bundledOK && PackStore.library.problems.isEmpty, "packs/apps missing or invalid in the bundle")
             checkBubbleState()
@@ -1042,11 +1113,13 @@ final class Strip: NSPanel {
             voiceTarget = sample.chrome.pid
             speechWindowID = sample.window
             onset = SpeechOnset()
+            phrase = PhraseClock()
             voice.audioSample(0.02,0.02)
             for _ in 0..<5 { voice.audioSample(0,0.1) }
             voice.audioSample(0.02,0.02)
             precondition(voiceTarget == sample.chrome.pid && speechWindowID == sample.window)
             onset = SpeechOnset()
+            phrase = PhraseClock()
             hasSpeechTarget = previousBinding
             stop()
             (voiceTarget,speechWindowID) = savedTarget
@@ -1250,7 +1323,7 @@ final class Strip: NSPanel {
 
     private func updateStatus(_ message:String,refreshPermissions:Bool,announce:StatusVoice = .high) {
         model.status = message
-        let current = video.capture ?? approvalVoice ?? numberVoice ?? rehearsal ?? voice
+        let current = video.capture ?? approvalVoice ?? cardStop.capture ?? numberVoice ?? rehearsal ?? voice
         model.active = current.active
         model.recording = current.recording
         model.finishing = current.finishing
@@ -1367,6 +1440,7 @@ final class Strip: NSPanel {
         }
         pointLesson.cancel()
         onset = SpeechOnset()
+        phrase = PhraseClock()
         highlightTurn = false
         hasSpeechTarget = false
         speechPoint = nil
@@ -1536,6 +1610,7 @@ final class Strip: NSPanel {
         #if DEBUG
         if let driveSequence, driveSequence.guideTrial == nil {
             onset = SpeechOnset()
+            phrase = PhraseClock()
             hasSpeechTarget = false
             resultSession.spokenList = nil
             driveSequence.feed(self)
@@ -1548,6 +1623,7 @@ final class Strip: NSPanel {
         capturedAt = ProcessInfo.processInfo.systemUptime
         editorSession.clearCapture()
         onset = SpeechOnset()
+        phrase = PhraseClock()
         highlightTurn = model.continuous && pointLesson.offersClick
         speechOrigin = nil
         hasSpeechTarget = false
@@ -1774,10 +1850,7 @@ final class Strip: NSPanel {
             guard !draft.text.isEmpty else { report("Draft empty"); return }
             // The draft takes the shared voice, so a page reading in progress ends here and cannot be resumed by mistake.
             pageReader.stop()
-            island.reading = true
-            report("Reading aloud")
-            present(.working)
-            speech.start(draft.text) { [weak self] value in
+            let started = speech.start(draft.text) { [weak self] value in
                 guard let self, self.ticket == id else { return }
                 self.island.progress = value
             } finished: { [weak self] in
@@ -1786,6 +1859,11 @@ final class Strip: NSPanel {
                 self.note(.read)
                 self.finish("Reading complete")
             }
+            // A card being read, or listening, has the floor. Nothing was said, so nothing shows as reading.
+            guard started else { report("A card is open. Answer it, then read the draft."); return }
+            island.reading = true
+            report("Reading aloud")
+            present(.working)
         case .stop: stop()
         case .clear: clear()
         case .help: help(); report("Commands open")

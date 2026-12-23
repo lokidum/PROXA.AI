@@ -5,7 +5,7 @@ struct ImageReviewState {
     let session = UUID()
     let scan: ImageScan
     let source: ImageSelection
-    let deadline: TimeInterval
+    var deadline: TimeInterval
     var selected: Set<Int>
     var proposal: ImageText?
     var confirming = false

@@ -8,7 +8,7 @@ import AVFoundation
 /// never asks for a permission.
 @MainActor extension App {
     private var meetingListenBusy: Bool {
-        voice.active || model.active || model.continuous || numberVoice != nil || approvalVoice != nil ||
+        voice.active || model.active || model.continuous || numberVoice != nil || approvalVoice != nil || cardStop.open ||
             rehearsal != nil || video.capture != nil || meeting != nil || meetingRecords.listening
     }
 
