@@ -122,9 +122,10 @@ enum DictationPipeline {
     /// dropped by a later announcement.
     static func statusLine(_ message:String, result:DictationResult?, wordings:Bool) -> String {
         var line = message
-        let cue = result.flatMap { cue(for:$0) }
-        if let cue { line += ". " + cue }
-        if wordings { line += (cue == nil ? ". " : " ") + "Say “Proxa, show wordings”" }
+        var taken: String? = nil
+        if let result { taken = DictationPipeline.cue(for: result) }
+        if let taken { line += ". " + taken }
+        if wordings { line += (taken == nil ? ". " : " ") + "Say “Proxa, show wordings”" }
         return line
     }
 
