@@ -1,6 +1,6 @@
 # Proxa support matrix
 
-22 December 2026, Proxa 0.119.2 (build 127), written at `68b3f55`. Written from the code and the existing docs in this tree. Nothing here was run by the writer. The switch list, defaults and limits agree with `docs/Readiness.md`, "Where things stand" and sections B and C, and the hands-on blocks are in `docs/ManualTests.md`, starting with "Run these first".
+22 December 2026, Proxa 0.119.2 (build 127), written at `68b3f55`. On 24 December 2026 the switch count, the matrix and the limits were checked against the commits up to `8d7cff1` by reading; no cell changed. Written from the code and the existing docs in this tree. Nothing here was run by the writer. The switch list, defaults and limits agree with `docs/Readiness.md`, "Where things stand" and sections B and C, and the hands-on blocks are in `docs/ManualTests.md`, starting with "Run these first".
 
 ## What the four labels mean
 
@@ -15,7 +15,7 @@ Short forms in the table: **Verified**, **Automated**, **Experimental**, **Not s
 
 ## Switches named in the table
 
-All 23 switches are off by default (`core/ExperimentalFlags.swift`, listed with their needs in `docs/Readiness.md`, section B, "Experimental switches"). The ones this page names:
+All 24 switches are off by default (`core/ExperimentalFlags.swift`, listed with their needs in `docs/Readiness.md`, section B, "Experimental switches"). The ones this page names:
 
 | Settings name | Key | Needs first |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ All 23 switches are off by default (`core/ExperimentalFlags.swift`, listed with 
 | Read pages aloud | `proxa.page.read` | None |
 | Dwell to click | `proxa.pointer.dwell` | None |
 
-Other switches (Carry on after a switch, Routines, Hint after a pause, Suggest tidier wordings, Meeting commands, Act on a finished meeting, Show state in words, Sleep and wake by voice, Always listen for Proxa, Learn my corrections) are listed in `docs/Readiness.md` and `docs/Drive.md`. "Wider actions" is read by the executor (`AgentWideMac.enabled` in `apps/macos/AgentWideNative.swift`, through `ExperimentalFlags.effective`), so it is off whenever Agent is off. "Ask Claude (cloud)" is read by the planner router (`core/CloudGate.swift`, `apps/macos/ClaudePlanner.swift`). Neither has been turned on in a running app. Every row below that says Experimental is automated only unless a note says otherwise.
+Other switches (Carry on after a switch, Routines, Hint after a pause, Suggest tidier wordings, Meeting commands, Act on a finished meeting, Show state in words, Sleep and wake by voice, Always listen for Proxa, Save power when the room is quiet, Learn my corrections) are listed in `docs/Readiness.md` and `docs/Drive.md`. "Wider actions" is read by the executor (`AgentWideMac.enabled` in `apps/macos/AgentWideNative.swift`, through `ExperimentalFlags.effective`), so it is off whenever Agent is off. "Ask Claude (cloud)" is read by the planner router (`core/CloudGate.swift`, `apps/macos/ClaudePlanner.swift`). Neither has been turned on in a running app. Every row below that says Experimental is automated only unless a note says otherwise.
 
 ## Matrix
 
@@ -45,7 +45,7 @@ Columns: **Fixed** is fixed voice commands, **Agent** is the agent loop (Agent s
 | Notes | Verified | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | TextEdit | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Automated | Automated |
 | Safari | Automated, refused unless Use Proxa in Safari is on (and even then a window is read only when two private-window sources agree, by strings whose Accessibility attributes are not yet confirmed on a real Mac) | Experimental (Use Proxa in Safari) | Not supported | Experimental (Use Proxa in Safari) | Automated | Experimental (Insert, Insert into web text boxes and Use Proxa in Safari) | Automated |
-| Chrome | Verified | Experimental (Agent) | Experimental (Wider actions), browser menus and toolbar only, never page content | Experimental (Guide me through) | Automated | Experimental (Insert and Insert into web text boxes) | Automated |
+| Chrome | Verified | Experimental (Agent) | Experimental (Wider actions), browser menus and toolbar only, never page content | Experimental (Guide me through) | Automated | Not supported today (Insert and Insert into web text boxes): always refused, because Chrome cannot confirm an ordinary window | Automated |
 | Mail | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | Messages | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
 | Calendar | Automated | Experimental (Agent) | Experimental (Wider actions) | Experimental (Guide me through) | Automated | Experimental (Insert switch) | Automated |
@@ -117,7 +117,7 @@ Said in a protected app, every fixed command answers “Proxa does not act in th
 
 **Meeting record by voice, Experimental in part.** The Record view has a “Listen for a command” button in every build (no switch, nothing listens until you click it). “Proxa, delete this meeting” only shows Keep and Delete now, and a click deletes. “Proxa, draft the follow-up email” and “Proxa, add those actions to Reminders” need Act on a finished meeting (`proxa.meeting.followup`), which needs Agent and Meeting commands, and they also say so in words unless Carry on after a switch and Wider actions are on (`docs/Meetings.md`). Automated only. Never run with a microphone or a real meeting. The goal tells the agent not to send, and a press on a Send control needs a review card. Composing an email end to end is not proven.
 
-**First run, Automated only.** The first run is eight numbered steps and a closing page (`docs/Onboarding.md`; `core/FirstRun.swift`). It works by voice, keyboard or one switch, each page repeats once after about 20 seconds and then waits in silence, and it resumes at the same page after a quit. Permissions are only ever the person's own choice in the macOS window: a spoken "allow" opens that window and nothing else, and nothing is granted by a word, a timeout or a button in Proxa. The microphone opens only from a visible control or Option Space, and never in a check or smoke launch. "Say the name" is judged by the same wake gate as the wake listener, and the Stop practice measures the real Stop path. Neither practice can run a Drive command. Permissions for the microphone, speech, Accessibility and Screen Recording still need a person or macOS Voice Control or Switch Control, so the first run is not hands-free from a clean start. Proxa has one wake name, so the first run does not offer another. The brain page only describes what runs where and changes no setting. No real microphone, VoiceOver, Voice Control or switch has been used with it. "Start the first run again" is in Settings, Always on.
+**First run, Automated only.** The first run is eight numbered steps and a closing page (`docs/Onboarding.md`; `core/FirstRun.swift`). It is built for voice, keyboard or one switch, each page repeats once after about 20 seconds and then waits in silence, and it resumes at the same page after a quit. Permissions are only ever the person's own choice in the macOS window: a spoken "allow" opens that window and nothing else, and nothing is granted by a word, a timeout or a button in Proxa. The microphone opens only from a visible control or Option Space, and never in a check or smoke launch. "Say the name" is judged by the same wake gate as the wake listener, and the Stop practice measures the real Stop path. Neither practice can run a Drive command. Permissions for the microphone, speech, Accessibility and Screen Recording still need a person or macOS Voice Control or Switch Control, so the first run is not hands-free from a clean start. Proxa has one wake name, so the first run does not offer another. The brain page only describes what runs where and changes no setting. No real microphone, VoiceOver, Voice Control or switch has been used with it. "Start the first run again" is in Settings, Always on.
 
 ## Numbers on any window
 
@@ -146,6 +146,12 @@ Automated only. Nothing has run on a live Accessibility tree (`docs/Drive.md`, "
 | Safari | Refused unless Use Proxa in Safari is on, then an ordinary page only | Not supported | Not supported |
 | Protected apps | Refused | Refused | Refused |
 
+## Getting help
+
+Help, permissions, Stop and uninstall steps are in `docs/Help.md`. To report a security problem, see `SECURITY.md`.
+
+Contact: [contact to be added by the owner]
+
 ## Updates
 
 | Copy of Proxa | Check for updates | Install an update |
@@ -165,17 +171,17 @@ From the code, not from intent.
 - **Pay or checkout.** A control whose name contains pay, payment, checkout, creditcard, buy now, place order, wallet, bank, paypal or similar is blocked (`core/RiskTier.swift`).
 - **Passwords and sign-in.** Controls named password, passcode, keychain, cvv, otp, authenticate, unlock, autofill or sudo are blocked. Password-like fields are never read, and dictation into them is inserted exactly as heard.
 - **Protected apps.** Names containing securityagent, systempreferences, systemsettings, password, keychain, loginwindow, installer, bank, wallet, authenticator, bitwarden, lastpass, dashlane, keepass, terminal, iterm or scripteditor are refused (`DirectControl.isProtected`). This is a name list, so an app not on it is reachable.
-- **Sending, deleting, publishing, uploading, installing, quitting.** A planned step on such a control needs a click on Continue on a review card. Speech cannot approve it. The older spoken confirmation for Open and Search ("Proxa confirm open") is the one exception and can open an app or a Chrome search.
+- **Sending, deleting, publishing, uploading, installing, quitting.** A planned step on such a control needs a click or the keyboard on Continue on a review card. Speech cannot approve it. With VoiceOver off, the card is read aloud. The older spoken confirmation for Open and Search ("Proxa confirm open") is the one exception and can open an app or a Chrome search.
 - **Sending from dictation.** Insertion never presses Return, Enter or a Send button, and refuses a draft with a line break in a message, search or single-line field.
 - **Typing words you did not say.** Text, app names, addresses and paths that are not in your spoken request force a review card.
 - **Shell, scripts and coordinate clicks.** The step vocabulary has none.
-- **Reading private browser windows or secure text entry.** The loop stops during secure text entry.
+- **Reading browser windows it recognises as private, or secure text entry.** Chrome does not always say when a window is private, so one could be missed. The loop stops during secure text entry.
 - **Acting during a meeting.** The loop refuses while a meeting is live, and meeting speech cannot run commands.
 - **Running without limit.** 12 steps, 60 seconds, two failed steps.
 - **Deleting files.** No file deletion is enabled (`docs/Drive.md`).
 - **Saving audio or identifying speakers.** No audio file is written. Lines are labelled You and Others only (microphone and call audio). Proxa does not tell apart the people inside Others, and has no diarisation.
 - **Installing an update you did not choose, or one it cannot verify.** Nothing downloads or installs without a click on Install. An update that is not signed and notarised by the same developer team, or is not newer, is refused and deleted. Installer packages and scripts are never run, and administrator rights are never requested.
-- **Doing more than Stop allows.** "Proxa stop", the X button and Option Escape always cancel pending work. A press already sent to another app cannot be recalled.
+- **Doing more than Stop allows.** "Proxa stop", the X button and Option Escape cancel pending work (a spoken Stop can be missed, and Option Escape needs macOS to register the shortcut). A press already sent to another app cannot be recalled.
 
 ## Saved spellings
 

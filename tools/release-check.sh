@@ -103,6 +103,19 @@ update_key_valid() {
 # The TeamIdentifier line of codesign -dvv output, or nothing.
 signature_team() { sed -n 's/^TeamIdentifier=\([A-Z0-9]\{10\}\)$/\1/p' <<< "$1" | head -n 1; }
 
+# The documents published with a release. None of them is inside the app bundle, so they are read from the tree.
+release_documents="README.md SECURITY.md CHANGELOG.md docs/Help.md docs/Support.md docs/Privacy.md docs/Terms.md docs/AccessibilityStatement.md docs/Testers.md"
+
+# Each of those documents under $1 that still holds a placeholder or unreviewed-draft phrase, or is missing.
+# It matches these phrases only. A draft worded some other way would pass.
+draft_markers() {
+    local root=$1 doc
+    for doc in $release_documents; do
+        if [[ ! -f "$root/$doc" ]]; then echo "$doc(missing)"
+        elif grep -qiE 'to be added by the owner|to be chosen by the owner|draft for a lawyer|not yet reviewed by a lawyer|needs a lawyer|not reviewed by|has not reviewed' "$root/$doc"; then echo "$doc"; fi
+    done
+}
+
 # The exit status for a finished report: 1 only when --strict was given and some item failed.
 verdict_status() { # verdict_status strict failed
     if [[ "$1" == 1 && "$2" -gt 0 ]]; then echo 1; else echo 0; fi
@@ -213,6 +226,11 @@ check_bundle() {
         item FAIL "browser strings" "could not be checked: ${strings##*: }. Install Chrome and Brave on the release Mac."
     fi
 
+    local drafts
+    drafts=$(draft_markers "$root" | tr '\n' ' ')
+    if [[ -z "$drafts" ]]; then item PASS "release documents" "no placeholder or unreviewed-draft phrase found"
+    else item FAIL "release documents" "placeholder, unreviewed-draft phrase or missing file: ${drafts% }"; fi
+
     if [[ "$failed" == 0 ]]; then
         echo "READY: all $total items passed."
         echo "Publish as an update: run tools/update-sign.sh, then a GitHub release tagged ${names% *} with the assets ${names#* }, Proxa-$short.manifest.json and Proxa-$short.manifest.json.sig (docs/Build.md, Publishing an update)."
@@ -320,6 +338,29 @@ PLIST
     expect "strict and not ready" "1" "$(verdict_status 1 2)"
     expect "not strict and not ready" "0" "$(verdict_status 0 2)"
     expect "not strict and ready" "0" "$(verdict_status 0 0)"
+    local doc
+    mkdir -p "$dir/clean/docs" "$dir/draft/docs" "$dir/empty"
+    for doc in $release_documents; do
+        echo 'Contact: hello' > "$dir/clean/$doc"
+        echo 'Contact: hello' > "$dir/draft/$doc"
+    done
+    expect "clean documents pass" "" "$(draft_markers "$dir/clean")"
+    echo 'Contact: [contact to be added by the owner]' > "$dir/draft/SECURITY.md"
+    expect "placeholder contact fails" "SECURITY.md" "$(draft_markers "$dir/draft")"
+    # The real marker sentences from the documents, each alone in an otherwise clean set.
+    marker_case() { # marker_case label document sentence
+        printf '%s\n' "$3" > "$dir/clean/$2"
+        expect "$1" "$2" "$(draft_markers "$dir/clean")"
+        echo 'Contact: hello' > "$dir/clean/$2"
+    }
+    marker_case "privacy draft fails" docs/Privacy.md '**Draft, not yet reviewed by a lawyer.**'
+    marker_case "terms draft fails" docs/Terms.md '**Draft outline only. This needs a lawyer before anyone is asked to agree to it. It is not legal advice and is not in force.**'
+    marker_case "terms governing law fails" docs/Terms.md 'These terms are governed by the law of an Australian state or territory, to be chosen by the owner with a lawyer.'
+    marker_case "statement draft fails" docs/AccessibilityStatement.md '**Draft. Not reviewed by an accessibility specialist or a lawyer.**'
+    marker_case "tester form draft fails" docs/Testers.md 'No outside tester has used Proxa yet. A lawyer has not reviewed the consent form.'
+    echo '**Draft for a lawyer to review.**' > "$dir/draft/docs/Terms.md"
+    expect "lawyer marker fails" "SECURITY.md docs/Terms.md " "$(draft_markers "$dir/draft" | tr '\n' ' ')"
+    expect "missing documents fail" "$(wc -w <<< "$release_documents" | tr -d ' ')" "$(draft_markers "$dir/empty" | grep -c 'missing')"
     rm -rf -- "$dir"
     if [[ "$fails" == 0 ]]; then
         echo "Release check self-test: $passed checks passed"

@@ -2,7 +2,7 @@
 
 **Draft outline only. This needs a lawyer before anyone is asked to agree to it. It is not legal advice and is not in force.**
 
-21 December 2026.
+24 December 2026, checked against Proxa 0.119.2 (build 127) at `8d7cff1` by reading.
 
 ## 1. What the software is
 
@@ -14,7 +14,7 @@ The software is provided as it is. It can mishear you, misread a screen or press
 
 ## 3. You stay responsible for what you approve
 
-Proxa shows a review card before steps that could send, delete, post or change something. What you approve is your action. You are responsible for checking the card, and for checking the result in the other app. Stop works at any time, but an action already sent cannot be recalled.
+Proxa is designed to show a review card before steps it recognises as likely to send, delete, post or make another important change. It judges mostly by the name of the control, so it can miss one, and some steps run without a card. With VoiceOver off, Proxa also reads the card aloud. What you approve is your action. You are responsible for checking the card, and for checking the result in the other app. A few steps can be confirmed by voice, such as opening an app or running a Chrome search, and any audio that says the phrase can confirm them. Stop cancels pending work, but an action already sent cannot be recalled. Speech recognition can miss a spoken Stop, so keys and buttons are also provided.
 
 ## 4. Recording and consent in meetings
 
@@ -26,7 +26,7 @@ What Proxa stores and where is described in the privacy statement (`docs/Privacy
 
 ## 6. Optional services and models
 
-Local models (such as those run through Ollama) and any optional cloud service have their own licences and terms. You are responsible for following them. The licence of the default local model is not recorded in this repository (`docs/SBOM.md`).
+Local models (such as those run through Ollama) and the optional Claude planner (off by default, with your own key) have their own licences, terms and costs. You are responsible for following them. The licence of the default local model is not recorded in this repository (`docs/SBOM.md`).
 
 ## 7. Open-source notices
 
@@ -34,7 +34,25 @@ Four open-source projects have code or data adapted into the source. Their notic
 
 ## 8. Limits of liability, governing law and changes
 
-To be written by a lawyer. Include Australian Consumer Law, naming and trademark advice, and distribution terms (`docs/ManualTests.md`, Release gates).
+**Draft for a lawyer to review.** This section was not written by a lawyer. It is not legal advice and is not in force.
+
+**Your rights under law.** Nothing in these terms excludes, restricts or changes any guarantee, right or remedy that cannot lawfully be excluded, including under the Australian Consumer Law.
+
+**Limits.** To the extent the law allows, and subject to the paragraph above:
+
+- the software is supplied without any other warranty, express or implied;
+- the owner is not liable for indirect or consequential loss, including lost data, lost profit, lost opportunity or the effect of an action taken in another app; and
+- where liability cannot be excluded but can be limited, it is limited to supplying the software again or paying the cost of having it supplied again, or, if money was paid, refunding it.
+
+**Your part.** Keep backups of anything that matters. Do not rely on Proxa where a mistake could cause injury, serious financial loss or loss of legal rights, including emergency calls.
+
+**Ending use.** You may stop using Proxa at any time. `docs/Help.md` says how to remove it.
+
+**Governing law.** These terms are governed by the law of an Australian state or territory, to be chosen by the owner with a lawyer. The courts of that place have jurisdiction, subject to any right you have to bring a claim elsewhere.
+
+**Changes.** A new version of these terms will carry a new date. It applies to releases from that date, and does not take away rights you already have.
+
+**Still open for the lawyer.** The open source licence in `LICENSE` and how it sits with these terms, distribution terms, naming and trademark advice, age limits, and accessibility and disability funding claims (`docs/Briefs.md`).
 
 ## 9. Contact
 

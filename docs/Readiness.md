@@ -18,7 +18,7 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 
 ## Where things stand
 
-22 December 2026. Proxa 0.119.2, build 127 (`apps/macos/Info.plist`), documents written at `68b3f55`. Nothing is released or installed, and the installed app (0.112.0) was not touched. **Nothing has been verified on a real Mac in these rounds.** "Automated only" below means `./test.sh`, generated audio, synthetic Accessibility fixtures or reading code, and no person has seen it work.
+22 December 2026. Proxa 0.119.2, build 127 (`apps/macos/Info.plist`), documents written at `68b3f55` and checked against the code at `8d7cff1` on 24 December 2026 by reading only (switch list, security findings, CI pin); no test, build or app run is claimed from that check. Nothing is released or installed, and the installed app (0.112.0) was not touched. **Nothing has been verified on a real Mac in these rounds.** "Automated only" below means `./test.sh`, generated audio, synthetic Accessibility fixtures or reading code, and no person has seen it work.
 
 ### What is built and passing automated checks
 
@@ -37,7 +37,7 @@ The target is the dependable Mac MVP through week 12 of the master brief. The la
 
 ### Switched off by default, and why
 
-All 23 experimental keys in `core/ExperimentalFlags.swift` are off by default, and a child reads off while its parent is off. Turning on a key that acts shows a confirmation sheet (16 of them). None has been turned on in a running app by a person.
+All 24 experimental keys in `core/ExperimentalFlags.swift` are off by default, and a child reads off while its parent is off. Turning on a key that acts shows a confirmation sheet (16 of them). None has been turned on in a running app by a person.
 
 | Key | Why it is off |
 | --- | --- |
@@ -63,6 +63,7 @@ All 23 experimental keys in `core/ExperimentalFlags.swift` are off by default, a
 | `proxa.presence.voice` (Sleep and wake by voice) | "Proxa sleep" and "Proxa wake up" have never been heard by a real recogniser |
 | `proxa.pointer.dwell` (Dwell to click) | Presses a button after a countdown. No head pointer or eye tracker has been used |
 | `proxa.wake.listen` (Always listen for Proxa) | Keeps the microphone open. The false accept rate and battery use are unmeasured |
+| `proxa.wake.quiet` (Save power when the room is quiet) | May miss a quiet wake word. Not tested with real microphones |
 | `proxa.memory.learn` (Learn my corrections) | Stores corrections. A privacy choice that stays the person's own |
 
 Not experimental, and on by default: update checks (a version request to GitHub at most once a day, no download without a click), seven days of activity labels (not encrypted), and the three older fixed flows (`proxa.legacy.canva`, `proxa.legacy.editor`, `proxa.legacy.lessons`). Off by default and not in the table: "Never use the cloud" (off, and it wins when on), crash and hang reports, and Open at login.
@@ -158,7 +159,7 @@ This is what a person who downloads Proxa gets. Every item is automated only unl
 
 ### B. Experimental switches
 
-There are 23 keys in `core/ExperimentalFlags.swift`, which is also what Settings shows under "Experimental: off unless you turn it on". **Every one is off by default.** A child key reads off while a parent is off, and turning a parent off turns its children off. "Confirm" means turning it on shows a sheet that names what it lets Proxa do (16 keys); Cancel is the default and Stop always works. "Turn all experimental features off" clears all of them. Evidence for every row is automated only, with a fake transport or fixtures. Nothing has been turned on in a running app by a person apart from the read-only planner trial above.
+There are 24 keys in `core/ExperimentalFlags.swift`, which is also what Settings shows under "Experimental: off unless you turn it on". **Every one is off by default.** A child key reads off while a parent is off, and turning a parent off turns its children off. "Confirm" means turning it on shows a sheet that names what it lets Proxa do (16 keys); Cancel is the default and Stop always works. "Turn all experimental features off" clears all of them. Evidence for every row is automated only, with a fake transport or fixtures. Nothing has been turned on in a running app by a person apart from the read-only planner trial above.
 
 | Key | Settings name | Default | Needs first | Confirm | What it unlocks |
 | --- | --- | --- | --- | --- | --- |
@@ -184,6 +185,7 @@ There are 23 keys in `core/ExperimentalFlags.swift`, which is also what Settings
 | `proxa.presence.voice` | Sleep and wake by voice | Off | None | No | "Proxa sleep" and "Proxa wake up" |
 | `proxa.pointer.dwell` | Dwell to click | Off | None | Yes | Resting a head pointer or eye tracker's pointer on a plain navigation button presses it after a visible countdown. Anything else waits for "Proxa, confirm". Starts resting each launch |
 | `proxa.wake.listen` | Always listen for Proxa | Off | None | No | The microphone stays open and its indicator stays on while Proxa waits for its name, on this Mac only, with no audio kept |
+| `proxa.wake.quiet` | Save power when the room is quiet | Off | Always listen for Proxa | No | Always listen starts the recogniser only when the sound rises above the room's background. A quiet wake word may be missed |
 | `proxa.memory.learn` | Learn my corrections | Off | None | No | Remembers the wrong and right spelling of a corrected word for that app in the encrypted file |
 
 Older fixed flows. These are not experimental. Each is **On** until the person turns it off, so the default build is the one it always was, and "Turn all experimental features off" leaves them alone. Settings, App knowledge, has them.
@@ -261,16 +263,16 @@ Also since the review of the audit fixes: a short Guest or private label (five c
 
 None of this can be done from the repository, and none of it has been done. The ordered list with commands is in `docs/ManualTests.md`, "Before a public release, only you can do these".
 
-1. Decide which switches ship on. Today all 23 are off, and every one is automated only.
+1. Decide which switches ship on. Today all 24 are off, and every one is automated only.
 2. Fix the final bundle identifier. It is `co.nunik.proxa.local` today. Changing it later resets every user's permissions, memory folder and Keychain item.
 3. Join the Apple Developer Program and create a Developer ID Application certificate.
 4. Store notarytool credentials once with `xcrun notarytool store-credentials`, under your own profile name. They never go in the repository.
 5. Make the release build (`PROXA_SIGN_IDENTITY`, `PROXA_NOTARY_PROFILE`, `PROXA_DMG`, `docs/Build.md`) and confirm `tools/release-check.sh` says READY.
 6. Test on a clean second Mac, on macOS 14 (the stated minimum) and the current macOS. No run on macOS 14 has been recorded.
-7. Publish the privacy, terms, accessibility and support pages (`docs/Privacy.md`, `docs/Terms.md`, `docs/AccessibilityStatement.md`, `docs/Support.md`) after a lawyer has reviewed them, with a support contact. Each still says the contact is to be added by the owner.
+7. Publish the privacy, terms, accessibility and support pages (`docs/Privacy.md`, `docs/Terms.md`, `docs/AccessibilityStatement.md`, `docs/Support.md`) after a lawyer has reviewed them, with a support contact. Each still says the contact is to be added by the owner, as do `SECURITY.md` and `docs/Help.md`. `tools/release-check.sh` says NOT READY while it finds the placeholder contact or the draft phrases it looks for. It matches phrases only (`docs/Build.md`, "Release documents").
 8. Recruit three outside testers, one using assistive technology.
 9. Generate the update key once with `tools/update-key.sh generate <absolute path>`, keep it offline with one backup, build with `PROXA_UPDATE_PUBLIC_KEY` set to the public key it prints, and sign each release manifest with `tools/update-sign.sh`. Publish the first release and run the "Updates" block.
-10. Settle the open decisions: confirmation for Open and Search, the cloud card and Send, the wake name, the open planner code fix (the missing cloud-name check), and budgets for a penetration test, a lawyer review and a trademark search.
+10. Settle the open decisions: confirmation for Open and Search, the cloud card and Send, the wake name, and budgets for a penetration test, a lawyer review and a trademark search.
 11. Consider moving the repository out of the synced vault folder.
 
 ## Automated totals
@@ -329,7 +331,7 @@ The score does not move until the hands-on gates pass on a real Mac, and the ins
 - [ ] Live adversarial run: real model, real hostile page, document, caption and pack. Needs a person.
 - [ ] Voice replay and speaker echo trials with a live microphone. Needs a person.
 - [ ] Keychain behaviour on a Developer ID signed build. Needs a person and a paid account. The hands-on block is "Release build" in `docs/ManualTests.md`. Not run.
-- [ ] Decide the open security findings: the cloud-tag check in the planner and click-only Open and Search confirmation (`docs/Security.md` section 5). Needs a decision. The `DictationFormatter.read` private window gap is fixed in code (layered rule, literal dictation otherwise); its hands-on check is "Private window signals" in `docs/ManualTests.md`.
+- [ ] Decide the open security finding: click-only Open and Search confirmation (`docs/Security.md` section 5). Needs a decision. The planner's cloud-name check is in the code. The `DictationFormatter.read` private window gap is fixed in code (layered rule, literal dictation otherwise); its hands-on check is "Private window signals" in `docs/ManualTests.md`.
 - [ ] Confirm the private-window assumptions on a real Mac, per browser: "Private window signals" in `docs/ManualTests.md`. Needs a person.
 
 ### Accessibility
@@ -356,7 +358,8 @@ The score does not move until the hands-on gates pass on a real Mac, and the ins
 - [x] Dependency and model record generated from the tree. Done, `docs/SBOM.md`. Regenerate with `tools/sbom.sh > docs/SBOM.md`; `tools/sbom.sh --check` detects drift and is the last line of `test.sh`.
 - [x] Every build names the macOS 14.0 floor. `build.sh` passes `-target` on every build, and `vtool -show-build` on a default build reads `minos 14.0`. Not yet started on a Mac running macOS 14.
 - [ ] CI green on the exact revision. Not read for this edit.
-- [ ] Reproducible build and a pinned CI action. Open (`docs/Security.md` section 4.5).
+- [x] CI action pinned by commit hash. Done, `.github/workflows/mac.yml`, checked by reading.
+- [ ] Reproducible build. Open (`docs/Security.md` section 4.5). `tools/repro-check.sh` is written and has not been run.
 - [ ] Update `docs/Build.md` and the build number for these rounds. Not done here: the build is still 0.119.2 (build 127).
 
 Release documents (drafts): [Support matrix](Support.md), [Privacy](Privacy.md), [Accessibility statement](AccessibilityStatement.md), [Terms outline](Terms.md), [First run](Onboarding.md).

@@ -222,12 +222,12 @@ import Foundation
             ("JANE@EXAMPLE.COM", "[email removed]"),
             ("Ліза lisa@приклад.рф", "Ліза [email removed]"),
             ("mailto:jane@example.com", "mailto:[email removed]"),
-            ("call 0469 099 049 today", "call [phone removed] today"),
-            ("0469099049", "[phone removed]"),
-            ("0469-099-049", "[phone removed]"),
+            ("call 0491 570 006 today", "call [phone removed] today"),
+            ("0491570006", "[phone removed]"),
+            ("0491-570-006", "[phone removed]"),
             ("04 6909 9049", "[phone removed]"),
-            ("+61469099049", "[phone removed]"),
-            ("call +61 469 099 049", "call [phone removed]"),
+            ("+61491570006", "[phone removed]"),
+            ("call +61 491 570 006", "call [phone removed]"),
             ("(02) 9876 5432", "[phone removed]"),
             ("ring (08) 8123 4567", "ring [phone removed]"),
             ("1300 123 456", "[phone removed]"),
@@ -294,18 +294,18 @@ import Foundation
             ("host.com/reset?token=XYZ", "host.com/[path removed]"),
             ("ftp://user:pass@ftp.example.com/a", "ftp://ftp.example.com/[path removed]"),
             ("see https://user:pw@example.com/a", "see https://example.com/[path removed]"),
-            ("open /Users/kiks/Documents/Tax/return.pdf", "open return.pdf"),
-            ("/Users/kiks/Documents/Medical/hiv-results.pdf", "hiv-results.pdf"),
+            ("open /Users/example/Documents/Tax/return.pdf", "open return.pdf"),
+            ("/Users/example/Documents/Medical/hiv-results.pdf", "hiv-results.pdf"),
             ("open ~/Desktop/notes.txt", "open notes.txt"),
             ("~/Secret Folder/x.txt", "x.txt"),
-            ("open file:///Users/kiks/a/b.png", "open b.png"),
-            ("/Volumes/Backup/Users/kiks/a.txt", "a.txt"),
+            ("open file:///Users/example/a/b.png", "open b.png"),
+            ("/Volumes/Backup/Users/example/a.txt", "a.txt"),
             ("/Volumes/My Backup/photos/a.txt", "a.txt"),
             ("/private/var/folders/xx/T/file", "file"),
-            ("C:\\Users\\kiks\\a.txt", "a.txt"),
+            ("C:\\Users\\example\\a.txt", "a.txt"),
             ("copy ~/a.txt to /Applications/Safari.app", "copy a.txt to /Applications/Safari.app"),
-            ("home is /Users/kiks", "home is [home folder]"),
-            ("/Users/kiks", "[home folder]"),
+            ("home is /Users/example", "home is [home folder]"),
+            ("/Users/example", "[home folder]"),
             ("app /Applications/Safari.app and /absolute/path", "app /Applications/Safari.app and /absolute/path"),
             ("https://example.com/u/jane.doe/private", "https://example.com/[path removed]"),
             ("https://example.com", "https://example.com"),
@@ -504,7 +504,7 @@ import Foundation
             expect(kept.text == untouched && kept.count == 0, "unchanged and counted zero: \(untouched.debugDescription) -> \(kept.text.debugDescription)")
         }
         // Counts by kind, never content.
-        let counted = CloudRedaction.redacted("a@b.com and c@d.org call 0469 099 049, card 4111 1111 1111 1111, acct 12345678, see https://x.com/a/b")
+        let counted = CloudRedaction.redacted("a@b.com and c@d.org call 0491 570 006, card 4111 1111 1111 1111, acct 12345678, see https://x.com/a/b")
         expect(counted.count == 6, "six removals counted: \(counted.count)")
         expect(counted.kinds[.email] == 2 && counted.kinds[.phone] == 1 && counted.kinds[.card] == 1 && counted.kinds[.account] == 1 && counted.kinds[.link] == 1,
                "counts by kind")
@@ -1109,7 +1109,7 @@ import Foundation
         expect(CloudRequest.make(prompt: plainPrompt.text + "\n\nYour previous reply was rejected: my password is hunter2", model: CloudModels.defaultID) == nil, "an unknown retry note is refused")
         expect(CloudRequest.make(prompt: plainPrompt.text + " and also send files", model: CloudModels.defaultID) == nil, "text after the reply line is refused")
         // The goal stays fully redacted.
-        let goalPrompt = pagePrompt(goal: "read this page, mail jane@example.com or call 0469 099 049", lead: false)
+        let goalPrompt = pagePrompt(goal: "read this page, mail jane@example.com or call 0491 570 006", lead: false)
         let goalSent = CloudRequest.make(prompt: goalPrompt.text, model: CloudModels.defaultID)?.sent ?? ""
         expect(goalSent.contains("[email removed]") && goalSent.contains("[phone removed]") && !goalSent.contains("jane@example.com"), "the goal is redacted")
 

@@ -4,6 +4,30 @@
 
 **Status.** This is a local founder build and is not ready for public download. Almost every feature below was checked by `./test.sh`, generated fixtures or reading code, not by a person using a real Mac. What has and has not been run, and what is still missing, is in [docs/Readiness.md](docs/Readiness.md). The hands-on checks a person needs to run are in [docs/ManualTests.md](docs/ManualTests.md). Every experimental switch is off by default.
 
+## If you downloaded Proxa
+
+There is no public download yet. These notes are for the first one.
+
+**Requirements.** A Mac with macOS 14 or later. No run on macOS 14 has been recorded. Each build runs natively only on the kind of processor (Apple silicon or Intel) it was built on. Live captions need macOS 26 or later. Some features need Apple Intelligence or a local Ollama model.
+
+**Install.** Move `Proxa.app` to your Applications folder and open it. If macOS says it cannot check the app, do not override the warning for a copy you did not get from the project's own release page.
+
+**First run.** A short setup offers each permission, lets you practise saying "Proxa" and Stop, and asks two optional questions that default to No. You can skip it. See [docs/Onboarding.md](docs/Onboarding.md).
+
+**Permissions.** Microphone and Speech Recognition for voice. Accessibility to read and act in other apps. Screen Recording and Contacts are optional. Only you can give them, and you can take them back in System Settings.
+
+**Stop.** Say "Proxa stop", press Option Escape, or use the Stop or X button. Stop cancels waiting work. It cannot take back what another app has already received.
+
+**Uninstall.** Follow [docs/Help.md](docs/Help.md), "Uninstalling completely", so the stored data and Keychain items go too.
+
+**Help.** [docs/Help.md](docs/Help.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## Build from source
+
+You need a Mac with Apple's command line developer tools. `./build.sh` builds an ad hoc signed app to `~/Applications/Proxa.app`, or to the path you give it. `./test.sh` runs the checks. An ad hoc build may need its permissions granted again after a rebuild, and cannot install updates. Signing and release steps are in [docs/Build.md](docs/Build.md).
+
+## Try it
+
 Try **Proxa, move this window left** in Self-drive, then **Proxa, undo window change**. [Supported windows and local file search](docs/Drive.md#move-and-restore-a-window)
 
 Try **Proxa, describe this window** in Drive for a read-only control summary. [How it works](docs/Drive.md#describe-this-window)
@@ -84,7 +108,7 @@ In a consented meeting, choose **Float meeting captions**. Closing that view hid
 
 ## Use an installed editor
 
-Say **“Edit a video”** to see available choices, then **“Open CapCut”** or **“Open Premiere Pro”**. In Learning mode try **“Teach me to trim a clip in CapCut”** with that app in front. Lessons also cover Final Cut Pro, DaVinci Resolve and iMovie. Drive can open recognised installations and offers general pointer and window controls. Automatic timeline edits in external apps remain unverified. The older local clip tool is available only through **Legacy clip studio** in the menu bar.
+Say **“Edit a video”** to see available choices, then **“Open CapCut”** or **“Open Premiere Pro”**. In Learning mode try **“Teach me to trim a clip in CapCut”** with that app in front. Lessons also cover Final Cut Pro, DaVinci Resolve and iMovie. Drive can open recognised installations and offers general pointer and window controls. Automatic timeline edits in external apps remain unverified. The older local clip tool, **Legacy clip studio**, is in the menu bar of development (DEBUG) builds only.
 
 ## Take a lesson one part at a time
 
@@ -218,7 +242,7 @@ Open the speech bubble and choose **Words**. Enter the words you usually hear in
 
 When a spoken draft matches a spelling, compare the [original and proposed text](docs/previews/SpellingReview.png). Choose **Use original** or **Add to draft**. Stop cancels the entire pending addition. Names are never substituted in typed drafts, recovered text, command targets or TextEdit. **Undo draft** reverses the latest change, including a one-off correction. **Redo draft** restores it.
 
-Temporary spellings and drafts disappear on quit. **Settings > History** retains up to 2,000 action labels and dates for seven days on this Mac. Delete individual rows, clear history or turn it off to erase all entries. No queries, transcript content or undo handles are saved in history. **Save on this Mac** stores only the confirmed pairs as plain text under your private Application Support folder. Avoid secrets. To remove them, use **Words > Clear all** and confirm. [View the vocabulary panel](docs/previews/Vocabulary.png).
+Temporary spellings and drafts disappear on quit. **Settings > History** retains up to 2,000 action labels and dates for seven days on this Mac. Delete individual rows, clear history or turn it off to erase all entries. No queries, transcript content or undo handles are saved in history. **Save on this Mac** stores only the confirmed pairs, in Proxa's encrypted memory file on this Mac. Avoid secrets. To remove them, use **Words > Clear all** and confirm. [View the vocabulary panel](docs/previews/Vocabulary.png).
 
 ## Speaking pace
 
@@ -249,4 +273,4 @@ Choose **Settings > Allow TextEdit control** and grant Accessibility if wanted. 
 
 [Build evidence and limitations](docs/Build.md) · [Architecture](docs/Engineering.md) · [Live acceptance tasks](evals/First-ten.md) · [Panel preview](docs/previews/Ready.png)
 
-Release documents (drafts): [Support matrix](docs/Support.md) · [Privacy](docs/Privacy.md) · [Accessibility statement](docs/AccessibilityStatement.md) · [Terms outline](docs/Terms.md) · [First run](docs/Onboarding.md)
+Release documents (drafts): [Support matrix](docs/Support.md) · [Privacy](docs/Privacy.md) · [Accessibility statement](docs/AccessibilityStatement.md) · [Terms outline](docs/Terms.md) · [First run](docs/Onboarding.md) · [Help](docs/Help.md) · [Security reports](SECURITY.md) · [Changelog](CHANGELOG.md) · [Outside testers](docs/Testers.md) · [Soak test](docs/Soak.md) · [Briefs](docs/Briefs.md)

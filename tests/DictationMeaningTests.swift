@@ -90,7 +90,7 @@ private func checkReviewerPairs() {
         ("twenty-one chairs", "Twenty one chairs."),
         ("meet at 3:30", "Meet at 330."),
         ("Email Sam at Sam@Example.com", "Email Sam at sam@example.com."),
-        ("call 0469 099 049", "Call 0469099049."),
+        ("call 0491 570 006", "Call 0491570006."),
         ("from 5-6 pm", "From 5 to 6 pm."),
         ("5 - 6", "5 to 6."),
         ("take 5 mg", "Take 5mg."),
@@ -243,7 +243,7 @@ private func checkReviewerPairs() {
 private func checkRewriteAuditCases() {
     let good: [(String, String)] = [
         ("the total is $1,250.50 by Friday", "The total is $1,250.50 by Friday."),
-        ("call me on 0469 099 049", "Call me on 0469 099 049."),
+        ("call me on 0491 570 006", "Call me on 0491 570 006."),
         ("um I think we should um go to the the shop", "I think we should go to the shop."),
         ("hi Sam can you send the invoice by 5pm", "Hi Sam, can you send the invoice by 5pm."),
         ("we need to um we need to win", "We need to win.")]
@@ -322,7 +322,7 @@ private let honestBases = [
     "please reply to sam@example.com about order 4471", "I think we should call Mia on Monday", "running late see you at 6",
     "I can't make it tonight sorry", "the plan is to launch on 12 May", "we agreed not to change the budget",
     "only send it if Alex signs before Friday", "bring cash or card next Tuesday", "is the deposit due this week",
-    "pay ₹500 to Jordan unless the order is cancelled", "she said \"no refunds\" today", "call me on 0469 099 049",
+    "pay ₹500 to Jordan unless the order is cancelled", "she said \"no refunds\" today", "call me on 0491 570 006",
     "Sam owes Alex fifty dollars", "you should sign the lease after lunch", "the patient is allergic to latex and peanuts",
     "tell him I can come but you can't", "we might need twenty one chairs", "never leave the door open",
     "ask Noah whether the twelfth of June still works", "check www.example.com and tell me what you think",
