@@ -169,7 +169,7 @@ func checkWritingContext() {
         ("erm hmm okay then", "Okay then", "erm and hmm"),
         ("the the cat sat", "The cat sat", "repeat"),
         ("I went to to the shop", "I went to to the shop", "a bare repeat other than the the is kept"),
-        ("I went to um to the shop", "I went to the shop", "repeat mid after a filler"),
+        ("I went to um to the shop", "I went to to the shop", "to is never collapsed, even after a filler"),
         ("it was very very good.", "It was very very good.", "non stutter word kept"),
         ("the the end.", "The end.", "stutter before full stop"),
         ("what it is is a scam", "What it is is a scam", "is is kept"),

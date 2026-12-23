@@ -266,6 +266,7 @@ import Carbon
         precondition(pairReceipt == nil && bubble.retryCue == "Check Chrome. No retry sent")
         stop()
         precondition(fake.attempts == 0)
-        print("App pair routing, Stop, activation, new command and late callback isolation passed")
+        checkRoutineFallback()
+        print("App pair routing, Stop, activation, new command, late callback isolation and the routine fallback passed")
     }
 }

@@ -76,6 +76,11 @@ enum DictationTransform: String, CaseIterable, Equatable {
         return current
     }
 
+    /// True when Australian spelling leaves a word it knows in this text because the word is part of code.
+    static func leavesCode(_ text:String, keep:Set<String> = []) -> Bool {
+        AustralianSpelling.respell(ProtectedTokens.mask(text).0, keep:keep).leftCode
+    }
+
     // MARK: Shared helpers
 
     fileprivate static func regex(_ pattern:String, _ options:NSRegularExpression.Options = [.caseInsensitive])
@@ -443,15 +448,74 @@ enum DictationTransform: String, CaseIterable, Equatable {
         /// Text inside backticks, or inside single quotes that open at the start of a word and close at the end of
         /// one in the same sentence. An apostrophe ("Sam's", "kids'", "'80s", "don't") opens nothing.
         private static let quoted = regex("`[^`\\n]*`|(?<![\\p{L}\\p{N}])['‘](?=\\p{L})(?:[^'’\\n.!?]|(?<=\\p{L})['’](?=\\p{L}))*?(?<=[\\p{L}\\p{N}])['’](?![\\p{L}\\p{N}])", [])
-        /// A style sheet pair whose property can hold one of these words, with its value: "color: gray",
-        /// "background-color: gray;", "background: gray", "text-align: center". Only that span is left alone.
-        private static let styleSheet = regex("\\b(?:[a-z]+-)*(?:colou?r|background|border|outline|fill|stroke|text-align|vertical-align|"
-                                              + "align-items|align-content|align-self|justify-content|justify-items|justify-self|place-items|"
-                                              + "place-content)\\s*:\\s*[#\\p{L}\\p{N}-]+;?")
+        /// Properties that hold a colour or an alignment, and the other common ones that can stand beside them.
+        private static let sheetNames = "(?:[a-z]+-)*(?:color|background|border|outline|fill|stroke|text-align|vertical-align|align-items|"
+            + "align-content|align-self|justify-content|justify-items|justify-self|place-items|place-content)|"
+            + "margin|padding|width|height|display|opacity|font|gap|flex|grid|cursor|overflow|visibility|transform|transition|animation"
+        /// A property written with a hyphen is never prose: "border-color", "text-align", "box-shadow".
+        private static let sheetHyphenated = "(?:background|border|outline|text|font|line|letter|word|box|caret|accent|column|fill|stroke|"
+            + "margin|padding|max|min|flex|grid|align|justify|place|vertical|object|list|z|stop|flood|lighting)-[a-z]+(?:-[a-z]+)*"
+        /// One part of a value, with its brackets: "gray", "1px", "!important", "url(x.png)", "linear-gradient(gray, white)".
+        /// A hidden link or quote counts as part of it.
+        private static let sheetToken = "[#\\p{L}\\p{N}.%!/\\x{E000}\\x{E001}-]+(?:\\((?:[^()\\n]|\\([^()\\n]*\\))*\\))?"
+        /// A style sheet pair, "color: gray;" or "border: 1px solid gray;". The property is lower case and starts
+        /// the text, a line or a declaration (after "{" or ";"). The value is one part, or several when one of them is
+        /// a length, a border style, "!important" or a function such as url(), or when a hyphenated property's value
+        /// ends in ";" or "}". Group 1 is the pair, group 2 what ends it. Whether it is really code is decided in
+        /// `sheetRanges`.
+        private static let styleSheet: NSRegularExpression = {
+            let telling = "(?=[^;{}\\n]*(?:\\d(?:px|em|rem|pt|%|ms|s|vh|vw|fr|deg)(?![\\p{L}\\p{N}])|#[0-9a-fA-F]{3}|\\b(?:solid|dashed|dotted|no-repeat)\\b|!important|[a-z]\\())"
+            let several = sheetToken + "(?:,?[ \\t]+" + sheetToken + "){1,9}"
+            let colon = "[ \\t]*:[ \\t]*"
+            let usual = "(?:" + sheetNames + "|" + sheetHyphenated + ")" + colon + "(?:" + sheetToken + "|" + telling + several + ")"
+            let ended = sheetHyphenated + colon + several + "(?=[ \\t]*[;}])"
+            let pattern = "(?:^|[{;])[ \\t]*(" + usual + "|" + ended + ")[ \\t]*(?=(;|\\}|\\{|$))"
+            return try! NSRegularExpression(pattern:pattern, options:[.anchorsMatchLines])
+        }()
+        private static let hyphenatedStart = regex("^" + sheetHyphenated + "[ \\t]*:", [])
+        /// A custom property with its value: "--main-color: gray;".
+        private static let customProperty = regex("(?<![\\p{L}\\p{N}-])--[A-Za-z][A-Za-z0-9_-]*[ \\t]*:[ \\t]*(?:[^;{}\\n]*(?=[;}])|" + sheetToken + ")", [])
+        /// What stands between two braces, when it has a pair in it: "{ color: gray }".
+        private static let braced = regex("\\{[^{}]*:[^{}]*\\}", [])
+
+        /// The code to leave alone: style sheet pairs, custom properties and pairs in braces. "color: gray" by itself
+        /// is prose. It is code when a semicolon or a brace ends it, when a second pair stands beside it, when the
+        /// property has a hyphen, or when the value has "!important" or "url(".
+        private static func sheetRanges(_ text:String) -> [NSRange] {
+            // The clean-up gives the first word a capital, so the first property is read without it.
+            var plain = text
+            var capital = false
+            if let first = text.first, first.isASCII, first.isUppercase {
+                plain = first.lowercased() + text.dropFirst()
+                capital = true
+            }
+            let ns = plain as NSString
+            let whole = NSRange(location:0, length:ns.length)
+            var ranges: [NSRange] = []
+            for match in customProperty.matches(in:plain, range:whole) { ranges.append(match.range) }
+            for match in braced.matches(in:plain, range:whole) { ranges.append(match.range) }
+            let pairs = styleSheet.matches(in:plain, range:whole)
+            var code = pairs.count > 1 || !ranges.isEmpty || plain.contains("{") || plain.contains("}")
+            for pair in pairs where !code {
+                let said = ns.substring(with:pair.range(at:1))
+                if said.contains("!important") || said.contains("url(") { code = true }
+                let start = NSRange(location:0, length:(said as NSString).length)
+                if hyphenatedStart.firstMatch(in:said, range:start) != nil { code = true }
+                let ending = pair.range(at:2)
+                if ending.length > 0 {
+                    // "Color: gray; size large" opens a sentence, so there the semicolon must also end the text.
+                    let rest = ns.substring(from:ending.location + ending.length)
+                    let more = rest.contains(where:{ $0.isLetter || $0.isNumber })
+                    if !(capital && more && pair.range(at:1).location == 0) { code = true }
+                }
+            }
+            if code { for pair in pairs { ranges.append(pair.range(at:1)) } }
+            return ranges
+        }
         /// A package command: only the package name after it is left alone ("npm install color").
         private static let packageCommand = regex("\\b(?:npm|npx|yarn|pnpm|pip3?|brew|cargo|gem)\\s+(?:install|add|i|remove|uninstall|rm)\\s+([^\\s,;]+)")
-        /// Signs that the text is about code, so a hyphenated compound such as "text-color" is an identifier.
-        private static let codeContext = regex("`|[\\p{L}\\p{N}]_[\\p{L}\\p{N}]|\\w\\.(?:js|ts|jsx|tsx|css|scss|swift|py|json|html|md|rb|go)\\b|[/{}=;]|\\(\\)")
+        /// Signs that the text is about code (a semicolon or "and/or" is not one), so a hyphenated compound such as "text-color" is an identifier.
+        private static let codeContext = regex("`|[\\p{L}\\p{N}]_[\\p{L}\\p{N}]|\\w\\.(?:js|ts|jsx|tsx|css|scss|swift|py|json|html|md|rb|go)\\b|[{}=]|\\(\\)|(?:^|\\s)[~.]{0,2}/\\w|//")
 
         /// Where each kept phrase (a saved spelling, in lower case) is written in the text, case ignored.
         private static func keptRanges(_ text:String, keep:Set<String>) -> [NSRange] {
@@ -467,25 +531,38 @@ enum DictationTransform: String, CaseIterable, Equatable {
 
         /// `keep` holds lowercase saved spellings. A word is left alone where it is part of one of them, where it
         /// is capitalised in the middle of a sentence, or where a name is likely at the start of a sentence.
-        static func apply(_ text:String, keep:Set<String> = []) -> String {
+        static func apply(_ text:String, keep:Set<String> = []) -> String { respell(text, keep:keep).text }
+
+        /// The text respelt, and whether a word on the list was left because it is part of code.
+        static func respell(_ text:String, keep:Set<String>) -> (text:String, leftCode:Bool) {
             let ns = text as NSString
             var result = ns
+            var leftCode = false
             let whole = NSRange(location:0, length:ns.length)
-            let sheet = styleSheet.matches(in:text, range:whole).map(\.range)
+            let sheet = sheetRanges(text)
             let packages = packageCommand.matches(in:text, range:whole).map { $0.range(at:1) }
-            let kept = keptRanges(text, keep:keep) + quoted.matches(in:text, range:whole).map(\.range) + sheet + packages
+            var kept = keptRanges(text, keep:keep)
+            var codeRanges = sheet + packages
+            for match in quoted.matches(in:text, range:whole) {
+                if ns.character(at:match.range.location) == 0x60 { codeRanges.append(match.range) } else { kept.append(match.range) }
+            }
+            func inside(_ ranges:[NSRange], _ range:NSRange) -> Bool {
+                for item in ranges where NSIntersectionRange(item, range).length > 0 { return true }
+                return false
+            }
             let code = !sheet.isEmpty || codeContext.firstMatch(in:text, range:whole) != nil
             for match in expression.matches(in:text, range:NSRange(location:0, length:ns.length)).reversed() {
                 let range = match.range(at:1)
                 let word = ns.substring(with:range)
                 let lower = word.lowercased()
                 guard let au = table[lower] else { continue }
-                if kept.contains(where:{ NSIntersectionRange($0, range).length > 0 }) { continue }
+                if inside(kept, range) { continue }
+                if inside(codeRanges, range) { leftCode = true; continue }
                 // A hyphenated compound of plain words is respelt ("gray-blue", "color-blind"); in text about code
                 // it is an identifier ("text-color", "color-picker") and stays.
                 let hyphenBefore = range.location > 0 && ns.character(at:range.location - 1) == 0x2D
                 let hyphenAfter = range.location + range.length < ns.length && ns.character(at:range.location + range.length) == 0x2D
-                if code, hyphenBefore || hyphenAfter { continue }
+                if code, hyphenBefore || hyphenAfter { leftCode = true; continue }
                 if let first = word.first, first.isUppercase, word != word.uppercased() || word.count == 1 {
                     // A capitalised word in the middle of a sentence is a name, such as "Center Parcs".
                     if !startsSentence(ns, at:range.location) { continue }
@@ -493,7 +570,7 @@ enum DictationTransform: String, CaseIterable, Equatable {
                 }
                 result = result.replacingCharacters(in:range, with:matchCase(word, au)) as NSString
             }
-            return result as String
+            return (result as String, leftCode)
         }
     }
 }

@@ -61,8 +61,10 @@ struct ActivityItem: Identifiable {
             }
             let scope = entry.saved ? "Save in Proxa’s encrypted store on this Mac for spoken drafts." : "Spoken drafts until Proxa quits."
             let previous = old.map { "Replaces “\($0.spelling)”" + ($0.saved && !entry.saved ? " and removes the saved copy." : ".") } ?? ""
+            // A pair whose heard form is another pair's spelling is fine to keep; the card says what it will not do.
+            let warning = model.vocabulary.warning(adding:entry).map { "\n" + $0 } ?? ""
             ask(.init(action:.word(.put(entry)),title:entry.saved ? "Save this spelling?" : "Use this spelling?",
-                      detail:"\(entry.heard)  →  \(entry.spelling)\n\(scope)\n\(previous)",symbol:"textformat",confirm:entry.saved ? "Save" : "Use"))
+                      detail:"\(entry.heard)  →  \(entry.spelling)\n\(scope)\n\(previous)\(warning)",symbol:"textformat",confirm:entry.saved ? "Save" : "Use"))
         case .forget(let key):
             guard let entry = model.vocabulary.lookup(key) else { wordError("No matching spelling."); return }
             ask(.init(action:.word(.remove(entry)),title:"Forget this spelling?",

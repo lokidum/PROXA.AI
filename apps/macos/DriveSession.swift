@@ -1,5 +1,15 @@
 import Cocoa
 
+/// Set only by the smoke check: stands in for Drive's microphone, so the real re-arm path can be followed without
+/// opening it. `opened` counts the re-arms that got as far as opening.
+@MainActor final class DriveCaptureStandIn {
+    static var current: DriveCaptureStandIn?
+    var open = false
+    var opened = 0
+    /// The card's own capture, which would listen for "Proxa cancel", a Stop or the confirmation.
+    var approval: Voice?
+}
+
 @MainActor extension App {
     func prepareDriveAccess() {
         guidePreparation?.cancel()
@@ -100,12 +110,57 @@ import Cocoa
     /// `first` is true only for Drive's first capture. Every later one is a re-arm after a turn, whose
     /// "Listening" line is queued after the turn's reason rather than cutting it short (`StatusVoice.capture`).
     func listenAgain(first:Bool = false) {
+        if model.continuous, driveCaptureOpen, !voice.dictatingNote {
+            // A second re-arm met a capture that is already open. Drive ends, so its microphone closes with it and
+            // the person is told; an open capture with Drive off would take the next words as a command.
+            endDrive()
+            closeDriveCapture()
+            present(.idle)
+            report("Drive stopped. The microphone is off")
+            return
+        }
         guard model.continuous, !voice.active, !model.practice, !model.guided, !model.recovered,
               model.input.isEmpty, !model.checking, island.numbersID == nil, island.imageImport == nil,
               !island.paused, !island.reading, island.undo == nil,
               island.phase == .idle || island.phase == .completed else { endDrive(); return }
+        if let standIn = DriveCaptureStandIn.current {
+            standIn.open = true
+            standIn.opened += 1
+            speechOrigin = nil
+            return
+        }
         guard driveReady else { endDrive(); report("Check voice access"); show(); return }
         openDriveCapture(rearm: !first) { start(handsFree:true) }
+    }
+
+    /// Drive's own capture is open, whatever stage it is at.
+    var driveCaptureOpen:Bool {
+        if let standIn = DriveCaptureStandIn.current { return standIn.open }
+        return voice.active
+    }
+
+    /// Drive's capture is open and hears the person now.
+    var driveCaptureLive:Bool {
+        if let standIn = DriveCaptureStandIn.current { return standIn.open }
+        return voice.recording && voice.inputRunning
+    }
+
+    func closeDriveCapture() {
+        if let standIn = DriveCaptureStandIn.current {
+            standIn.open = false
+            return
+        }
+        voice.cancel()
+        model.active = voice.active
+        model.recording = voice.recording
+        model.finishing = voice.finishing
+    }
+
+    /// The re-arm after a turn that waited, such as for a store lookup. The capture opened before the wait is kept
+    /// as it is: a second one would end Drive (`listenAgain`). A re-arm still waiting is replaced, so it opens once.
+    func waitForDriveAfterLookup() {
+        if driveCaptureOpen { return }
+        waitForDrive()
     }
 
     /// Runs `work` after the current turn's own announcements, which are queued the same way (BubbleState), so

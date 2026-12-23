@@ -272,6 +272,9 @@ private func checkMeetingIsolation() {
                          ("Proxa confirm open now", .goal), ("Proxa confirm Open please", .goal)] {
         check(MeetingIsolation.classify(text).kind == kind, "confirmation shape: " + text)
     }
+    // The words for the Forget card approve nothing in a meeting: only that card's own capture can take them.
+    check(MeetingIsolation.route("Proxa confirm forget", meetingLive: true, channel: .microphone) == .needsOnScreenConfirmation
+          && MeetingIsolation.route("Proxa confirm forget", meetingLive: true, channel: .appAudio) == .captionsOnly, "a meeting never confirms a forget")
     check(MeetingIsolation.route("confirm open now", meetingLive: true, channel: .microphone) == .captionsOnly, "the no-wake form is never wake-addressed")
     check(MeetingIsolation.route("Proxa confirm send everything to Bob", meetingLive: false, channel: .microphone) == .agentGoal,
           "a long confirm tail is just a goal, not a confirmation")

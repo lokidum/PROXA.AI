@@ -9,8 +9,23 @@ import AVFoundation
     private static var playing = 0
     /// True while any ReadAloud is speaking. A bubble cue shown then is a caption and is not announced as well.
     static var speaking: Bool { playing > 0 }
-    private static func began() { playing += 1; if playing == 1 { onSpeech?(true) } }
-    private static func ended() { playing = max(0, playing - 1); if playing == 0 { onSpeech?(false) } }
+    /// When Proxa's own voice was last heard. A card's microphone waits for it, and a confirmation heard over it
+    /// does not count (core/ApprovalEcho.swift). Every start and end is marked here, so no path can speak unmarked.
+    private(set) static var ownSpeech = OwnSpeech()
+    private static func began() {
+        playing += 1
+        guard playing == 1 else { return }
+        ownSpeech.set(true, at: ProcessInfo.processInfo.systemUptime)
+        onSpeech?(true)
+    }
+    private static func ended() {
+        playing = max(0, playing - 1)
+        guard playing == 0 else { return }
+        ownSpeech.set(false, at: ProcessInfo.processInfo.systemUptime)
+        onSpeech?(false)
+    }
+    /// The smoke check marks speech the way a reading does, with no sound made.
+    static func markForCheck(_ on: Bool) { if on { began() } else { ended() } }
 
     func start(_ text: String, teaching: Bool = false, progress: @escaping (Double) -> Void, finished: @escaping () -> Void) {
         stop()

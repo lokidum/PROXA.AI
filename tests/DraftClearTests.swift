@@ -136,7 +136,45 @@ private func checkDraftClearConfirmation() {
           "the Open and Search confirmations are unchanged")
     check(!Drive.confirms("Proxy confirm open", action: "Open") && !Drive.confirms("Confirm open", action: "Open"),
           "the Open card still takes only its two forms")
-    check(!Drive.confirms("Proxa confirm forget", action: "Forget") && !Drive.confirms("Proxa confirm clear all", action: "Clear all"),
+    // The forget a routine card follows the same rule with its own word.
+    check(Drive.confirms("Proxa, confirm forget.", action: RoutineWords.confirm) && Drive.confirms("Proxy confirm forget", action: RoutineWords.confirm),
+          "spoken confirm: Proxa confirm forget")
+    for near in ["forget", "Forget.", "Proxa forget", "Confirm forget", "Confirm forget now", "Proxa confirm", "Proxa confirm forget now",
+                 "Proxa confirm forget it", "Proxa confirm forget everything", "Proxa, forget routine Tidy", "Hey Proxa confirm forget",
+                 "Proxa confirm clear", "Proxa confirm open", ""] {
+        check(!Drive.confirms(near, action: RoutineWords.confirm), "the forget card refuses: \(near)")
+    }
+    for action in ["Open", "Search", DraftClear.confirm] {
+        check(!Drive.confirms("Proxa confirm forget", action: action), "a forget confirmation answers no other card: " + action)
+    }
+    // Proxa's own voice never confirms a card. Cancel counts at all times.
+    for action in ["Open", "Search", DraftClear.confirm, RoutineWords.confirm] {
+        let yes = "Proxa, confirm " + action.lowercased() + "."
+        check(ApprovalAnswer.decide(yes, action: action, overlapped: false) == .confirm, "a clean confirmation counts: " + action)
+        check(ApprovalAnswer.decide(yes, action: action, overlapped: true) == .ownVoice, "one over Proxa's voice does not: " + action)
+        for overlapped in [false, true] {
+            check(ApprovalAnswer.decide("Proxa, cancel.", action: action, overlapped: overlapped) == .cancel, "cancel always counts: " + action)
+            check(ApprovalAnswer.decide("something else", action: action, overlapped: overlapped) == .noMatch, "other words are no match: " + action)
+        }
+        check(ApprovalAnswer.decide("the page went on Proxa cancel", action: action, overlapped: true) == .cancel, "cancel over a reading: " + action)
+        check(ApprovalAnswer.decide("the page went on Proxa cancel", action: action, overlapped: false) == .noMatch, "exact when quiet: " + action)
+    }
+    var own = OwnSpeech()
+    check(own.wait(at: 10) == 0 && !own.overlaps(captureFrom: 10), "never spoken: the microphone may open")
+    own.set(true, at: 10)
+    check(own.wait(at: 11) == nil && own.overlaps(captureFrom: 9) && own.overlaps(captureFrom: 11), "speaking: it may not")
+    own.set(false, at: 12)
+    check(own.wait(at: 12) == OwnSpeech.tail && own.wait(at: 12 + OwnSpeech.tail) == 0, "it waits for the echo")
+    check(own.overlaps(captureFrom: 11) && own.overlaps(captureFrom: 12.5) && !own.overlaps(captureFrom: 12 + OwnSpeech.tail), "speech and its echo overlap")
+    own.set(false, at: 20)
+    check(own.endedAt == 12, "an end with no start changes nothing")
+    check(OwnSpeech.tail == WakeGate.Settings().echoTail, "the wake gate's own tail")
+    // Every voice Proxa has goes through ReadAloud, which marks it. A second synthesiser would speak unmarked.
+    let folder = "apps/macos"
+    let files = (FileManager.default.enumerator(atPath: folder)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".swift") }
+    let speakers = files.filter { ((try? String(contentsOfFile: folder + "/" + $0, encoding: .utf8)) ?? "").contains("AVSpeechSynthesizer()") }
+    check(files.count > 50 && speakers == ["ReadAloud.swift"], "pin: only ReadAloud speaks")
+    check(!Drive.confirms("Proxa confirm forget everything", action: "Forget everything") && !Drive.confirms("Proxa confirm clear all", action: "Clear all"),
           "no other card gained a spoken confirmation")
 }
 
@@ -181,6 +219,7 @@ private func checkDraftClearPins() {
     check(main.contains("guard draft.hasText else { report(\"Draft empty\"); return }"), "pin: Copy on an empty draft says so")
     let wave = (try? String(contentsOfFile: "apps/macos/WaveControls.swift", encoding: .utf8)) ?? ""
     check(wave.contains("request.isClearDraft ? \"Say “Proxa, confirm clear”\""), "pin: the clear card shows exactly the phrase it accepts")
+    check(wave.contains("request.isForgetRoutine ? \"Say “Proxa, confirm forget”\""), "pin: the forget card shows exactly the phrase it accepts")
     let flow = (try? String(contentsOfFile: "apps/macos/DraftClearFlow.swift", encoding: .utf8)) ?? ""
     check(flow.contains("DraftClear.decide(facts)") && flow.contains("DraftClear.mayClear(moment)"), "pin: the flow asks the pure decisions")
     check(flow.contains("ask(.init(action: .clearDraft(plan)"), "pin: the clear goes through the standard review card")
@@ -197,7 +236,7 @@ private func checkDraftClearPins() {
     check(session.contains("case .launchPlan, .pointer, .clearDraft, .forgetRoutine:"), "pin: Cancel on the card keeps driving and keeps the draft")
     let island = (try? String(contentsOfFile: "apps/macos/Island.swift", encoding: .utf8)) ?? ""
     check(island.contains("case let .clearDraft(plan): clearDraftConfirmed(plan)"), "pin: approval runs the checked clear")
-    check(island.contains("var spokenApproval:Bool { isLaunch || isClearDraft }"), "pin: only launch and clear cards listen for a spoken confirmation")
+    check(island.contains("var spokenApproval:Bool { isLaunch || isClearDraft || isForgetRoutine }"), "pin: only launch, clear and forget a routine cards listen for a spoken confirmation")
     let review = (try? String(contentsOfFile: "apps/macos/DriveReview.swift", encoding: .utf8)) ?? ""
     check(review.contains("guard request.spokenApproval, model.continuous else { return }"), "pin: the spoken confirmation needs Drive on")
     let words = (try? String(contentsOfFile: "apps/macos/Words.swift", encoding: .utf8)) ?? ""

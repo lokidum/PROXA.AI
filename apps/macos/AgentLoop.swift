@@ -130,7 +130,33 @@ import Carbon
     }
 }
 
+/// The app, window and focus a spoken request was made over, taken while its speech evidence still stands. A
+/// re-armed microphone clears that evidence, so a flow that reads a store before it starts the plan loop takes
+/// this first and hands it over (`replayRoutine` does the same with its own copies).
+@MainActor struct AgentStart {
+    let origin: AppIdentity
+    let binding: ScreenBinding
+    let onset: GuideOnset
+    /// The same window is still in front with the same focus.
+    let current: @MainActor () -> Bool
+
+    /// Set only by the smoke check: stands in for a real window. It still needs the speech evidence to stand.
+    static var forCheck: AgentStart?
+    /// Set only by the smoke check: runs in place of the plan loop once Drive listens, so no model is asked.
+    static var runForCheck: (@MainActor (String) async -> Void)?
+}
+
 @MainActor extension App {
+    /// What the current request was spoken over, or nil once the microphone was re-armed.
+    var agentStart: AgentStart? {
+        guard let origin = speechOrigin else { return nil }
+        if let fake = AgentStart.forCheck { return fake }
+        guard let binding = speechScreen, let onset = guideOnset, speechScreenMatches(origin) else { return nil }
+        return AgentStart(origin: origin, binding: binding, onset: onset) {
+            binding.isCurrent(for: origin.pid) && onset.current(origin)
+        }
+    }
+
     /// Called only from the final Drive fallback with wake-addressed speech.
     /// The sibling Drive flows' conditions, restated so a later change to
     /// one of them cannot quietly widen the loop.
@@ -140,11 +166,14 @@ import Carbon
     }
 
     /// `held` is the question taken at the start of this utterance. It is used
-    /// here or not at all.
-    func startAgentLoop(_ goal: String, raw: String, held: AgentFollowUp.Pending? = nil, shown: String? = nil) -> Bool {
-        guard AgentLoop.enabled, AgentPlan.startsGoal(raw), agentLoopAllowed, let origin = speechOrigin, let binding = speechScreen, let onset = guideOnset,
-              speechScreenMatches(origin), appWorkspace.active == origin, pairAllowed,
-              !DirectControl.isProtected(origin.bundle), !IsSecureEventInputEnabled() else { return false }
+    /// here or not at all. `captured` is a start taken earlier in the same request, before a store lookup;
+    /// the window and focus are checked again here and all through the loop.
+    func startAgentLoop(_ goal: String, raw: String, held: AgentFollowUp.Pending? = nil, shown: String? = nil,
+                        captured: AgentStart? = nil) -> Bool {
+        guard AgentLoop.enabled, AgentPlan.startsGoal(raw), agentLoopAllowed, let start = captured ?? agentStart,
+              captured == nil || start.current(), appWorkspace.active == start.origin, pairAllowed,
+              !DirectControl.isProtected(start.origin.bundle), !IsSecureEventInputEnabled() else { return false }
+        let origin = start.origin, binding = start.binding, onset = start.onset
         // A spoken answer to the last question joins that goal, if it is still the same app,
         // process, window and mode. Anything else is a fresh goal.
         let asked = AgentFollowUp.Binding(bundle: origin.bundle, pid: origin.pid, window: binding.window.id,
@@ -156,19 +185,23 @@ import Carbon
         pendingDriveLaunch = nil
         canvaFollowUp = nil
         clearResults()
-        waitForDrive()
+        if captured == nil { waitForDrive() } else { waitForDriveAfterLookup() }
         agentWork = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { if !Task.isCancelled { self.agentWork = nil } }
             let valid: @MainActor () -> Bool = { [weak self] in
                 guard let self else { return false }
-                return !Task.isCancelled && self.agentLoopAllowed && self.voice.recording && self.voice.inputRunning
+                return !Task.isCancelled && self.agentLoopAllowed && self.driveCaptureLive
             }
             for _ in 0..<20 {
                 if valid() { break }
                 do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
             }
-            guard valid() else { return }
+            guard valid() else {
+                if !Task.isCancelled { self.refuseAfterLookup() }
+                return
+            }
+            if let run = AgentStart.runForCheck { await run(goal); return }
             await self.agentLoop.run(goal: goal, shown: shown, joined: joined, held: held, origin: origin, binding: binding, onset: onset, app: self, valid: valid)
         }
         return true

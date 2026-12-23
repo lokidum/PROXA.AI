@@ -190,6 +190,15 @@ enum RoutineWords {
     /// A forget phrase whose name matches no saved routine.
     static let forgetMissing = "I don’t have a routine with that name. " + forgetOne
 
+    /// A "delete" or "remove" request that names no saved routine, when the plan loop could not start.
+    static let notStarted = "I could not start that. Go back to the window you want and say it again"
+    /// A replay step that was cancelled with nothing else said.
+    static let stopped = "Routine stopped."
+    /// The meeting guard behind the Forget card.
+    static let meetingOn = "Nothing was forgotten because a meeting is on."
+    /// A replay that ended in the middle because the window, the app or the permission to act changed.
+    static let stoppedEarly = "The routine stopped before it finished. Check what it did so far"
+
     /// "You have 2 routines: Morning tidy and Inbox zero". At most ten names are read out.
     static func list(_ names: [String]) -> String {
         let shown = names.compactMap { AgentPlan.clean($0, limit: 60) }
@@ -358,6 +367,8 @@ struct RoutineReplay {
     let routine: Routine
     private(set) var next: Next
     private(set) var verified = 0
+    /// Whether a step was handed to the executor. Until then nothing in the routine ran.
+    private(set) var ran = false
 
     /// Nil when the routine does not belong to this app and host, or holds a
     /// step that cannot be rebuilt. `needsReview` shows the whole routine first.
@@ -381,6 +392,7 @@ struct RoutineReplay {
 
     mutating func performed(_ outcome: AgentOutcome) {
         guard case .step(let i) = next else { return }
+        ran = true
         switch outcome {
         case .verified:
             verified += 1
@@ -453,6 +465,18 @@ struct RoutineReplay {
         case .stopped(.unverified(let i)): return "I couldn’t confirm step \(i + 1), so I stopped"
         case .review, .step: return nil
         }
+    }
+
+    /// The one line said when the replay ends, or nil when the person was already `told` why ("cancelled", "timed
+    /// out"), which is never replaced. `live` is false when the window, the app or the permission to act changed.
+    /// The last step can cause that change itself, so a replay with every step verified says it finished. A Stop
+    /// says its own line, so the caller does not ask then.
+    func endLine(live: Bool, told: Bool) -> String? {
+        if let message { return message }
+        if told { return nil }
+        if verified == routine.steps.count { return "Routine finished" }
+        if live { return RoutineWords.stopped }
+        return ran ? RoutineWords.stoppedEarly : RoutineWords.notStarted
     }
 
     /// One line for a stored step, from stored labels only.

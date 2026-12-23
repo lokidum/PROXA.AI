@@ -38,19 +38,53 @@ enum RiskTier:Int, Comparable, Sendable {
     /// "Reject Call", "Disconnect Call", "Ban", "Kick". "Stop Sharing", "Stop Recording", "Exit Meeting", "Hang Up",
     /// "Report and Block" and "Remove from" a call or group start the same way. Whole words only, so "EndNote",
     /// "Endpoint", "Kickoff" and "Weekend Call" stay plain, and so do the plain uses below.
-    private static let endFirstWords:Set<String> = ["leave","end","block","ban","kick","decline","reject","disconnect"]
+    private static let endFirstWords:Set<String> = ["leave","end","block","ban","kick","decline","reject","disconnect","deactivate","forget"]
     private static let endOpenings:[[String]] = [["stop","sharing"],["stop","recording"],["stop","share"],["exit","meeting"],
-                                                 ["exit","call"],["hang","up"],["report","and","block"],["remove","from"]]
-    /// Plain uses of those words: "Block Quote", "End of Document", "Leave Request form", "Leave Balance".
-    private static let plainOpenings:[[String]] = [["block","quote"],["block","quotes"],["block","comment"],["block","format"],
-                                                   ["block","style"],["end","of"],["end","date"],["end","time"],["end","note"],
-                                                   ["leave","request"],["leave","requests"],["leave","balance"],["leave","policy"],
-                                                   ["leave","type"],["leave","blank"],["leave","as","is"],["ban","list"]]
+                                                 ["exit","call"],["exit","group"],["drop","call"],["hang","up"],["report","and","block"],["remove","from"]]
+    /// Openings that end or leave something however long the label is: "End the call for everyone in this meeting".
+    private static let endLongOpenings:[[String]] = [["leave","the","meeting"],["end","the","meeting"],["end","the","call"],["leave","the","call"],
+                                                     ["leave","this","meeting"],["end","this","meeting"],["end","this","call"],["leave","this","call"],
+                                                     ["exit","the","meeting"],["exit","the","call"],["exit","the","group"]]
+    /// Leaving, ending or blocking one of these asks first however long the label is: "Leave the shared family account".
+    private static let endPeople:Set<String> = ["account","accounts","organisation","organisations","organization","organizations",
+                                                "subscription","subscriptions","everyone","person","people","user","users"]
+    private static let clearOpenings:[[String]] = [["clear","history"],["clear","all"],["clear","browsing"],["clear","chat"],["clear","chats"],
+                                                   ["clear","everything"]]
+    private static let accountWords:Set<String> = ["account","accounts","subscription","subscriptions","membership"]
+    private static let wipeObjects:Set<String> = ["device","devices","disk","drive","data","mac","iphone","ipad","phone","computer","storage",
+                                                  "all","everything"]
+    /// A longer label about the notes or the recording of a meeting, or its window, leaves nothing.
+    private static let endObjects:Set<String> = ["note","notes","window","chat","page","tab","panel","transcript","summary","open"]
+    /// Labels that use those words and end nothing. Each is a whole label, with nothing after it but marks such as an
+    /// ellipsis. A longer label that only starts this way asks first: "Leave Review Meeting", "Leave Comment Thread".
+    private static let plainLabels:Set<String> = [
+        "block quote","block quotes","block comment","block comments","block format","block formats","block formatting",
+        "block style","block styles","block element","block elements","block settings","block type","block types","block editor","block library",
+        "end of document","end of the document","end of line","end of page","end of file","end of section","end of list",
+        "end of text","end of row","end of paragraph","end of sentence","end of day","end of week","end of month","end of year",
+        "end date","end dates","end date picker","end date and time","end time","end times","end note","end notes","end key","end to end","end point","end slide",
+        "end to end encryption","end to end encrypted",
+        "leave request","leave requests","leave request form","leave balance","leave balances","leave policy","leave management","leave type","leave types",
+        "leave blank","leave as is","leave a comment","leave comment","leave comments","leave feedback","leave a review","leave review",
+        "leave a reply","leave reply","leave a note","leave full screen","leave fullscreen","leave full screen mode",
+        "leave fullscreen mode","ban list","kick drum"]
+    /// The first of these openings that the label starts with.
+    private static func opening(of words:[String], in list:[[String]]) -> [String]? {
+        for item in list where words.starts(with:item) { return item }
+        return nil
+    }
     static func endsSomething(_ words:[String]) -> Bool {
         guard let first = words.first else { return false }
-        func opens(_ list:[[String]]) -> [String]? { list.first { words.count >= $0.count && Array(words.prefix($0.count)) == $0 } }
-        if opens(plainOpenings) != nil { return false }
-        if let opening = opens(endOpenings) { return words.count <= opening.count + 3 }
+        if plainLabels.contains(words.joined(separator:" ")) { return false }
+        if ["leave","end","block","deactivate","disable","terminate"].contains(first), !endPeople.isDisjoint(with:words) { return true }
+        if ["close","cancel","delete"].contains(first), !accountWords.isDisjoint(with:words) { return true }
+        if first == "wipe", !wipeObjects.isDisjoint(with:words) { return true }
+        if opening(of:words, in:clearOpenings) != nil { return true }
+        if opening(of:words, in:endLongOpenings) != nil {
+            if words.count == 3 { return true }
+            if !endObjects.contains(words[3]) { return true }
+        }
+        if let found = opening(of:words, in:endOpenings) { return words.count <= found.count + 3 }
         return endFirstWords.contains(first) && words.count <= 4
     }
 

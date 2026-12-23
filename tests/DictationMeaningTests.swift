@@ -13,6 +13,7 @@ func checkDictationMeaning() {
     checkOverrideFixes()
     checkInsertByFieldFormat()
     checkSpellingIdempotence()
+    checkSpellingWarnings()
     checkUnreplayableRoutines()
     checkRecipeSource()
     checkRoutinePhrases()
@@ -390,7 +391,7 @@ private func checkCleanUpRepeats() {
         ("it had had an effect", "It had had an effect"), ("no no no", "No no no"), ("call 5 5 5", "Call 5 5 5"),
         ("thank you you guys are great", "Thank you you guys are great"),
         ("the the cat", "The cat"), ("an an apple", "An apple"), ("I I think", "I I think"), ("send it to to Sam", "Send it to to Sam"),
-        ("send it to um to Sam", "Send it to Sam"), ("a a plus", "A a plus"),
+        ("send it to um to Sam", "Send it to to Sam"), ("a a plus", "A a plus"),
         // Bare repeats that are real words.
         ("what I'm up to to be honest", "What I'm up to to be honest"), ("what is it for for example", "What is it for for example"),
         ("what it consists of of course", "What it consists of of course"), ("Henry V I I was king", "Henry V I I was king"),
@@ -400,6 +401,26 @@ private func checkCleanUpRepeats() {
         // After a filler only an exact, lower-risk stutter word collapses; a capital in the middle of a sentence
         // marks a name, and interjections are words.
         ("call Bill um bill the client", "Call Bill bill the client"), ("we visited the um The Hague", "We visited the um The Hague"),
+        // Only "the", "an" and "I" go after a filler.
+        ("the person I spoke to um to confirm the booking", "The person I spoke to to confirm the booking"),
+        ("listen to um to Kill Bill", "Listen to to Kill Bill"), ("the place I moved to uh to escape the heat", "The place I moved to to escape the heat"),
+        ("what does it come to um to the nearest dollar", "What does it come to to the nearest dollar"), ("an um an apple", "An apple"),
+        ("what do you think of um of course not", "What do you think of of course not"),
+        ("what is it for um for example", "What is it for for example"),
+        ("the one I came with um with love from Sam", "The one I came with with love from Sam"),
+        ("rock and um and roll", "Rock and and roll"), ("this or um or that", "This or or that"), ("but um but why", "But but why"),
+        ("what I'm up to um to be honest", "What I'm up to to be honest"), ("up to uh to tell the truth", "Up to to tell the truth"),
+        ("so do I um I mean it", "So do I I mean it"), ("Sam and I um I think", "Sam and I I think"),
+        ("World War I um I believe", "World War I I believe"), ("because I um I think so", "Because I think so"), ("yes. I um I think so", "Yes. I think so"), ("I um I think so", "I think so"),
+        ("to um to um to go", "To to to go"), ("a um a dog", "A a dog"),
+        // Two fillers in a row both go; "uh uh" is a word.
+        ("uh um we should go", "We should go"), ("Uh, um, we should go", "We should go"), ("um uh we should go", "We should go"),
+        ("so uh um yes", "So yes"), ("uh erm we should go", "We should go"), ("we uh uh need it", "We uh uh need it"),
+        ("uh um Sam called", "Sam called"),
+        // Before a capital a filler stays, except before a day or a month, or when a comma follows it.
+        ("so um Monday works", "So Monday works"), ("Um Monday works", "Monday works"), ("in um January", "In January"),
+        ("the um Tuesday's meeting", "The Tuesday's meeting"), ("in um, Sydney", "In Sydney"), ("the um, Hague", "The Hague"),
+        ("in um Sydney", "In um Sydney"), ("ask um Mum", "Ask um Mum"),
         ("the um the the report", "The report"), ("I need to um I need to go", "I need to I need to go"),
         ("uh huh", "Uh huh"), ("uh oh, the server is down", "Uh oh, the server is down"), ("she said ah ha", "She said ah ha"),
         ("she said uh-huh", "She said uh-huh"), ("mm hmm that works", "Mm hmm that works"), ("my my my", "My my my"),
@@ -475,6 +496,14 @@ private func checkOverrideFixes() {
     check(both.format == .literal && both.shaped == "Shorter, hello there" && both.transforms.isEmpty, "an unhonoured style phrase stays as text")
     let after = DictationPipeline.run("hello there, verbatim, shorter", context:notes)
     check(after.format == .literal && after.shaped == "hello there, shorter", "an unhonoured trailing style phrase stays as text")
+    for (said, text) in [("shorter, verbatim, hello there, more formal", "shorter, hello there, more formal"),
+                         ("more formal, hello there, verbatim, shorter", "more formal, hello there, shorter"),
+                         ("Shorter, more formal, verbatim, hello there", "Shorter, more formal, hello there")] {
+        let result = DictationPipeline.run(said, context:notes)
+        check(result.format == .literal && result.shaped == text && result.transforms.isEmpty && !result.shaped.lowercased().contains("verbatim"),
+              "verbatim between style phrases is taken off and they stay: " + said)
+        check(DictationPipeline.statusLine("Added to draft", result:result, wordings:false) == "Added to draft. Verbatim.", "only verbatim is named: " + said)
+    }
     // The one line announced after an edit holds every cue and the wordings hint.
     let verbatimLine = DictationPipeline.statusLine("Added to draft", result:DictationPipeline.run("Verbatim, call me", context:notes), wordings:true)
     check(verbatimLine == "Added to draft. Verbatim. Say “Proxa, show wordings”", "the announced line names verbatim: " + verbatimLine)
@@ -589,6 +618,33 @@ private func checkSpellingIdempotence() {
     print("Saved spellings: applying twice equals applying once in \(count) of \(count) generated texts")
 }
 
+/// A pair whose heard form is another pair's spelling is kept, with a line that says what it will not do. The check
+/// that runs before saving reads every pair, and stays quick with the most pairs a person can save.
+private func checkSpellingWarnings() {
+    func entry(_ heard:String, _ spelling:String) -> Vocabulary.Entry { Vocabulary.Entry(heard:heard, spelling:spelling, saved:true)! }
+    let line = "Note: “John” is also what Proxa writes for “jon”. A written “John” stays as it is and never becomes “Jonathan”. You can keep both."
+    let first = vocabulary([("jon", "John")]), second = vocabulary([("john", "Jonathan")])
+    check(first.warning(adding:entry("john", "Jonathan")) == line && second.warning(adding:entry("jon", "John")) == line, "the warning, in either order")
+    check(!first.conflicts(adding:entry("john", "Jonathan")) && !second.conflicts(adding:entry("jon", "John")), "and the person can keep both")
+    let both = vocabulary([("jon", "John"), ("john", "Jonathan")])
+    check(both.applying(to:"John called") == "John called" && both.applying(to:"jon called") == "John called" &&
+          both.applying(to:"john called") == "Jonathan called", "the warning is true")
+    check(first.warning(adding:entry("john", "John")) == nil && first.warning(adding:entry("jon", "Jonathan")) == nil &&
+          first.warning(adding:entry("nick", "Nunik")) == nil && Vocabulary().warning(adding:entry("jon", "John")) == nil, "no warning otherwise")
+    // Two spellings that differ only in case: the one written exactly is kept.
+    let cased = vocabulary([("john", "AI"), ("kay", "ai")])
+    check(!vocabulary([("john", "AI")]).conflicts(adding:entry("kay", "ai")), "a spelling that differs only in case is not refused")
+    check(cased.applying(to:"kay and john") == "ai and AI" && cased.applying(to:"ai and AI") == "ai and AI", "each keeps its own case")
+    // A neighbouring ordinary word can complete another pair's spelling. Phrases go through once, and it is not refused.
+    let near = vocabulary([("nick", "Nunik")])
+    check(!near.conflicts(adding:entry("nunik co", "Nunik Co")), "an ordinary neighbour never blocks a save")
+    let names = ["ab", "cd", "ef", "gh", "ij", "kl", "mn", "op", "qr", "st"]
+    var full = Vocabulary()
+    for n in 0..<99 { full.put(entry(names[n % 10] + " " + names[n / 10], names[n % 10].capitalized + " " + names[n / 10].capitalized)) }
+    let took = ContinuousClock().measure { check(!full.conflicts(adding:entry("st st", "St St")), "99 pairs and one more") }
+    check(took < .seconds(2), "the check before saving stays quick, even in a debug build")
+}
+
 private func checkUnreplayableRoutines() {
     typealias Turn = Routine.Turn
     func turn(_ target:String?) -> Turn { (op:.press, target:target, text:nil, words:[]) }
@@ -619,6 +675,32 @@ private func checkUnreplayableRoutines() {
     let good = Routine(name:"Good", bundle:"com.x", host:nil, created:Date(),
                        steps:[.init(op:"press", target:"button:Bold", text:nil, words:[]), .init(op:"press", target:"button:Italic", text:nil, words:[])])
     check(RoutineMatch.replayProblem(good, bundle:"com.x", host:nil) == nil, "a good routine has no problem")
+    // The window or the permission changed: the line is never silence, and never says a finished routine stopped early.
+    for (done, line) in [(0, RoutineWords.notStarted), (1, RoutineWords.stoppedEarly), (2, "Routine finished")] {
+        guard var run = RoutineReplay(good, needsReview:false, bundle:"com.x", host:nil) else { check(false, "a good routine starts"); break }
+        for _ in 0..<done { run.performed(.verified("done")) }
+        check(run.action(live:false, timedOut:false) == .end(nil) && run.endLine(live:false, told:false) == line, "a lost window is said truthfully after steps: \(done)")
+    }
+    if var refused = RoutineReplay(good, needsReview:false, bundle:"com.x", host:nil) {
+        refused.performed(.refused)
+        check(refused.endLine(live:false, told:false) == refused.message && refused.message != nil, "a known reason is kept")
+    }
+    // The first card was cancelled or timed out, or approved and the window then went: nothing ran, so nothing says it did.
+    for (accepted, told, live, line) in [(false, true, false, nil), (false, true, true, nil), (false, false, false, RoutineWords.notStarted),
+                                         (true, false, false, RoutineWords.notStarted)] as [(Bool, Bool, Bool, String?)] {
+        guard var card = RoutineReplay(good, needsReview:true, bundle:"com.x", host:nil) else { check(false, "a reviewed routine starts"); break }
+        card.reviewed(accepted)
+        _ = card.action(live:live, timedOut:false)
+        check(!card.ran && card.endLine(live:live, told:told) == line, "nothing ran: \(accepted) \(told) \(live)")
+    }
+    // A step cancelled with the window still there says so, unless its card already gave the reason.
+    if var cancelled = RoutineReplay(good, needsReview:false, bundle:"com.x", host:nil) {
+        cancelled.performed(.cancelled)
+        check(cancelled.action(live:true, timedOut:false) == .end(nil), "a cancelled step ends the replay")
+        check(cancelled.endLine(live:true, told:false) == "Routine stopped." && cancelled.endLine(live:true, told:true) == nil, "never silence, never two lines")
+        check(cancelled.endLine(live:false, told:false) == RoutineWords.stoppedEarly && cancelled.endLine(live:false, told:true) == nil,
+              "a cancelled or timed out line is never replaced")
+    }
     check(RoutineMatch.replayProblem(good, bundle:"com.y", host:nil) == "That routine was saved in another app or page", "another app is still said")
     for label in ["Page 2", "a@b", "Open/Close"] {
         check(!RoutineMatch.replayable(Routine.Step(op:"press", target:"button:" + label, text:nil, words:[])), "a name the screen hides is not replayable: " + label)
@@ -698,6 +780,47 @@ private func checkAustralianNames() {
     for (text, want) in rows {
         check(DictationTransform.apply([.australianSpelling], to:text) == want, "Australian spelling and names: " + text)
     }
+    // A colon in prose is not a style sheet: every word is respelt, and "nothing to change" is only said when true.
+    let notes = WritingContext(bundle:"com.apple.Notes", fieldRole:"AXTextArea")
+    let prose: [(String, String)] = [
+        ("What color: gray or blue?", "What colour: grey or blue?"), ("Hair color: gray", "Hair colour: grey"),
+        ("Outline: organize the program", "Outline: organise the program"), ("Background: gray skies all week", "Background: grey skies all week"),
+        ("background: gray skies all week", "background: grey skies all week"), ("the color: gray one", "the colour: grey one"),
+        ("My favorite color: gray", "My favourite colour: grey"), ("a color-coded list; the gray one", "a colour-coded list; the grey one"),
+        ("color-coded and/or gray", "colour-coded and/or grey"), ("Color: gray", "Colour: grey"), ("color: gray", "colour: grey"),
+        ("gray hair; the color: gray", "grey hair; the colour: grey"), ("hair-color: gray", "hair-colour: grey"),
+        ("my favorite color: gray; my least favorite: orange", "my favourite colour: grey; my least favourite: orange"), ("Paint color: gray, trim color: gray", "Paint colour: grey, trim colour: grey")]
+    let code = ["color: gray;", "background-color: gray; text-align: center;", ".box { color: gray }", "color: gray\ntext-align: center",
+                "border: 1px solid gray;", "`color: gray`", "color: gray !important;", "color: gray !important", "border-color: gray black;",
+                "background: gray url(x.png);", "background: url(x.png) gray", "margin: 0; color: gray", "color: gray; padding: 2px",
+                "--main-color: gray;", "--main-color: gray", "color: var(--gray);", "color: rgb(var(--gray), 1);",
+                "background: linear-gradient(gray, white);", "box-shadow: 0 0 gray;", "transition: color 1s, background 2s;",
+                "{ color: gray, center: true }", "a { text-align: center }", "text-align: center", "color:gray;margin:0"]
+    for (text, want) in prose {
+        check(DictationTransform.apply([.australianSpelling], to:text) == want, "a colon in prose is respelt: " + text)
+        let said = DictationPipeline.run(text + ", Australian spelling", context:notes)
+        check(said.respelt && DictationPipeline.cue(for:said) == "Australian spelling.", "and the cue says so: " + text)
+    }
+    let left = "Australian spelling: left the code as it is."
+    for text in code {
+        check(DictationTransform.apply([.australianSpelling], to:text) == text, "a style sheet stays: " + text)
+        // The clean-up may give the first word a capital. The spelling must still stay, and the line must say why.
+        let said = DictationPipeline.run(text + ", Australian spelling", context:notes)
+        let same = said.shaped.lowercased() == text.lowercased()
+        check(same && !said.respelt && said.leftCode && DictationPipeline.cue(for:said) == left, "and the cue says code was left: " + text)
+    }
+    // The line for each case: only code held a listed word, some prose was respelt too, or there was nothing to do.
+    let lines: [(String, String, String)] = [
+        ("notes; color: gray; next", "Notes; color: gray; next", left),
+        ("notes; color: gray; the center", "Notes; color: gray; the centre", "Australian spelling. Left the code as it is."),
+        ("`gray` and the gray one", "`gray` and the grey one", "Australian spelling. Left the code as it is."),
+        ("color: gray; size large", "Colour: grey; size large", "Australian spelling."),
+        ("the shop is open", "The shop is open", "Australian spelling: nothing to change."),
+        ("margin: 0; width: 2px", "Margin: 0; width: 2px", "Australian spelling: nothing to change.")]
+    for (text, want, line) in lines {
+        let said = DictationPipeline.run(text + ", Australian spelling", context:notes)
+        check(said.shaped == want && DictationPipeline.cue(for:said) == line, "the spelling line is true: " + text)
+    }
     check(DictationTransform.apply([.australianSpelling], to:"the gray car and Jo Gray", keep:["jo gray"]) == "the grey car and Jo Gray",
           "a saved spelling is kept only where it is written")
 }
@@ -733,6 +856,39 @@ private func checkRiskyWords() {
     }
     for label in ["Block Quote", "End of Document", "Go to End", "Kickoff", "Leave Balance", "End Date", "Leave the meeting notes open in a new window"] {
         check(RiskTier.label(label, role:"button") == .read, "a plain use stays plain: " + label)
+    }
+    for label in ["Leave a comment", "Leave feedback", "Leave a review", "Leave a reply", "Leave a note", "Leave full screen", "Block formatting",
+                  "Block element", "End key", "Kick drum", "End-to-end encryption"] {
+        check(RiskTier.label(label, role:"button") == .read && RiskTier.label(label, role:"AXMenuItem") == .read, "a plain use stays plain: " + label)
+    }
+    for label in ["Block Settings", "Block Type", "Block Editor", "Block Library", "End Point", "End Slide", "Leave Management", "Clear", "Close Tab", "Cancel", "Close", "Close All", "Disable", "Eraser", "Wipe", "Cancel Download",
+                  "Clear Formatting"] {
+        check(RiskTier.label(label, role:"button") == .read && RiskTier.label(label, role:"AXMenuItem") == .read, "a plain label stays plain: " + label)
+    }
+    for label in ["Leave Account", "Leave the shared family account on this Mac", "Leave this organisation and all of its projects",
+                  "Leave your current organization right now", "End my monthly subscription at the end of the period",
+                  "End the session now for everyone in the room", "Block this person from sending you anything", "Block any user who is not in your contacts",
+                  "Close Account", "Close my account", "Deactivate Account", "Delete Account", "Clear History", "Clear History…", "Clear All",
+                  "Disconnect Bluetooth", "Deactivate", "Deactivate User", "Disable Account", "Terminate Account", "Cancel Subscription",
+                  "Close Accounts", "Close all accounts", "Wipe Device", "Clear Browsing Data", "Clear Browsing Data…", "Clear Chat",
+                  "Clear Everything", "Forget Device", "Forget This Device", "Erase", "Erase All Content and Settings", "Erasing"] {
+        check(RiskTier.label(label, role:"button") >= .consequential && RiskTier.label(label, role:"AXMenuItem") >= .consequential, "asks first: " + label)
+    }
+    // A plain label is plain only as a whole. One that goes on to name a meeting, a call or a group asks first.
+    for label in ["Leave a comment…", "Leave a comment...", "Leave comment", "Leave Full Screen…", "Block quote", "End date picker", "End of line",
+                  "Exit the meeting notes", "Exit full screen"] {
+        check(RiskTier.label(label, role:"button") == .read, "a whole plain label stays plain: " + label)
+    }
+    for label in ["Leave Review Meeting", "Leave Review Call", "Leave Feedback Channel", "Leave Comment Thread", "Leave Reply Group",
+                  "Leave Full Screen Meeting", "Leave Request Channel", "Block Commenter", "Block Comment Author", "End of Call",
+                  "Exit the group", "Exit the meeting", "Exit the call", "Exit Meeting", "Exit Call", "Exit the call for everyone in here",
+                  "Leave this meeting and assign a new host"] {
+        check(RiskTier.label(label, role:"button") >= .consequential && RiskTier.label(label, role:"AXMenuItem") >= .consequential,
+              "a longer label asks first: " + label)
+    }
+    for label in ["Exit Group", "Drop Call", "Leave the meeting and assign a host", "End the meeting for everyone in the room",
+                  "End the call for everyone in this meeting", "Leave the call and keep it running", "Leave the call"] {
+        check(RiskTier.label(label, role:"button") >= .consequential && RiskTier.label(label, role:"AXMenuItem") >= .consequential, "asks first: " + label)
     }
     for label in ["Leave", "End", "Block", "Kick", "Disconnect", "Leave Group", "Decline", "Ban", "Leave Huddle"] {
         check(RiskTier.label(label, role:"tab") == .read && RiskTier.label(label, role:"AXStaticText") == .read,

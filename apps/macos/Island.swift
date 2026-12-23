@@ -30,7 +30,7 @@ import AppKit
         var isClearDraft:Bool { if case .clearDraft = action { return true }; return false }
         var isForgetRoutine:Bool { if case .forgetRoutine = action { return true }; return false }
         /// Cards that listen for the spoken "Proxa, confirm ..." while Drive is on.
-        var spokenApproval:Bool { isLaunch || isClearDraft }
+        var spokenApproval:Bool { isLaunch || isClearDraft || isForgetRoutine }
         var isWord:Bool { if case .word = action { return true }; return false }
     }
     var results: DriveResults?

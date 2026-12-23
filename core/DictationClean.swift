@@ -4,16 +4,46 @@ import Foundation
 /// Digits, URLs, email addresses and quoted text are never touched.
 enum DictationClean {
     private static let fillers = try! NSRegularExpression(
-        pattern:"(?<![\\p{L}\\p{N}'’\\-])(?<![Mm]m )(?<![Uu]h )(?<![Uu]h, )([Uu]m+|[Ee]rm?|[Hh]mm+|(?:[Uu]h+|[Aa]h)(?![ ,]+(?i:huh|oh|ha|uh)(?![\\p{L}\\p{N}])))(?![\\p{L}\\p{N}'’\\-])(?![!?]) *(,?)")
-    /// Short words that are a false start when said twice with a filler between ("to um to", "the uh the"). Said
-    /// twice with nothing between, only lower-case "the the" and "an an" are removed, because "up to to be
-    /// honest", "for for example", "of of course", "Henry V I I" and "The The Beatles" are real words. Only an
-    /// exact repeat, same case, is removed, and never a capitalised copy in the middle of a sentence. "in", "on",
-    /// "you", "my", "it", "a", "that", "had", "no", names and digits are left out. A filler stays when it comes
-    /// straight before a capitalised word other than "I" ("Um Kalthoum was a singer", "the um The Hague"), and
-    /// interjections ("uh huh", "uh oh", "uh uh", "uh-uh", "ah ha", "mm hmm") are words. The rewrite check uses
-    /// the same rules.
-    static let stutters: Set<String> = ["the", "an", "to", "of", "and", "or", "but", "i", "for", "with"]
+        pattern:"(?<![\\p{L}\\p{N}'’\\-])([Uu]m+|[Ee]rm?|(?<![Mm]m )(?<![Uu]h )(?<![Uu]h, )[Hh]mm+|(?<![Uu]h )(?<![Uu]h, )(?:[Uu]h+|[Aa]h)(?![ ,]+(?i:huh|oh|ha|uh)(?![\\p{L}\\p{N}])))(?![\\p{L}\\p{N}'’\\-])(?![!?]) *(,?)")
+    /// Short words that are a false start when said twice with a filler between ("the uh the", "I um I"). Said
+    /// twice with nothing between, only lower-case "the the" and "an an" are removed, because "Henry V I I" and
+    /// "The The Beatles" are real words. "to", "of", "for", "with", "and", "or" and "but" are never removed, with or
+    /// without a filler: "the person I spoke to um to confirm the booking", "what do you think of um of course not"
+    /// and "what is it for um for example" need both copies. Only an exact repeat, same case, is removed, and never a
+    /// capitalised copy in the middle of a sentence. "in", "on", "you", "my", "it", "a", "that", "had", "no", names
+    /// and digits are left out. A filler stays when it comes straight before a capitalised word other than "I", a
+    /// day or a month ("Um Kalthoum was a singer", "the um The Hague"), and interjections ("uh huh", "uh oh",
+    /// "uh uh", "uh-uh", "ah ha", "mm hmm") are words. The rewrite check uses the same rules.
+    static let stutters: Set<String> = ["the", "an", "i"]
+    /// Before "I um I", the only words after which the first "I" is surely a false start. After any other word it may
+    /// belong to what came before ("so do I um I mean it", "World War I um I believe", "Sam and I um I think").
+    private static let beforeI: Set<String> = ["but", "because", "if", "when", "that", "well", "so", "yeah", "yes", "no", "okay", "ok",
+                                               "since", "while", "how", "why", "where", "what", "i"]
+    /// True when `word`, said twice the same way, is a false start whose first copy can go. `before` is the word
+    /// before the first copy, nil when a mark or nothing stands there.
+    static func falseStart(_ word:String, filler:Bool, before:String?) -> Bool {
+        let lower = word.lowercased()
+        guard stutters.contains(lower) else { return false }
+        if word == "the" || word == "an" { return true }
+        guard filler else { return false }
+        if lower == "i", let before, !beforeI.contains(before.lowercased()) { return false }
+        return true
+    }
+
+    /// Capitalised words that are never part of a name with the filler before them, so "so um Monday works" loses
+    /// its filler.
+    private static let calendar: Set<String> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+                                                "january", "february", "march", "april", "may", "june", "july", "august",
+                                                "september", "october", "november", "december"]
+    static func dayOrMonth(_ word:String) -> Bool {
+        var lower = word.lowercased().replacingOccurrences(of:"’", with:"'")
+        if calendar.contains(lower) { return true }
+        if lower.hasSuffix("'s") { lower.removeLast(2) } else if lower.hasSuffix("s") { lower.removeLast() }
+        return calendar.contains(lower)
+    }
+
+    /// `text` without the fillers at its end, so a filler after another filler is judged by the words before both.
+    private static let endFillers = try! NSRegularExpression(pattern:"(?:(?:^|(?<=[ \\t]))(?:[Uu]m+|[Uu]h+|[Ee]rm?|[Aa]h|[Hh]mm+),?[ \\t]*)+$")
     /// Stands for a removed filler inside one line, so punctuation it leaves joins the word before.
     private static let fillerMark = "\u{1}"
     private static let titles: Set<String> = ["mr", "mrs", "ms", "mx", "miss", "dr", "prof", "sir", "madam", "mister", "doctor",
@@ -56,9 +86,10 @@ enum DictationClean {
                 let after = ns.substring(from:match.range.location + match.range.length)
                 let next = after.drop(while:{ $0 == " " }).prefix(while:{ $0.isLetter || $0 == "'" || $0 == "’" })
                 let pronoun = next == "I" || next.hasPrefix("I'") || next.hasPrefix("I’")
-                if let initial = next.first, initial.isUppercase, !pronoun {
-                    let lower = before.lowercased()
-                    let opening = before.isEmpty || ".!?:\n".contains(before.last!) || lower.hasSuffix("look up") || lower.hasSuffix("search for")
+                if let initial = next.first, initial.isUppercase, !pronoun, !dayOrMonth(String(next)) {
+                    let said = replace(endFillers, in:before, with:"").trimmingCharacters(in:.whitespaces)
+                    let lower = said.lowercased()
+                    let opening = said.isEmpty || ".!?:\n".contains(said.last!) || lower.hasSuffix("look up") || lower.hasSuffix("search for")
                     if word.first?.isUppercase == true || !opening { continue }
                 }
             }
@@ -78,8 +109,8 @@ enum DictationClean {
         text = replace(spaceBefore, in:text, with:"$1")
         var words: [String] = []
         var afterFiller = false
-        for piece in text.split(separator:" ").map(String.init) {
-            var word = piece
+        for piece in text.split(separator:" ") {
+            var word = String(piece)
             if word.contains(fillerMark) {
                 word = word.replacingOccurrences(of:fillerMark, with:"")
                 if word.isEmpty { afterFiller = true; continue }
@@ -93,10 +124,9 @@ enum DictationClean {
             // A stutter repeats exactly, same case, a word on the safe list ("The the" and "Will will" stay). A
             // capitalised copy in the middle of a sentence may be a name and is never removed. A filler between the
             // two changes nothing about this.
-            if let last = words.last, let a = core(last), let b = core(word), a == b, stutters.contains(a.lowercased()),
-               afterFiller || a == "the" || a == "an",
-               last.last.map({ $0.isLetter }) == true, !(midSentence(words) && a != "I" && a.first?.isUppercase == true) {
-                words[words.count - 1] = last + String(word[word.range(of:b, options:.backwards)!.upperBound...])
+            if repeats(word, after:words, filler:afterFiller), let last = words.last, let b = core(word),
+               let end = word.range(of:b, options:.backwards) {
+                words[words.count - 1] = last + String(word[end.upperBound...])
                 afterFiller = false
                 continue
             }
@@ -104,6 +134,18 @@ enum DictationClean {
             afterFiller = false
         }
         return words.joined(separator:" ").trimmingCharacters(in:.whitespaces)
+    }
+
+    /// True when `word` says the last of `words` again as a false start.
+    private static func repeats(_ word:String, after words:[String], filler:Bool) -> Bool {
+        guard let last = words.last, let end = last.last, end.isLetter, let a = core(last), a == core(word) else { return false }
+        if a != "I", let initial = a.first, initial.isUppercase, midSentence(words) { return false }
+        var before: String? = nil
+        if words.count > 1 {
+            let previous = words[words.count - 2]
+            if let mark = previous.last, mark.isLetter { before = core(previous) }
+        }
+        return falseStart(a, filler:filler, before:before)
     }
 
     /// True when the last word in `words` is not the first of a sentence.

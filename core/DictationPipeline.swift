@@ -22,6 +22,8 @@ struct DictationResult: Equatable {
     var styled: String? = nil
     /// True when the Australian spelling step changed a word.
     var respelt: Bool = false
+    /// True when the Australian spelling step left a word it knows because the word is part of code.
+    var leftCode: Bool = false
 
     var changed: Bool { shaped != spoken }
 
@@ -29,7 +31,7 @@ struct DictationResult: Equatable {
     func replacing(shaped text:String) -> DictationResult {
         DictationResult(format:format, transcript:transcript, spoken:spoken, body:body, shaped:text, sensitive:sensitive,
                         transforms:transforms, fieldFormat:fieldFormat, english:english, overridePhrase:overridePhrase,
-                        styled:styled, respelt:respelt)
+                        styled:styled, respelt:respelt, leftCode:leftCode)
     }
 }
 
@@ -96,7 +98,8 @@ enum DictationPipeline {
 
     /// The short words naming every spoken override and style phrase taken off the text, so a command word is
     /// never removed in silence: "Verbatim.", "As an email.", "Australian spelling." (or "Australian spelling:
-    /// nothing to change."), and for "shorter" and "more formal", which are only offered, "Shorter wording
+    /// nothing to change.", or "Australian spelling: left the code as it is." when only code held such words, or
+    /// "Australian spelling. Left the code as it is." when there was both), and for "shorter" and "more formal", which are only offered, "Shorter wording
     /// offered." Nil when none was taken. A style phrase that verbatim did not honour stays in the text, so it is
     /// not named.
     static func cue(for result:DictationResult) -> String? {
@@ -106,7 +109,10 @@ enum DictationPipeline {
             parts.append(words.prefix(1).uppercased() + words.dropFirst() + ".")
         }
         if result.transforms.contains(.australianSpelling) {
-            parts.append(result.respelt ? "Australian spelling." : "Australian spelling: nothing to change.")
+            var line = "Australian spelling: nothing to change."
+            if result.leftCode { line = "Australian spelling: left the code as it is." }
+            if result.respelt { line = result.leftCode ? "Australian spelling. Left the code as it is." : "Australian spelling." }
+            parts.append(line)
         }
         let offered = result.transforms.filter { !DictationTransform.applied.contains($0) }
         if !offered.isEmpty {
@@ -179,18 +185,18 @@ enum DictationPipeline {
             body = rest
             if taken == nil, let found = overridePhrase(in:body) {
                 if found.format == .literal {
-                    // Verbatim wins over a style phrase said with it, and the style phrase it did not honour stays
-                    // in the text as said: "Shorter, verbatim, hello there" inserts "Shorter, hello there".
+                    // Verbatim wins over a style phrase said with it, and every style phrase it did not honour
+                    // stays in the text as said, on either side: "Shorter, verbatim, hello there, more formal"
+                    // inserts "Shorter, hello there, more formal". Only the verbatim phrase is taken off, and only
+                    // then is it named.
                     let said = heard.trimmingCharacters(in:.whitespacesAndNewlines)
-                    if said.hasSuffix(rest), said.count > rest.count {
-                        body = String(said.dropLast(rest.count)) + found.rest
-                    } else if said.hasPrefix(rest), said.count > rest.count {
-                        body = found.rest + String(said.dropFirst(rest.count))
+                    if let inner = said.range(of:rest) {
+                        body = said.replacingCharacters(in:inner, with:found.rest)
+                        taken = found.phrase
                     } else {
                         body = said
                     }
                     format = .literal
-                    taken = found.phrase
                     transforms = []
                 } else {
                     format = found.format
@@ -217,10 +223,12 @@ enum DictationPipeline {
         // result is only offered as a wording (`styled`) for the person to hear and choose; the draft keeps the clean text.
         var styled: String?
         var respelt = false
+        var leftCode = false
         if format != .literal, !transforms.isEmpty {
             let base = shaped
             shaped = DictationTransform.apply(transforms.filter { DictationTransform.applied.contains($0) }, to:base, keep:keep)
             respelt = shaped != base
+            if transforms.contains(.australianSpelling) { leftCode = DictationTransform.leavesCode(base, keep:keep) }
             if transforms.contains(where:{ !DictationTransform.applied.contains($0) }) {
                 let offered = DictationTransform.apply(transforms, to:base, keep:keep)
                 if offered != shaped { styled = offered }
@@ -228,7 +236,7 @@ enum DictationPipeline {
         }
         return DictationResult(format:format, transcript:transcript, spoken:heard, body:body, shaped:shaped, sensitive:false,
                                transforms:transforms, fieldFormat:fieldFormat, english:english, overridePhrase:taken,
-                               styled:styled, respelt:respelt)
+                               styled:styled, respelt:respelt, leftCode:leftCode)
     }
 
     /// Only prose formats may be rewritten by a model. Searches, code and secrets stay as shaped.
@@ -342,7 +350,7 @@ enum DictationPipeline {
 
     /// The tokens of `text`, each marked when a rewrite may leave it out: a filler, or the first copy of a false
     /// start. A false start is one of the short words the clean-up also collapses said twice in a row ("the the",
-    /// "I I", "to to"), or a run of one to four words said again after a filler ("we need to um we need to win").
+    /// "I um I"), or a run of one to four words said again after a filler ("we need to um we need to win").
     /// No other word is ever removable, so "a", "and", "not", "no", "on on" and "had had" always stay.
     private static func source(_ text:String) -> [(token:Token, droppable:Bool)] {
         let all = tokens(text)
@@ -354,10 +362,14 @@ enum DictationPipeline {
             // "uh uh" (meaning no) is a word.
             if all[index].lower.hasPrefix("uh"), (index + 1 < all.count && all[index + 1].lower.hasPrefix("uh"))
                 || (index > 0 && all[index - 1].lower.hasPrefix("uh")) { droppable[index] = false }
-            // A filler right before a capitalised word other than "I" may be part of a name ("Um Kalthoum").
+            // A filler right before a capitalised word other than "I", a day or a month may be part of a name
+            // ("Um Kalthoum"). A filler that follows only fillers from the start of a sentence is at the start.
+            var opening = index
+            while opening > 0, !all[opening].start, isFiller(all[opening - 1]) { opening -= 1 }
             if all[index].marks.isEmpty, index + 1 < all.count, all[index + 1].word, let first = all[index + 1].text.first,
                first.isUppercase, !(all[index + 1].lower == "i" || all[index + 1].lower.hasPrefix("i'") || all[index + 1].lower.hasPrefix("i’")),
-               all[index].text.first?.isUppercase == true || !all[index].start {
+               !DictationClean.dayOrMonth(all[index + 1].text),
+               all[index].text.first?.isUppercase == true || !all[opening].start {
                 droppable[index] = false
             }
         }
@@ -379,12 +391,13 @@ enum DictationPipeline {
                     // A single word: an exact repeat, same case, of a word on the clean-up's safe list. A run of
                     // two to four words said again after a filler ("we need to um we need to") is a false start.
                     if length == 1 {
-                        // The clean-up's rule: "the the" and "an an" alone; any other safe word only with a filler
-                        // between, and never a capitalised copy in the middle of a sentence.
+                        // The clean-up's rule (`falseStart`), and never a capitalised copy in the middle of a sentence.
                         let word = first[0].text
                         let capital = at > 0 && word != "I" && word.first?.isUppercase == true
-                        if word == second[0].text, DictationClean.stutters.contains(first[0].lower), !capital,
-                           filler || word == "the" || word == "an" { found = 1; break }
+                        var before: String? = nil
+                        if at > 0, all[at - 1].word, all[at - 1].marks.isEmpty { before = all[at - 1].text }
+                        if word == second[0].text, !capital,
+                           DictationClean.falseStart(word, filler:filler, before:before) { found = 1; break }
                     } else if filler { found = length; break }
                 }
             }

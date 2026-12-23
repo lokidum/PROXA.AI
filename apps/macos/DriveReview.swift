@@ -94,10 +94,40 @@ struct DrivePreference:View {
 
     private func beginApproval(_ scope:ApprovalScope, failures:Int) {
         guard approvalVoice == nil, currentApproval(scope) != nil else { return }
+        // Proxa's own voice must never answer a card. Every reading ends first, and the microphone waits for the
+        // echo to pass. Something that speaks again meanwhile is ended too, and the wait starts again.
+        silenceForApproval()
+        let quiet = ReadAloud.ownSpeech.wait(at:ProcessInfo.processInfo.systemUptime)
+        guard quiet == 0 else {
+            model.approvalStatus = "Mic off. Listening in a moment…"
+            approvalOrigin = scope.origin
+            approvalRetry = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for:.seconds(quiet ?? 0.2)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.approvalRetry = nil
+                self.beginApproval(scope,failures:failures)
+            }
+            return
+        }
         let capture = Voice()
         configureApproval(capture,scope:scope,failures:failures)
+        // The smoke check answers this capture itself. No microphone is opened, for a first capture or a retry.
+        if let standIn = DriveCaptureStandIn.current {
+            standIn.approval = capture
+            return
+        }
         // Healthy quiet sessions roll over at eleven seconds. Never extend the request deadline.
         capture.begin(handsFree:true,limit:15)
+    }
+
+    /// Ends a page reading, the draft or a notice being read, and a lesson's voice.
+    private func silenceForApproval() {
+        guard ReadAloud.speaking || pageReader.active || tutor.speaking else { return }
+        pageReader.stop()
+        speech.stop()
+        if tutor.speaking { tutor.silence() }
+        island.reading = false
+        island.paused = false
     }
 
     private var approvalUnavailableMessage: String {
@@ -126,6 +156,7 @@ struct DrivePreference:View {
     private func configureApproval(_ capture:Voice, scope:ApprovalScope, failures:Int) {
         approvalOrigin = scope.origin
         approvalVoice = capture
+        let opened = ProcessInfo.processInfo.systemUptime
         capture.installed = voice.installed
         capture.report = { [weak self, weak capture] _ in
             guard let self, let capture, self.approvalVoice === capture else { return }
@@ -151,8 +182,15 @@ struct DrivePreference:View {
             self.retryApproval(scope,failures:failures+1,message:"Mic off. Retrying the microphone…")
             return true
         }
-        capture.review = { [weak self, weak capture] _ in
+        capture.review = { [weak self, weak capture] text in
             guard let self, let capture, self.approvalVoice === capture else { return }
+            // Speech that Proxa talked over may never end cleanly. Cancel still counts in it.
+            let overlapped = ReadAloud.ownSpeech.overlaps(captureFrom:opened)
+            if overlapped, let request = self.currentApproval(scope),
+               ApprovalAnswer.decide(text,action:request.confirm,overlapped:true) == .cancel {
+                self.dismissDriveRequest()
+                return
+            }
             self.retryApproval(scope,failures:0,message:"Incomplete phrase. Please try again.")
         }
         capture.execute = { [weak self, weak capture] text in
@@ -161,13 +199,12 @@ struct DrivePreference:View {
                 if self.approvalVoice === capture { self.closeApprovalVoice() }
                 return
             }
-            let words = text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }
-            if words == ["proxa","cancel"] {
-                self.dismissDriveRequest()
-            } else if Drive.confirms(text,action:request.confirm) {
-                self.approve(request.id)
-            } else {
-                self.retryApproval(scope,failures:0,message:"No match. Please try again.")
+            let overlapped = ReadAloud.ownSpeech.overlaps(captureFrom:opened)
+            switch ApprovalAnswer.decide(text,action:request.confirm,overlapped:overlapped) {
+            case .cancel: self.dismissDriveRequest()
+            case .confirm: self.approve(request.id)
+            case .ownVoice: self.retryApproval(scope,failures:0,message:"Proxa was speaking. Please say it again.")
+            case .noMatch: self.retryApproval(scope,failures:0,message:"No match. Please try again.")
             }
         }
     }
@@ -249,6 +286,103 @@ struct DrivePreference:View {
         precondition(island.phase == .working && island.queued != nil && approvalVoice == nil)
         stop()
         precondition(island.queued == nil && fake.attempts == 0)
+        checkApprovalEcho(fake)
         print("Approval silence, retries, exact confirmation, cancellation, origin and expiry passed")
+    }
+
+    /// Proxa's own voice never answers a card: the Open and Search, Clear and Forget cards, with speech marked the way a reading
+    /// marks it and no sound made. No microphone is opened.
+    private func checkApprovalEcho(_ fake:SampleWorkspace) {
+        let savedDraft = draft
+        defer {
+            stop()
+            DriveCaptureStandIn.current = nil
+            RoutineFlow.removeForCheck = nil
+            draft = savedDraft
+        }
+        var stand = DriveCaptureStandIn()
+        var removed = 0
+        RoutineFlow.removeForCheck = { _ in removed += 1; return true }
+        func settle(_ done:() -> Bool) {
+            let end = Date().addingTimeInterval(4)
+            while !done(), Date() < end { RunLoop.current.run(mode:.default,before:Date().addingTimeInterval(0.01)) }
+        }
+        func card(_ kind:String) {
+            stop()
+            stand = DriveCaptureStandIn()
+            DriveCaptureStandIn.current = stand
+            model.continuous = true
+            switch kind {
+            case "open", "search":
+                guard let target = LaunchTarget.resolve("TextEdit") else { preconditionFailure("Missing TextEdit") }
+                let plan = LaunchPlan(target:target,browser:nil,deadline:ProcessInfo.processInfo.systemUptime+60,previousChrome:nil)
+                island.launchPlan = plan
+                ask(.init(action:.launchPlan(plan),title:plan.title+"?",detail:plan.detail,symbol:"trash",
+                          confirm:kind == "open" ? "Open" : "Search"))
+            case "clear":
+                var words = Draft()
+                _ = words.append("sample words")
+                draft = words
+                precondition(askClearDraft("Proxa, clear the draft"),"the clear card shows")
+            default:
+                ask(.init(action:.forgetRoutine("Tidy"),title:RoutineWords.cardTitle("Tidy"),detail:RoutineWords.cardDetail,
+                          symbol:"trash",confirm:RoutineWords.confirm))
+            }
+            precondition(island.phase == .approval && island.request?.spokenApproval == true,"a card that listens: " + kind)
+        }
+        func waiting() -> Bool { island.phase == .approval && island.request != nil && island.queued == nil && removed == 0 }
+        for kind in ["open","search","clear","forget"] {
+            let yes = "Proxa, confirm " + kind + "."
+            // A reading that is still going when the card opens: the microphone stays shut for it and its echo.
+            stop()
+            ReadAloud.markForCheck(true)
+            card(kind)
+            let still = Date().addingTimeInterval(0.5)
+            settle { Date() >= still }
+            precondition(stand.approval == nil && approvalVoice == nil && waiting(),"no microphone while Proxa speaks: " + kind)
+            ReadAloud.markForCheck(false)
+            let ended = ProcessInfo.processInfo.systemUptime
+            settle { stand.approval != nil }
+            precondition(stand.approval != nil && ProcessInfo.processInfo.systemUptime - ended >= OwnSpeech.tail,"the echo passes first: " + kind)
+            // Speech during the capture: the words are Proxa's own, and the card listens again after the echo.
+            let first = stand.approval
+            ReadAloud.markForCheck(true)
+            first?.execute(yes)
+            precondition(waiting() && approvalVoice == nil,"a confirmation over Proxa's voice is refused: " + kind)
+            ReadAloud.markForCheck(false)
+            settle { stand.approval !== first }
+            // Speech that began and ended inside the capture.
+            let second = stand.approval
+            precondition(second !== first && waiting(),"the card listens again: " + kind)
+            ReadAloud.markForCheck(true)
+            ReadAloud.markForCheck(false)
+            second?.execute(yes)
+            precondition(waiting(),"a confirmation just after Proxa's voice is refused: " + kind)
+            settle { stand.approval !== second }
+            precondition(stand.approval !== second && waiting(),"the card listens once more: " + kind)
+            stand.approval?.execute(yes)
+            precondition(kind == "clear" ? !draft.hasText : kind == "forget" ? removed == 1 : island.queued != nil,
+                         "a clean confirmation is accepted: " + kind)
+            removed = 0
+            // Cancel and Stop work while Proxa speaks.
+            for stopping in [false,true] {
+                card(kind)
+                settle { stand.approval != nil }
+                let capture = stand.approval
+                precondition(capture != nil,"the card listens: " + kind)
+                ReadAloud.markForCheck(true)
+                if stopping { capture?.spokenStop?() } else { capture?.execute("Proxa cancel") }
+                precondition(island.request == nil && island.queued == nil && removed == 0 && model.continuous == !stopping,
+                             "Stop and cancel work over Proxa's voice: " + kind)
+                ReadAloud.markForCheck(false)
+            }
+        }
+        // A meeting that is on keeps the routine, and the reason is said.
+        stop()
+        RoutineFlow.removeForCheck = { _ in removed += 1; return true }
+        model.meetingLive = true
+        forgetRoutineConfirmed("Tidy")
+        model.meetingLive = false
+        precondition(removed == 0 && model.status == RoutineWords.meetingOn,"a meeting keeps the routine and says so")
     }
 }

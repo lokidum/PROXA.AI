@@ -78,7 +78,9 @@ enum GazeRules {
         if screen.inDialog || screen.partial { return .readyOnly }
         if t.source != .ax || t.duplicated || t.label.isEmpty { return .readyOnly }
         if ![.button, .radio, .tab].contains(t.role) { return .readyOnly }
+        // The same tier as a spoken press: the words alone, and the words on a control that acts when pressed.
         if t.labelRisk != .read || RiskTier.label(t.label) != .read { return .readyOnly }
+        if RiskTier.label(t.label, role: t.role.rawValue) != .read { return .readyOnly }
         if !DirectControl.navigationLabels.contains(t.label.lowercased()) { return .readyOnly }
         return .press
     }

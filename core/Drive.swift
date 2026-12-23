@@ -39,9 +39,10 @@ enum Drive {
         // A second exact phrase avoids relying on brand-name recognition.
         // Only the scoped navigation listener can consume a confirmation.
         let words = tokens.map(String.init)
-        // The clear card takes only the wake-name form, never the bare "confirm clear now".
-        if action == DraftClear.confirm {
-            return words.count == 3 && wakeNames.contains(words[0]) && words[1] == "confirm" && words[2] == "clear"
+        // The clear card and the forget a routine card take only the wake-name form, "Proxa, confirm clear" and
+        // "Proxa, confirm forget", never the bare "confirm clear now". Only a card with `spokenApproval` listens.
+        if action == DraftClear.confirm || action == RoutineWords.confirm {
+            return words.count == 3 && wakeNames.contains(words[0]) && words[1] == "confirm" && words[2] == action.lowercased()
         }
         guard ["Open","Search"].contains(action) else { return false }
         return words == ["proxa","confirm",action.lowercased()] ||
