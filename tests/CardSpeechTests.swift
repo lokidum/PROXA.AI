@@ -94,7 +94,8 @@ func checkCardSpeech() {
     // The echo tail follows the sound output.
     let codes: [(String, TimeInterval)] = [("airp", 2.5), ("blue", 2.5), ("blea", 2.5), ("bltn", 1), ("usb ", 1), ("hdmi", 1), ("grup", 1)]
     for (code, tail) in codes {
-        let value = code.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        var value: UInt32 = 0
+        for byte in code.utf8 { value = value * 256 + UInt32(byte) }
         check(OwnSpeech.tail(transport: value) == tail, "the tail for " + code)
     }
     check(OwnSpeech.tail(transport: nil) == 1, "an unknown output has the usual tail")
@@ -139,7 +140,10 @@ func checkCardSpeech() {
 
 /// The microphone that hears Stop while a card is read aloud must never take the card's own words for it.
 private func checkCardStop() {
-    func words(_ text: String) -> [String] { text.lowercased().split { $0.isWhitespace || $0.isPunctuation }.map(String.init) }
+    func words(_ text: String) -> [String] {
+        let parts = text.lowercased().split(whereSeparator: { (letter: Character) -> Bool in letter.isWhitespace || letter.isPunctuation })
+        return parts.map { String($0) }
+    }
     let titles = ["Open Notes?", "Open Proxa stop?", "Forget the routine Proxa, stop?", "Search for proxy stop?", "Stop?", "Search Chrome for bus stop?",
                   "Forget Peroxa-stop now?", "Open Prox a stop?", "Search for proro is stop?", "Forget Proxa cancel?", "Cancel?", "Stop Sharing?"]
     let details = ["", "/Applications/Stop.app", "Proxa stop. Proxa, stop. PROXA STOP", "one, stop, two", "Card ending ••42", "please stop"]
@@ -163,7 +167,9 @@ private func checkCardStop() {
         var fired = false
         // Whatever part of the script the recogniser has: from any word, for one to eight words, and to the end.
         for start in said.indices {
-            for end in Array((start + 1)...min(said.count, start + 8)) + [said.count] where end > start {
+            var ends = Array((start + 1)...min(said.count, start + 8))
+            ends.append(said.count)
+            for end in ends {
                 if CardSpeech.stops(said[start..<end].joined(separator: " "), script: script) { fired = true }
             }
         }
@@ -226,13 +232,13 @@ private func checkQuickCards(_ taken: ContinuousClock.Instant) {
     check(abs(lease - 6.5) < 0.01, "the time such a card has")
     let double = AgentPointer.doubleDetail(app: "Finder", role: .row, name: "Report.pdf") ?? ""
     let quick = CardSpeech.brief(card: double, risky: true)?.words ?? ""
-    check(quick == "Double click Report.pdf. Risky.", "the action, the target, then the consequence word")
-    check(CardSpeech.quick(quick, switched: false) == "Double click Report.pdf. Risky. Tab, Return, or Escape.", "then the keys and nothing else")
+    check(quick == "Double click Report.pdf in Finder. Risky.", "the action, the target and the app, then the consequence word")
+    check(CardSpeech.quick(quick, switched: false) == "Double click Report.pdf in Finder. Risky. Tab, Return, or Escape.", "then the keys and nothing else")
     check(CardSpeech.quickFits(quick, seconds: lease), "it can be heard with time to answer")
     check(CardSpeech.quickFits(quick, seconds: lease, scan: 2) && !CardSpeech.quickFits(quick, seconds: lease, scan: 5), "a slow scan never reaches Continue in time")
     let name = "Quarterly report for the whole northern region, final"
     let long = CardSpeech.brief(card: AgentPointer.doubleDetail(app: "Finder", role: .row, name: name) ?? "", risky: true)?.words ?? ""
-    check(long.contains(name + ". Risky.") && !CardSpeech.quickFits(long, seconds: lease), "a long name is never cut: no card is offered")
+    check(long.contains(name + " in Finder. Risky.") && !CardSpeech.quickFits(long, seconds: lease), "a long name is never cut: no card is offered")
     checkBriefs()
     for keys in [CardSpeech.quickKeys, CardSpeech.quickSwitch] { check(keys.split(separator: " ").count <= 4, "at most four words of keys") }
     // The essential part ends where the detail ends, never at the same words earlier in the script.
@@ -328,23 +334,201 @@ private func checkBriefs() {
         ("manual", ManualLookup.reviewDetail(app: app, topic: "tags"), ["tags", app], true),
         ("plain", "Notes", ["Notes"], true)]
     for sample in samples {
-        guard let card = sample.card, let brief = CardSpeech.brief(card: card, risky: true) else { check(false, "the sample card is valid: " + sample.kind); continue }
+        // Typing is told what was typed, as the app does.
+        let payload = sample.kind == "type" ? "See you at noon: bring lunch" : nil
+        guard let card = sample.card, let brief = CardSpeech.brief(card: card, payload: payload, risky: true) else { check(false, "the sample card is valid: " + sample.kind); continue }
         for kept in sample.keeps + CardSpeech.names(card) {
             check(brief.words.contains(kept), "what is said names what the card shows: " + sample.kind + ", " + kept)
         }
         check(brief.named == sample.named && brief.words.contains(CardSpeech.hiddenName) == (!sample.named && sample.kind != "select object"),
               "a hidden name is said only when the card shows none: " + sample.kind)
-        check(brief.words.hasSuffix(" Risky.") && CardSpeech.brief(card: card, risky: false)?.words == String(brief.words.dropLast(7)), "the consequence word: " + sample.kind)
+        check(brief.words.hasSuffix(" Risky.") && CardSpeech.brief(card: card, payload: payload, risky: false)?.words == String(brief.words.dropLast(7)), "the consequence word: " + sample.kind)
     }
-    check(CardSpeech.brief(card: samples[3].card ?? "", risky: true)?.words == "Choose Move to Trash of Report.pdf. Risky.", "a context menu item says what it is for")
+    check(CardSpeech.brief(card: samples[3].card ?? "", risky: true)?.words == "Choose Move to Trash of Report.pdf in Finder. Risky.", "a context menu item says what it is for")
     check(CardSpeech.brief(card: "Double click the row “A” and “B” in X.", risky: false)?.words == "Double click the row “A” and “B” in X.",
           "a text it does not know is said whole")
-    check(CardSpeech.brief(card: "Send", bare: true, risky: true)?.words == "Press Send. Risky.", "a card that is only a name says what is done to it")
+    check(CardSpeech.brief(card: "Send", bare: true, app: "Mail", risky: true)?.words == "Press Send in Mail. Risky.", "a card that is only a name says what is done to it, and where")
+    check(CardSpeech.brief(card: "Send", bare: true, risky: true)?.words == "Press Send. Risky.", "with no app name, the rest")
+    checkBriefWords()
+    let web = samples.first { $0.kind == "press, web" }
+    let site = CardSpeech.brief(card: web?.card ?? "", risky: true)
+    check(site?.place == nil && site?.least.contains("www.example.com") == true, "not told the app's name, the site is never said late")
+    checkSites()
+    checkAppNames()
+    checkPayloads()
+    checkOrigins()
     check(CardSpeech.brief(card: "", bare: true, risky: true) == nil && CardSpeech.brief(card: "", risky: true) == nil, "nothing to say is no card")
     let steps = (try? String(contentsOfFile: "apps/macos/AgentExecutor.swift", encoding: .utf8)) ?? ""
-    check(steps.contains("CardSpeech.brief(card:detail ?? prompt,bare:step.op == .press && widePress == nil,risky:own)") && steps.contains("if let said, !said.named, own { refusal = ReRead.noNameLine; return .refused }"),
+    check(steps.contains("let card = detail ?? prompt") && steps.contains("CardSpeech.brief(card:card,payload:Self.payload(step,card:card),bare:step.op == .press && widePress == nil,") && steps.contains("if let said, !said.named, own { refusal = ReRead.noNameLine; return .refused }"),
           "pin: the card's own text is what is said, and a nameless step that matters gets no card")
     check(steps.contains("guard FieldValues.same(values,now) else { refusal = ReRead.changedLine; return .refused }"), "pin: changed fields refuse a press that matters")
+    check(steps.contains("budget:.milliseconds(500),as:values.kind)"), "pin: they are read the same way both times")
+}
+
+/// The app is said wherever the card shows it, and an undo is never said as a plain press.
+private func checkBriefWords() {
+    let plan = AgentPointer.ResizePlan(field: "Width", width: true, delta: 5)
+    let toggle = AgentWide.Undo.toggle(label: "Show tags", before: "0", after: "1")
+    let landing = (AgentPointer.dragDetail(app: "Finder", source: "Logo", destination: nil, dx: 10, dy: 0) ?? "") + " It lands on “Archive”."
+    typealias Case = (card: String?, said: String)
+    var cases: [Case] = [
+        (AgentWide.pressDetail(app: "Mail", role: "AXButton", label: "Send", consequential: true), "Press Send in Mail."),
+        (AgentPointer.doubleDetail(app: "Finder", role: .row, name: "Report.pdf"), "Double click Report.pdf in Finder."),
+        (AgentPointer.rightDetail(app: "Finder", role: .row, name: "Report.pdf"), "Right click Report.pdf in Finder."),
+        (AgentPointer.rightDetail(app: "Finder", role: .row, name: ""), "Right click a control with a hidden name in Finder."),
+        (AgentPointer.dragDetail(app: "Finder", source: "Logo", destination: "Archive", dx: 0, dy: 0), "Drag Logo onto Archive in Finder."),
+        (landing, "Drag Logo 10 points right onto Archive in Finder.")]
+    cases += [
+        (AgentPointer.contextDetail(app: "Finder", owner: "Report.pdf", item: "Get Info", consequential: false), "Choose Get Info of Report.pdf in Finder."),
+        (AgentPointer.contextDetail(app: "Finder", owner: "", item: "Get Info", consequential: false), "Choose Get Info of a control with a hidden name in Finder."),
+        (AgentReach.chooseDetail(app: "Finder", popup: "Sort by", item: "Date added", current: "Name", consequential: false),
+         "Choose Date added in Sort by in Finder, now Name."),
+        (AgentPointer.moveDetail(app: "Keynote", name: "Logo", direction: "left", points: 5), "Move Logo 5 points left in Keynote."),
+        (AgentPointer.resizeDetail(app: "Keynote", name: "Logo", plan: plan), "Make Logo 5 points bigger in Keynote, Width."),
+        (AgentWide.undoDetail(toggle, app: "Finder"), "Undo: press Show tags again in Finder.")]
+    for sample in cases {
+        let said = CardSpeech.brief(card: sample.card ?? "", risky: false)?.words
+        if let brief = CardSpeech.brief(card: sample.card ?? "", risky: false), let place = brief.place {
+            let app = String(place.dropFirst(3).dropLast())
+            check(brief.words.contains(" in " + app) && brief.least == brief.words.replacingOccurrences(of: " in " + app, with: ""), "only the app is left for last: " + sample.said)
+        }
+        check(said == sample.said, "said in short: " + sample.said + " Got: " + (said ?? "nothing"))
+    }
+    // Names that hold the words around the app's name do not hide or move it.
+    let odd = CardSpeech.brief(card: AgentPointer.doubleDetail(app: "Mail in One", role: .row, name: "Notes in Finder. Final") ?? "", risky: false)
+    check(odd?.words == "Double click Notes in Finder. Final in Mail in One.", "the app is the one after the name")
+    let risky = CardSpeech.brief(card: AgentWide.undoDetail(toggle, app: "Finder") ?? "", risky: true)?.words ?? ""
+    check(!risky.hasPrefix("Press"), "an undo never starts as a press")
+}
+
+/// The site of a web press is part of what is being pressed: it is said before anything counts, or there is no card.
+private func checkSites() {
+    let lease: TimeInterval = 6.5
+    func web(_ app: String, _ host: String) -> CardSpeech.Brief? {
+        let card = AgentWide.pressDetail(app: app, role: "AXButton", label: "Pay", consequential: true, host: host) ?? ""
+        return CardSpeech.brief(card: card, app: app, risky: true)
+    }
+    let pay = web("Safari", "pay.example.com")
+    check(pay?.words == "Press Pay in Safari on pay.example.com. Risky.", "the app and the site are said")
+    check(pay?.least == "Press Pay on pay.example.com. Risky." && pay?.place == "In Safari.", "only the app may be said late")
+    let late = pay.flatMap { CardSpeech.placed($0, origin: "Planner step.", seconds: lease) }
+    check(late?.words == "Press Pay on pay.example.com. Risky." && late?.after == "In Safari. Planner step.", "the site comes before the keys")
+    let long = web("Safari", "secure.payments.accounts.a-very-long-shop-name.example.com")
+    check(long != nil && long.flatMap { CardSpeech.placed($0, origin: nil, seconds: lease) } == nil, "a site that cannot be said in time is no card")
+    for host in ["localhost", "pay.example.com"] {
+        for app in ["Safari", "Work on Web", "Shop on pay.example.org", "Mail. Safe"] {
+            guard let brief = web(app, host) else { check(false, "the sample card is valid"); continue }
+            check(brief.least == "Press Pay on " + host + ". Risky.", "whatever the app is called: " + app + ", " + host)
+        }
+    }
+}
+
+/// An app's name never sounds like a sentence of Proxa's own, or turns one kind of step into another.
+private func checkAppNames() {
+    let app = "Mail. Safe"
+    let toggle = AgentWide.Undo.toggle(label: "Show tags", before: "0", after: "1")
+    let plan = AgentPointer.ResizePlan(field: "Width", width: true, delta: 5)
+    let shortcut = AgentWide.ShortcutChoice(canonical: "command+shift+n", intent: "new folder")
+    let cards: [String?] = [
+        AgentWide.pressDetail(app: app, role: "AXButton", label: "Send", consequential: true),
+        AgentWide.pressDetail(app: app, role: "AXButton", label: "", consequential: true, number: 7),
+        AgentPointer.doubleDetail(app: app, role: .row, name: "Report.pdf"),
+        AgentPointer.rightDetail(app: app, role: .row, name: "Report.pdf"),
+        AgentPointer.dragDetail(app: app, source: "Logo", destination: "Archive", dx: 0, dy: 0),
+        AgentPointer.contextDetail(app: app, owner: "", item: "Get Info", consequential: false),
+        AgentReach.chooseDetail(app: app, popup: "Sort by", item: "Date added", current: "Name", consequential: false),
+        AgentPointer.moveDetail(app: app, name: "Logo", direction: "left", points: 5),
+        AgentPointer.resizeDetail(app: app, name: "Logo", plan: plan),
+        AgentPointer.selectDetail(app: app),
+        AgentWide.typeDetail(app: app, text: "Lunch in Mail. Safe", consequential: true),
+        AgentWide.menuDetail(app: app, path: ["File", "New"], consequential: false),
+        AgentWide.shortcutDetail(app: app, pack: "Finder", choice: shortcut),
+        AgentWide.undoDetail(toggle, app: app)]
+    for card in cards {
+        guard let card else { check(false, "the sample card is valid"); continue }
+        let payload = card.hasPrefix("Type") ? "Lunch in Mail. Safe" : nil
+        let said = CardSpeech.brief(card: card, payload: payload, app: app, risky: true)?.words ?? ""
+        check(card.contains(app) && said.contains("Mail Safe"), "the card keeps the name, and it is said in one piece: " + said)
+        check(payload != nil || !said.contains("Mail. Safe"), "never as a sentence: " + said)
+        check(payload == nil || said.contains(": Lunch in Mail. Safe. Risky."), "typed text keeps its own marks: " + said)
+    }
+    check(CardSpeech.brief(card: "Send", bare: true, app: "Really? Yes! Mail", risky: true)?.words == "Press Send in Really Yes Mail. Risky.", "also when only the name is on the card")
+    let quoted = AgentPointer.doubleDetail(app: app, role: .row, name: "Notes in Mail. Safe") ?? ""
+    check(CardSpeech.brief(card: quoted, app: app, risky: true)?.words == "Double click Notes in Mail. Safe in Mail Safe. Risky.", "a control's own name never changes")
+    // An app called after the end of an undo card.
+    let sly = "Mail again to undo the last step"
+    for role in ["AXButton", "AXCheckBox"] {
+        let press = AgentWide.pressDetail(app: sly, role: role, label: "Pay", consequential: true) ?? ""
+        for known in [sly, ""] {
+            let said = CardSpeech.brief(card: press, app: known, risky: true)?.words ?? ""
+            check(said == "Press Pay in " + sly + ". Risky.", "a press never sounds like an undo: " + said)
+        }
+    }
+    let undo = CardSpeech.brief(card: AgentWide.undoDetail(toggle, app: "Finder") ?? "", app: "Finder", risky: true)
+    let late = undo.flatMap { CardSpeech.placed($0, origin: nil, seconds: 6.5) }
+    check(undo?.least == "Undo: press Show tags again. Risky." && undo?.place == "In Finder.", "an undo says its app")
+    check(late?.words == "Undo: press Show tags again. Risky." && late?.after == "In Finder.", "after the keys when time is short")
+}
+
+/// Text someone else wrote is said whole, even when it ends in one of Proxa's own sentences.
+private func checkPayloads() {
+    for closing in CardSpeech.closings {
+        for start in ["See you at noon", "I pressed the “Send” button", "x: y"] {
+            let text = start + closing
+            for sends in [false, true] {
+                guard let card = AgentWide.typeDetail(app: "Mail", text: text, consequential: sends) else { check(false, "the sample card is valid"); continue }
+                let said = CardSpeech.brief(card: card, payload: text, risky: sends)?.words ?? ""
+                let wanted = "Type in the focused field in Mail: " + text + (sends ? " Risky." : "")
+                check(said == wanted, "every typed word is said: " + text)
+                // Not told what was typed, nothing at all is left out.
+                check((CardSpeech.brief(card: card, risky: sends)?.words ?? "").contains(text), "nor lost when the text is not known: " + text)
+            }
+            check(CardSpeech.brief(card: text, payload: text, risky: false)?.words == text, "a search is said whole: " + text)
+        }
+    }
+    let plain = AgentWide.typeDetail(app: "Mail", text: "Lunch", consequential: true) ?? ""
+    check(plain.hasSuffix(CardSpeech.typeClosing), "the ending is the card's own")
+    check(CardSpeech.brief(card: plain, payload: "Lunch", risky: true)?.words == "Type in the focused field in Mail: Lunch. Risky.", "Proxa's own ending is left on the card")
+    check(CardSpeech.brief(card: "Press the button “A” in B.", payload: "Press the button “A” in B.", risky: false)?.words == "Press the button “A” in B.",
+          "someone's own words are never made shorter")
+}
+
+/// A step the person did not say is said to be so, as its card shows, when there is time first and otherwise last.
+private func checkOrigins() {
+    let card = AgentWide.pressDetail(app: "Mail", role: "AXButton", label: "Send", consequential: true) ?? ""
+    let shown: [(text: String?, words: String)] = [
+        (AgentPlan.reviewDetail(card), "Planner step."), (RoutineReplay.reviewDetail(card), "Routine step."),
+        (PackRecipeRun.reviewDetail(card, bundled: true), "App notes step."), (PackRecipeRun.reviewDetail(card, bundled: false), "Your notes step.")]
+    let lease: TimeInterval = 6.5
+    guard let brief = CardSpeech.brief(card: card, risky: true) else { check(false, "the sample card is valid"); return }
+    check(brief.words == "Press Send in Mail. Risky." && brief.least == "Press Send. Risky." && brief.place == "In Mail.", "the app can be said by itself")
+    for sample in shown {
+        let origin = CardSpeech.origin(shown: sample.text ?? "", card: card)
+        check(origin == sample.words && sample.words.split(separator: " ").count <= 3, "where it came from, in a few words: " + sample.words)
+        let first = CardSpeech.placed(brief, origin: origin, seconds: lease)
+        check(first?.words == sample.words + " " + brief.words && first?.after == nil, "it is said first: " + sample.words)
+        check(CardSpeech.quickFits(first?.words ?? "", seconds: lease), "with time left to answer: " + sample.words)
+        let tight = CardSpeech.placed(brief, origin: origin, seconds: 5.5)
+        check(tight?.words == brief.words && tight?.after == sample.words, "or last, and never the reason for no card: " + sample.words)
+        let tighter = CardSpeech.placed(brief, origin: origin, seconds: 4.8)
+        check(tighter?.words == brief.least && tighter?.after == "In Mail. " + sample.words, "then the app is last too: " + sample.words)
+        check(CardSpeech.placed(brief, origin: origin, seconds: 4) == nil, "with no time for the action and target there is no card: " + sample.words)
+        check(CardSpeech.quick(brief.words, switched: false, after: origin) == brief.words + " Tab, Return, or Escape. " + sample.words, "after the keys: " + sample.words)
+        check(!VoiceSession.interrupts(sample.words, driveInput: true), "never a Stop: " + sample.words)
+    }
+    // A file name that could be said in time before the app was said still gets its card.
+    let file = CardSpeech.brief(card: AgentPointer.doubleDetail(app: "Finder", role: .row, name: "Site photos June.zip") ?? "", risky: true)
+    let late = file.flatMap { CardSpeech.placed($0, origin: nil, seconds: lease) }
+    check(late?.words == "Double click Site photos June.zip. Risky." && late?.after == "In Finder.", "the app never takes a card away")
+    check(CardSpeech.placed(brief, origin: "Planner step.", seconds: lease, scan: 5) == nil, "a slow scan still gets none")
+    check(CardSpeech.origin(shown: card, card: card) == nil && CardSpeech.placed(brief, origin: nil, seconds: lease)?.after == nil, "the person's own step has none")
+    check(CardSpeech.origin(shown: "From somewhere else.\n" + card, card: card) == "From somewhere else.", "a first line it does not know is said whole")
+    check(CardSpeech.origin(shown: "Suggested by the planner.", card: card) == nil, "only a line above this card")
+    let steps = (try? String(contentsOfFile: "apps/macos/AgentExecutor.swift", encoding: .utf8)) ?? ""
+    check(steps.contains("let placed = CardSpeech.placed(said,origin:CardSpeech.origin(shown:prompt,card:card),") && steps.contains("lease:lease,brief:brief,after:after,"),
+          "pin: the short card says where the step came from")
+    check(steps.contains("case .type: return step.text"), "pin: typed text is known to be the person's or planner's own")
+    check(steps.contains("app:AgentPlan.clean(origin.name ?? screen.app,limit:40)"), "pin: a card that shows only a name is said with its app")
 }
 
 /// When the words of a Drive capture began.
@@ -381,7 +565,9 @@ private func checkPhraseClock() {
             var time = 4.0
             while time < 10 + delay {
                 time += 0.02
-                clock.sample(rms: time < 10 ? 0.03 : abs(time - noise) < 0.1 ? 0.05 : 0.002, duration: 0.02, at: time)
+                var level = abs(time - noise) < 0.1 ? 0.05 : 0.002
+                if time < 10 { level = 0.03 }
+                clock.sample(rms: level, duration: 0.02, at: time)
             }
             clock.words(at: time)
             check(own.overlaps(captureFrom: clock.start(at: time)), "Proxa's own late words are not the person's: \(delay) \(noise)")
@@ -395,8 +581,9 @@ private func checkPhraseClock() {
     var time = 95.0
     while time < 106 {
         time += 0.02
-        let page = time < 100, noise = time > 103 && time < 103.3
-        clock.sample(rms: page ? 0.03 : noise ? 0.05 : 0.002, duration: 0.02, at: time)
+        var level = time > 103 && time < 103.3 ? 0.05 : 0.002
+        if time < 100 { level = 0.03 }
+        clock.sample(rms: level, duration: 0.02, at: time)
         if time >= 98 { clock.words(at: time) }
     }
     check(own.overlaps(captureFrom: clock.start(at: time)), "a noise after a page never makes the page's words the person's")
@@ -405,7 +592,9 @@ private func checkPhraseClock() {
     time = 98
     while time < 101.3 {
         time += 0.02
-        late.sample(rms: time < 100 ? 0.03 : time > 101.1 ? 0.05 : 0.002, duration: 0.02, at: time)
+        var level = time > 101.1 ? 0.05 : 0.002
+        if time < 100 { level = 0.03 }
+        late.sample(rms: level, duration: 0.02, at: time)
     }
     late.words(at: time)
     check(own.overlaps(captureFrom: late.start(at: time)), "words that came late are taken as the page's")
@@ -414,7 +603,9 @@ private func checkPhraseClock() {
     time = 100.2
     while time < 104.6 {
         time += 0.02
-        starting.sample(rms: time < 100.4 ? 0 : time > 104 ? 0.05 : 0.002, duration: 0.02, at: time)
+        var level = time > 104 ? 0.05 : 0.002
+        if time < 100.4 { level = 0 }
+        starting.sample(rms: level, duration: 0.02, at: time)
     }
     starting.words(at: time)
     check(!own.overlaps(captureFrom: starting.start(at: time)), "the first silent buffers do not pin a command to the start")
@@ -453,7 +644,7 @@ private func checkCardSpeechPins() {
     let voiceSource = source("apps/macos/Voice.swift")
     check(voiceSource.contains("if effect == .stop, let stopFilter = stopFilter, !stopFilter(text) {"), "pin: its Stop is checked against the card's own words")
     let steps = source("apps/macos/AgentExecutor.swift")
-    check(steps.contains("if case .same = look.verdict { fresh.takenAt = reading.takenAt; return }") && steps.contains("self.review.dismiss()"),
+    check(steps.contains("if case .same = seenAgain.verdict { fresh.takenAt = reading.takenAt; return }") && steps.contains("self.review.dismiss()"),
           "pin: a changed screen closes the card")
     check(steps.components(separatedBy: "behindCard:true").count == 2 && steps.contains("numbered:named != nil,behindCard:true)\n                        // No reading"),
           "pin: only the look behind the open card leaves Proxa's own windows out")

@@ -59,7 +59,7 @@ enum ApprovalAnswer: Equatable, Sendable {
     /// then may be Proxa's own voice and never counts. Cancel keeps things as they are, so it always counts: on its
     /// own at any time, and when overlapped also as the first two or the last two words heard.
     static func decide(_ text: String, action: String, overlapped: Bool) -> Self {
-        let words = text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }.map(String.init)
+        let words = plainWords(text)
         if isCancel(words) { return .cancel }
         if overlapped {
             if isCancel(Array(words.prefix(2))) || isCancel(Array(words.suffix(2))) { return .cancel }
@@ -88,7 +88,7 @@ enum DriveEcho: Equatable, Sendable {
     /// and nothing else. Everything else is ignored.
     static func decide(_ text: String) -> Self {
         if Command.parse(text) == .stop || VoiceSession.interrupts(text, driveInput: true) { return .stop }
-        let words = text.lowercased().split { $0.isWhitespace || ",.!?".contains($0) }.map(String.init)
+        let words = plainWords(text)
         if ApprovalAnswer.isCancel(Array(words.prefix(2))) || ApprovalAnswer.isCancel(Array(words.suffix(2))) { return .stop }
         for control in controls where words.count > control.words.count && Array(words.suffix(control.words.count)) == control.words {
             if Drive.wakeNames.contains(words[words.count - control.words.count - 1]) { return .reading(control.voice) }
@@ -102,16 +102,24 @@ enum DriveEcho: Equatable, Sendable {
 enum SoundOutput {
     /// `mutes` and `volumes` are the main control first, then the left and right channels. Nil is not known.
     static func silent(mutes: [Bool?], volumes: [Float?]) -> Bool {
-        if mutes.first == true || volumes.first.flatMap({ $0 }).map({ $0 <= 0 }) == true { return true }
-        let quiet = mutes.dropFirst().compactMap { $0 }
-        if !quiet.isEmpty, quiet.allSatisfy({ $0 }) { return true }
+        if let main = mutes.first, main == true { return true }
+        if let main = volumes.first, let level = main, level <= 0 { return true }
+        let quiet: [Bool] = mutes.dropFirst().compactMap { $0 }
+        if !quiet.isEmpty, !quiet.contains(false) { return true }
         // A main volume that is up decides. Without one, every channel that says its volume must be at zero.
-        if volumes.first.flatMap({ $0 }) != nil { return false }
-        let levels = volumes.dropFirst().compactMap { $0 }
-        return !levels.isEmpty && levels.allSatisfy { $0 <= 0 }
+        if let main = volumes.first, main != nil { return false }
+        let levels: [Float] = volumes.dropFirst().compactMap { $0 }
+        guard let loudest = levels.max() else { return false }
+        return loudest <= 0
     }
 
     /// Speech failed or was cut short, for a reason other than the sound being off.
     static let unreadLine = "Proxa could not read this card aloud. Check it on screen."
     static let offLine = "Sound is off, so use the buttons or keys."
+}
+
+/// The words of a phrase in lower case, without the marks a recogniser puts between them.
+private func plainWords(_ text: String) -> [String] {
+    let parts = text.lowercased().split(whereSeparator: { (letter: Character) -> Bool in letter.isWhitespace || ",.!?".contains(letter) })
+    return parts.map { String($0) }
 }

@@ -125,7 +125,9 @@ struct ReviewCardKeys: Equatable, Sendable {
         deadline = opened + wait
         self.window = window
         self.answerTime = answerTime.flatMap { $0.isFinite && $0 > Self.settle ? $0 : nil }
-        limit = [cap, lease].compactMap { $0 }.min().map { opened + $0 }
+        var least = cap
+        if let lease { least = min(least ?? lease, lease) }
+        if let least { limit = opened + least } else { limit = nil }
     }
 
     /// Proxa is reading the card aloud, for `longest` seconds at most. The time to answer starts after that.

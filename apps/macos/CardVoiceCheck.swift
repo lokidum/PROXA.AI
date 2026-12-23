@@ -188,7 +188,10 @@ import AppKit
             say(true)
         }
         // A microphone that keeps failing is tried again for as long as the card is up, and the card says so.
-        precondition((1...8).map(CardStopEar.delay) == [300,1_000,1_000,2_000,4_000,5_000,5_000,5_000],"the tries get further apart")
+        let delays = [300,1_000,1_000,2_000,4_000,5_000,5_000,5_000]
+        for (index,delay) in delays.enumerated() {
+            precondition(CardStopEar.delay(index + 1) == delay,"the tries get further apart")
+        }
         card("forget")
         for attempt in 1...4 {
             let ear = stand.stopOnly
@@ -321,23 +324,29 @@ import AppKit
             say(true)
             let left = review.secondsLeft
             let spent = ProcessInfo.processInfo.systemUptime - read
-            precondition(capped ? left < 20 : left <= 30.01 && left >= 29.99 - spent,"then it has its own time, within the task's")
+            let inTime = capped ? left < 20 : (left <= 30.01 && left >= 29.99 - spent)
+            precondition(inTime,"then it has its own time, within the task's")
             review.dismiss()
             wait(0.1)
             precondition(answer == .closed && !CardVoice.shared.describing,"and closes")
         }
         // The executor is told once, when the card has been read out and not before, so it can read the screen again.
-        for (same,lease) in [(false,nil),(true,nil),(false,5.9)] as [(Bool,TimeInterval?)] {
+        // Where the step came from is said after the keys when there was no time to say it first.
+        let cards:[(same:Bool,lease:TimeInterval?)] = [(same:false,lease:nil),(same:true,lease:nil),(same:false,lease:5.9)]
+        for (same,lease) in cards {
             let review = AgentReview()
             var told = 0
             var answer:ReviewAnswer?
             Task { @MainActor in
                 answer = await review.ask(.quit,detail:"Notes",notBefore:.now.advanced(by:.seconds(8)),lead:same ? ReRead.renewLead : nil,
-                                          same:same,lease:lease,brief:lease == nil ? nil : "Quit Notes.",readOut:{ told += 1 })
+                                          same:same,lease:lease,brief:lease == nil ? nil : "Quit Notes.",after:"Planner step.",readOut:{ told += 1 })
             }
             wait(0.3)
             precondition(review.showing && told == 0,"not while the card is read")
-            precondition(words().hasPrefix(same ? "Still: Quit this app? Notes." : lease != nil ? "Quit Notes. Tab, Return, or Escape." : "Review card. Quit this app?"),
+            var opening = "Review card. Quit this app?"
+            if same { opening = "Still: Quit this app? Notes." }
+            if lease != nil { opening = "Quit Notes. Tab, Return, or Escape. Planner step." }
+            precondition(words().hasPrefix(opening) && words().contains("Planner step.") == (lease != nil),
                          "a second card is short, and a short one says only what it is and its keys")
             precondition(lease == nil || review.secondsLeft < 5.9,"a short card closes with its reading")
             say(true)
@@ -348,7 +357,8 @@ import AppKit
         }
         // A press that is not the person's own hand (a dwell, a voice command) counts only once the action and target
         // have been said.
-        for lease in [nil,5.9] as [TimeInterval?] {
+        let leases:[TimeInterval?] = [nil,5.9]
+        for lease in leases {
             let review = AgentReview()
             var answer:ReviewAnswer?
             Task { @MainActor in
@@ -426,24 +436,155 @@ import AppKit
         func digest(_ change:(inout F) -> Void) -> Bool {
             var next = first
             change(&next)
-            return FieldValues.same(FieldValues.digest(first,window:0),FieldValues.digest(next,window:0))
+            return FieldValues.digest(first,window:0) == FieldValues.digest(next,window:0)
         }
         precondition(FieldValues.digest(first,window:0) != nil && digest { _ in },"the same fields are the same")
         precondition(!digest { $0.items[3]?.value = "Hello." } && !digest { $0.items[1]?.value = "To Pat" },"a changed message or recipient is not")
         precondition(!digest { $0.items[1]?.value = "To SamH"; $0.items[3]?.value = "ello" },"nor is text moved between them")
         precondition(!digest { $0.items[3]?.value = nil } && !digest { $0.items[2]?.children = [] },"nor a field that emptied or went")
         precondition(!digest { $0.items[3]?.fails = true },"nor one that can no longer be read")
-        precondition(FieldValues.same(nil,nil) && FieldValues.same(nil,FieldValues.digest(first,window:0)),"fields that were never read refuse nothing")
+        precondition(FieldValues.same(nil,nil),"fields that were never read refuse nothing")
         // Its own log: a copy of `first` would share the reads above.
         var password = F(first.items)
         password.items[1] = F.Item("AXTextField",[],"sample",subrole:"AXSecureTextField")
         var other = password
         other.items[1]?.value = "another"
-        precondition(FieldValues.same(FieldValues.digest(password,window:0),FieldValues.digest(other,window:0)) && password.log.reads.contains("3 AXValue") &&
+        precondition(FieldValues.digest(password,window:0) == FieldValues.digest(other,window:0) && password.log.reads.contains("3 AXValue") &&
                      !password.log.reads.contains("1 AXValue"),"a password field is never read")
         var many = first
         many.items[0]?.children = Array(repeating:1,count:FieldValues.nodeLimit + 1)
-        precondition(FieldValues.digest(many,window:0) == nil,"too much is not read")
+        precondition(FieldValues.digest(many,window:0) == nil && FieldValues.digest(many,window:0,kind:.narrow) == nil,"too much is not read")
+        checkEditableValues()
+        checkNarrowValues()
+        checkStoredValues()
+    }
+
+    /// A page with plain text, an editable part that keeps its text in the parts inside, a password in that part, and
+    /// controls beside the page.
+    private func samplePage() -> SampleFields {
+        typealias F = SampleFields
+        var items:[Int:F.Item] = [:]
+        items[0] = F.Item("AXWindow",[1,7,8,9,10,11,12,13,14,15])
+        items[1] = F.Item("AXWebArea",[2,3])
+        items[2] = F.Item("AXStaticText",[],"text Sample page")
+        items[3] = F.Item("AXGroup",[4,6])
+        items[4] = F.Item("AXGroup",[5])
+        items[5] = F.Item("AXStaticText",[],"text See you at noon")
+        items[6] = F.Item("AXTextField",[],"text sample",subrole:"AXSecureTextField")
+        items[7] = F.Item("AXCheckBox",[],"number 0")
+        items[8] = F.Item("AXScrollBar",[],"number 0.1")
+        items[9] = F.Item("AXStaticText",[],"text 12:01")
+        items[10] = F.Item("AXSlider",[],"number 3")
+        items[11] = F.Item("AXPopUpButton",[],"text Work")
+        items[12] = F.Item("AXRadioButton",[],"number 1")
+        items[13] = F.Item("AXDateTimeArea",[],"date 1")
+        items[14] = F.Item("AXGroup",[],"number 5")
+        items[15] = F.Item("AXCell",[],"text Total")
+        items[3]?.editable = true
+        for index in [8,10,14,15] { items[index]?.writable = true }
+        return F(items)
+    }
+
+    /// The parts of a window that can be edited and are not one of the usual text fields.
+    private func checkEditableValues() {
+        typealias F = SampleFields
+        let page = samplePage()
+        func same(_ first:F,_ change:(inout F) -> Void) -> Bool {
+            var next = first
+            change(&next)
+            return FieldValues.digest(first,window:0) == FieldValues.digest(next,window:0)
+        }
+        precondition(FieldValues.digest(page,window:0) != nil && same(page) { _ in },"the same page is the same")
+        precondition(!same(page) { $0.items[5]?.value = "text See you at one" },"changed text in an editable part of a page is seen")
+        for (index,value) in [(7,"number 1"),(11,"text Home"),(12,"number 0"),(13,"date 2"),(15,"text Sum")] {
+            precondition(!same(page) { $0.items[index]?.value = value },"a changed choice or text is seen: \(index)")
+        }
+        for index in [5,7,11] { precondition(!same(page) { $0.items[index]?.fails = true },"one that cannot be read is not the same: \(index)") }
+        precondition(!same(page) { $0.items[2]?.unknown = true },"nor one that will not say whether it can be edited")
+        precondition(same(page) { $0.items[2]?.value = "text Another page" } && same(page) { $0.items[9]?.value = "text 12:02" },"text nobody can edit is not compared")
+        for index in [8,10,14] { precondition(same(page) { $0.items[index]?.value = "number 0.9" },"nor is what moves by itself: \(index)") }
+        precondition(same(page) { $0.items[14]?.strange = true },"nor a value of an unknown kind that is no text")
+        precondition(same(page) { $0.items[6]?.value = "text another" } && !page.log.reads.contains("6 AXValue"),"a password in an editable page is never read")
+        for role in ["AXSlider","AXProgressIndicator","AXLevelIndicator","AXBusyIndicator","AXValueIndicator"] {
+            var moving = page
+            moving.items[4]?.role = role
+            precondition(FieldValues.digest(moving,window:0) != nil && same(moving) { $0.items[4]?.value = "number 2" },"nor inside an editable page: " + role)
+        }
+        // The whole page can be edited, as in a message being written.
+        var message = page
+        message.items[3]?.editable = false
+        precondition(same(message) { $0.items[5]?.value = "text See you at one" },"a page nobody can edit is not compared")
+        message.items[1]?.writable = true
+        precondition(!same(message) { $0.items[5]?.value = "text See you at one" },"the whole of an editable page is")
+        precondition(!same(message) { $0.items[2]?.value = "text Another page" },"every part of it")
+        // A text area that does not say its own text.
+        var parts:[Int:F.Item] = [:]
+        parts[0] = F.Item("AXWindow",[1])
+        parts[1] = F.Item("AXTextArea",[2])
+        parts[2] = F.Item("AXStaticText",[],"text Hello")
+        var area = F(parts)
+        precondition(!same(area) { $0.items[2]?.value = "text Hello." },"a field with no text of its own is read from the parts inside")
+        area.items[1]?.role = "AXSecureTextField"
+        precondition(same(area) { $0.items[2]?.value = "text Hello." },"never inside a password field")
+    }
+
+    /// When the wide reading cannot be taken, the text fields alone are, and the two are never taken for each other.
+    private func checkNarrowValues() {
+        typealias F = SampleFields
+        var items:[Int:F.Item] = [:]
+        items[0] = F.Item("AXWindow",[1,2,3,4])
+        items[1] = F.Item("AXTextField",[],"text To Sam")
+        items[2] = F.Item("AXCheckBox",[],"number 0")
+        items[3] = F.Item("AXTextField",[],"text sample",subrole:"AXSecureTextField")
+        items[4] = F.Item("AXGroup",[])
+        let plain = F(items)
+        func read(_ tree:F,as kind:FieldValues.Kind? = nil) -> FieldValues.Reading? { FieldValues.reading(as:kind,window:0) { tree } }
+        let wide = read(plain)
+        precondition(wide?.kind == .wide,"the wide reading is the first choice")
+        // A control that will not say whether it can be edited, as when the time runs out.
+        var stuck = plain
+        stuck.items[4]?.unknown = true
+        let narrow = read(stuck)
+        precondition(narrow?.kind == .narrow,"the text fields are read when the rest cannot be")
+        precondition(!FieldValues.same(wide,narrow) && !FieldValues.same(narrow,wide),"a wide and a narrow reading are never the same")
+        precondition(!FieldValues.same(wide,read(stuck,as:.wide)),"a wide reading that cannot be taken again refuses")
+        precondition(FieldValues.same(narrow,read(plain,as:.narrow)),"the same fields, read the same way, are the same")
+        var changed = stuck
+        changed.items[1]?.value = "text To Pat"
+        precondition(!FieldValues.same(narrow,read(changed,as:.narrow)),"a changed recipient is still seen")
+        // A text field with a value of an unknown kind.
+        var strange = plain
+        strange.items[0]?.children = [1,2,3,4,5]
+        strange.items[5] = F.Item("AXTextArea",[],"text x")
+        strange.items[5]?.strange = true
+        let skipped = read(strange)
+        precondition(skipped?.kind == .narrow && FieldValues.same(skipped,read(strange,as:.narrow)),"only that field is left out")
+        strange.items[1]?.value = "text To Pat"
+        precondition(!FieldValues.same(skipped,read(strange,as:.narrow)),"and the others are still compared")
+        var unread = plain
+        unread.items[1]?.fails = true
+        precondition(read(unread) == nil && !FieldValues.same(narrow,read(unread,as:.narrow)),"a text field that cannot be read is no reading of either kind")
+        precondition(FieldValues.same(nil,read(plain)),"and a card with none is not checked")
+        for log in [plain.log,stuck.log,strange.log,unread.log] { precondition(!log.reads.contains("3 AXValue"),"no password is read either way") }
+        // Each reading has a tree, and so a time, of its own.
+        var made = 0
+        _ = FieldValues.reading(window:0) { () -> F? in made += 1; return stuck }
+        precondition(made == 2,"the second reading starts afresh")
+    }
+
+    /// Every kind of value has text that is the same each time, or counts as unreadable.
+    private func checkStoredValues() {
+        func text(_ raw:CFTypeRef) -> String? { FieldValues.described(raw) }
+        precondition(text(NSNumber(value:3)) == "number 3" && text(NSNumber(value:0.25)) == "number 0.25" && text(kCFBooleanTrue) == "number 1","numbers")
+        precondition(text("3" as NSString) == "text 3" && text(NSAttributedString(string:"Hello")) == "text Hello","plain and styled text, never taken for a number")
+        var range = CFRange(location:2,length:5), other = CFRange(location:2,length:6)
+        guard let first = AXValueCreate(.cfRange,&range), let again = AXValueCreate(.cfRange,&range), let next = AXValueCreate(.cfRange,&other) else {
+            preconditionFailure("sample ranges")
+        }
+        precondition(text(first) == "range 2 5" && text(first) == text(again) && text(first) != text(next),"a range")
+        let own = getpid()
+        precondition(text(AXUIElementCreateApplication(own)) != nil && text(AXUIElementCreateApplication(own)) == text(AXUIElementCreateApplication(own)),"a chosen tab")
+        precondition(text(NSArray(object:"a")) == nil && text(NSData()) == nil,"a kind with no such text is unreadable, never taken as empty")
     }
 
     /// The look taken while the card is still up: Proxa's own card may sit over the control it asks about, and nothing
@@ -477,12 +618,19 @@ import AppKit
 }
 
 /// A made-up window for `checkFieldValues`.
-private struct SampleFields:BrowserManual.Tree {
+private struct SampleFields:FieldTree {
     struct Item {
         var role:String, children:[Int], value:String?, subrole:String?
         var fails = false
+        /// Its value can be set, it says it can be edited, or it will not say.
+        var writable = false, editable = false, unknown = false
+        /// Its value is of a kind that has no text.
+        var strange = false
         init(_ role:String,_ children:[Int],_ value:String? = nil,subrole:String? = nil) {
-            (self.role,self.children,self.value,self.subrole) = (role,children,value,subrole)
+            self.role = role
+            self.children = children
+            self.value = value
+            self.subrole = subrole
         }
     }
     final class Log { var reads = [String]() }
@@ -496,10 +644,20 @@ private struct SampleFields:BrowserManual.Tree {
     func focused() throws -> (window:Int,focus:Int) { (0,0) }
     func text(_ node:Int,_ attribute:String) throws -> String? {
         log.reads.append("\(node) " + attribute)
-        guard let item = items[node], !item.fails || attribute != "AXValue" else { throw CancellationError() }
-        return attribute == "AXRole" ? item.role : attribute == "AXSubrole" ? item.subrole : attribute == "AXValue" ? item.value : nil
+        guard let item = items[node] else { throw CancellationError() }
+        switch attribute {
+        case "AXRole": return item.role
+        case "AXSubrole": return item.subrole
+        default: return nil
+        }
     }
-    func flag(_ node:Int,_ attribute:String) throws -> Bool { false }
+    func stored(_ node:Int) throws -> String? {
+        log.reads.append("\(node) AXValue")
+        guard let item = items[node], !item.fails else { throw CancellationError() }
+        if item.strange { throw FieldValues.UnknownKind() }
+        return item.value
+    }
+    func flag(_ node:Int,_ attribute:String) throws -> Bool { attribute == "AXEditable" && items[node]?.editable == true }
     func parent(_ node:Int) throws -> Int? { nil }
     func children(_ node:Int,limit:Int) throws -> [Int] { items[node]?.children ?? [] }
     func childrenCapped(_ node:Int,limit:Int) throws -> (nodes:[Int],cut:Bool) {
@@ -507,6 +665,9 @@ private struct SampleFields:BrowserManual.Tree {
         return (Array(all.prefix(limit)),all.count > limit)
     }
     func frame(_ node:Int) throws -> CGRect? { nil }
-    func writable(_ node:Int) throws -> Bool { false }
+    func writable(_ node:Int) throws -> Bool {
+        guard let item = items[node], !item.unknown else { throw CancellationError() }
+        return item.writable
+    }
     func optionalFlag(_ node:Int,_ attribute:String) throws -> Bool? { nil }
 }

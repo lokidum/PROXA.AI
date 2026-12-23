@@ -79,7 +79,9 @@ struct PhraseClock: Equatable, Sendable {
     /// microphones give as they start, is not a room.
     private var room: Double {
         let heard = levels.filter { $0.rms > 0.00001 }.sorted { $0.rms < $1.rms }
-        let enough = heard.reduce(0) { $0 + $1.length } * Self.quietest
+        var whole: TimeInterval = 0
+        for level in heard { whole += level.length }
+        let enough = whole * Self.quietest
         var time: TimeInterval = 0
         for level in heard {
             time += level.length

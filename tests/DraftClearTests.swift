@@ -173,7 +173,9 @@ private func checkDraftClearConfirmation() {
     // The say tool, started as a process, would too.
     var scanned = 0
     var speakers: [String] = []
-    for folder in ["apps", "core"] {
+    // One tool times the teacher's voice, with no sound, and is never part of the app.
+    let timing = "tools/TeacherVoiceCheck.swift"
+    for folder in ["apps", "core", "tools"] {
         let files = (FileManager.default.enumerator(atPath: folder)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".swift") }
         for file in files {
             scanned += 1
@@ -181,7 +183,20 @@ private func checkDraftClearConfirmation() {
             if speaksForItself(text) { speakers.append(folder + "/" + file) }
         }
     }
-    check(scanned > 200 && speakers == ["apps/macos/ReadAloud.swift"], "pin: only ReadAloud speaks: " + speakers.joined(separator: ", "))
+    check(scanned > 200 && speakers == ["apps/macos/ReadAloud.swift", timing], "pin: only ReadAloud speaks: " + speakers.joined(separator: ", "))
+    let tool = (try? String(contentsOfFile: timing, encoding: .utf8)) ?? ""
+    check(tool.contains("synth.write(line)") && !tool.contains(".speak("), "pin: that tool renders to memory and plays nothing")
+    // The check scripts make their sample phrases as files, and never say one aloud. sbom.sh only looks for the words.
+    let scripts = (FileManager.default.enumerator(atPath: "tools")?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".sh") && $0 != "sbom.sh" }
+    var made = 0
+    for file in scripts {
+        let text = (try? String(contentsOfFile: "tools/" + file, encoding: .utf8)) ?? ""
+        for line in text.components(separatedBy: "\n") where line.contains("say -v") {
+            made += 1
+            check(line.contains(" -o "), "pin: a sample phrase goes to a file: " + file)
+        }
+    }
+    check(made > 10, "the scripts were read")
     for line in ["let voice = AVSpeechSynthesizer()", "let voice: AVSpeechSynthesizer = .init()", "NSSpeechSynthesizer(voice: nil)",
                  "task.launchPath = \"/usr/bin/say\"", "let task = Process(); task.arguments = [\"say\", words]", "NSAppleScript(source: \"say \\\"hello\\\"\")"] {
         check(speaksForItself(line), "the scan finds it: " + line)
@@ -195,7 +210,7 @@ private func checkDraftClearConfirmation() {
 private func speaksForItself(_ text: String) -> Bool {
     if text.contains("SpeechSynthesizer") || text.contains("/bin/say") { return true }
     let launches = ["Process()", "NSTask", "posix_spawn", "NSAppleScript", "osascript", "/bin/sh", "/bin/zsh", "/usr/bin/env"]
-    guard launches.contains(where: text.contains) else { return false }
+    guard launches.contains(where: { text.contains($0) }) else { return false }
     return text.contains("\"say\"") || text.contains("\"say ")
 }
 

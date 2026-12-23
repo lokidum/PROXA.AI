@@ -99,7 +99,7 @@ enum RiskTier:Int, Comparable, Sendable {
         if first == "deactivate", toolWords.contains(last) { return false }
         if ["leave","end","block","deactivate","terminate"].contains(first), !endPeople.isDisjoint(with:words) { return true }
         if ["close","cancel","delete"].contains(first), !accountWords.isDisjoint(with:words) { return !namesPart }
-        if first == "cancel", !["plan","plans","trial","trials"].allSatisfy({ !words.contains($0) }) { return !namesPart }
+        if first == "cancel", words.contains(where:{ planWords.contains($0) }) { return !namesPart }
         if first == "clear", words.count >= 2, clearObjects.contains(words[1]) { return !namesPart }
         if first == "clear", words.count <= 4, clearObjects.contains(last) { return true }
         if first == "wipe", !wipeObjects.isDisjoint(with:words) { return true }
@@ -116,13 +116,16 @@ enum RiskTier:Int, Comparable, Sendable {
     /// "Disable 2-Step Verification", "Remove multi-factor authentication".
     private static func weakensSignIn(_ raw:String) -> Bool {
         let joined = String(foldedText(raw).filter { $0.isLetter || $0.isNumber })
-        guard ["disable","turnoff","switchoff","deactivate","remove","stopusing"].contains(where:joined.hasPrefix) else { return false }
-        return ["twofactor","2factor","2fa","twofa","twostep","2step","mfa","multifactor"].contains(where:joined.contains)
+        let verbs = ["disable","turnoff","switchoff","deactivate","remove","stopusing"]
+        guard verbs.contains(where:{ joined.hasPrefix($0) }) else { return false }
+        let checks = ["twofactor","2factor","2fa","twofa","twostep","2step","mfa","multifactor"]
+        return checks.contains(where:{ joined.contains($0) })
     }
 
     /// Words that keep a long link, or one with a colon, from being taken for a headline.
     private static let neverHeadline:Set<String> = accountWords.union(endPeople).union([
         "memberships","plan","plans","trial","trials","access","data","device","devices","history"])
+    private static let planWords:Set<String> = ["plan","plans","trial","trials"]
     private static let neverHeadlineFirst:Set<String> = ["delete","erase","remove","wipe"]
 
     static func label(_ raw:String, role:String?) -> Self {

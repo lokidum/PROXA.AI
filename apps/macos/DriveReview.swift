@@ -81,7 +81,8 @@ struct DrivePreference:View {
     /// What the card says about its microphone while only Stop is heard, or nothing is.
     func showStopEar() {
         guard island.request?.spokenApproval == true, let state = island.turn?.state, approvalVoice == nil else { return }
-        let ear = cardStop.recording ? "Only Stop is heard. " : cardStop.down ? "Stop key only. " : "Mic off. "
+        var ear = "Mic off. "
+        if cardStop.recording { ear = "Only Stop is heard. " } else if cardStop.down { ear = "Stop key only. " }
         switch state {
         case .describing: model.approvalStatus = ear + "Reading this card aloud."
         case .described: model.approvalStatus = ear + "Listening in a moment…"

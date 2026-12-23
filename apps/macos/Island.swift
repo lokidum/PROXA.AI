@@ -8,8 +8,8 @@ import AppKit
         /// Tied to one reading of the screen, whose own end a card never moves.
         var leased:Bool {
             switch self {
-            case .pointer, .switchApp, .search, .window, .transfer, .desktop: true
-            case .launchPlan, .plan, .image, .word, .copy, .clearDraft, .forgetRoutine: false
+            case .pointer, .switchApp, .search, .window, .transfer, .desktop: return true
+            case .launchPlan, .plan, .image, .word, .copy, .clearDraft, .forgetRoutine: return false
             }
         }
         /// The same action ending at `deadline`, for the ones that carry their own end.
@@ -443,15 +443,18 @@ import AppKit
     /// Everything the card shows, then how to answer it. The text is the card's own, so what it masks stays masked.
     private func cardWords(_ request:Island.Request,room:TimeInterval?) -> String {
         var detail = request.detail
-        var answer = CardSpeech.buttonAnswer(confirm:request.confirm,
-                                             other:request.canKeepOriginal ? "Use original" : request.confirm == "Copy" ? "Keep draft" : nil)
+        var other:String?
+        if request.canKeepOriginal { other = "Use original" } else if request.confirm == "Copy" { other = "Keep draft" }
+        var answer = CardSpeech.buttonAnswer(confirm:request.confirm,other:other)
         switch request.action {
         case .word(.forgetMemory): detail = ForgetEverything.detail(ForgetChoice.shared.options)
         case .search(let snapshot,let index):
             let match = snapshot.matches[index]
-            detail = "In TextEdit, line \(match.line). " + match.before + match.text + match.after
+            let found:String = match.before + match.text + match.after
+            detail = "In TextEdit, line \(match.line). " + found
         case .image(let review) where !review.confirming:
-            detail = "\(review.selected.count) of \(review.scan.lines.count) lines selected.\n" + detail
+            let chosen = "\(review.selected.count) of \(review.scan.lines.count) lines selected."
+            detail = chosen + "\n" + detail
             answer = CardSpeech.buttonAnswer(confirm:"Review text")
         default: break
         }

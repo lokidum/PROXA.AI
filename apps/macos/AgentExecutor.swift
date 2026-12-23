@@ -60,7 +60,7 @@ import CryptoKit
         let renew:Bool
         /// A digest of the window's text fields when the first card was shown, for a step that
         /// matters (apps/macos/FieldValues.swift). Nil for any other step, or when they could not be read.
-        let values:SHA256.Digest?
+        let values:FieldValues.Reading?
     }
     private var approval:Approval?
     /// The look taken when a card had been read aloud, while it is still up. It can only close the card.
@@ -575,7 +575,7 @@ import CryptoKit
         if webRecipe { risk = max(risk,.consequential) }
         var reviewed = false
         // What the window's text fields held when the first card was shown.
-        var values:SHA256.Digest?
+        var values:FieldValues.Reading?
         if fixedZoom, wideReview, risk == .consequential {
             // A zoom the person just asked for by its fixed phrase changes only how the view looks and is
             // undone by the opposite zoom, so it takes no card. Every menu, shortcut, sheet, protected app,
@@ -628,12 +628,17 @@ import CryptoKit
                 // seconds its first reading has left, or shows no card when that is too short.
                 let aloud = CardVoice.speaks
                 let since = ContinuousClock.now
-                let row:Bool? = step.target == nil ? false : aloud ? pinned.flatMap { Self.inCollection($0,since:since) } : nil
+                var row:Bool?
+                if step.target == nil { row = false } else if aloud, let pinned { row = Self.inCollection(pinned,since:since) }
                 let refreshes = aloud && ReRead.refreshable(readKind,before:screen,target:step.target,inCollection:row)
                 let fresh = CardReading()
-                var labels = [item?.label, step.text].compactMap { $0 } + step.path
+                var labels:[String] = step.path
+                if let label = item?.label { labels.append(label) }
+                if let text = step.text { labels.append(text) }
                 // Typing into a form: its buttons say whether it sends, pays or deletes.
-                if field != nil { labels += screen.elements.filter { [.button,.menuButton].contains($0.role) }.map(\.label) }
+                if field != nil {
+                    for element in screen.elements where element.role == .button || element.role == .menuButton { labels.append(element.label) }
+                }
                 let own = ReRead.ownConsequential(step.op,ownTier:ownTier,flagged:widePress?.consequential == true || field != nil,
                                                   labels:labels)
                 // The first card's reading of the fields stands for a renewed card too.
@@ -647,35 +652,44 @@ import CryptoKit
                     guard refreshes else { return }
                     fresh.task = Task { @MainActor [weak self] in
                         guard let self else { return }
-                        let look = await self.look(seen,origin:origin,binding:binding,onset:onset,wide:wide,viewOnlyStep:viewOnlyStep,numbered:named != nil,behindCard:true)
+                        let seenAgain = await self.look(seen,origin:origin,binding:binding,onset:onset,wide:wide,viewOnlyStep:viewOnlyStep,numbered:named != nil,behindCard:true)
                         // No reading at all is not a change. The answer is still checked against a new reading.
-                        guard gate.accepts(token), let reading = look.reading else { return }
-                        if case .same = look.verdict { fresh.takenAt = reading.takenAt; return }
-                        fresh.problem = look.verdict == .uncheckable ? ReRead.uncheckableLine : ReRead.changedLine
+                        guard gate.accepts(token), let reading = seenAgain.reading else { return }
+                        if case .same = seenAgain.verdict { fresh.takenAt = reading.takenAt; return }
+                        fresh.problem = seenAgain.verdict == .uncheckable ? ReRead.uncheckableLine : ReRead.changedLine
                         self.review.dismiss()
                     }
                 }
-                let same = before.map { ReRead.samePayload(before:$0.detail,after:prompt,fieldBefore:$0.field,fieldAfter:field?.stamp) } ?? false
+                var same = false
+                if let before { same = ReRead.samePayload(before:before.detail,after:prompt,fieldBefore:before.field,fieldAfter:field?.stamp) }
                 // The seconds the card really has, when nothing can be read again after them. A renewed card for a step
                 // that matters is the last one: read aloud, it can be answered while the look after it is fresh.
                 let last = renewed && own
-                let lease = readKind == .reread && (aloud ? refreshes : !last) ? nil : ReRead.answerTime(now:.now,takenAt:screen.takenAt)
+                let readableAgain = aloud ? refreshes : !last
+                var lease:TimeInterval?
+                if readKind != .reread || !readableAgain { lease = ReRead.answerTime(now:.now,takenAt:screen.takenAt) }
                 var brief:String?
+                var after:String?
                 if let lease {
                     if aloud {
                         // Said from the card's own text, never from the screen reading, which has no name for a row.
-                        let said = CardSpeech.brief(card:detail ?? prompt,bare:step.op == .press && widePress == nil,risky:own)
+                        let card = detail ?? prompt
+                        let said = CardSpeech.brief(card:card,payload:Self.payload(step,card:card),bare:step.op == .press && widePress == nil,
+                                                    app:AgentPlan.clean(origin.name ?? screen.app,limit:40),risky:own)
                         if let said, !said.named, own { refusal = ReRead.noNameLine; return .refused }
-                        brief = said?.words
+                        // The card's first line says when the person did not say this step themselves, so that is said too.
+                        guard let said, let placed = CardSpeech.placed(said,origin:CardSpeech.origin(shown:prompt,card:card),
+                                                                       seconds:lease,scan:review.switchSpeed) else {
+                            refusal = ReRead.noTimeLine
+                            return .refused
+                        }
+                        brief = placed.words
+                        after = placed.after
                     }
-                    guard lease >= CardSpeech.quickRoom,
-                          !aloud || brief.map({ CardSpeech.quickFits($0,seconds:lease,scan:review.switchSpeed) }) == true else {
-                        refusal = ReRead.noTimeLine
-                        return .refused
-                    }
+                    guard lease >= CardSpeech.quickRoom else { refusal = ReRead.noTimeLine; return .refused }
                 }
                 let answer = await review.ask(step.op,detail:prompt,notBefore:deadline,replay:replay,wide:wideReview,
-                                              until:sourceUntil,lead:renewed ? ReRead.renewLead : nil,same:same,lease:lease,brief:brief,
+                                              until:sourceUntil,lead:renewed ? ReRead.renewLead : nil,same:same,lease:lease,brief:brief,after:after,
                                               answerTime:last ? ReRead.answerSeconds : nil,readOut:readOut)
                 if answer == .approved || answer == .closed { await fresh.task?.value }
                 if let problem = fresh.problem, answer == .approved || answer == .closed {
@@ -721,9 +735,9 @@ import CryptoKit
         }
         await beforeRecheck?()
         // A press such as Send acts on what the fields hold, which the card does not show.
-        if values != nil {
+        if let values {
             guard current() else { return gate.accepts(token) ? .refused : .cancelled }
-            let now = await FieldValues.read(pid:origin.pid,window:onset.focus.window,budget:.milliseconds(500))
+            let now = await FieldValues.read(pid:origin.pid,window:onset.focus.window,budget:.milliseconds(500),as:values.kind)
             guard current() else { return gate.accepts(token) ? .refused : .cancelled }
             guard FieldValues.same(values,now) else { refusal = ReRead.changedLine; return .refused }
         }
@@ -1161,16 +1175,31 @@ import CryptoKit
             inCollection = ReRead.inRow(approved.screen,target:index) ? true : approved.pinned.flatMap { Self.inCollection($0,since:start) }
         }
         // Where the reader gives an element, it must be the very same one the card was about.
-        if let reading, let old = approved.pinned, case .same(let index?) = ReRead.decide(before:approved.screen,target:approved.step.target,
-            fresh:ReRead.Fresh(snapshot:reading,front:front,privateWindow:false,secureInput:false,identity:nil,inBudget:true),mode:.renew) {
-            let now = target(reading.elements[index],origin:origin,onset:onset,binding:binding,wide:wide,numbered:numbered,behindCard:behindCard)
-            identity = now.map { CFEqual($0,old) } ?? false
+        if let reading, let old = approved.pinned {
+            let again = ReRead.Fresh(snapshot:reading,front:front,privateWindow:false,secureInput:false,identity:nil,inBudget:true)
+            let found = ReRead.decide(before:approved.screen,target:approved.step.target,fresh:again,mode:.renew)
+            if case .same(let place) = found, let index = place {
+                let now = target(reading.elements[index],origin:origin,onset:onset,binding:binding,wide:wide,numbered:numbered,behindCard:behindCard)
+                identity = false
+                if let now { identity = CFEqual(now,old) }
+            }
         }
         let inBudget = ContinuousClock.now - start <= .seconds(AXBudget.rereadSeconds)
         // A private window gives no reading at all: the reader refuses it, as for a new step.
         let fresh = ReRead.Fresh(snapshot:reading,front:front,privateWindow:false,secureInput:IsSecureEventInputEnabled(),
                                  identity:identity,inBudget:inBudget,inCollection:inCollection,watchDirty:false)
         return (ReRead.decide(before:approved.screen,target:approved.step.target,fresh:fresh,mode:mode),reading)
+    }
+
+    /// The part of a card's text that is someone's own words, for the short card (core/CardSpeech.swift). Nil for a
+    /// card that is Proxa's sentence about a control. Any other card (a file, a search, an app) is said whole.
+    private static func payload(_ step:AgentStep,card:String) -> String? {
+        switch step.op {
+        case .type: return step.text
+        case .press, .doublePress, .secondaryPress, .hover, .choose, .drag, .selectObject, .nudge, .moveObject, .resizeObject,
+             .menu, .key, .undo, .openURL, .lookupManual: return nil
+        default: return card
+        }
     }
 
     /// True when `node` sits in a table, outline, list, grid or collection, read up its parents with the

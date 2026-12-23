@@ -269,11 +269,13 @@ import SwiftUI
     /// With VoiceOver off: `same` is a second card with exactly the first one's words, so it is said in short.
     /// `readOut` is called when the card has been read aloud.
     /// `lease` is the time left for a step that cannot be read again, VoiceOver on or off: the card closes with it.
-    /// `brief` is then all that is said, before the keys: the action and the target.
+    /// `brief` is then all that is said, before the keys: the action and the target. `after` is said after the keys:
+    /// where the step came from, when there was no time to say it first.
     /// `answerTime` is the time to answer after the card has been read aloud, when it is less than the usual 30 seconds.
     func ask(_ op:AgentStep.Op,detail:String,notBefore deadline:ContinuousClock.Instant,replay:Bool = false,
              wide:Bool = false,until:ContinuousClock.Instant? = nil,lead:String? = nil,
-             same:Bool = false,lease:TimeInterval? = nil,brief:String? = nil,answerTime:TimeInterval? = nil,readOut:(() -> Void)? = nil) async -> ReviewAnswer {
+             same:Bool = false,lease:TimeInterval? = nil,brief:String? = nil,after:String? = nil,
+             answerTime:TimeInterval? = nil,readOut:(() -> Void)? = nil) async -> ReviewAnswer {
         guard pending == nil, !Task.isCancelled, ContinuousClock.now < deadline,
               detail.count <= (wide ? AgentWide.reviewLimit : 240), !detail.isEmpty else { return .closed }
         let title:String
@@ -304,7 +306,7 @@ import SwiftUI
         default: return .closed
         }
         self.readOut = readOut
-        let answer = await present(title:title,detail:detail,until:until,lead:lead,same:same,lease:lease,brief:brief,answerTime:answerTime)
+        let answer = await present(title:title,detail:detail,until:until,lead:lead,same:same,lease:lease,brief:brief,after:after,answerTime:answerTime)
         if answer == .approved, let closed { _ = await Self.gone(closed) }
         return answer
     }
@@ -325,7 +327,8 @@ import SwiftUI
     }
 
     private func present(title:String,detail:String,until:ContinuousClock.Instant? = nil,lead:String? = nil,
-                         same:Bool = false,lease:TimeInterval? = nil,brief:String? = nil,answerTime:TimeInterval? = nil) async -> ReviewAnswer {
+                         same:Bool = false,lease:TimeInterval? = nil,brief:String? = nil,after:String? = nil,
+                         answerTime:TimeInterval? = nil) async -> ReviewAnswer {
         let request = UUID()
         id = request
         let opened = ProcessInfo.processInfo.systemUptime
@@ -342,7 +345,7 @@ import SwiftUI
             if let lead, !same { words = lead + " " + words }
             essential = CardSpeech.essential(words,detail:detail)
             if let brief {
-                words = CardSpeech.quick(brief,switched:switched)
+                words = CardSpeech.quick(brief,switched:switched,after:after)
                 essential = brief.utf16.count
             }
             rules.describing(longest:CardSpeech.longest(words))
@@ -354,9 +357,16 @@ import SwiftUI
         let deadline = ContinuousClock.now.advanced(by:.seconds(wait))
         answerBy = deadline
         let timeLine = ReviewCardKeys.timeLine(wait)
-        let limited = lease != nil || (cap.map { $0 <= wait } ?? false)
-        let closes = script != nil && !limited ? "Closes \(Int(min(ReviewCardKeys.window,answerTime ?? ReviewCardKeys.window))) seconds after Proxa finishes reading it, with nothing done."
-                                               : "Closes after \(Int(wait.rounded(.down))) seconds with nothing done."
+        var limited = lease != nil
+        if let cap, cap <= wait { limited = true }
+        let closes:String
+        if script != nil, !limited {
+            let seconds = Int(min(ReviewCardKeys.window,answerTime ?? ReviewCardKeys.window))
+            closes = "Closes \(seconds) seconds after Proxa finishes reading it, with nothing done."
+        } else {
+            let seconds = Int(wait.rounded(.down))
+            closes = "Closes after \(seconds) seconds with nothing done."
+        }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 pending = continuation
@@ -393,9 +403,10 @@ import SwiftUI
                 } else {
                     window.orderFrontRegardless()
                 }
-                scanCard(window,request:request,deadline:deadline,
-                         lead:(lead.map { $0 + " " } ?? "") + ReviewCardKeys.scanAnnouncement(title:title,detail:detail) +
-                              (timeLine.map { $0 + " " } ?? ""))
+                var opening = ReviewCardKeys.scanAnnouncement(title:title,detail:detail)
+                if let lead { opening = lead + " " + opening }
+                if let timeLine { opening += timeLine + " " }
+                scanCard(window,request:request,deadline:deadline,lead:opening)
                 armExpiry(request)
                 if let script {
                     spoken = request

@@ -149,37 +149,48 @@ import CoreAudio
 enum OutputRoute {
     /// The transport code of the default output device, or nil when it cannot be read.
     static func transport() -> UInt32? {
-        guard let device = device() else { return nil }
-        return read(device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain, UInt32(0))
+        guard let output = defaultDevice() else { return nil }
+        return whole(output, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain)
     }
 
     /// True when the default output device says it is muted or at zero volume (core/ApprovalEcho.swift). A device
     /// that does not say, such as one with its own knob, is not silent.
     static func silent() -> Bool {
-        guard let device = device() else { return false }
+        guard let output = defaultDevice() else { return false }
         let scope = kAudioDevicePropertyScopeOutput
         let parts: [AudioObjectPropertyElement] = [kAudioObjectPropertyElementMain, 1, 2]
-        let mutes: [Bool?] = parts.map { part in
-            read(device, kAudioDevicePropertyMute, scope, part, UInt32(0)).map { $0 != 0 }
-        }
-        let volumes: [Float?] = parts.map { part in
-            read(device, kAudioDevicePropertyVolumeScalar, scope, part, Float32(0))
+        var mutes: [Bool?] = []
+        var volumes: [Float?] = []
+        for part in parts {
+            var muted: Bool?
+            if let value = whole(output, kAudioDevicePropertyMute, scope, part) { muted = value != 0 }
+            mutes.append(muted)
+            volumes.append(level(output, kAudioDevicePropertyVolumeScalar, scope, part))
         }
         return SoundOutput.silent(mutes: mutes, volumes: volumes)
     }
 
-    private static func read<Value: BitwiseCopyable>(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector,
-                                                    _ scope: AudioObjectPropertyScope, _ part: AudioObjectPropertyElement,
-                                                    _ blank: Value) -> Value? {
+    private static func whole(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector,
+                              _ scope: AudioObjectPropertyScope, _ part: AudioObjectPropertyElement) -> UInt32? {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: part)
         guard AudioObjectHasProperty(device, &address) else { return nil }
-        var value = blank
-        var size = UInt32(MemoryLayout<Value>.size)
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
         guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
         return value
     }
 
-    private static func device() -> AudioDeviceID? {
+    private static func level(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector,
+                              _ scope: AudioObjectPropertyScope, _ part: AudioObjectPropertyElement) -> Float? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: part)
+        guard AudioObjectHasProperty(device, &address) else { return nil }
+        var value: Float32 = 0
+        var size = UInt32(MemoryLayout<Float32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value
+    }
+
+    private static func defaultDevice() -> AudioDeviceID? {
         var device = AudioDeviceID(kAudioObjectUnknown)
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,

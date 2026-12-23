@@ -37,8 +37,12 @@ enum CardSpeech {
     /// Seconds before the first word is heard.
     static let quickStart: TimeInterval = 0.3
 
-    static func quick(_ brief: String, switched: Bool) -> String {
-        brief + " " + (switched ? quickSwitch : quickKeys)
+    /// `after` is where the step came from, when there was no time to say it first (`placed`).
+    static func quick(_ brief: String, switched: Bool, after: String? = nil) -> String {
+        let keys = switched ? quickSwitch : quickKeys
+        let words = brief + " " + keys
+        guard let after else { return words }
+        return words + " " + after
     }
 
     /// Whether the action and target can be heard with `quickRoom` seconds left of `seconds`. For a switch, Continue
@@ -49,45 +53,152 @@ enum CardSpeech {
     }
 
     /// What such a card says before its keys. `named` is false when the card itself shows no name for its target.
+    /// `least` is the same without the app, and `place` says the app by itself, for a card with no time for all of it
+    /// (`placed`). `place` is nil when `least` leaves nothing out.
     struct Brief: Equatable {
         let words: String
         let named: Bool
+        var least = ""
+        var place: String?
     }
 
     /// The ends of card texts that name nothing. Only these may be left unsaid.
-    private static let closings = [
+    static let closings = [
         " This may send, delete or change something that cannot be undone.",
         " This usually opens a file, a link or an app. It may start something that cannot be undone. I will check that something changed.",
-        ". This window has a send, post, submit or pay button, so check the text first.",
+        typeClosing,
         " I will check that something changed.", " I will check that the pop-up shows your choice."]
+    /// The end of a card for typing in a window that can send (`AgentWide.typeDetail`).
+    static let typeClosing = ". This window has a send, post, submit or pay button, so check the text first."
     static let hiddenName = "a control with a hidden name"
 
-    /// The action and target of the step in a few words, made only from `card`, the card's own text, so the two can
-    /// never name different things. Every name in the card's quote marks and every payload is kept (names never
-    /// contain quote marks, `AgentPlan.clean`). A text this does not know is said whole. "Risky" is said for a step
-    /// that matters. `bare` is for a press whose card is only the control's name under the title “Press this control?”.
+    /// The action, the target and the app of the step in a few words, made only from `card`, the card's own text, so
+    /// the two can never name different things. Every name in the card's quote marks and every payload is kept (names
+    /// never contain quote marks, `AgentPlan.clean`). A text this does not know is said whole. "Risky" is said for a
+    /// step that matters. `bare` is for a press whose card is only the control's name under the title “Press this
+    /// control?”. `app` is the app the step is in, as the card names it. `payload` is the person's or the planner's own text when the
+    /// card ends in it (typing, a search): nothing in it is ever left out, even words that are also Proxa's.
     /// Nil when the card says nothing.
-    static func brief(card: String, bare: Bool = false, risky: Bool) -> Brief? {
+    static func brief(card: String, payload: String? = nil, bare: Bool = false, app: String? = nil, risky: Bool) -> Brief? {
+        guard !card.isEmpty else { return nil }
+        var short = Short(words: card, app: "", rest: "", named: true)
         if bare {
-            let name = sentence("Press " + card)
-            return card.isEmpty ? nil : Brief(words: risky ? name + " Risky." : name, named: true)
+            short.words = "Press " + card
+            if let app, !app.isEmpty { short.app = " in " + app }
+        } else if card != payload {
+            let known = app ?? ""
+            let text = calm(card, app: known)
+            if let undo = shortUndo(text) {
+                short = undo
+            } else {
+                short = shortened(open(text, payload: payload), app: spoken(known))
+            }
         }
-        var text = card
-        for end in closings where text.hasSuffix(end) {
-            text.removeLast(end.count)
-            break
-        }
-        let short = shortened(text)
-        let said = sentence(short.words)
+        if !short.app.isEmpty { short.app = " " + spoken(short.app) }
+        var said = sentence(short.words + short.app + short.rest)
+        var least = sentence(short.words + short.rest)
         guard !said.isEmpty else { return nil }
-        return Brief(words: risky ? said + " Risky." : said, named: short.named)
+        if risky {
+            said += " Risky."
+            least += " Risky."
+        }
+        guard !short.app.isEmpty else { return Brief(words: said, named: short.named, least: said) }
+        let place = sentence("In " + String(short.app.dropFirst(" in ".count)))
+        return Brief(words: said, named: short.named, least: least, place: place)
+    }
+
+    /// A card in a few words. `app` is " in " and the app, when it can be said on its own.
+    private struct Short {
+        var words: String
+        var app: String
+        var rest: String
+        var named: Bool
+    }
+
+    /// An app's name as it is said: marks that end a sentence become spaces, so no part of it sounds like a sentence of
+    /// Proxa's own. The card still shows the name as it is.
+    private static func spoken(_ app: String) -> String {
+        var plain = ""
+        for letter in app { plain.append(".?!…".contains(letter) ? " " : letter) }
+        let parts = plain.split(whereSeparator: { (letter: Character) -> Bool in letter.isWhitespace })
+        return parts.joined(separator: " ")
+    }
+
+    /// The card's text with the app's name as it is said, where Proxa itself wrote that name: at the start of a typing,
+    /// menu or selection card, or after the first " in " that is outside quote marks. No other text changes.
+    private static func calm(_ text: String, app: String) -> String {
+        let plain = spoken(app)
+        guard !app.isEmpty, plain != app else { return text }
+        for start in [typeStart, "Choose ", "Select the object in "] where text.hasPrefix(start + app) {
+            return start + plain + String(text.dropFirst(start.count + app.count))
+        }
+        // A typing or menu card that names another app holds no name of this one to change.
+        if text.hasPrefix(typeStart) || (text.hasPrefix("Choose ") && !text.hasPrefix("Choose “")) { return text }
+        var from = text.startIndex
+        while let found = text.range(of: " in " + app, range: from..<text.endIndex) {
+            let before = String(text[..<found.lowerBound])
+            if before.components(separatedBy: "“").count == before.components(separatedBy: "”").count {
+                return before + " in " + plain + String(text[found.upperBound...])
+            }
+            from = found.upperBound
+        }
+        return text
+    }
+
+    private static let typeStart = "Type into the focused field in "
+
+    /// The card without the one fixed ending Proxa put on it. A card that ends in someone's own text loses only the
+    /// ending known to come after that text.
+    private static func open(_ card: String, payload: String?) -> String {
+        if payload != nil || card.hasPrefix(typeStart) {
+            guard let payload, !card.hasSuffix(": " + payload), card.hasSuffix(": " + payload + typeClosing) else { return card }
+            return String(card.dropLast(typeClosing.count))
+        }
+        for end in closings where card.hasSuffix(end) { return String(card.dropLast(end.count)) }
+        return card
+    }
+
+    // MARK: Where a step came from
+
+    /// The first line of a card whose step the person did not say themselves, and how it is said on a short card.
+    static let origins: [(line: String, words: String)] = [
+        ("Suggested by the planner.", "Planner step."),
+        ("From your saved routine.", "Routine step."),
+        ("From the app’s notes.", "App notes step."),
+        ("From your notes file.", "Your notes step.")]
+
+    /// What the card shows before the step itself, said in two or three words. `shown` is the whole card text and
+    /// `card` the step's own part of it. Nil when the card shows nothing more. Words this does not know are said whole.
+    static func origin(shown: String, card: String) -> String? {
+        guard shown != card, shown.hasSuffix(card) else { return nil }
+        let line = String(shown.dropLast(card.count))
+        for origin in origins where line.hasPrefix(origin.line) { return origin.words }
+        let whole = sentence(line)
+        return whole.isEmpty ? nil : whole
+    }
+
+    /// What is said before the keys, and what is said after them. The action, the target (with the site of a web press)
+    /// and the app come first when they can be heard in time, with where the step came from before them when there is time for that too. What does
+    /// not fit is said after the keys, so it is never left out and never the reason there is no card. Nil when not
+    /// even the action and target can be heard in time.
+    static func placed(_ brief: Brief, origin: String?, seconds: TimeInterval, scan: TimeInterval? = nil) -> (words: String, after: String?)? {
+        if let origin {
+            let all = origin + " " + brief.words
+            if quickFits(all, seconds: seconds, scan: scan) { return (all, nil) }
+        }
+        if quickFits(brief.words, seconds: seconds, scan: scan) { return (brief.words, origin) }
+        guard let place = brief.place, quickFits(brief.least, seconds: seconds, scan: scan) else { return nil }
+        guard let origin else { return (brief.least, place) }
+        return (brief.least, place + " " + origin)
     }
 
     /// The names in quote marks, in order.
     static func names(_ text: String) -> [String] {
-        text.components(separatedBy: "“").dropFirst().compactMap { part in
-            part.range(of: "”").map { String(part[..<$0.lowerBound]) }
+        var found: [String] = []
+        for part in text.components(separatedBy: "“").dropFirst() {
+            if let end = part.range(of: "”") { found.append(String(part[..<end.lowerBound])) }
         }
+        return found
     }
 
     /// The text between the first `from` and the next `to` after it.
@@ -96,63 +207,137 @@ enum CardSpeech {
         return String(text[start.upperBound..<end.lowerBound])
     }
 
-    private static func shortened(_ text: String) -> (words: String, named: Bool) {
-        let names = names(text)
-        let whole = (words: text, named: true)
-        if text.hasPrefix("Double click the ") {
-            guard names.count == 1 else { return whole }
-            return ("Double click " + names[0], true)
+    /// " in " and the app, from the words after the last name on the card up to `end`, or to the end of the text.
+    private static func place(_ text: String, before end: String? = nil) -> String? {
+        var tail = text
+        if let quote = text.range(of: "”", options: .backwards) { tail = String(text[quote.upperBound...]) }
+        guard let start = tail.range(of: " in ") else { return nil }
+        tail = String(tail[start.lowerBound...])
+        if let end {
+            guard let stop = tail.range(of: end) else { return nil }
+            return String(tail[..<stop.lowerBound])
         }
-        if text.hasPrefix("Right click the ") {
-            guard let name = names.first else { return ("Right click " + hiddenName, false) }
-            return names.count == 1 ? ("Right click " + name, true) : whole
-        }
-        if text.hasPrefix("Choose “"), text.contains("” from the context menu") {
-            if names.count == 1 { return ("Choose " + names[0] + " of " + hiddenName, false) }
-            return names.count == 2 ? ("Choose " + names[0] + " of " + names[1], true) : whole
-        }
-        if text.hasPrefix("Choose “"), text.contains("” in the pop-up menu “"), names.count == 3 {
-            return ("Choose " + names[0] + " in " + names[1] + ", now " + names[2], true)
-        }
-        if text.hasPrefix("Drag “") {
-            if names.count == 2, text.contains("” onto “") { return ("Drag " + names[0] + " onto " + names[1], true) }
-            guard names.count == 2, let way = between(text, "” ", " inside its window") else { return whole }
-            return ("Drag " + names[0] + " " + way + " onto " + names[1], true)
-        }
-        if text.hasPrefix("Move the selected object") || text.hasPrefix("Make the selected object") {
-            let verb = String(text.prefix(4))
-            guard names.count <= 1, let way = between(text, names.isEmpty ? "selected object " : "” ", " in ") else { return whole }
-            var words = verb + " " + (names.first ?? hiddenName) + " " + way
-            if verb == "Make" {
-                guard let field = between(text, " by changing its ", " field.") else { return whole }
-                words += ", " + field
-            }
-            return (words, !names.isEmpty)
-        }
-        if text.hasPrefix("Select the object in ") { return (text, false) }
-        if text.hasPrefix("Press the unnamed ") {
-            guard let number = between(text, " numbered ", " in ") else { return (text, false) }
-            return ("Press " + hiddenName + ", number " + number + "." + rest(text, after: " numbered "), false)
-        }
-        if text.hasPrefix("Press the "), let name = names.first, let close = text.range(of: "”") {
-            // The site of a web press, any other name the control has, and what is selected are all said.
-            let first = String(text[close.upperBound...].components(separatedBy: ". ").first ?? "")
-            let last = first.components(separatedBy: " on ").last ?? ""
-            let site = first.contains(" on ") && last.contains(".") ? " on " + last : ""
-            return ("Press " + name + site + "." + rest(text, after: "”"), true)
-        }
-        let typing = ", without pressing Return: "
-        if text.hasPrefix("Type into the focused field in "), let split = text.range(of: typing) {
-            let place = text[..<split.lowerBound].dropFirst("Type into ".count)
-            return ("Type in " + place + ": " + text[split.upperBound...], true)
-        }
+        return tail.hasSuffix(".") ? String(tail.dropLast()) : tail
+    }
+
+    private static func shortened(_ text: String, app: String) -> Short {
+        let whole = Short(words: text, app: "", rest: "", named: true)
+        if text.hasPrefix("Double click the ") || text.hasPrefix("Right click the ") { return shortClick(text) ?? whole }
+        if text.hasPrefix("Choose “") { return shortChoice(text) ?? whole }
+        if text.hasPrefix("Drag “") { return shortDrag(text) ?? whole }
+        if text.hasPrefix("Move the selected object") || text.hasPrefix("Make the selected object") { return shortObject(text) ?? whole }
+        if text.hasPrefix("Select the object in ") { return Short(words: text, app: "", rest: "", named: false) }
+        if text.hasPrefix("Press the ") { return shortPress(text, app: app) ?? whole }
+        if text.hasPrefix(typeStart) { return shortTyping(text) ?? whole }
         return whole
+    }
+
+    private static func shortClick(_ text: String) -> Short? {
+        let shown = names(text)
+        if text.hasPrefix("Double click the ") {
+            guard shown.count == 1, let app = place(text) else { return nil }
+            return Short(words: "Double click " + shown[0], app: app, rest: "", named: true)
+        }
+        guard shown.count <= 1, let app = place(text, before: " to open its menu") else { return nil }
+        let name = shown.first ?? hiddenName
+        return Short(words: "Right click " + name, app: app, rest: "", named: !shown.isEmpty)
+    }
+
+    private static func shortChoice(_ text: String) -> Short? {
+        let shown = names(text)
+        if text.contains("” from the context menu") {
+            guard shown.count == 1 || shown.count == 2, let app = place(text) else { return nil }
+            let owner = shown.count == 2 ? shown[1] : hiddenName
+            return Short(words: "Choose " + shown[0] + " of " + owner, app: app, rest: "", named: shown.count == 2)
+        }
+        guard text.contains("” in the pop-up menu “"), shown.count == 3,
+              let app = between(text, "” in the pop-up menu “" + shown[1] + "”", ". It shows “") else { return nil }
+        return Short(words: "Choose " + shown[0] + " in " + shown[1], app: app, rest: ", now " + shown[2], named: true)
+    }
+
+    private static func shortDrag(_ text: String) -> Short? {
+        let shown = names(text)
+        guard shown.count == 2 else { return nil }
+        let warning = ". This may move or change things"
+        let words = "Drag " + shown[0]
+        if text.contains("” onto “") {
+            guard let app = between(text, "” onto “" + shown[1] + "”", warning) else { return nil }
+            return Short(words: words + " onto " + shown[1], app: app, rest: "", named: true)
+        }
+        guard let way = between(text, "” ", " inside its window"), let app = between(text, " inside its window", warning) else { return nil }
+        return Short(words: words + " " + way + " onto " + shown[1], app: app, rest: "", named: true)
+    }
+
+    private static func shortObject(_ text: String) -> Short? {
+        let shown = names(text)
+        let makes = text.hasPrefix("Make")
+        guard shown.count <= 1, let way = between(text, shown.isEmpty ? "selected object " : "” ", " in ") else { return nil }
+        guard let app = place(text, before: makes ? " by changing its " : " with the arrow keys") else { return nil }
+        var words = makes ? "Make " : "Move "
+        words += shown.first ?? hiddenName
+        words += " " + way
+        var rest = ""
+        if makes {
+            guard let field = between(text, " by changing its ", " field.") else { return nil }
+            rest = ", " + field
+        }
+        return Short(words: words, app: app, rest: rest, named: !shown.isEmpty)
+    }
+
+    /// Pressing the same checkbox again is the undo, and is said as one, so it is never heard as a plain press. Judged on
+    /// the whole card: a card for a plain press always ends in another sentence, whatever its app is called.
+    private static func shortUndo(_ text: String) -> Short? {
+        let ending = " again to undo the last step."
+        guard text.hasPrefix("Press the checkbox “"), text.hasSuffix(ending) else { return nil }
+        let shown = names(text)
+        guard shown.count == 1, let close = text.range(of: "”") else { return nil }
+        let app = String(text[close.upperBound...].dropLast(ending.count))
+        guard app.hasPrefix(" in ") else { return nil }
+        return Short(words: "Undo: press " + shown[0] + " again", app: app, rest: "", named: true)
+    }
+
+    private static func shortPress(_ text: String, app: String) -> Short? {
+        if text.hasPrefix("Press the unnamed ") {
+            guard let number = between(text, " numbered ", " in ") else { return Short(words: text, app: "", rest: "", named: false) }
+            let words = "Press " + hiddenName + ", number " + number
+            let place = firstSentence(text, after: " numbered " + number)
+            return Short(words: words, app: place, rest: "." + rest(text, after: " numbered "), named: false)
+        }
+        guard let name = names(text).first else { return nil }
+        // The app, the site of a web press, any other name the control has, and what is selected are all said. Only the
+        // app may be said late (`placed`): the site is part of what is being pressed.
+        let words = "Press " + name
+        let place = firstSentence(text, after: "”")
+        let others = "." + rest(text, after: "”")
+        let known = " in " + app
+        if !app.isEmpty, place == known || place.hasPrefix(known + " on ") {
+            return Short(words: words, app: known, rest: String(place.dropFirst(known.count)) + others, named: true)
+        }
+        // Not told the app's name, a place that may hold a site is never said late.
+        if place.contains(" on ") { return Short(words: words + place, app: "", rest: others, named: true) }
+        return Short(words: words, app: place, rest: others, named: true)
+    }
+
+    private static func shortTyping(_ text: String) -> Short? {
+        guard let split = text.range(of: ", without pressing Return: ") else { return nil }
+        let place = String(text[..<split.lowerBound].dropFirst("Type into ".count))
+        let typed = String(text[split.upperBound...])
+        return Short(words: "Type in " + place + ": " + typed, app: "", rest: "", named: true)
+    }
+
+    /// What is left of the sentence that `after` is in, without its full stop.
+    private static func firstSentence(_ text: String, after: String) -> String {
+        guard let start = text.range(of: after) else { return "" }
+        let tail = String(text[start.upperBound...])
+        if let end = tail.range(of: ". ") { return String(tail[..<end.lowerBound]) }
+        return tail.hasSuffix(".") ? String(tail.dropLast()) : tail
     }
 
     /// Everything after the sentence that `after` is in, without quote marks.
     private static func rest(_ text: String, after: String) -> String {
         guard let start = text.range(of: after), let end = text.range(of: ". ", range: start.upperBound..<text.endIndex) else { return "" }
-        return " " + text[end.upperBound...].filter { !"“”".contains($0) }
+        let tail = String(text[end.upperBound...])
+        return " " + tail.replacingOccurrences(of: "“", with: "").replacingOccurrences(of: "”", with: "")
     }
 
     /// How many characters of `script` have been said once the action and target have: up to the end of the detail,
@@ -220,9 +405,11 @@ enum CardSpeech {
         var out = ""
         var part = ""
         func close() {
-            let words = part.split { $0.isWhitespace || $0.isPunctuation }
-            let risky = (1...3).contains { count in
-                words.count >= count && VoiceSession.interrupts(words.prefix(count).joined(separator: " "), driveInput: true)
+            let words = tokens(part, lower: false)
+            var risky = false
+            for count in 1...3 where words.count >= count {
+                let opening = words.prefix(count).joined(separator: " ")
+                if VoiceSession.interrupts(opening, driveInput: true) { risky = true }
             }
             if risky {
                 let lead = part.prefix { $0.isWhitespace }
@@ -244,8 +431,10 @@ enum CardSpeech {
         return out
     }
 
-    private static func tokens(_ text: String) -> [String] {
-        text.lowercased().split { $0.isWhitespace || $0.isPunctuation }.map(String.init)
+    private static func tokens(_ text: String, lower: Bool = true) -> [String] {
+        let source = lower ? text.lowercased() : text
+        let parts = source.split(whereSeparator: { (letter: Character) -> Bool in letter.isWhitespace || letter.isPunctuation })
+        return parts.map { String($0) }
     }
 
     /// Whether words heard while Proxa reads `script` aloud are the person's Stop. "Proxa, stop" always is, because
@@ -257,7 +446,10 @@ enum CardSpeech {
         if words.contains("stop"), VoiceSession.containsWakeStop(heard.lowercased().split { $0.isWhitespace || $0.isPunctuation }) { return true }
         let said = tokens(script)
         guard !words.isEmpty, said.count >= words.count else { return true }
-        for start in 0...(said.count - words.count) where Array(said[start..<(start + words.count)]) == words { return false }
+        for start in 0...(said.count - words.count) {
+            let part = Array(said[start..<(start + words.count)])
+            if part == words { return false }
+        }
         return true
     }
 
